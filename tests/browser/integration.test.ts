@@ -1,3 +1,5 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
 import type { InstanceBinding } from '../../packages/vue/src/runtime.ts'
 
 declare global {
@@ -6,9 +8,27 @@ declare global {
     diagnostics: unknown[]
   }
 }
-import { test, expect } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
+const hmrFile = new URL('../../playground/tests/Hmr.vue', import.meta.url)
+const hmrPage = `${base}/tests/hmr.html`
+
+async function hmrLoaderCode(page: Page) {
+  const response = await page.request.get(`${base}/tests/Hmr.vue?vue&type=liva&index=0&lang=liva`)
+
+  expect(response.ok()).toBe(true)
+
+  return response.text()
+}
+
+async function restoreHmrFixture(page: Page, source: string, loaderCode: string) {
+  await writeFile(hmrFile, source)
+
+  // The source-writing lock must cover Vite's restoration as well as the disk write.
+  await expect.poll(() => hmrLoaderCode(page)).toBe(loaderCode)
+  await page.goto(hmrPage)
+  await expect(page.getByRole('button')).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+}
 
 test.describe('toggle demo', () => {
   test('mounts OFF and ON side by side with only accessible switch controls', async ({ page }) => {
@@ -188,15 +208,14 @@ test(
   { lock: '-exclusive-' },
   async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
-    const { readFile, writeFile } = await import('node:fs/promises')
-    const file = new URL('../../playground/tests/Hmr.vue', import.meta.url)
-    const original = await readFile(file, 'utf8')
+    const original = await readFile(hmrFile, 'utf8')
+
+    await page.goto(hmrPage)
+    const button = page.getByRole('button')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    const originalLoader = await hmrLoaderCode(page)
 
     try {
-      await page.goto(`${base}/tests/hmr.html`)
-      const button = page.getByRole('button')
-      await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
-
       const updated = await page.evaluateHandle(async (origin) => {
         const { createHotContext } = await import(`${origin}/@vite/client`)
         const hot = createHotContext('/tests/hmr-observer')
@@ -215,7 +234,7 @@ test(
         }
       }, base)
 
-      await writeFile(file, original.replace('duration: 50', 'duration: invalid'))
+      await writeFile(hmrFile, original.replace('duration: 50', 'duration: invalid'))
 
       await expect
         .poll(async () => (await page.request.get(`${base}/tests/Hmr.vue?raw`)).text())
@@ -229,11 +248,11 @@ test(
       await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
       await expect(page.locator('vite-error-overlay')).toHaveCount(0)
 
-      await writeFile(file, original.replace('background-color: red', 'background-color: green'))
+      await writeFile(hmrFile, original.replace('background-color: red', 'background-color: green'))
       await expect(button).toHaveCSS('background-color', 'rgb(0, 128, 0)')
       await expect.poll(() => button.evaluate((e) => e.getAnimations().length)).toBe(0)
     } finally {
-      await writeFile(file, original)
+      await restoreHmrFixture(page, original, originalLoader)
     }
   },
 )
@@ -301,37 +320,27 @@ test(
   { lock: '-exclusive-' },
   async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
-    const { readFile, writeFile } = await import('node:fs/promises')
-    const file = new URL('../../playground/tests/Hmr.vue', import.meta.url)
-    const original = await readFile(file, 'utf8')
+    const original = await readFile(hmrFile, 'utf8')
     const spring = original.replace('tween(duration: 50)', 'spring(duration: 600, bounce: 0.2)')
     const invalid = spring.replace('duration: 600', 'duration: invalid')
     const tween = original.replace('duration: 50', 'duration: 250')
 
+    await page.goto(hmrPage)
+    const button = page.getByRole('button')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    const moduleCode = () => hmrLoaderCode(page)
+    const originalLoader = await moduleCode()
+    const duration = () =>
+      button.evaluate((element) => element.getAnimations()[0]?.effect?.getComputedTiming().duration)
+
     try {
-      await page.goto(`${base}/tests/hmr.html`)
-      const button = page.getByRole('button')
-      await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
-
-      const moduleCode = async () => {
-        const response = await page.request.get(
-          `${base}/tests/Hmr.vue?vue&type=liva&index=0&lang=liva`,
-        )
-
-        return response.text()
-      }
-      const duration = () =>
-        button.evaluate(
-          (element) => element.getAnimations()[0]?.effect?.getComputedTiming().duration,
-        )
-
-      await writeFile(file, spring)
+      await writeFile(hmrFile, spring)
       await expect.poll(moduleCode).toContain('springPlayback')
       await button.click()
       await expect.poll(duration).toBe(600)
       await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
-      await writeFile(file, invalid)
+      await writeFile(hmrFile, invalid)
       await expect
         .poll(async () => (await page.request.get(`${base}/tests/Hmr.vue?raw`)).text())
         .toContain('duration: invalid')
@@ -346,7 +355,7 @@ test(
         wasActive ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 255)',
       )
 
-      await writeFile(file, tween)
+      await writeFile(hmrFile, tween)
       await expect.poll(moduleCode).not.toContain('springPlayback')
       await expect(button).toHaveText('HMR false')
 
@@ -354,7 +363,7 @@ test(
       await expect.poll(duration).toBe(250)
       await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
     } finally {
-      await writeFile(file, original)
+      await restoreHmrFixture(page, original, originalLoader)
     }
   },
 )
@@ -364,9 +373,7 @@ test(
   { lock: '-exclusive-' },
   async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
-    const { readFile, writeFile } = await import('node:fs/promises')
-    const file = new URL('../../playground/tests/Hmr.vue', import.meta.url)
-    const original = await readFile(file, 'utf8')
+    const original = await readFile(hmrFile, 'utf8')
     const withLeave = original.replace(
       '  @tween(duration: 50)',
       '  @tween(duration: 400) leave { box { opacity: 0 } }\n  @tween(duration: 50)',
@@ -375,12 +382,12 @@ test(
       .replace('<button v-liva', '<Transition><button v-if="true" v-liva')
       .replace('</button>', '</button></Transition>')
     const corrected = withLeave.replace('<button v-liva', '<button v-if="true" v-liva')
-    const loader = `${base}/tests/Hmr.vue?vue&type=liva&index=0&lang=liva`
+    await page.goto(hmrPage)
+    const button = page.getByRole('button')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    const originalLoader = await hmrLoaderCode(page)
 
     try {
-      await page.goto(`${base}/tests/hmr.html`)
-      const button = page.getByRole('button')
-      await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
       const rejected = await page.evaluateHandle(async (origin) => {
         const { createHotContext } = await import(`${origin}/@vite/client`)
         const hot = createHotContext('/tests/presence-hmr-observer')
@@ -396,24 +403,22 @@ test(
         return { diagnostics }
       }, base)
 
-      await writeFile(file, conflict)
+      await writeFile(hmrFile, conflict)
       expect(await rejected.evaluate(({ diagnostics }) => diagnostics)).toContain(
         'Vue Transition conflicts with Liva lifecycle ownership',
       )
       await rejected.dispose()
-      const code = await (await page.request.get(loader)).text()
+      const code = await hmrLoaderCode(page)
       expect(code).not.toContain('PresenceExecution')
       await expect(page.locator('vite-error-overlay')).toHaveCount(0)
       await button.click()
       await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
-      await writeFile(file, corrected)
-      await expect
-        .poll(async () => (await page.request.get(loader)).text())
-        .toContain('PresenceExecution')
+      await writeFile(hmrFile, corrected)
+      await expect.poll(() => hmrLoaderCode(page)).toContain('PresenceExecution')
       await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     } finally {
-      await writeFile(file, original)
+      await restoreHmrFixture(page, original, originalLoader)
     }
   },
 )
