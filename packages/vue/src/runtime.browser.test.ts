@@ -805,7 +805,7 @@ describe('compiled and full Vue integration', () => {
 
   it('leaves Layout inactive when only an unmounted Motion uses it', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { BrowserExecutor } = await import('@liva/runtime/core')
+    const { BrowserExecutor } = await import('@liva/runtime')
     const { layoutFeature } = await import('@liva/runtime/features/layout')
     const ticks = ref(0)
     const component = defineComponent({

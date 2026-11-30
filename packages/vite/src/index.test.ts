@@ -69,7 +69,7 @@ function development(call: ReturnType<typeof hooks>['call']) {
 }
 
 describe('Vite compilation hooks', () => {
-  it('resolves feature imports from the same entry as Vue core', async () => {
+  it('resolves generated runtime and feature imports from the compiled Vue entry', async () => {
     const { call, resolve } = hooks()
     const compiled = '/packages/vue/src/compiled.ts'
     resolve.mockImplementation(async (specifier) => ({
@@ -91,8 +91,8 @@ describe('Vite compilation hooks', () => {
     await call('resolveId', 'liva:runtime/features/presence')
     expect(resolve.mock.calls.at(-1)?.[0]).toBe('@liva/runtime/features/presence')
 
-    await call('resolveId', 'liva:runtime/core')
-    expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual(['@liva/runtime/core', compiled])
+    await call('resolveId', 'liva:runtime')
+    expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual(['@liva/runtime', compiled])
 
     expect(await call('resolveId', 'virtual:liva-editor')).toBeNull()
     expect(await call('resolveId', './other')).toBeNull()
@@ -104,7 +104,7 @@ describe('Vite compilation hooks', () => {
     const { call, resolve } = hooks()
     resolve.mockImplementationOnce(async () => null)
 
-    await expect(call('resolveId', 'liva:runtime/core')).rejects.toThrow(
+    await expect(call('resolveId', 'liva:runtime')).rejects.toThrow(
       'Could not resolve the compiled Liva Vue entry',
     )
   })
@@ -149,7 +149,7 @@ describe('Vite compilation hooks', () => {
 
     const first = await call('transform', block, `${file}?vue&type=liva`)
 
-    expect(first.code).toContain("import { decodeBundle } from 'liva:runtime/core'")
+    expect(first.code).toContain("import { decodeBundle } from 'liva:runtime'")
     expect(first.code).toContain('toggle')
     expect(first.code).not.toContain('livaSource')
     expect(await call('transform', block, `${file}?vue&type=liva`)).toEqual(first)

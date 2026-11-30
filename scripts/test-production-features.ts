@@ -41,7 +41,11 @@ const optional = {
     'controller-presentation',
   ),
   spring: featureModules('spring', 'spring', 'spring-motion'),
-  inspection: featureModules('preview', 'inspection', 'preview-execution'),
+  inspection: [
+    ...featureModules('preview', 'inspection', 'preview-execution'),
+    '/runtime/dist/full-resolution.js',
+    '/runtime/dist/standard-features.js',
+  ],
 }
 
 interface Variant {

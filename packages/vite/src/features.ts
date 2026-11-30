@@ -4,12 +4,11 @@ import type {
   Definition,
   Expression,
   Frame,
+  MotionFeatures,
   Target,
   Timing,
   Transition,
 } from '@liva/runtime'
-import type { MotionFeatures } from '@liva/runtime/core'
-
 import {
   definitionTargetNames,
   standardFeatures,

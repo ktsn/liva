@@ -121,7 +121,7 @@ export default function liva(): [Plugin, Plugin] {
 
     return {
       code: [
-        "import { decodeBundle } from 'liva:runtime/core';",
+        "import { decodeBundle } from 'liva:runtime';",
         features.imports,
         `const bundle = decodeBundle(${JSON.stringify(bundle)});`,
         `const features = ${features.motions};`,
@@ -150,9 +150,9 @@ export default function liva(): [Plugin, Plugin] {
 
       if (id === compiledVue) return this.resolve(id, pluginEntry, { skipSelf: true })
 
-      const generated = /^liva:runtime\/(core|features\/[a-zA-Z0-9/-]+)$/.exec(id)
+      const generated = /^liva:runtime(\/features\/[a-zA-Z0-9/-]+)?$/.exec(id)
       const runtime = generated
-        ? `@liva/runtime/${generated[1]}`
+        ? `@liva/runtime${generated[1] ?? ''}`
         : importer === editorEntry && /^@liva\/runtime(?:\/|$)/.test(id)
           ? id
           : undefined

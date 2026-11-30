@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { registerLayoutRead, trackLayoutAnimation } from './layout-scheduler.ts'
-import { BrowserExecutor, MotionRuntime, type Definition } from '../core.ts'
+import { BrowserExecutor, MotionRuntime, type Definition } from '../index.ts'
 import { measure } from '../features/measure/measure.ts'
 
 const cleanups: (() => void)[] = []

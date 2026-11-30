@@ -2,7 +2,6 @@
   "compilerOptions": {
     "paths": {
       "@liva/runtime": ["./packages/runtime/src/index.ts"],
-      "@liva/runtime/core": ["./packages/runtime/src/core.ts"],
       "@liva/runtime/features/controller": ["./packages/runtime/src/features/controller/index.ts"],
       "@liva/runtime/features/cubic-bezier": ["./packages/runtime/src/features/cubic-bezier.ts"],
       "@liva/runtime/features/drag": ["./packages/runtime/src/features/drag/index.ts"],

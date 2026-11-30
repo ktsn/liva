@@ -566,7 +566,7 @@ describe('BrowserExecutor', () => {
 
 describe('feature-scoped browser execution', () => {
   it('renders and restores a tween Motion with only its pure implementations', async () => {
-    const { MotionRuntime, BrowserExecutor } = await import('../core.ts')
+    const { MotionRuntime, BrowserExecutor } = await import('../index.ts')
     const { tweenFeature } = await import('../features/tween.ts')
     const { linearFeature } = await import('../features/linear.ts')
     const source: PropertyIRDefinition = {
@@ -652,7 +652,7 @@ describe('feature-scoped browser execution', () => {
 
 describe('feature boundaries', () => {
   it('leaves ordinary playback and styles intact when layout is absent', async () => {
-    const { BrowserExecutor, MotionRuntime } = await import('../core.ts')
+    const { BrowserExecutor, MotionRuntime } = await import('../index.ts')
     const executor = new BrowserExecutor(console.warn)
     const runtime = new MotionRuntime(executor, { name: 'plain', layers: [] }, {}, console.warn)
     const target = document.createElement('div')
@@ -672,7 +672,7 @@ describe('feature boundaries', () => {
   })
 
   it('rejects evaluating reactive calls without an installed evaluation hook', async () => {
-    const { BrowserExecutor, MotionRuntime } = await import('../core.ts')
+    const { BrowserExecutor, MotionRuntime } = await import('../index.ts')
     const { timeoutFeature } = await import('../features/timeout/index.ts')
     const executor = new BrowserExecutor(console.warn)
     const source: PropertyIRDefinition = {

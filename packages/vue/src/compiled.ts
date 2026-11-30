@@ -24,8 +24,8 @@ import {
   type MotionInputs,
   type PresenceBindingEntry,
   type RuntimeDiagnostic,
-} from '@liva/runtime/core'
-import type { RuntimeInspection } from '@liva/runtime'
+  type RuntimeInspection,
+} from '@liva/runtime'
 
 export { LivaPresenceBoundary, livaEntry } from './presence.ts'
 

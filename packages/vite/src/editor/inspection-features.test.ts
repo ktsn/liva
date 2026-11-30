@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { BrowserExecutor, MotionRuntime } from '@liva/runtime/core'
+import { BrowserExecutor, MotionRuntime } from '@liva/runtime'
 import { compile } from '../compiler.ts'
 import { inspectionFeatures } from '../features.ts'
 

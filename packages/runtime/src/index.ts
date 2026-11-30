@@ -1,5 +1,22 @@
+export { MotionRuntime } from './execution/motion-runtime.ts'
+export { BrowserExecutor } from './execution/browser-executor.ts'
+export { installMotionFeatures, resolveFeatures } from './execution/motion-features.ts'
+export type { MotionFeatures } from './execution/motion-features.ts'
+export type {
+  AppFeature,
+  Cleanup,
+  DomMutation,
+  Feature,
+  FeatureAppContext,
+  FeatureRoot,
+  MotionFeature,
+  MotionInputs,
+} from './execution/feature.ts'
+export { releaseResources } from './evaluation/resource-cleanup.ts'
+
+export { PresenceEntry } from './features/presence/presence-entry.ts'
 export { PresenceOperation } from './features/presence/presence-operation.ts'
-export type { PresenceResult } from './execution/presence-contracts.ts'
+export type { PresenceBindingEntry, PresenceResult } from './execution/presence-contracts.ts'
 export type { PreviewOperation, RuntimeInspection } from './execution/inspection-contracts.ts'
 export type { RuntimeDiagnostic } from './execution/execution-contracts.ts'
 
@@ -17,7 +34,7 @@ export type {
   Definition,
 } from './model/definition.ts'
 export { isRecord, isArrayOf, isDefinition } from './model/validation.ts'
-export { ROOT_TARGET } from './model/targets.ts'
+export { rootTargetBindings, ROOT_TARGET } from './model/targets.ts'
 export type { RenderedFrame, RenderedState } from './model/presentation.ts'
 
 // Deliberate calculation entry points for compiler presence and editor timelines/provenance.

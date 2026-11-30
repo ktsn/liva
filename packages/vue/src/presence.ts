@@ -6,8 +6,7 @@ import {
   Transition,
   TransitionGroup,
 } from 'vue'
-import { PresenceOperation } from '@liva/runtime'
-import { PresenceEntry } from '@liva/runtime/core'
+import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva/runtime'
 
 export { PresenceEntry }
 
@@ -47,7 +46,7 @@ export const LivaPresenceBoundary = defineComponent({
         return
       }
 
-      const complete = (result: import('@liva/runtime').PresenceResult) => {
+      const complete = (result: PresenceResult) => {
         if (entry.session !== session) return
         entry.session = undefined
         try {
