@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { evaluate as evaluateScoped, type VariableValues } from './expression.ts'
 import { sampleSpring } from '../features/spring/spring.ts'
-import { builtinValues } from '../composition/full-resolution.ts'
+import { builtinValues } from '../full-resolution.ts'
 import { EvaluationFixture } from '../features/reactive/__test__/evaluation.ts'
 import { easingCss, timingValue } from './timing-values.ts'
 import { spring, steps } from './timing-builtins.ts'

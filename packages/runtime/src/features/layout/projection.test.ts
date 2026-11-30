@@ -7,9 +7,9 @@ import {
   projectionMotion,
   projectionState,
   projectionTransform,
-  type ProjectionMatrix,
   type ProjectionMotionResult,
 } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 
 const all = { x: true, y: true, width: true, height: true }
 const axes = ['x', 'y', 'width', 'height'] as const

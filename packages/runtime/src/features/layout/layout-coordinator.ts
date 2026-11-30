@@ -14,7 +14,8 @@ import {
 import { captureInheritedProjection } from './layout-capture.ts'
 import { registerLayoutRead } from '../../layout/layout-scheduler.ts'
 import type { LayoutCandidate, LayoutParticipant } from './layout-participant.ts'
-import { identityProjection, type ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { identityProjection } from './projection.ts'
 import {
   projectionShape,
   planProjectionShapeMotion,

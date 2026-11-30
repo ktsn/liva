@@ -1,6 +1,6 @@
 import { waapiProperty } from '../../motion/animation.ts'
-import type { Timing } from '../../model/definition.ts'
 import { MotionHistory } from '../../motion/motion-history.ts'
+import type { SpringTiming } from '../../motion/spring-playback.ts'
 import { prepareSpringMotion } from './spring-motion.ts'
 
 export {
@@ -23,7 +23,7 @@ export class PropertyMotion extends MotionHistory {
     element: HTMLElement,
     property: string,
     destination: string,
-    timing: Exclude<Timing, { kind: 'tween' }>,
+    timing: SpringTiming,
     endpointOnly: boolean,
   ) {
     if (!endpointOnly) return undefined

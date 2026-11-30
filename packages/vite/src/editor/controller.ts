@@ -1,13 +1,15 @@
 import type { InstanceBinding } from '@liva/vue'
-import type { PreviewOperation, Composition, CompositionTransition } from '@liva/runtime'
+import type {
+  Composition,
+  CompositionTransition,
+  PreviewOperation,
+  RuntimeInspection,
+} from '@liva/runtime'
 import type { EditorReply, EditorRequest, Edit, Inspection } from './communication/protocol.ts'
 
 export type EditorBinding = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'> & {
   readonly runtime: Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
-  readonly inspection: Pick<
-    NonNullable<InstanceBinding['inspection']>,
-    'inspectComposition' | 'inspectLifecycle' | 'previewComposition' | 'previewLifecycle'
-  >
+  readonly inspection: RuntimeInspection
 }
 
 export interface Entry {

@@ -1,5 +1,5 @@
 import { PreviewExecution } from './preview-execution.ts'
-import { RuntimeInspection } from './inspection.ts'
+import { PreviewInspection } from './inspection.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { MotionFeatures } from '../../execution/motion-features.ts'
 import type { Feature, FeatureAppContext, MotionContext } from '../../execution/feature.ts'
@@ -16,7 +16,7 @@ export function createPreviewFeature(selectFeatures: (definition: Definition) =>
 
           return {
             inspect: (runtime: MotionRuntime) =>
-              new RuntimeInspection(runtime, browser, browser.report, selectFeatures, preview),
+              new PreviewInspection(runtime, browser, browser.report, selectFeatures, preview),
             endTransientPresentation: () => preview.endCompositionPreview(),
           }
         },

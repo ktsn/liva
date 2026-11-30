@@ -10,6 +10,7 @@ import {
 import { type VariableValues } from '../../evaluation/expression.ts'
 import type { Definition } from '../../model/definition.ts'
 import { type ResolvedTrack } from '../../composition/resolve.ts'
+import type { PresenceCapture } from '../../execution/presence-contracts.ts'
 import {
   resolveLifecycleTracks,
   evaluateLifecycleTrack,
@@ -18,7 +19,7 @@ import {
 } from '../../execution/lifecycle.ts'
 import {
   createPresenceCapture,
-  type PresenceCapture,
+  type LifecycleCaptureOptions,
   type PresenceParticipant,
   type PresenceOperation,
 } from './presence-operation.ts'
@@ -31,7 +32,6 @@ import {
 } from './presence-calculation.ts'
 import type { BrowserExecutor, Receiver } from '../../execution/browser-executor.ts'
 import type { EffectOwner, PresentationInput } from '../../execution/feature.ts'
-import type { LifecycleCaptureOptions } from './presence-operation.ts'
 
 /** Browser-owned capture data; opaque handles never expose these fields. */
 export type CapturedPresenceWork = {

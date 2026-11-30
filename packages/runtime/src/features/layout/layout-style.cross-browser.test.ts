@@ -4,7 +4,7 @@ import { nativeEffects, type RuntimeAssembly } from '../../__test__/helpers/asse
 import type { Definition } from '../../model/definition.ts'
 import { observeLayoutStyles, layoutStyleSourceTimes } from '../../layout/style-observation.ts'
 import { layoutRadiusProperties } from '../../layout/style-properties.ts'
-import type { ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 
 const harness = createBrowserRuntimeHarness()
 const distortion = { a: 0.5, b: 0, c: 0, d: 0.25, e: 0, f: 0 }

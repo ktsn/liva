@@ -1,6 +1,6 @@
 import type { Timing } from '../../model/definition.ts'
 import type { MotionSample } from '../../motion/motion-history.ts'
-import type { springMotion } from '../spring/spring-motion.ts'
+import type { SpringPlayback } from '../../motion/spring-playback.ts'
 
 /** Browser-supplied eased progress and progress/ms derivative at elapsed milliseconds. */
 export type ProjectionTweenSampler = (elapsedMs: number) => { value: number; velocity: number }
@@ -24,7 +24,7 @@ export function projectionTrajectory(
   velocity: readonly number[],
   timing: Timing,
   tween?: ProjectionTweenSampler,
-  solveSpring?: typeof springMotion,
+  solveSpring?: SpringPlayback['trajectory'],
 ): ProjectionTrajectory | undefined {
   if (initial.every((value, index) => value === end[index] && velocity[index] === 0))
     return undefined

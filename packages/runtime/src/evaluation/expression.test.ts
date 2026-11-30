@@ -7,11 +7,7 @@ import {
   renderProperty,
   renderTransition as render,
 } from './expression.ts'
-import {
-  builtinValues,
-  resolveComposition,
-  resolveLayerTracks,
-} from '../composition/full-resolution.ts'
+import { builtinValues, resolveComposition, resolveLayerTracks } from '../full-resolution.ts'
 import type { Definition, Expression, Property } from '../model/definition.ts'
 
 const number = (value: number): Expression => ({ kind: 'number', value })

@@ -2,6 +2,7 @@ export { MotionRuntime } from './execution/motion-runtime.ts'
 export { BrowserExecutor } from './execution/browser-executor.ts'
 export { installMotionFeatures, resolveFeatures } from './execution/motion-features.ts'
 export { PresenceEntry } from './features/presence/presence-entry.ts'
+export type { PresenceBindingEntry } from './execution/presence-contracts.ts'
 export type { MotionFeatures } from './execution/motion-features.ts'
 export type {
   AppFeature,

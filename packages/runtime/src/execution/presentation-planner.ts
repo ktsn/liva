@@ -11,7 +11,8 @@ import {
   type LayerResolution,
 } from '../composition/layers.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
-import type { Definition, Timing } from '../model/definition.ts'
+import type { Definition } from '../model/definition.ts'
+import type { SpringPlayback } from '../motion/spring-playback.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 
 import { layerPropertyKey } from './execution-contracts.ts'
@@ -552,12 +553,6 @@ export interface TrackSnapshot {
   readonly interrupted: boolean
   readonly motion?: SpringObservation
   readonly reference?: string
-}
-
-/** Scalar timing, shared by ordinary playback and manually scrubbed previews. */
-export type SpringPlayback = {
-  timing(timing: Exclude<Timing, { kind: 'tween' }>): { durationMs: number; easing: string }
-  frames: typeof import('../features/spring/spring-motion.ts').prepareSpringMotion
 }
 
 export function trackTiming(track: ResolvedTrack, spring?: SpringPlayback) {

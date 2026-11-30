@@ -16,6 +16,7 @@ const optional = {
   reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
   builtins: ['drag', 'interaction', 'link', 'measure', 'timeout'].flatMap(builtinModules),
   presence: [
+    '/runtime/dist/execution/presence-contracts.js',
     ...featureModules(
       'presence',
       'presence-execution',

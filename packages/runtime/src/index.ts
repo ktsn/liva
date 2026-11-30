@@ -1,7 +1,6 @@
 export { PresenceOperation } from './features/presence/presence-operation.ts'
-export type { PresenceResult } from './features/presence/presence-operation.ts'
-export type { PreviewOperation } from './features/preview/preview-operation.ts'
-export type { RuntimeInspection } from './features/preview/inspection.ts'
+export type { PresenceResult } from './execution/presence-contracts.ts'
+export type { PreviewOperation, RuntimeInspection } from './execution/inspection-contracts.ts'
 export type { RuntimeDiagnostic } from './execution/execution-contracts.ts'
 
 // Definition IR and validation are shared by compiler, integration and editor.
@@ -36,11 +35,7 @@ export {
   transitionPropertySources,
 } from './composition/layer-cascade.ts'
 export type { PropertySource, TimingSource } from './composition/layer-cascade.ts'
-export {
-  renderFrame,
-  resolveComposition,
-  resolveLayerTracks,
-} from './composition/full-resolution.ts'
+export { renderFrame, resolveComposition, resolveLayerTracks } from './full-resolution.ts'
 export { sampleSpring } from './features/spring/spring.ts'
 
 export type { LayoutAxes } from './model/layout.ts'

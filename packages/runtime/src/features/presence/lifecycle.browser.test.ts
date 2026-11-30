@@ -15,7 +15,7 @@ import { capturePresence } from '../../__test__/helpers/presence.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PresenceOperation, createPresenceCapture } from './presence-operation.ts'
 import { evaluate } from '../../evaluation/expression.ts'
-import { builtinValues } from '../../composition/full-resolution.ts'
+import { builtinValues } from '../../full-resolution.ts'
 import { timingValue } from '../../evaluation/timing-values.ts'
 import type { Definition, Timing, Frame } from '../../model/definition.ts'
 

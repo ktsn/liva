@@ -1,12 +1,12 @@
 import { springMotion } from '../spring/spring-motion.ts'
 import type { Timing } from '../../model/definition.ts'
 import type { LayoutAxes } from '../../model/layout.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import {
   identityProjection,
   inverseProjection,
   projectionFrameTransform,
   type ProjectionBox,
-  type ProjectionMatrix,
   type ProjectionTransformResult,
 } from './projection.ts'
 import { projectionTrajectory, type ProjectionTweenSampler } from './projection-trajectory.ts'

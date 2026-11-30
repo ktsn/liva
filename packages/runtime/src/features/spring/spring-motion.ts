@@ -1,4 +1,8 @@
-import type { Timing } from '../../model/definition.ts'
+import type {
+  SpringPropertyMotion,
+  SpringTiming,
+  SpringTrajectory,
+} from '../../motion/spring-playback.ts'
 import {
   springState,
   springParameters,
@@ -36,9 +40,6 @@ const DURATION_SETTLE_PROBE_RATIO = 0.95
 // Resolution of the physics-duration search, independent of the browser's frame rate.
 const PHYSICS_DURATION_STEP_MS = 16
 
-/** Spring timing accepted by numeric trajectories; browser tween timing is handled elsewhere. */
-type SpringTiming = Exclude<Timing, { kind: 'tween' }>
-
 /**
  * Builds a numeric spring trajectory for equally sized start/end/velocity vectors.
  * Velocities use canonical units per millisecond. Returns its duration, normalized
@@ -53,7 +54,7 @@ export function springMotion(
   start: readonly number[],
   end: readonly number[],
   velocity: readonly number[],
-) {
+): SpringTrajectory {
   const parameters = springParameters(timing)
   let { stiffness, damping } = parameters
   const { mass } = parameters
@@ -155,7 +156,7 @@ export function prepareSpringMotion(
   timing: SpringTiming,
   endpointOnly: boolean,
   observation: SpringObservation,
-) {
+): SpringPropertyMotion | undefined {
   const { start, end } = observation
 
   if (

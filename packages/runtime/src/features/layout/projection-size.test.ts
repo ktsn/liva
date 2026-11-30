@@ -6,12 +6,8 @@ import {
   type ProjectionShape,
   type ProjectionShapeState,
 } from './projection-shape.ts'
-import {
-  projectionMotion,
-  projectionTransform,
-  type ProjectionBox,
-  type ProjectionMatrix,
-} from './projection.ts'
+import { projectionMotion, projectionTransform, type ProjectionBox } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import type { Timing } from '../../model/definition.ts'
 import { springMotion } from '../spring/property-motion.ts'
 

@@ -1,11 +1,7 @@
-import { resolveLayoutConfigurations } from '../../composition/full-resolution.ts'
+import { resolveLayoutConfigurations } from '../../full-resolution.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { layerTargets } from '../../composition/layers.ts'
-import {
-  resolveComposition,
-  resolveLayers,
-  resolveLayerTracks,
-} from '../../composition/full-resolution.ts'
+import { resolveComposition, resolveLayers, resolveLayerTracks } from '../../full-resolution.ts'
 import { decodeBundle, type Definition, type Layer, type Timing } from '../../model/definition.ts'
 import type { LayoutAxes, LayoutDeclaration } from '../../model/layout.ts'
 import fixture from '../../../../../fixtures/layout-config.json'

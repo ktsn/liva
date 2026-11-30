@@ -1,6 +1,6 @@
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import type { FeatureAppContext, FeatureRoot, FeatureTarget } from '../../execution/feature.ts'
-import type { PresenceEntry, PresenceTarget } from './presence-entry.ts'
+import type { PresenceBindingEntry, PresenceTarget } from '../../execution/presence-contracts.ts'
 import type { PresenceExecution } from './presence-execution.ts'
 
 interface Owner {
@@ -10,7 +10,7 @@ interface Owner {
 
 interface Target extends Owner {
   readonly names: Map<symbol, string>
-  readonly entries: readonly PresenceEntry[]
+  readonly entries: readonly PresenceBindingEntry[]
   readonly registration: PresenceTarget
 }
 
@@ -134,7 +134,7 @@ export class PresenceBindings {
       () => {
         const work = target.registration.capture(
           'leave',
-          target.entries.some((entry) => entry.session !== undefined),
+          target.entries.some((entry) => entry.hasSession),
         )
 
         for (const entry of target.entries) {

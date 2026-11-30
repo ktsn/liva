@@ -6,10 +6,10 @@ import type { LetBindingGraph, LetBindingNode } from '../evaluation/let-bindings
 import type { EvaluationBuiltins, ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
 import type { MotionRuntime } from './motion-runtime.ts'
-import type { RuntimeInspection } from '../features/preview/inspection.ts'
-import type { PresenceEntry } from '../features/presence/presence-entry.ts'
+import type { RuntimeInspection } from './inspection-contracts.ts'
+import type { PresenceBindingEntry } from './presence-contracts.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
-import type { SpringPlayback } from './presentation-planner.ts'
+import type { SpringPlayback } from '../motion/spring-playback.ts'
 
 export interface FeatureScope {
   readonly constants: NonNullable<EvaluationBuiltins['constants']>
@@ -33,7 +33,7 @@ export interface FeatureTarget {
   readonly owner: object
   readonly name: string
   readonly routeKey?: readonly unknown[]
-  readonly entries?: readonly PresenceEntry[]
+  readonly entries?: readonly PresenceBindingEntry[]
 }
 
 export interface FeatureAppContext {
@@ -187,9 +187,7 @@ export interface Feature {
   readonly bindTargets?: true
 
   /** Supplies scalar and numeric timing for non-tween tracks, including geometry projections. */
-  readonly playback?: SpringPlayback & {
-    readonly trajectory: typeof import('../features/spring/spring-motion.ts').springMotion
-  }
+  readonly playback?: SpringPlayback
 
   /** Contributes lexical constants and callable names to this Motion's evaluation scope. */
   scope?(): Partial<FeatureScope>

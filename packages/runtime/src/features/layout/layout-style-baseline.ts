@@ -8,7 +8,7 @@ import {
   type BoxShadow,
 } from './style-correction.ts'
 import { layoutRadiusProperties } from '../../layout/style-properties.ts'
-import type { ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 
 /** Decoded visual groups fail independently; undefined leaves that source CSS uncorrected. */
 export interface LayoutStyleSource {

@@ -22,7 +22,7 @@ import {
   type FeatureRoot,
   type MotionFeature,
   type MotionInputs,
-  type PresenceEntry,
+  type PresenceBindingEntry,
   type RuntimeDiagnostic,
 } from '@liva/runtime/core'
 import type { RuntimeInspection } from '@liva/runtime'
@@ -91,7 +91,7 @@ export interface LivaOptions {
 interface CompiledBinding {
   readonly value: MotionInputs
   readonly owner: readonly unknown[]
-  readonly entries?: readonly PresenceEntry[]
+  readonly entries?: readonly PresenceBindingEntry[]
 }
 
 /** Generated directives include route metadata under the compiler-owned modifier. */

@@ -1,9 +1,5 @@
-import {
-  inverseProjection,
-  multiplyProjection,
-  type ProjectionBox,
-  type ProjectionMatrix,
-} from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { inverseProjection, multiplyProjection, type ProjectionBox } from './projection.ts'
 import {
   projectionShape,
   projectionShapeTransform,

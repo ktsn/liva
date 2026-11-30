@@ -1,4 +1,4 @@
-import type { PreviewOperation } from './preview-operation.ts'
+import type { PreviewOperation, RuntimeInspection } from '../../execution/inspection-contracts.ts'
 import {
   resolveComposition,
   layerTrackTemplates,
@@ -42,7 +42,7 @@ type PreviewPort = Pick<PreviewExecution, 'beginPreview' | 'abortPreview' | 'com
  * Runtime owns candidate calls; Executor owns all observations, styles and effects.
  * Inspection never accepts live inputs, advances state history, or emits events.
  */
-export class RuntimeInspection {
+export class PreviewInspection implements RuntimeInspection {
   private readonly runtime: MotionRuntime
   private readonly execution: InspectionExecutionPort
   private readonly preview: PreviewPort

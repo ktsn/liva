@@ -5,7 +5,8 @@ import {
   projectionShapeTransform,
   type ProjectionShape,
 } from './projection-shape.ts'
-import { multiplyProjection, type ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { multiplyProjection } from './projection.ts'
 
 const all = { x: true, y: true, width: true, height: true }
 const zero: ProjectionShape = {

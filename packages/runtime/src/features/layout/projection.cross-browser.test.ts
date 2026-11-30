@@ -5,8 +5,8 @@ import {
   inverseProjection,
   projectionMotion,
   projectionTransform,
-  type ProjectionMatrix,
 } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 
 function css(matrix: ProjectionMatrix): string {
   return `matrix(${matrix.a}, ${matrix.b}, ${matrix.c}, ${matrix.d}, ${matrix.e}, ${matrix.f})`

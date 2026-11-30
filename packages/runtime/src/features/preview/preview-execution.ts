@@ -1,4 +1,4 @@
-import type { PreviewOperation } from './preview-operation.ts'
+import type { PreviewOperation } from '../../execution/inspection-contracts.ts'
 import type { LayerResolution } from '../../composition/layers.ts'
 import {
   presentationWrites,

@@ -7,7 +7,8 @@ import {
   type ProjectionShape,
   type ProjectionShapeMotionResult,
 } from './projection-shape.ts'
-import { identityProjection, multiplyProjection, type ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { identityProjection, multiplyProjection } from './projection.ts'
 
 const all = { x: true, y: true, width: true, height: true }
 const physics = { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 } as const

@@ -1,4 +1,4 @@
-import { standardFeatures, standardFeatureScope } from '../../execution/standard-features.ts'
+import { standardFeatures, standardFeatureScope } from '../../standard-features.ts'
 import { reactiveFeature } from '../../features/reactive/index.ts'
 import type { MotionFeatures } from '../../execution/motion-features.ts'
 import type { FunctionResult, RuntimeValue } from '../../evaluation/reactive-value.ts'

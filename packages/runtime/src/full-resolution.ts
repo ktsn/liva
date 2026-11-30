@@ -2,17 +2,17 @@ import {
   resolveComposition as composition,
   resolveLayers as layers,
   resolveLayerTracks as tracks,
-} from './layers.ts'
+} from './composition/layers.ts'
 import {
   deriveLayout,
   resolveLayoutConfigurations as persistentLayout,
-} from '../features/layout/layout-resolution.ts'
+} from './features/layout/layout-resolution.ts'
 import {
   renderFrame as frame,
   withDefaultBuiltins,
   type VariableValues,
-} from '../evaluation/expression.ts'
-import { standardFeatureScope } from '../execution/standard-features.ts'
+} from './evaluation/expression.ts'
+import { standardFeatureScope } from './standard-features.ts'
 
 /** Supplies the standard built-ins when values have no existing Motion scope. */
 export function builtinValues(values: VariableValues): VariableValues {

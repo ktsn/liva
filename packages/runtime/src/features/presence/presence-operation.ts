@@ -1,19 +1,15 @@
 import { CompletionGroup } from './completion-group.ts'
-
-export type PresencePhase = 'enter' | 'leave'
-export type PresenceResult = 'completed' | 'superseded' | 'owner-teardown' | 'failed'
+import {
+  presenceCaptureIdentity,
+  type PresenceCapture,
+  type PresencePhase,
+  type PresenceResult,
+} from '../../execution/presence-contracts.ts'
 
 export interface LifecycleCaptureOptions {
   readonly element?: HTMLElement
   readonly interrupted?: boolean
   readonly properties?: readonly string[]
-}
-
-const captureIdentity: unique symbol = Symbol('presence-capture')
-
-/** Opaque captured participant. Its receiving elements, tracks and inputs belong to the executor. */
-export interface PresenceCapture {
-  readonly [captureIdentity]: true
 }
 
 /** Internal browser capabilities. No elements, tracks or native effects cross this boundary. */
@@ -38,7 +34,7 @@ export function createPresenceCapture(
   participant: PresenceParticipant,
   phase: PresencePhase,
 ): PresenceCapture {
-  const capture: PresenceCapture = Object.freeze({ [captureIdentity]: true as const })
+  const capture: PresenceCapture = Object.freeze({ [presenceCaptureIdentity]: true as const })
 
   participants.set(capture, { participant, phase })
 

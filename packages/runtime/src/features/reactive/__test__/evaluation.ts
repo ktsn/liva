@@ -1,5 +1,5 @@
 import { callBuiltin } from '../../../__test__/helpers/builtins.ts'
-import { standardFeatureScope } from '../../../execution/standard-features.ts'
+import { standardFeatureScope } from '../../../standard-features.ts'
 import { controllerAddresses } from '../../../features/controller/controller-addresses.ts'
 import type { VariableValues } from '../../../evaluation/expression.ts'
 import { LetBindingGraph } from '../../../evaluation/let-bindings.ts'

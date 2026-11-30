@@ -7,7 +7,7 @@ import { springFeature } from '../features/spring/index.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { type LayerResolution } from '../composition/layers.ts'
-import { resolveLayers } from '../composition/full-resolution.ts'
+import { resolveLayers } from '../full-resolution.ts'
 import type { Definition } from '../model/definition.ts'
 import {
   planTrack,

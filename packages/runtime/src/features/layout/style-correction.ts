@@ -1,5 +1,6 @@
 import { components, numeric } from '../../motion/computed-value.ts'
-import { inverseProjection, type ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { inverseProjection } from './projection.ts'
 
 /** Horizontal and vertical ellipse semiaxes in untransformed border-box CSS px. */
 export interface Radius {

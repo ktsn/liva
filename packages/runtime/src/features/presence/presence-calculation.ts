@@ -9,7 +9,7 @@ import {
   planDeclarationTakeovers,
   type ReceiverAddresses,
 } from '../../execution/presentation-planner.ts'
-import type { PresencePhase } from './presence-operation.ts'
+import type { PresencePhase } from '../../execution/presence-contracts.ts'
 
 /** Authored target and canonical property address within one physical receiver. */
 export function presencePropertyKey(receiver: number, target: string, property: string): string {

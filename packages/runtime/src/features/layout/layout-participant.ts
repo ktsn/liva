@@ -4,11 +4,12 @@ import type {
 } from '../../layout/style-observation.ts'
 import type { LayoutBoxConstraints } from './layout-constraints.ts'
 import type { ResolvedLayoutConfiguration } from '../../model/layout.ts'
+import type { SpringPlayback } from '../../motion/spring-playback.ts'
 
 /** One physical receiver; aliases never create separate generated style owners. */
 export interface LayoutCandidate {
   readonly element: HTMLElement
-  readonly spring?: typeof import('../spring/spring-motion.ts').springMotion
+  readonly spring?: SpringPlayback['trajectory']
   readonly configuration?: ResolvedLayoutConfiguration
   readonly blocked: boolean
 }

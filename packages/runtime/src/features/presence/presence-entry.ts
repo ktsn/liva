@@ -1,10 +1,12 @@
-import type { PresenceOperation, PresenceCapture } from './presence-operation.ts'
+import type { PresenceOperation } from './presence-operation.ts'
+import type {
+  PresenceBindingEntry,
+  PresenceCapture,
+  PresencePhase,
+  PresenceTarget,
+} from '../../execution/presence-contracts.ts'
 
-export interface PresenceTarget {
-  capture(phase: 'enter' | 'leave', interrupted: boolean): PresenceCapture | undefined
-}
-
-export class PresenceEntry {
+export class PresenceEntry implements PresenceBindingEntry {
   element?: HTMLElement
   beforeMutation?: () => void
   readonly targets = new Set<PresenceTarget>()
@@ -12,9 +14,13 @@ export class PresenceEntry {
   session?: PresenceOperation
   leaving = false
 
-  capture(phase: 'enter' | 'leave') {
+  get hasSession() {
+    return this.session !== undefined
+  }
+
+  capture(phase: PresencePhase) {
     const work = [...this.targets].flatMap((target) => {
-      const capture = target.capture(phase, this.session !== undefined)
+      const capture = target.capture(phase, this.hasSession)
 
       return capture ? [capture] : []
     })

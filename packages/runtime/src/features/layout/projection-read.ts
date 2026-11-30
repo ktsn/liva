@@ -1,6 +1,7 @@
 import { LayoutReadBatch, box, effectiveScrollLinks, type Box } from '../../layout/layout-bounds.ts'
 import type { LayoutAbsoluteBox } from './layout-constraints.ts'
-import type { ProjectionBox, ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import type { ProjectionBox } from './projection.ts'
 
 /** Extends one read batch with retained transform replay and projection snapshots. */
 export class ProjectionReadBatch extends LayoutReadBatch {
