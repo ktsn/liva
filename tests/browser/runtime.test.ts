@@ -97,7 +97,7 @@ test('canonical previews seek both directions and restore overlapping declaratio
         return { left: style.left, right: style.right }
       })
 
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
 
       return {
         count,

@@ -1,9 +1,16 @@
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
-import { layerTargets, resolveLayers, type LayerResolution } from '../composition/layers.ts'
+import { resolveLayers, type LayerResolution } from '../composition/layers.ts'
 import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
 import { evaluate, type VariableValues } from '../evaluation/expression.ts'
 import type { ReactiveCallStore } from '../evaluation/reactive-call-store.ts'
-import type { MotionFeatures } from './motion-features.ts'
+import {
+  deriveLayers,
+  featureScope,
+  resolveFeatures,
+  presentationResolver,
+  type MotionFeatures,
+} from './motion-features.ts'
+import type { FeatureScope, LivePresentationInput, MotionFeature } from './feature.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import {
@@ -13,7 +20,6 @@ import {
 } from './execution-contracts.ts'
 
 import {
-  orderedResolution,
   planReconciliation,
   planMotionChange,
   type PresentationFacts,
@@ -46,22 +52,33 @@ export class MotionRuntime {
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
   private readonly features: MotionFeatures
+  private readonly scope: FeatureScope
+  private readonly derive: ReturnType<typeof deriveLayers>
+  private readonly resolveFeaturePresentation: (input: LivePresentationInput) => LayerResolution
+  private readonly bindEvaluation?: MotionFeature['bindEvaluation']
 
   constructor(
     execution: ExecutionPort,
     definition: Definition,
     inputs: Readonly<Record<string, unknown>>,
     report: (diagnostic: RuntimeDiagnostic) => void,
-    features: MotionFeatures = {},
+    features: MotionFeatures = [],
+    hooks: readonly MotionFeature[] = [],
   ) {
-    this.features = features
+    this.features = resolveFeatures(features)
+    this.scope = featureScope(this.features)
+    this.derive = deriveLayers(this.features)
+    this.resolveFeaturePresentation = presentationResolver(
+      hooks.flatMap((hook) => hook.resolvePresentation ?? []),
+    )
+    this.bindEvaluation = hooks.find((hook) => hook.bindEvaluation)?.bindEvaluation
 
     this.execution = execution
     this.report = report
 
     const variables = parameterValues(definition.parameters ?? [], targetValues(definition), inputs)
     this.graph = this.createGraph(definition)
-    this.calls = this.createStore(this.features)
+    this.calls = this.createStore(this.features, this.scope)
 
     try {
       this.values = this.evaluateValues(variables, (values) => {
@@ -70,7 +87,7 @@ export class MotionRuntime {
         for (const event of definition.events ?? []) evaluate(event.when, values)
       })
       this.currentDefinition = definition
-      execution.configureControllers(definition, this.values)
+      execution.configureFeatures(definition, this.values)
       this.evaluateEvents(false)
       this.resolution = this.resolveLayers(definition, this.values)
       execution.initialize(this.resolution)
@@ -107,10 +124,14 @@ export class MotionRuntime {
    * supplied separately through ExecutionPort.present's next.layout configuration.
    */
   get layout() {
-    return (
-      this.features.layout?.persistent(this.definition, this.values, this.resolution.composition) ??
-      []
-    )
+    const snapshot = {
+      definition: this.definition,
+      values: this.values,
+      composition: this.resolution.composition,
+      presentation: this.resolution.presentation,
+    }
+
+    return this.features.flatMap((feature) => feature.derivePersistent?.(snapshot).layout ?? [])
   }
 
   readonly environment = {
@@ -132,49 +153,40 @@ export class MotionRuntime {
     this.queue.length = 0
   }
 
-  private createGraph(definition: Definition, features = this.features) {
-    const addresses = features.controllers?.addresses
+  private createGraph(definition: Definition, features = this.features, scope = this.scope) {
+    const resolver = features.find((feature) => feature.bindingAddresses)?.bindingAddresses
 
     return new LetBindingGraph(
       definition.letBindings ?? [],
-      addresses && ((nodes) => addresses(nodes, layerTargets(definition))),
-      features.pure,
+      resolver && ((nodes) => resolver(definition, nodes)),
+      scope,
     )
   }
 
   private createStore(
     features: MotionFeatures,
+    scope: FeatureScope,
     previous?: ReactiveCallStore,
     retained?: readonly string[],
   ) {
-    const reactive = features.reactive
-
-    return reactive && new reactive.Store(reactive.builtins, previous, retained)
+    return features
+      .find((feature) => feature.createEvaluation)
+      ?.createEvaluation?.(scope, previous, retained)
   }
 
   private resolveLayers(...args: Parameters<typeof resolveLayers>) {
     const [definition, values, previous, advance, event] = args
 
-    return resolveLayers(
-      definition,
-      values,
-      previous,
-      advance,
-      event,
-      this.features.layout?.selected,
-    )
+    return resolveLayers(definition, values, previous, advance, event, this.derive)
   }
 
-  private resolveControllers(resolution: LayerResolution, time: number) {
-    return (
-      this.features.controllers?.resolve(
-        this.execution,
-        this.definition,
-        resolution,
-        this.values,
-        time,
-      ) ?? orderedResolution(resolution, this.definition)
-    )
+  private resolvePresentation(resolution: LayerResolution, time: number) {
+    return this.resolveFeaturePresentation({
+      definition: this.definition,
+      resolution,
+      values: this.values,
+      time,
+    })
   }
 
   private evaluateValues(
@@ -205,10 +217,17 @@ export class MotionRuntime {
   evaluateCandidate<T>(
     definition: Definition,
     transform: (values: VariableValues) => T,
-    features = this.features,
+    features?: MotionFeatures,
   ): T {
-    const graph = this.createGraph(definition, features)
-    const calls = this.createStore(features, this.calls, graph.compatibleBindings(this.graph))
+    const selected = features ? resolveFeatures(features) : this.features
+    const scope = features ? featureScope(selected) : this.scope
+    const graph = this.createGraph(definition, selected, scope)
+    const calls = this.createStore(
+      selected,
+      scope,
+      this.calls,
+      graph.compatibleBindings(this.graph),
+    )
 
     if (!calls) return graph.evaluate(this.values, undefined, transform)
 
@@ -252,13 +271,16 @@ export class MotionRuntime {
 
   private connectBindings() {
     if (!this.calls) {
-      this.resolution = this.resolveControllers(this.resolution, performance.now())
+      this.resolution = this.resolvePresentation(this.resolution, performance.now())
       this.execution.initialize(this.resolution)
 
       return
     }
 
-    this.bindingCleanups = this.calls.bind(this.execution.connectSource, (notification) =>
+    const bind = this.bindEvaluation
+    if (!bind) throw new Error('Missing reactive evaluation binding')
+
+    this.bindingCleanups = bind(this.calls, (notification) =>
       this.applyValues(this.values, notification),
     )
     this.values = this.evaluateValues(this.values)
@@ -269,14 +291,14 @@ export class MotionRuntime {
       this.resolution.states,
       false,
     )
-    this.resolution = this.resolveControllers(this.resolution, performance.now())
+    this.resolution = this.resolvePresentation(this.resolution, performance.now())
     this.execution.initialize(this.resolution)
   }
 
   replaceDefinition(definition: Definition) {
     if (this.disposed) return
 
-    this.execution.endCompositionPreview()
+    this.execution.endTransientPresentation()
     this.invalidateBinding()
     this.execution.freezeEnvironment()
 
@@ -294,7 +316,12 @@ export class MotionRuntime {
     )
     const graph = this.createGraph(definition)
 
-    const calls = this.createStore(this.features, this.calls, graph.compatibleBindings(this.graph))
+    const calls = this.createStore(
+      this.features,
+      this.scope,
+      this.calls,
+      graph.compatibleBindings(this.graph),
+    )
 
     const validate = (values: VariableValues) => {
       this.resolveLayers(definition, values)
@@ -313,7 +340,7 @@ export class MotionRuntime {
       throw error
     }
 
-    this.execution.releaseControllers()
+    this.execution.releaseBindings()
     // The candidate can borrow live calls. Resampling the retiring store after
     // disconnection could retire a call that the candidate still holds.
     this.disconnectBindings()
@@ -323,7 +350,7 @@ export class MotionRuntime {
     this.calls = calls
     this.values = this.evaluateValues(variables)
     this.currentDefinition = definition
-    this.execution.configureControllers(definition, this.values)
+    this.execution.configureFeatures(definition, this.values)
     this.events.clear()
     this.evaluateEvents(false)
     this.resolution = this.resolveLayers(definition, this.values)
@@ -398,7 +425,7 @@ export class MotionRuntime {
     const revision = this.revision
 
     try {
-      this.execution.endCompositionPreview()
+      this.execution.endTransientPresentation()
 
       let resolution: LayerResolution | undefined
       values = this.evaluateValues(
@@ -412,13 +439,7 @@ export class MotionRuntime {
             notification?.event,
           )
 
-          if (this.features.executor?.presence) {
-            this.execution.validatePresence(
-              this.resolution,
-              orderedResolution(resolution, this.definition),
-              snapshot,
-            )
-          }
+          this.execution.validateUpdate(this.resolution, resolution, snapshot, this.definition)
 
           for (const event of this.definition.events ?? []) evaluate(event.when, snapshot)
         },
@@ -430,9 +451,9 @@ export class MotionRuntime {
       if (this.disposed || revision !== this.revision) return
 
       const time = notification?.time ?? performance.now()
-      this.execution.terminalControls(time)
+      this.execution.preparePresentation(time)
       // Validation resolves presentation synchronously before accepting reactive calls.
-      const next = this.resolveControllers(resolution!, time)
+      const next = this.resolvePresentation(resolution!, time)
       this.applyPresentation(this.resolution, next)
       this.onUpdate?.()
     } catch (error) {
@@ -449,7 +470,7 @@ export class MotionRuntime {
   private refreshOwnership() {
     const time = performance.now()
 
-    this.execution.terminalControls(time)
+    this.execution.preparePresentation(time)
 
     const resolution = this.resolveLayers(
       this.definition,
@@ -457,7 +478,7 @@ export class MotionRuntime {
       this.resolution.states,
       false,
     )
-    this.resolution = this.resolveControllers(resolution, time)
+    this.resolution = this.resolvePresentation(resolution, time)
     // Reacquisition uses accepted call capabilities and their committed input baseline.
     // Sampling the graph here could consume a pending source notification before its
     // candidate validation and event callbacks in applyTransaction.
@@ -501,7 +522,7 @@ export class MotionRuntime {
       // after a disposer fails. Freeze detached leave before disconnecting inputs.
       releaseResources([
         () => this.execution.freezeEnvironment(true),
-        () => this.execution.releaseControllers(),
+        () => this.execution.releaseBindings(),
         () => this.clearBindings(),
         () => this.calls?.dispose(),
         () => this.execution.dispose(),

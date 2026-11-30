@@ -2,19 +2,52 @@ import { planControllerBindings, planControllerPresentation } from './controller
 import { resolveComposition, type LayerResolution } from '../composition/layers.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import { isCssProperty, type Definition } from '../model/definition.ts'
-import type { ExecutionPort } from './execution-contracts.ts'
-import { orderedResolution, layerPropertyKey } from './presentation-planner.ts'
+import type { ControllerBinding } from './controller-planning.ts'
+import type { ReceiverAddresses } from './presentation-planner.ts'
+import { evaluate } from '../evaluation/expression.ts'
+import { propertyController } from '../motion/controllers.ts'
+
+export interface ControllerPresentationPort {
+  /** Live owners release when no selected declaration requests a controller. */
+  releaseControllers?(time: number): void
+  observeReceivers(
+    resolution: LayerResolution,
+    targets: ReadonlySet<string>,
+  ): readonly ReceiverAddresses[]
+  applyControllers(
+    bindings: readonly ControllerBinding[],
+    values: VariableValues,
+    time: number,
+  ): ReadonlyMap<string, string | undefined>
+}
+
+export function renderControllerBindings(
+  bindings: readonly ControllerBinding[],
+  values: VariableValues,
+): ReadonlyMap<string, string | undefined> {
+  const outputs = new Map<string, string | undefined>()
+
+  for (const binding of bindings) {
+    const snapshot = evaluate(binding.expression, values)
+    const controller = propertyController(snapshot)
+    outputs.set(
+      layerPropertyKey(binding.target, binding.property),
+      controller.render(binding.property, snapshot),
+    )
+  }
+
+  return outputs
+}
+import { layerPropertyKey } from './presentation-planner.ts'
 
 /** Resolves controller ownership and values through shared live/isolated browser phases. Times use performance-clock milliseconds. */
 export function resolveControllerPresentation(
-  execution: Pick<ExecutionPort, 'releaseControllers' | 'observeReceivers' | 'applyControllers'>,
+  execution: ControllerPresentationPort,
   definition: Definition,
   resolution: LayerResolution,
   values: VariableValues,
   time: number,
-  live = true,
 ): LayerResolution {
-  resolution = orderedResolution(resolution, definition)
   const targets = new Set(
     resolution.presentation.targets
       .filter((target) => target.properties.some((property) => property.binding))
@@ -22,7 +55,7 @@ export function resolveControllerPresentation(
   )
 
   if (targets.size === 0) {
-    if (live) execution.releaseControllers(time)
+    execution.releaseControllers?.(time)
 
     return resolution
   }
@@ -52,9 +85,9 @@ export function resolveControllerPresentation(
     values,
     resolution.composition,
   )
-  const receivers = execution.observeReceivers(resolution, targets, live)
+  const receivers = execution.observeReceivers(resolution, targets)
   const bindings = planControllerBindings(resolution, receivers)
-  const outputs = new Map(execution.applyControllers(bindings, values, time, live))
+  const outputs = new Map(execution.applyControllers(bindings, values, time))
 
   for (const receiver of receivers) {
     for (const property of receiver.fallbacks)

@@ -97,7 +97,7 @@ function linkPresenceReferences(code: string, id: string, parse: Parse) {
     }
   }
 
-  output.append(`\nimport { ${imports.join(', ')} } from 'liva:vue/presence';\n`)
+  output.append(`\nimport { ${imports.join(', ')} } from '@liva/vue/compiled';\n`)
 
   return { code: output.toString(), map: output.generateMap({ source: id, hires: true }) }
 }

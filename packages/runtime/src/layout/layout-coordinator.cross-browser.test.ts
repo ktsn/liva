@@ -88,6 +88,28 @@ function fixture(
 }
 
 describe('LayoutCoordinator failure and registration ownership', () => {
+  it('registers the standalone public executor as a layout participant', () => {
+    const { root, assembly, release } = fixture()
+    release()
+
+    const coordinator = new PublicLayoutCoordinator((error) => {
+      throw error
+    })
+    const unregister = coordinator.register(assembly.executor)
+    cleanups.push(() => coordinator.dispose())
+
+    coordinator.begin()
+    root.style.width = '200px'
+    coordinator.finish()
+
+    expect(root.getBoundingClientRect().width).toBeCloseTo(100)
+    frame(1100)
+    expect(root.getBoundingClientRect().width).toBe(200)
+
+    unregister()
+    expect(assembly.executor.onLayoutChange).toBeUndefined()
+  })
+
   it('uses standard spring playback for a public participant without a supplied solver', () => {
     const { root, assembly, release } = fixture()
     release()

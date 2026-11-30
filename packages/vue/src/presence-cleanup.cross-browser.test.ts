@@ -1,4 +1,4 @@
-import { BrowserExecutor } from '@liva/runtime/core'
+import { PresenceExecution } from '../../runtime/src/execution/presence-execution.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createApp,
@@ -10,9 +10,9 @@ import {
   withDirectives,
   type App,
 } from 'vue'
-import { PresentationExecutor, type Definition, type RuntimeDiagnostic } from '@liva/runtime'
+import type { Definition, RuntimeDiagnostic } from '@liva/runtime'
 import { createLivaPlugin, type InstanceBinding } from './runtime.ts'
-import { PresenceEntry } from './presence.ts'
+import { LivaPresenceBoundary, livaEntry, PresenceEntry } from './presence.ts'
 
 const apps: App[] = []
 const hosts: HTMLElement[] = []
@@ -59,6 +59,79 @@ function element(host: HTMLElement, name: string) {
 }
 
 describe('ordinary Presence capture teardown', () => {
+  it('retains a leaving root after its initial inputs are corrected', async () => {
+    const enabled = ref<boolean>()
+    const shown = ref(true)
+    const source: Definition = {
+      name: 'recovering',
+      parameters: [{ name: 'enabled', type: 'boolean' }],
+      layers: [],
+      leave: {
+        timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
+        targets: [
+          {
+            name: 'self',
+            properties: [
+              {
+                name: 'opacity',
+                keyframes: [{ offset: 1, value: { kind: 'literal', value: '0' } }],
+              },
+            ],
+          },
+        ],
+      },
+    }
+    const observe = vi.fn<Parameters<typeof mount>[1]>()
+    const component = defineComponent({
+      livaDefinitions: [source],
+      setup() {
+        const root = resolveDirective('liva')!
+
+        return () =>
+          h(LivaPresenceBoundary, null, {
+            default: ({ item }: { item: (key: string) => PresenceEntry }) => {
+              if (!shown.value) return null
+
+              const entry = item('recovering')
+
+              return withDirectives(h('div', { 'data-presence': 'recovering' }), [
+                [
+                  root,
+                  { owner: ['root'], value: { enabled: enabled.value }, entries: [entry] },
+                  source.name,
+                  { compiled: true },
+                ],
+                [livaEntry, entry],
+              ])
+            },
+          })
+      },
+    })
+    const { host, diagnostics, errors } = await mount(component, observe)
+    const receiver = element(host, 'recovering')
+
+    expect(diagnostics.map(({ code }) => code)).toEqual(['vue.initialization'])
+    expect(observe).not.toHaveBeenCalled()
+
+    enabled.value = true
+    await flush()
+    expect(observe).toHaveBeenCalledWith('mount', expect.objectContaining({ definition: source }))
+
+    shown.value = false
+    await flush()
+
+    expect(receiver.isConnected).toBe(true)
+    const [leave] = receiver.getAnimations()
+    expect(leave).toBeDefined()
+
+    leave.finish()
+    await leave.finished
+    await flush()
+
+    expect(receiver.isConnected).toBe(false)
+    expect(errors).toEqual([])
+  })
+
   it.each([
     { scope: 'root', failing: 'self', notificationFails: false },
     { scope: 'named', failing: 'first', notificationFails: false },
@@ -183,9 +256,9 @@ describe('ordinary Presence capture teardown', () => {
       const captures: string[][] = []
       // Retain only for explicit .call(this); the real capture still observes native CSS.
       // eslint-disable-next-line typescript/unbound-method
-      const capture = BrowserExecutor.prototype.capturePresence
-      vi.spyOn(BrowserExecutor.prototype, 'capturePresence').mockImplementation(function (
-        this: PresentationExecutor,
+      const capture = PresenceExecution.prototype.capturePresence
+      vi.spyOn(PresenceExecution.prototype, 'capturePresence').mockImplementation(function (
+        this: PresenceExecution,
         phase,
         names,
         options,

@@ -470,6 +470,453 @@ describe('built-in self target', () => {
 })
 
 describe('compiled and full Vue integration', () => {
+  it.each(['root', 'named'] as const)(
+    'publishes a %s target only after all registration hooks succeed',
+    async (location) => {
+      const { createCompiledLivaPlugin } = await import('./compiled.ts')
+      const { PresenceEntry } = await import('./presence.ts')
+      const { presenceFeature } = await import('@liva/runtime/features/presence')
+      const entry = new PresenceEntry()
+      const failure = new Error('Target registration failed')
+      const errors: unknown[] = []
+      const observe = vi.fn<NonNullable<LivaOptions['observe']>>()
+      const ready = ref(false)
+      const name = location === 'root' ? 'self' : 'box'
+      const source: Definition = {
+        name: 'rollback',
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              { name, properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.6' } }] },
+            ],
+          },
+        ],
+      }
+      const component = defineComponent({
+        livaDefinitions: [source],
+        livaFeatures: { rollback: [presenceFeature] },
+        setup() {
+          const directive = resolveDirective('liva')!
+          const target = resolveDirective('liva-target')!
+          const owners = { owner: ['root'], value: {} }
+          const metadata = { ...owners, entries: [entry] }
+          const modifiers = { compiled: true }
+
+          return () => {
+            const node = h(
+              'div',
+              { 'data-ready': ready.value },
+              location === 'root'
+                ? []
+                : [
+                    withDirectives(h('span', { 'data-target': '' }), [
+                      [target, metadata, 'box', modifiers],
+                    ]),
+                  ],
+            )
+
+            return withDirectives(node, [
+              [directive, location === 'root' ? metadata : owners, source.name, modifiers],
+            ])
+          }
+        },
+      })
+      const host = document.createElement('div')
+      hosts.push(host)
+      const app = createApp(component).use(
+        createCompiledLivaPlugin({
+          observe,
+          features: [
+            {
+              id: 'failure',
+              bindTargets: true,
+              setupApp: () => ({
+                bindTarget(target) {
+                  if (target.name === name && !ready.value) throw failure
+                },
+              }),
+            },
+          ],
+        }),
+      )
+      app.config.errorHandler = (error) => errors.push(error)
+
+      apps.push(app)
+      app.mount(host)
+      await nextTick()
+
+      const receiver = host.querySelector<HTMLElement>(location === 'root' ? 'div' : 'span')!
+      expect(errors).toEqual([failure])
+      expect(entry.targets.size).toBe(0)
+      expect(receiver.style.opacity).toBe('')
+
+      ready.value = true
+      await nextTick()
+      await Promise.resolve()
+
+      expect(entry.targets.size).toBe(1)
+      expect(receiver.style.opacity).toBe('0.6')
+      expect(observe).toHaveBeenCalledWith('mount', expect.objectContaining({ definition: source }))
+    },
+  )
+
+  it('rebinds a named alias without retiring the root or keeping a rejected name', async () => {
+    const { createCompiledLivaPlugin } = await import('./compiled.ts')
+    const { PresenceEntry } = await import('./presence.ts')
+    const { presenceFeature } = await import('@liva/runtime/features/presence')
+    const { PresenceExecution } = await import('../../runtime/src/execution/presence-execution.ts')
+    const capture = vi.spyOn(PresenceExecution.prototype, 'capturePresence')
+    const entry = new PresenceEntry()
+    const name = ref<string | undefined>('old')
+    const failure = new Error('Rejected target alias')
+    const errors: unknown[] = []
+    const component = defineComponent({
+      livaDefinitions: [{ name: 'aliases', layers: [] }],
+      livaFeatures: { aliases: [presenceFeature] },
+      setup() {
+        const root = resolveDirective('liva')!
+        const target = resolveDirective('liva-target')!
+        const metadata = { owner: ['root'], value: {}, entries: [entry] }
+        const compiled = { compiled: true }
+
+        return () =>
+          withDirectives(h('div'), [
+            [root, metadata, 'aliases', compiled],
+            [target, metadata, name.value, compiled],
+          ])
+      },
+    })
+    const host = document.createElement('div')
+    hosts.push(host)
+    const app = createApp(component).use(
+      createCompiledLivaPlugin({
+        features: [
+          {
+            id: 'reject-alias',
+            bindTargets: true,
+            setupApp: () => ({
+              bindTarget(binding) {
+                if (binding.name === 'invalid') throw failure
+              },
+            }),
+          },
+        ],
+      }),
+    )
+    app.config.errorHandler = (error) => errors.push(error)
+    apps.push(app)
+
+    try {
+      app.mount(host)
+      await nextTick()
+
+      const cases = [
+        { selected: 'old', expected: ['self', 'old'] },
+        { selected: 'invalid', expected: ['self', 'old'] },
+        { selected: 'changed', expected: ['self', 'changed'] },
+        { selected: undefined, expected: ['self'] },
+        { selected: 'restored', expected: ['self', 'restored'] },
+      ]
+
+      for (const { selected, expected } of cases) {
+        name.value = selected
+        await nextTick()
+
+        entry.capture('leave')
+
+        expect(capture).toHaveBeenLastCalledWith('leave', expected, expect.any(Object))
+      }
+
+      expect(errors).toEqual([failure])
+    } finally {
+      capture.mockRestore()
+    }
+  })
+
+  it('completes the DOM phase after an earlier before hook fails', async () => {
+    const { createCompiledLivaPlugin } = await import('./compiled.ts')
+    const source: Definition = { name: 'before', layers: [] }
+    const updated = ref(false)
+    const failure = new Error('DOM capture failed')
+    const before = vi.fn<() => void>()
+    const after = vi.fn<() => void>()
+    const errors: unknown[] = []
+    const component = defineComponent({
+      livaDefinitions: [source],
+      setup() {
+        const root = resolveDirective('liva')!
+
+        return () =>
+          withDirectives(h('div', updated.value ? 'Updated' : 'Initial'), [
+            [root, undefined, source.name],
+          ])
+      },
+    })
+    const host = document.createElement('div')
+    hosts.push(host)
+    const app = createApp(component).use(
+      createCompiledLivaPlugin({
+        features: [
+          { id: 'first', setupApp: () => ({ afterDomMutation: after }) },
+          {
+            id: 'failure',
+            setupApp: () => ({
+              beforeDomMutation() {
+                if (updated.value) throw failure
+              },
+            }),
+          },
+          { id: 'last', setupApp: () => ({ beforeDomMutation: before }) },
+        ],
+      }),
+    )
+    app.config.errorHandler = (error) => errors.push(error)
+    apps.push(app)
+    app.mount(host)
+    await nextTick()
+    await Promise.resolve()
+    before.mockClear()
+    after.mockClear()
+
+    updated.value = true
+    await nextTick()
+    await Promise.resolve()
+
+    expect(host.textContent).toBe('Updated')
+    expect(before).toHaveBeenCalledTimes(1)
+    expect(after).toHaveBeenCalledTimes(1)
+    expect(errors).toEqual([failure])
+    updated.value = false
+  })
+
+  it('runs remaining DOM completion hooks after a failure and reports the cause', async () => {
+    const { createCompiledLivaPlugin } = await import('./compiled.ts')
+    const source: Definition = { name: 'finish', layers: [] }
+    const failure = new Error('DOM completion failed')
+    const completed = vi.fn<() => void>()
+    const onDiagnostic = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
+    const component = defineComponent({
+      livaDefinitions: [source],
+      setup() {
+        const root = resolveDirective('liva')!
+        return () => withDirectives(h('div'), [[root, undefined, source.name]])
+      },
+    })
+    const host = document.createElement('div')
+    hosts.push(host)
+    const app = createApp(component).use(
+      createCompiledLivaPlugin({
+        onDiagnostic,
+        features: [
+          {
+            id: 'failure',
+            setupApp: () => ({
+              afterDomMutation() {
+                throw failure
+              },
+            }),
+          },
+          { id: 'complete', setupApp: () => ({ afterDomMutation: completed }) },
+        ],
+      }),
+    )
+
+    apps.push(app)
+    app.mount(host)
+    await nextTick()
+    await Promise.resolve()
+
+    expect(completed).toHaveBeenCalledTimes(1)
+    expect(onDiagnostic).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ code: 'vue.dom-mutation', error: failure }),
+    )
+  })
+
+  it.each(['app', 'motion', 'root'] as const)(
+    'rolls back an incomplete %s setup before publishing a mount',
+    async (phase) => {
+      const { createCompiledLivaPlugin } = await import('./compiled.ts')
+      const source: Definition = { name: 'rollback', layers: [] }
+      const failure = new Error('Feature setup failed')
+      const cleanupRoot = vi.fn<() => void>()
+      const cleanupMotion = vi.fn<() => void>()
+      const cleanupApp = vi.fn<() => void>()
+      const observe = vi.fn<NonNullable<LivaOptions['observe']>>()
+      const onDiagnostic = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
+      const component = defineComponent({
+        livaDefinitions: [source],
+        setup() {
+          const directive = resolveDirective('liva')!
+
+          return () => withDirectives(h('div'), [[directive, undefined, source.name]])
+        },
+      })
+      const host = document.createElement('div')
+      hosts.push(host)
+      const app = createApp(component).use(
+        createCompiledLivaPlugin({
+          observe,
+          onDiagnostic,
+          features: [
+            {
+              id: 'acquired',
+              setupApp: () => ({
+                setupMotion: () => ({ bindRoot: () => cleanupRoot, dispose: cleanupMotion }),
+              }),
+            },
+            {
+              id: 'failure',
+              setupApp: () => ({
+                beforeDomMutation() {
+                  if (phase === 'app') throw failure
+                },
+                dispose: cleanupApp,
+                setupMotion() {
+                  if (phase === 'motion') throw failure
+
+                  return {
+                    bindRoot: () => {
+                      throw failure
+                    },
+                  }
+                },
+              }),
+            },
+          ],
+        }),
+      )
+
+      apps.push(app)
+      app.mount(host)
+      await nextTick()
+
+      expect(observe).not.toHaveBeenCalled()
+      expect(onDiagnostic).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ code: 'vue.initialization', error: failure }),
+      )
+      expect(cleanupMotion).toHaveBeenCalledTimes(1)
+      expect(cleanupRoot).toHaveBeenCalledTimes(phase === 'root' ? 1 : 0)
+      expect(cleanupApp).toHaveBeenCalledTimes(phase === 'app' ? 1 : 0)
+    },
+  )
+
+  it('leaves Layout inactive when only an unmounted Motion uses it', async () => {
+    const { createCompiledLivaPlugin } = await import('./compiled.ts')
+    const { BrowserExecutor } = await import('@liva/runtime/core')
+    const { layoutFeature } = await import('@liva/runtime/features/layout')
+    const ticks = ref(0)
+    const component = defineComponent({
+      livaDefinitions: [
+        { name: 'minimal', layers: [] },
+        { name: 'withLayout', layers: [] },
+      ],
+      livaFeatures: { minimal: [], withLayout: [layoutFeature] },
+      setup() {
+        const root = resolveDirective('liva')!
+
+        return () =>
+          h('main', [
+            withDirectives(h('div'), [[root, undefined, 'minimal']]),
+            h('span', ticks.value),
+          ])
+      },
+    })
+    const host = document.createElement('div')
+    hosts.push(host)
+    const app = createApp(component).use(createCompiledLivaPlugin({ defaults: [layoutFeature] }))
+    apps.push(app)
+    app.mount(host)
+    await nextTick()
+
+    const bind = vi.spyOn(BrowserExecutor.prototype, 'bind')
+
+    try {
+      ticks.value++
+      await nextTick()
+      await Promise.resolve()
+
+      expect(host.textContent).toBe('1')
+      expect(bind).toHaveBeenCalledTimes(1)
+    } finally {
+      bind.mockRestore()
+    }
+  })
+
+  it('enables preview through an app feature on a compiled Motion without controller bindings', async () => {
+    const { createCompiledLivaPlugin } = await import('./compiled.ts')
+    const { createPreviewFeature } = await import('@liva/runtime/features/preview')
+    const { RuntimeInspection } = await import('@liva/runtime')
+    const source: Definition = {
+      name: 'fade',
+      layers: [
+        {
+          name: 'base',
+          timing: { kind: 'tween', durationMs: 100, easing: 'linear' },
+          targets: [
+            {
+              name: 'self',
+              properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.4' } }],
+            },
+          ],
+        },
+        {
+          name: 'active',
+          when: { kind: 'boolean', value: false },
+          targets: [
+            {
+              name: 'self',
+              properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
+            },
+          ],
+        },
+      ],
+    }
+    const records: InstanceBinding[] = []
+    const component = defineComponent({
+      livaDefinitions: [source],
+      livaFeatures: { fade: [] },
+      setup() {
+        const directive = resolveDirective('liva')!
+
+        return () => withDirectives(h('div'), [[directive, {}, source.name]])
+      },
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    const app = createApp(component).use(
+      createCompiledLivaPlugin({
+        features: [createPreviewFeature()],
+        observe(event, binding) {
+          if (event === 'mount') records.push(binding)
+        },
+      }),
+    )
+    apps.push(app)
+    app.mount(host)
+    await nextTick()
+
+    const [record] = records
+    const element = host.querySelector('div')!
+    expect(element.style.opacity).toBe('0.4')
+    expect(record.inspection).toBeInstanceOf(RuntimeInspection)
+
+    const preview = record.inspection!.previewComposition(record.runtime.composition, {
+      layers: { base: true, active: true },
+      states: {},
+    })
+    preview.seek(50)
+
+    expect(element.getAnimations().map((animation) => animation.playState)).toEqual(['paused'])
+    expect(Number(getComputedStyle(element).opacity)).toBeGreaterThan(0.4)
+
+    preview.end()
+
+    expect(element.getAnimations()).toEqual([])
+    expect(element.style.opacity).toBe('0.4')
+  })
+
   it('accepts an explicit replacement with capabilities absent from the original compiled Motion', async () => {
     const source: Definition = {
       name: 'fade',
@@ -488,7 +935,7 @@ describe('compiled and full Vue integration', () => {
     const records: InstanceBinding[] = []
     const component = defineComponent({
       livaDefinitions: [source],
-      livaFeatures: { fade: {} },
+      livaFeatures: { fade: [] },
       setup() {
         const directive = resolveDirective('liva')!
 
@@ -551,10 +998,8 @@ describe('compiled and full Vue integration', () => {
   })
 
   it('registers compiled child Presence targets and releases them through the thin plugin', async () => {
-    const { PresenceExecution } =
-      await import('@liva/runtime/features/execution/presence-execution')
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { PresenceBindings } = await import('./presence-bindings.ts')
+    const { presenceFeature } = await import('@liva/runtime/features/presence')
     const { PresenceEntry } = await import('./presence.ts')
     const shown = ref(true)
     const entry = new PresenceEntry()
@@ -576,8 +1021,7 @@ describe('compiled and full Vue integration', () => {
     const owner = ['root']
     const component = defineComponent({
       livaDefinitions: [source],
-      livaFeatures: { fade: { executor: { presence: PresenceExecution } } },
-      livaPresenceBindings: PresenceBindings,
+      livaFeatures: { fade: [presenceFeature] },
       setup() {
         const root = resolveDirective('liva')!
         const target = resolveDirective('liva-target')!

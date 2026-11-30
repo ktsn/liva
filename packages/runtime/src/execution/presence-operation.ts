@@ -3,6 +3,12 @@ import { CompletionGroup } from './completion-group.ts'
 export type PresencePhase = 'enter' | 'leave'
 export type PresenceResult = 'completed' | 'superseded' | 'owner-teardown' | 'failed'
 
+export interface LifecycleCaptureOptions {
+  readonly element?: HTMLElement
+  readonly interrupted?: boolean
+  readonly properties?: readonly string[]
+}
+
 const captureIdentity: unique symbol = Symbol('presence-capture')
 
 /** Opaque captured participant. Its receiving elements, tracks and inputs belong to the executor. */

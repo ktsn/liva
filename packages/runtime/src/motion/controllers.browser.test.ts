@@ -1118,7 +1118,7 @@ describe('relative property controllers', () => {
       expect(element.getAnimations()).toContain(leave)
       expect(session.isFinished).toBe(false)
 
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
 
       expect(session.isFinished).toBe(false)
       expect(errors).toEqual([])
@@ -1183,7 +1183,7 @@ describe('relative property controllers', () => {
 
         expect(await session.finished).toBe('completed')
 
-        instance.executor.endCompositionPreview()
+        instance.executor.endTransientPresentation()
 
         const before = decodeProperty(element, 'translate')
 
@@ -1244,7 +1244,7 @@ describe('relative property controllers', () => {
     expect(decodeProperty(element, 'translate')?.values[0]).not.toBe(120)
     expect(observeSecond()).toBe('120')
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     element.style.translate = '200px 20px 3px'
 
     expect(observeSecond()).toBe('200')
@@ -1260,7 +1260,7 @@ describe('relative property controllers', () => {
       { layers: { base: true, active: true, second: false }, states: {} },
       { layers: { base: true, active: false, second: true }, states: {} },
     )
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
 
     // The live owner must apply its final 10px input delta before releasing to the spring.
     update({ enabled: false, input: 40 })

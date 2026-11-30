@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vite-plus/test'
 import { readFileSync } from 'node:fs'
 import type { Definition, Timing } from '@liva/runtime'
 import { compile, type Compilation } from './compiler.ts'
-import { emitFeatures, motionFeatures } from './features.ts'
+import { motionFeatures } from './features.ts'
+import { emitFeatures } from './feature-builds.ts'
 
 function definitions(source: string): Compilation['definitions'] {
   const result = compile(source, false)
@@ -30,16 +31,16 @@ describe('compiled feature imports', () => {
     `),
     )
 
-    expect(generated.imports).toContain('import { linear, easeOut }')
-    expect(generated.imports.match(/import \{ tween \}/g)).toHaveLength(1)
-    expect(generated.motions).toContain(
-      '["first"]: { pure: { constants: { linear }, functions: { tween } } }',
-    )
-    expect(generated.motions).toContain(
-      '["second"]: { pure: { constants: { easeOut }, functions: { tween } }, layout:',
-    )
-    expect(generated.motions).toContain('["plain"]: {  }')
-    expect(generated.presence).toBe(false)
+    expect(generated.imports.split('\n')).toEqual([
+      'import { linearFeature } from "liva:runtime/features/linear";',
+      'import { tweenFeature } from "liva:runtime/features/tween";',
+      'import { easeOutFeature } from "liva:runtime/features/ease-out";',
+      'import { layoutFeature } from "liva:runtime/features/layout";',
+    ])
+    expect(generated.motions).toContain('["first"]: [linearFeature, tweenFeature]')
+    expect(generated.motions).toContain('["second"]: [easeOutFeature, tweenFeature, layoutFeature]')
+    expect(generated.motions).toContain('["plain"]: []')
+    expect(generated.imports).not.toContain('presenceFeature')
   })
 
   it('follows aliases, nested arguments and inactive state timing', () => {
@@ -80,9 +81,8 @@ describe('compiled feature imports', () => {
     const features = motionFeatures(definition)
     const generated = emitFeatures([definition])
 
-    expect(generated.imports).toContain('import { link }')
-    expect(generated.motions).toContain('builtins: { link }')
-    expect(generated.motions).toContain('controllers: controllerFeature')
+    expect(generated.imports).toContain('import { linkFeature }')
+    expect(generated.motions).toContain('["dragCard"]: [linkFeature, controllerFeature]')
     expect(features.controllers).toBe(true)
     expect(features.reactive).toEqual(new Set(['link']))
     expect(features.spring).toBe(false)
@@ -118,7 +118,7 @@ describe('compiled feature imports', () => {
 
     expect(features.timings).toEqual(new Set(['tween', 'cubicBezier']))
     expect(features.constants).toEqual(new Set(['easeIn', 'easeOut']))
-    expect(generated.imports).toContain('import { PresenceBindings }')
+    expect(generated.imports).toContain('import { presenceFeature }')
   })
 
   it.each([
@@ -148,8 +148,9 @@ describe('compiled feature imports', () => {
     `),
     )
 
-    expect(generated.imports).toContain('import { tween }')
-    expect(generated.imports).toContain('import { measure }')
-    expect(generated.imports).not.toContain('constants')
+    expect(generated.imports).toContain('import { tweenFeature }')
+    expect(generated.imports).toContain('import { measureFeature }')
+    expect(generated.imports).not.toContain('instantFeature')
+    expect(generated.imports).not.toContain('easeOutFeature')
   })
 })

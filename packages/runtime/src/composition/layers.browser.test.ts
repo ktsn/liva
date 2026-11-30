@@ -1359,7 +1359,7 @@ describe('layer lifecycle composition', () => {
           instance.runtime.composition,
           instance.runtime.composition,
         )
-        instance.executor.endCompositionPreview()
+        instance.executor.endTransientPresentation()
       } else {
         instance.runtime.replaceDefinition(source)
       }
@@ -2236,7 +2236,7 @@ describe('layer lifecycle composition', () => {
           ending.startsWith('preview') ? [element, replacement] : [replacement],
         )
 
-        if (ending.startsWith('preview')) instance.executor.endCompositionPreview()
+        if (ending.startsWith('preview')) instance.executor.endTransientPresentation()
 
         expect(registered()).toEqual([replacement])
 
@@ -2425,7 +2425,7 @@ describe('layer lifecycle composition', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeLessThan(Number(displayed))
 
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
 
       expect(element.getAnimations()).toEqual([])
       expect(element.style.scale).toBe('1')
@@ -3158,7 +3158,7 @@ describe('composition preview sessions', () => {
     animation.currentTime = 0
     expect(Number(getComputedStyle(element).scale)).toBeCloseTo(1)
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
 
     expect(nativeEffects(instance.executor)).toHaveLength(0)
     expect(element.style.scale).toBe('1')
@@ -3201,7 +3201,7 @@ describe('composition preview sessions', () => {
     expect(second.element.style.scale).toBe('1')
 
     first.instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
-    first.instance.executor.endCompositionPreview()
+    first.instance.executor.endTransientPresentation()
 
     expect(first.instance.runtime.composition).toEqual(to)
     expect(first.element.style.scale).toBe('1.4')
@@ -3220,7 +3220,7 @@ describe('composition preview sessions', () => {
     instance.inspection.previewComposition(off, on)
     expect(element.style.scale).toBe('1.1')
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     expect(element.style.scale).toBe('0.7')
   })
 
@@ -3281,7 +3281,7 @@ describe('composition preview sessions', () => {
     const done = { layers: {}, states: { machine: 'done' } }
 
     instance.inspection.previewComposition(done, idle)
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     instance.runtime.updateParameters({ hover: false, press: false, size: 1.1 })
 
     expect(instance.runtime.composition).toEqual(done)
@@ -3317,7 +3317,7 @@ describe('composition preview sessions', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeCloseTo(1)
     } finally {
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
       await setReducedMotion(false)
     }
   })
@@ -3532,7 +3532,7 @@ describe('composition preview sessions', () => {
 
     expect(nativeEffects(instance.executor)).toHaveLength(1)
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
 
     expect(element.style.scale).toBe('1')
   })
@@ -3873,7 +3873,7 @@ describe('typed timing playback', () => {
     animation.currentTime = 400
     expect(Number(getComputedStyle(element).opacity)).toBeCloseTo(1)
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     expect(element.style.opacity).toBe('0')
   })
 })
@@ -4002,7 +4002,7 @@ describe('composition lifecycle previews', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeCloseTo(phase === 'enter' ? 0 : 1.1)
 
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
 
       expect(element.style.scale).toBe('1')
       expect(nativeEffects(instance.executor)).toHaveLength(0)

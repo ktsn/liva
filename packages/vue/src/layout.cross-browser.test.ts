@@ -1,5 +1,6 @@
-import { LayoutCoordinator } from '@liva/runtime/features/layout/layout-coordinator'
-import { BrowserExecutor } from '@liva/runtime/core'
+import { PresenceExecution } from '../../runtime/src/execution/presence-execution.ts'
+import { LayoutExecution } from '../../runtime/src/execution/layout-execution.ts'
+import { LayoutCoordinator } from '../../runtime/src/layout/layout-coordinator.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createApp,
@@ -15,12 +16,7 @@ import {
   type App,
   type VNode,
 } from 'vue'
-import {
-  PresentationExecutor,
-  type Definition,
-  type LayoutAxes,
-  type RuntimeDiagnostic,
-} from '@liva/runtime'
+import { type Definition, type LayoutAxes, type RuntimeDiagnostic } from '@liva/runtime'
 import { createLivaPlugin, type LivaOptions, type InstanceBinding } from './runtime.ts'
 import { LivaPresenceBoundary, PresenceEntry } from './presence.ts'
 import { measure } from '../../runtime/src/builtins/measure.ts'
@@ -2344,7 +2340,7 @@ describe('Vue coordinated layout projection', () => {
   it.each([false, true])(
     'keeps target transform ownership separate from absolute-child containing-block changes (initial transform=%s)',
     async (initialTransform) => {
-      const output = vi.spyOn(BrowserExecutor.prototype, 'layoutTransform')
+      const output = vi.spyOn(LayoutExecution.prototype, 'layoutTransform')
       const width = ref(200)
       const transformed = ref(initialTransform)
       const source: Definition = {
@@ -2674,7 +2670,7 @@ describe('Vue coordinated layout projection', () => {
       await flush()
       const receiver = element(host, `[data-capture="${failing}"]`)
       expect(receiver.style.transform).not.toBe('')
-      const captured = vi.spyOn(BrowserExecutor.prototype, 'capturePresence')
+      const captured = vi.spyOn(PresenceExecution.prototype, 'capturePresence')
       // The wrapper retains this native method only for explicit .call(this).
       // eslint-disable-next-line typescript/unbound-method
       const set = KeyframeEffect.prototype.setKeyframes
@@ -2759,10 +2755,10 @@ describe('Vue coordinated layout projection', () => {
     const cause = new Error('Registration restoration failed')
     // Retain only for explicit .call(this) in the fault-injection wrapper.
     // eslint-disable-next-line typescript/unbound-method
-    const restore = PresentationExecutor.prototype.layoutTransform
+    const restore = LayoutExecution.prototype.layoutTransform
     let fail = true
-    vi.spyOn(BrowserExecutor.prototype, 'layoutTransform').mockImplementation(function (
-      this: PresentationExecutor,
+    vi.spyOn(LayoutExecution.prototype, 'layoutTransform').mockImplementation(function (
+      this: LayoutExecution,
       receiver,
       transform,
     ) {
@@ -2952,11 +2948,11 @@ describe('Vue coordinated layout projection', () => {
     let fail = true
     // Retain native methods only for explicit .call(this) in the wrappers below.
     // eslint-disable-next-line typescript/unbound-method
-    const observeLayout = PresentationExecutor.prototype.layoutMeasure
+    const observeLayout = LayoutExecution.prototype.layoutMeasure
     // eslint-disable-next-line typescript/unbound-method
     const cancel = Animation.prototype.cancel
-    vi.spyOn(BrowserExecutor.prototype, 'layoutMeasure').mockImplementation(function (
-      this: PresentationExecutor,
+    vi.spyOn(LayoutExecution.prototype, 'layoutMeasure').mockImplementation(function (
+      this: LayoutExecution,
       receiver,
       properties,
     ) {
@@ -3065,11 +3061,11 @@ describe('Vue coordinated layout projection', () => {
     let fail = true
     // Retain only for explicit .call(this) in the native fault wrappers.
     // eslint-disable-next-line typescript/unbound-method
-    const observeLayout = PresentationExecutor.prototype.layoutMeasure
+    const observeLayout = LayoutExecution.prototype.layoutMeasure
     // eslint-disable-next-line typescript/unbound-method
     const pause = Animation.prototype.pause
-    vi.spyOn(BrowserExecutor.prototype, 'layoutMeasure').mockImplementation(function (
-      this: PresentationExecutor,
+    vi.spyOn(LayoutExecution.prototype, 'layoutMeasure').mockImplementation(function (
+      this: LayoutExecution,
       receiver,
       properties,
     ) {

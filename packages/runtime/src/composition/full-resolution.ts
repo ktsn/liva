@@ -3,28 +3,21 @@ import {
   resolveLayers as layers,
   resolveLayerTracks as tracks,
 } from './layers.ts'
-import { resolveSelectedLayout, resolveLayoutConfigurations as persistentLayout } from './layout.ts'
+import { deriveLayout, resolveLayoutConfigurations as persistentLayout } from './layout.ts'
 import { builtinValues } from '../evaluation/full-expression.ts'
 
 /** Resolves standalone compositions with the full standard evaluation environment. */
 export function resolveComposition(
   ...[definition, values, selected, from, transitions]: Parameters<typeof composition>
 ) {
-  return composition(
-    definition,
-    builtinValues(values),
-    selected,
-    from,
-    transitions,
-    resolveSelectedLayout,
-  )
+  return composition(definition, builtinValues(values), selected, from, transitions, deriveLayout)
 }
 
 /** Applies live selection and layout to caller-supplied values. */
 export function resolveLayers(
   ...[definition, values, previous, advance, event]: Parameters<typeof layers>
 ) {
-  return layers(definition, builtinValues(values), previous, advance, event, resolveSelectedLayout)
+  return layers(definition, builtinValues(values), previous, advance, event, deriveLayout)
 }
 
 /** Resolves directional tracks for a standalone composition. */

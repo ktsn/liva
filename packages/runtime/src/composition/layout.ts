@@ -72,6 +72,15 @@ export function resolveLayoutConfigurations(
 }
 
 /** Shared internal entry when live resolution already selected layers and states. */
+/** Adapts resolved layout settings to the layer selection hook. */
+export const deriveLayout: import('./layers.ts').DeriveLayerResolution = ({
+  selection,
+  values,
+  transitions,
+}) => ({
+  layout: resolveSelectedLayout(selection, values, transitions),
+})
+
 export function resolveSelectedLayout(
   selection: readonly LayerSelection[],
   values: VariableValues,

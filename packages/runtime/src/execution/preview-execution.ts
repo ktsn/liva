@@ -5,15 +5,15 @@ import type { BrowserExecutor } from './browser-executor.ts'
 export class PreviewExecution {
   private readonly host: Pick<
     BrowserExecutor,
-    | 'releaseLayout'
-    | 'setControllerPreview'
+    | 'releaseGeometry'
+    | 'setPreviewMode'
     | 'presented'
     | 'presentationMode'
     | 'cancel'
     | 'restore'
     | 'propertyMotion'
     | 'dirtyProperties'
-    | 'onLayoutChange'
+    | 'presentationContextChanged'
     | 'applyWrites'
     | 'environment'
     | 'active'
@@ -22,15 +22,15 @@ export class PreviewExecution {
   constructor(
     host: Pick<
       BrowserExecutor,
-      | 'releaseLayout'
-      | 'setControllerPreview'
+      | 'releaseGeometry'
+      | 'setPreviewMode'
       | 'presented'
       | 'presentationMode'
       | 'cancel'
       | 'restore'
       | 'propertyMotion'
       | 'dirtyProperties'
-      | 'onLayoutChange'
+      | 'presentationContextChanged'
       | 'applyWrites'
       | 'environment'
       | 'active'
@@ -42,10 +42,10 @@ export class PreviewExecution {
   private previewRevision = 0
 
   beginPreview(writes: readonly StyleWrite[]) {
-    this.host.releaseLayout()
+    this.host.releaseGeometry()
     this.previewRevision++
 
-    this.host.setControllerPreview(true)
+    this.host.setPreviewMode(true)
 
     this.host.presented.clear()
     this.host.presentationMode = 'preparing-preview'
@@ -54,7 +54,7 @@ export class PreviewExecution {
     this.host.propertyMotion.reset()
     this.host.dirtyProperties.clear()
     this.host.presentationMode = 'preparing-preview'
-    this.host.onLayoutChange?.()
+    this.host.presentationContextChanged()
     this.host.applyWrites(writes)
   }
 

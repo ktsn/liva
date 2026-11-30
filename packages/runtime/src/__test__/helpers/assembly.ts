@@ -1,8 +1,7 @@
 import { Runtime } from '../../execution/runtime.ts'
-import { RuntimeInspection } from '../../execution/inspection.ts'
-import { BrowserExecutor } from '../../execution/browser-executor.ts'
-import { fullMotionFeatures } from '../../execution/full.ts'
-import { PreviewExecution } from '../../execution/preview-execution.ts'
+import type { BrowserExecutor } from '../../execution/browser-executor.ts'
+import { PresentationExecutor } from '../../execution/presentation-executor.ts'
+import { createPreviewFeature } from '../../features/preview.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
 
@@ -12,10 +11,8 @@ export function assembleRuntime(
   inputs: Readonly<Record<string, unknown>> = {},
   report: (diagnostic: RuntimeDiagnostic) => void = console.warn,
 ) {
-  const executor = new BrowserExecutor(report, {
-    ...fullMotionFeatures.executor,
-    preview: PreviewExecution,
-  })
+  const preview = createPreviewFeature().setupApp()
+  const executor = new PresentationExecutor(report, (context) => preview.setupMotion(context))
   let runtime: Runtime | undefined
 
   try {
@@ -36,7 +33,12 @@ export function assembleRuntime(
     throw error
   }
 
-  return { runtime, executor, inspection: new RuntimeInspection(runtime, executor, report) }
+  const inspection = executor.motionHooks
+    .find((hook) => typeof hook.inspect === 'function')
+    ?.inspect?.(runtime)
+  if (!inspection) throw new Error('Expected the preview feature to provide inspection')
+
+  return { runtime, executor, inspection }
 }
 
 export type RuntimeAssembly = ReturnType<typeof assembleRuntime>

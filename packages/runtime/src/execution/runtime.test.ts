@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { Definition } from '../model/definition.ts'
-import type { ExecutionPort, RuntimeDiagnostic } from './execution-contracts.ts'
+import type { RuntimeDiagnostic } from './execution-contracts.ts'
+import type { StandaloneExecutionPort } from './standalone-execution.ts'
 import type { PresentationPlan } from './presentation-planner.ts'
 import { planReconciliation } from './presentation-planner.ts'
 import * as functions from '../builtins/index.ts'
 import { Runtime } from './runtime.ts'
+import { RuntimeInspection } from './inspection.ts'
 
 const runtimes: Runtime[] = []
 
@@ -48,7 +50,7 @@ function setup(
   const plans: PresentationPlan[] = []
   const observations: { displayed: number; velocity: number }[] = []
   const errors: RuntimeDiagnostic[] = []
-  const execution: ExecutionPort = {
+  const execution: StandaloneExecutionPort = {
     bindingFacts: { suspended: false },
 
     freezeEnvironment() {},
@@ -109,6 +111,147 @@ function setup(
 }
 
 describe('Runtime presentation coordination', () => {
+  it('subscribes through the standalone source port and commits notifications', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+
+    try {
+      const source: Definition = {
+        name: 'standalone-timeout',
+        letBindings: [
+          {
+            name: 'expired',
+            initializer: {
+              kind: 'call',
+              function: 'timeout',
+              arguments: [
+                { name: 'when', value: { kind: 'boolean', value: true } },
+                { name: 'duration', value: { kind: 'number', value: 20 } },
+              ],
+            },
+          },
+        ],
+        layers: [{ name: 'visible', targets: [], when: { kind: 'reference', path: ['expired'] } }],
+      }
+      const { runtime, errors } = setup(source, {})
+      expect(runtime.composition.layers.visible).toBe(false)
+
+      runtime.environment.rebound(false)
+      await vi.advanceTimersByTimeAsync(20)
+
+      expect(runtime.composition.layers.visible).toBe(true)
+      expect(errors).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('uses standalone controller and preview operations for isolated candidate playback', () => {
+    const source: Definition = {
+      name: 'standalone-controller',
+      layers: [
+        {
+          name: 'controlled',
+          targets: [
+            {
+              name: 'box',
+              properties: [
+                {
+                  name: 'opacity',
+                  value: {
+                    kind: 'binding',
+                    expression: {
+                      kind: 'call',
+                      function: 'link',
+                      arguments: [{ name: 'input', value: { kind: 'number', value: 0.5 } }],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const { runtime, execution, errors } = setup(source, {})
+    const apply = vi.spyOn(execution, 'applyControllers')
+    const begin = vi.fn<() => void>()
+    const handle = { seek: vi.fn<(time: number) => void>(), end: vi.fn<() => void>() }
+    const inspection = new RuntimeInspection(
+      runtime,
+      Object.assign(execution, {
+        beginPreview: begin,
+        abortPreview() {},
+        completePreview: () => handle,
+      }),
+    )
+
+    runtime.environment.rebound(false)
+    expect(apply).toHaveBeenLastCalledWith(
+      expect.any(Array),
+      expect.any(Object),
+      expect.any(Number),
+      true,
+    )
+
+    const selection = runtime.composition
+    const preview = inspection.previewComposition(selection, selection)
+
+    expect(apply).toHaveBeenLastCalledWith(
+      expect.any(Array),
+      expect.any(Object),
+      expect.any(Number),
+      false,
+    )
+    expect(begin).toHaveBeenCalledTimes(1)
+    expect(preview).toBe(handle)
+    expect(errors).toEqual([])
+  })
+
+  it('keeps live controller ownership when inspecting a composition without bindings', () => {
+    const { runtime, execution } = setup()
+    const release = vi.spyOn(execution, 'releaseControllers')
+    const inspection = new RuntimeInspection(runtime, {
+      ...execution,
+      beginPreview() {},
+      abortPreview() {},
+      completePreview() {
+        throw new Error('Inspection does not start a preview')
+      },
+    })
+    const selection = runtime.composition
+
+    const result = inspection.inspectComposition(selection)
+
+    expect(result.composition).toEqual(selection)
+    expect(release).not.toHaveBeenCalled()
+  })
+
+  it('rebinds and replaces definitions through a standalone port without browser hooks', () => {
+    const { execution: legacy } = setup()
+    const report = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
+    const source: Definition = { name: 'standalone', layers: [] }
+    const shared = { ...legacy }
+    Reflect.deleteProperty(shared, 'connectSource')
+    const execution = {
+      ...shared,
+      validateUpdate: legacy.validatePresence.bind(legacy),
+      configureFeatures: legacy.configureControllers.bind(legacy),
+      releaseBindings: legacy.releaseControllers.bind(legacy),
+      preparePresentation: legacy.terminalControls.bind(legacy),
+      endTransientPresentation: legacy.endCompositionPreview.bind(legacy),
+      applyPlan: (plan: PresentationPlan) =>
+        runtime.environment.acceptPresentation(plan.resolution),
+    }
+    const runtime = new Runtime(execution, source, {}, report)
+    runtimes.push(runtime)
+
+    runtime.environment.rebound(false)
+    runtime.replaceDefinition({ ...source, name: 'replacement' })
+
+    expect(runtime.definition.name).toBe('replacement')
+    expect(report).not.toHaveBeenCalled()
+  })
+
   it('exposes persistent layout without replaying an accepted directional transition', () => {
     const axes = { x: true, y: true, width: false, height: false }
     const spring = { kind: 'spring-duration', durationMs: 500, bounce: 0.1 } as const
@@ -182,6 +325,40 @@ describe('Runtime presentation coordination', () => {
     expect(errors).toEqual([expect.objectContaining({ error: failure })])
 
     runtime.dispose()
+  })
+
+  it('validates updates against the current definition after standalone configuration fails', () => {
+    const { runtime, execution, errors } = setup()
+    const failure = new Error('Controller reconfiguration failed')
+    const validate = vi.spyOn(execution, 'validatePresence')
+    const replacement: Definition = {
+      ...definition,
+      layers: [
+        {
+          name: 'replacement',
+          targets: [
+            {
+              name: 'box',
+              properties: [
+                { name: 'opacity', value: { kind: 'literal', value: '0.6' } },
+                { name: 'color', value: { kind: 'literal', value: 'red' } },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    execution.configureControllers = () => {
+      throw failure
+    }
+
+    expect(() => runtime.replaceDefinition(replacement)).toThrow(failure)
+
+    runtime.updateParameters({ enabled: true })
+
+    expect(validate).toHaveBeenCalledTimes(1)
+    expect(runtime.composition.layers).toEqual({ replacement: true })
+    expect(errors).toEqual([])
   })
 
   it('rejects invalid replacement layers before retiring the accepted environment', () => {

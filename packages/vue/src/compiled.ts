@@ -1,21 +1,35 @@
-import type { PresenceBinding, PresenceBindings } from './presence-bindings.ts'
-import type { createLayoutSession } from './layout.ts'
-import type { App, ComponentCustomOptions, DirectiveBinding, ObjectDirective, Plugin } from 'vue'
+import {
+  nextTick,
+  type App,
+  type ComponentCustomOptions,
+  type DirectiveBinding,
+  type ObjectDirective,
+  type ObjectPlugin,
+} from 'vue'
 import {
   MotionRuntime,
   BrowserExecutor,
   ROOT_TARGET,
   rootTargetBindings,
   releaseResources,
+  installMotionFeatures,
+  resolveFeatures,
+  type AppFeature,
+  type Cleanup,
   type Definition,
-  type MotionFeatures,
+  type DomMutation,
+  type Feature,
+  type FeatureRoot,
+  type MotionFeature,
+  type MotionInputs,
+  type PresenceEntry,
   type RuntimeDiagnostic,
 } from '@liva/runtime/core'
 import type { Runtime, RuntimeInspection } from '@liva/runtime'
 
-export interface CompiledMotionFeatures extends MotionFeatures {
-  readonly layoutSession?: typeof createLayoutSession
-}
+export { LivaPresenceBoundary, livaEntry, registerPresence } from './presence.ts'
+
+export type CompiledMotionFeatures = readonly Feature[]
 
 declare module 'vue' {
   interface ComponentCustomOptions {
@@ -23,7 +37,6 @@ declare module 'vue' {
     livaSource?: string
     livaDefinitions?: readonly Definition[]
     livaFeatures?: Readonly<Record<string, CompiledMotionFeatures>>
-    livaPresenceBindings?: typeof PresenceBindings
   }
 }
 
@@ -51,13 +64,17 @@ export interface InstanceBinding {
   bounds(): InstanceBounds | undefined
 }
 
-interface RootBinding {
-  readonly root: HTMLElement
-  readonly runtime: MotionRuntime
+interface RootBinding extends FeatureRoot {
   readonly executor: BrowserExecutor
   readonly definition: Definition
-  readonly releaseLayout: () => void
+  readonly hooks: readonly MotionFeature[]
+  readonly cleanups: Cleanup[]
   readonly observed?: Omit<InstanceBinding, 'label'> & { label: string }
+}
+
+interface TargetRegistration {
+  readonly hooks: readonly AppFeature[]
+  readonly cleanups: readonly Cleanup[]
 }
 
 export interface LivaOptions {
@@ -71,32 +88,42 @@ export interface LivaOptions {
   observe?: (event: 'mount' | 'update' | 'unmount', instance: InstanceBinding) => void
 }
 
-type MotionValue = Record<string, unknown> | undefined
+interface CompiledBinding {
+  readonly value: MotionInputs
+  readonly owner: readonly unknown[]
+  readonly entries?: readonly PresenceEntry[]
+}
 
-// Only compiler-generated bindings use this modifier; authored parameter objects
-// remain opaque, even when they contain value, owner, or entries properties.
-function motionValue(binding: DirectiveBinding): MotionValue {
-  const value = binding.value
-  return binding.modifiers.compiled ? value?.value : value
+/** Generated directives include route metadata under the compiler-owned modifier. */
+function isCompiledBinding(
+  binding: DirectiveBinding,
+): binding is DirectiveBinding<CompiledBinding> {
+  return !!binding.modifiers.compiled
+}
+
+function compiledBinding(binding: DirectiveBinding): CompiledBinding | undefined {
+  return isCompiledBinding(binding) ? binding.value : undefined
+}
+
+function motionInputs(binding: DirectiveBinding<MotionInputs>): MotionInputs {
+  const compiled = compiledBinding(binding)
+
+  return compiled ? compiled.value : binding.value
 }
 
 interface PluginOptions extends LivaOptions {
-  readonly defaults?: CompiledMotionFeatures & {
-    readonly presenceBindings?: typeof PresenceBindings
-  }
+  readonly defaults?: CompiledMotionFeatures
+  readonly features?: CompiledMotionFeatures
+  readonly registerAssets?: (app: App) => void
   /** The named full plugin exposes replacement with any valid definition. */
   readonly Runtime?: typeof Runtime
-  readonly inspect?: (
-    runtime: MotionRuntime,
-    executor: BrowserExecutor,
-    report: (diagnostic: RuntimeDiagnostic) => void,
-  ) => RuntimeInspection
-  /** Preview uses its own candidate capabilities, while shipped Motion updates use compiled features. */
-  readonly preview?: Pick<NonNullable<MotionFeatures['executor']>, 'preview' | 'controllers'>
 }
 
 /** Vue integration for compiled definitions, with optional development instruments. */
-export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
+export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
+  const defaults = options.defaults ?? []
+  const appFeatures = options.features ?? []
+
   return {
     install(app: App) {
       let disposed = false
@@ -108,15 +135,63 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
           if (!disposed) action(...args)
         }
       const roots = new Map<HTMLElement, RootBinding>()
-      const owners = new WeakMap<HTMLElement, object>()
-      const targets = new Map<HTMLElement, { name: string; owner: object }>()
+      const targets = new Map<
+        HTMLElement,
+        {
+          name: string
+          owner: object
+          registration?: TargetRegistration
+        }
+      >()
       const report = options.onDiagnostic ?? console.warn
-      let presence: PresenceBindings<RootBinding> | undefined
-      let layout: ReturnType<typeof createLayoutSession> | undefined
+      const appHooks = new Map<Feature, AppFeature>()
+      const rootTargets = new WeakMap<HTMLElement, TargetRegistration>()
 
-      const beforeMutation = whileActive(() => layout?.beforeMutation())
-      const beforeRemoval = whileActive(() => layout?.beforeRemoval())
+      const rollbackInitialization = (cleanups: readonly Cleanup[]) => {
+        try {
+          releaseResources(cleanups)
+        } catch (error) {
+          report({ code: 'vue.initialization-cleanup', message: String(error), error })
+        }
+      }
 
+      options.registerAssets?.(app)
+
+      let domFlushScheduled = false
+      const scheduleDomFlush = () => {
+        if (
+          domFlushScheduled ||
+          ![...appHooks.values()].some((hook) => typeof hook.afterDomMutation === 'function')
+        )
+          return
+
+        domFlushScheduled = true
+        void nextTick().then(
+          whileActive(() => {
+            domFlushScheduled = false
+
+            try {
+              releaseResources(
+                [...appHooks.values()].map((hooks) => () => hooks.afterDomMutation?.()),
+              )
+            } catch (error) {
+              report({ code: 'vue.dom-mutation', message: String(error), error })
+            }
+          }),
+        )
+      }
+
+      const beforeDomMutation = whileActive((reason: DomMutation) => {
+        try {
+          releaseResources(
+            [...appHooks.values()].map((hooks) => () => hooks.beforeDomMutation?.(reason)),
+          )
+        } finally {
+          scheduleDomFlush()
+        }
+      })
+
+      const beforeMutation = () => beforeDomMutation('host-update')
       app.mixin({
         beforeMount: beforeMutation,
         beforeUpdate: beforeMutation,
@@ -124,8 +199,9 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
       })
       app.onUnmount(() => {
         disposed = true
-        layout?.dispose()
+        releaseResources([...appHooks.values()].map((hooks) => () => hooks.dispose?.()))
       })
+
       let scheduled = false
 
       const reconcileNow = whileActive(() => {
@@ -136,16 +212,21 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
         }
 
         for (const [element, target] of targets) {
-          let root = presence?.rootFor(element)
+          const resolved = [...appHooks.values()]
+            .map((hooks) => hooks.resolveRoot?.(element))
+            .find((result) => result !== undefined)
+          let root = resolved?.root
 
-          if (!presence?.hasTarget(element)) {
+          if (!resolved) {
             let parent: HTMLElement | null = element
             while (parent && !roots.has(parent)) parent = parent.parentElement
             root = parent ? roots.get(parent) : undefined
           }
 
-          if (root && owners.get(root.root) === target.owner) {
-            bindings.get(root)!.push([target.name, element])
+          const record = root && roots.get(root.root)
+
+          if (record && record.owner === target.owner) {
+            bindings.get(record)!.push([target.name, element])
           }
         }
 
@@ -164,24 +245,96 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
         })
       }
 
-      const presenceFor = (binding: DirectiveBinding) => {
-        if (!binding.modifiers.compiled) return undefined
+      const installFeature = (feature: Feature) => {
+        let installed = appHooks.get(feature)
 
-        const component: ComponentCustomOptions | undefined = binding.instance?.$options
-        const Implementation = component?.livaPresenceBindings ?? options.defaults?.presenceBindings
+        if (!installed && feature.setupApp) {
+          const hooks = feature.setupApp({
+            roots,
+            reconcile: reconcileNow,
+            beforeDomMutation,
+            report,
+          })
 
-        // Vue creates child directives before their parent root's created hook.
-        if (Implementation && !presence)
-          presence = new Implementation(roots, reconcileNow, beforeRemoval)
+          try {
+            // The first root may be created after the enclosing beforeMount.
+            hooks.beforeDomMutation?.('host-update')
+          } catch (error) {
+            rollbackInitialization([() => hooks.dispose?.()])
+            throw error
+          }
 
-        return presence
+          installed = hooks
+          appHooks.set(feature, hooks)
+          scheduleDomFlush()
+        }
+
+        return installed
+      }
+
+      const bindFeatureTarget = (
+        element: HTMLElement,
+        binding: DirectiveBinding,
+        owner: NonNullable<DirectiveBinding['instance']>,
+        target: string,
+      ) => {
+        const component: ComponentCustomOptions = owner.$options
+        const features =
+          !options.Runtime && component.livaFeatures
+            ? Object.values(component.livaFeatures).flat()
+            : defaults
+        const selected = resolveFeatures([...features, ...appFeatures])
+        const compiled = compiledBinding(binding)
+        const registered: AppFeature[] = []
+        const cleanups: Cleanup[] = []
+
+        try {
+          for (const feature of selected) {
+            const hooks = feature.bindTargets ? installFeature(feature) : appHooks.get(feature)
+            if (!hooks?.bindTarget) continue
+
+            const cleanup = hooks.bindTarget({
+              element,
+              owner,
+              name: target,
+              routeKey: compiled?.owner,
+              entries: compiled?.entries,
+            })
+
+            registered.push(hooks)
+            if (cleanup) cleanups.push(cleanup)
+          }
+        } catch (error) {
+          rollbackInitialization(cleanups.toReversed())
+          throw error
+        }
+
+        return { hooks: registered, cleanups } satisfies TargetRegistration
+      }
+
+      const unbindFeatureTarget = (element: HTMLElement) => {
+        const target = targets.get(element)
+        const registrations = [rootTargets.get(element), target?.registration]
+        rootTargets.delete(element)
+
+        // The element can have both directives. Capture once with both names and
+        // keep the ordinary receiver available until capture has finished.
+        if (target) target.registration = undefined
+
+        const hooks = new Set(registrations.flatMap((registration) => registration?.hooks ?? []))
+
+        releaseResources([
+          ...[...hooks].map((hook) => () => hook.beforeUnbindTarget?.(element)),
+          ...registrations.flatMap((registration) => registration?.cleanups ?? []).toReversed(),
+        ])
       }
 
       const mount = (element: HTMLElement, binding: DirectiveBinding) => {
-        const component: ComponentCustomOptions | undefined = binding.instance?.$options
+        const owner = binding.instance
+        const component: ComponentCustomOptions | undefined = owner?.$options
         const definition = component?.livaDefinitions?.find((d) => d.name === binding.arg)
 
-        if (!component || !definition) {
+        if (!owner || !component || !definition) {
           report({
             code: 'vue.definition',
             message: `Unknown component Liva definition: ${binding.arg}`,
@@ -189,56 +342,39 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
           return
         }
 
+        const executor = new BrowserExecutor(report)
+        const cleanups: Cleanup[] = []
+        let runtime: MotionRuntime | undefined
+
         try {
-          const value = motionValue(binding)
           const source = options.source?.(component)
-          const features = options.Runtime
-            ? options.defaults
-            : (component.livaFeatures?.[definition.name] ?? options.defaults)
+          const selected = options.Runtime
+            ? defaults
+            : (component.livaFeatures?.[definition.name] ?? defaults)
+          const features = [...selected, ...appFeatures]
+          const value = motionInputs(binding)
+          const hooks = installMotionFeatures(executor, features, installFeature)
+          const inputs = value === undefined ? {} : value
+          const instance = options.Runtime
+            ? new options.Runtime(executor, definition, inputs, report, features, hooks)
+            : new MotionRuntime(executor, definition, inputs, report, features, hooks)
+          runtime = instance
+          executor.attach(instance.environment)
 
-          if (features?.layoutSession && !layout) {
-            layout = features.layoutSession(reconcileNow, report)
-            layout.beforeMutation()
-          }
-
-          const executor = new BrowserExecutor(report, {
-            ...features?.executor,
-            ...options.preview,
-          })
-          let runtime: MotionRuntime | undefined
-
-          try {
-            const inputs = value === undefined ? {} : value
-            runtime = options.Runtime
-              ? new options.Runtime(executor, definition, inputs, report)
-              : new MotionRuntime(executor, definition, inputs, report, features)
-            executor.attach(runtime.environment)
-          } catch (error) {
-            try {
-              if (runtime) runtime.dispose()
-              else executor.dispose()
-            } catch (cleanupError) {
-              report({
-                code: 'vue.initialization-cleanup',
-                message: String(cleanupError),
-                error: cleanupError,
-              })
-            }
-
-            throw error
-          }
-          runtime.onEvent = whileActive((name: string) =>
+          instance.onEvent = whileActive((name: string) =>
             element.dispatchEvent(new CustomEvent(`liva-${name}`, { bubbles: true })),
           )
-          const inspection = options.inspect?.(runtime, executor, report)
+          const inspection = hooks
+            .find((hook) => typeof hook.inspect === 'function')
+            ?.inspect?.(instance)
           const observed = options.observe
             ? {
                 label: definition.name,
                 source,
-                runtime,
+                runtime: instance,
                 ...(inspection && { inspection }),
                 get definition() {
-                  return runtime.definition
+                  return instance.definition
                 },
                 bounds() {
                   if (roots.get(element) !== record) return undefined
@@ -252,20 +388,28 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
             : undefined
           const record: RootBinding = {
             root: element,
-            runtime,
+            owner,
+            routeKey: compiledBinding(binding)?.owner,
+            runtime: instance,
             executor,
             definition,
             observed,
-            releaseLayout: features?.layoutSession && layout ? layout.register(executor) : () => {},
+            hooks,
+            cleanups,
           }
-          if (observed) runtime.onUpdate = whileActive(() => options.observe?.('update', observed))
-          roots.set(element, record)
-          owners.set(element, binding.instance!)
 
-          presenceFor(binding)?.registerRoot(element, binding.instance!, binding.value.owner)
+          for (const hook of hooks) {
+            const cleanup = hook.bindRoot?.(record)
+
+            if (cleanup) cleanups.push(cleanup)
+          }
+
+          if (observed) instance.onUpdate = whileActive(() => options.observe?.('update', observed))
+          roots.set(element, record)
 
           reconcile()
         } catch (error) {
+          rollbackInitialization([...cleanups.toReversed(), () => (runtime ?? executor).dispose()])
           report({ code: 'vue.initialization', message: String(error), error })
         }
       }
@@ -280,19 +424,11 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
         // independent browser/runtime owner. Invalidate before release callbacks
         // so reentrant teardown cannot dispose/notify this registration twice.
         releaseResources([
-          ...(presence?.departingTargets(record) ?? []),
+          ...record.hooks.map((hook) => () => hook.beforeUnbindRoot?.(record)),
           () => {
             roots.delete(element)
-            owners.delete(element)
-            presence?.removeRoot(element)
           },
-          () => {
-            try {
-              record.releaseLayout()
-            } catch (error) {
-              report({ code: 'vue.layout-disposal', message: String(error), error })
-            }
-          },
+          ...record.cleanups.toReversed(),
           () => {
             try {
               record.runtime.dispose()
@@ -318,66 +454,74 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): Plugin {
         options.observe?.('mount', record.observed)
       }
 
-      const rootDirective: ObjectDirective<HTMLElement, MotionValue | PresenceBinding> = {
-        created: whileActive(
-          (element: HTMLElement, binding: DirectiveBinding<MotionValue | PresenceBinding>) => {
-            mount(element, binding)
-            presenceFor(binding)?.registerTarget(element, binding, ROOT_TARGET)
-          },
-        ),
+      const bindRootTarget = (element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
+        if (rootTargets.has(element)) return
+
+        // The target belongs to the Vue node even if initial inputs prevent a Motion mount.
+        /* v8 ignore else -- @preserve: Vue withDirectives records the rendering instance before running directive hooks. */
+        if (binding.instance) {
+          rootTargets.set(
+            element,
+            bindFeatureTarget(element, binding, binding.instance, ROOT_TARGET),
+          )
+        }
+      }
+
+      const rootDirective: ObjectDirective<HTMLElement, MotionInputs> = {
+        created: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
+          bindRootTarget(element, binding)
+          mount(element, binding)
+        }),
         mounted: whileActive(observeMount),
-        updated: whileActive(
-          (element: HTMLElement, binding: DirectiveBinding<MotionValue | PresenceBinding>) => {
-            const record = roots.get(element)
+        updated: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
+          const record = roots.get(element)
 
-            if (!record || record.definition.name !== binding.arg) {
-              unmount(element)
-              mount(element, binding)
-              observeMount(element)
-              return
-            }
+          if (!record || record.definition.name !== binding.arg) {
+            unmount(element)
+            bindRootTarget(element, binding)
+            mount(element, binding)
+            observeMount(element)
+            return
+          }
 
-            const value = motionValue(binding)
-            record.runtime.updateParameters(value ?? {})
+          const value = motionInputs(binding)
+          record.runtime.updateParameters(value ?? {})
 
-            reconcile()
-          },
-        ),
+          reconcile()
+        }),
         beforeUnmount(element) {
-          releaseResources([
-            () => presence?.snapshotTarget(element),
-            () => {
-              presence?.removeTarget(element)
-            },
-            () => unmount(element),
-          ])
+          releaseResources([() => unbindFeatureTarget(element), () => unmount(element)])
         },
       }
 
       const bindTarget = (element: HTMLElement, binding: DirectiveBinding) => {
-        if (binding.arg && binding.instance) {
-          targets.set(element, { name: binding.arg, owner: binding.instance })
+        const { arg: name, instance: owner } = binding
+        const previous = targets.get(element)
+
+        if (previous && previous.name === name && previous.owner === owner) {
+          reconcile()
+
+          return
+        }
+
+        if (name && owner) {
+          const registration = bindFeatureTarget(element, binding, owner, name)
+          targets.set(element, { name, owner, registration })
         } else {
           targets.delete(element)
         }
 
-        reconcile()
+        releaseResources([...(previous?.registration?.cleanups ?? []).toReversed(), reconcile])
       }
 
       app.directive('liva', rootDirective)
       app.directive('liva-target', {
-        created: whileActive(
-          (element: HTMLElement, binding: DirectiveBinding<MotionValue | PresenceBinding>) => {
-            bindTarget(element, binding)
-            presenceFor(binding)?.registerTarget(element, binding)
-          },
-        ),
+        created: whileActive(bindTarget),
         updated: whileActive(bindTarget),
         beforeUnmount(element: HTMLElement) {
           releaseResources([
-            () => presence?.snapshotTarget(element),
+            () => unbindFeatureTarget(element),
             () => {
-              presence?.removeTarget(element)
               targets.delete(element)
             },
             reconcile,

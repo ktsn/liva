@@ -19,10 +19,6 @@
     "./compiled": {
       "types": "./dist/compiled.d.ts",
       "default": "./dist/compiled.js"
-    },
-    "./features/*": {
-      "types": "./dist/*.d.ts",
-      "default": "./dist/*.js"
     }
   },
   "scripts": {

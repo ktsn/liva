@@ -1,8 +1,4 @@
-import type { SourcesExecution } from './sources-execution.ts'
-import type { PreviewExecution } from './preview-execution.ts'
-import type { ControllersExecution } from './controllers-execution.ts'
-import type { PresenceExecution } from './presence-execution.ts'
-import type { LayoutExecution } from './layout-execution.ts'
+import type { EffectOwner, Feature, MotionHooks, PresentationInput } from './feature.ts'
 import { restoredStyle, writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
 import { isLayoutStyleProperty } from '../layout/style-properties.ts'
 import {
@@ -10,13 +6,10 @@ import {
   trackLayoutStyleSource,
   changeLayoutStyleSource,
 } from '../layout/style-observation.ts'
-import type { LayoutCandidate } from '../layout/layout-participant.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
-import type { PreviewOperation } from './preview-operation.ts'
 import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import {
-  type SpringPlayback,
   prepareLayerChange,
   planLayerChange,
   planTrackObservations,
@@ -50,11 +43,9 @@ import {
   type EvaluatedLayer,
   type LayerResolution,
 } from '../composition/layers.ts'
-import type { SourceConnection } from '../evaluation/reactive-value.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
-import type { PresenceOperation } from './presence-operation.ts'
 import { trackLayoutAnimation } from '../layout/geometry-animations.ts'
 import { MotionHistory, type MotionSample } from '../motion/motion-history.ts'
 
@@ -75,7 +66,7 @@ export type ActiveTrack = {
   sourceDestination: string
   reference?: string
   trajectory?: (milliseconds: number) => MotionSample
-  session?: PresenceOperation
+  effectOwner?: EffectOwner
   readonly preview: boolean
 }
 
@@ -97,18 +88,6 @@ const emptyResolution = (): LayerResolution => ({
   transitions: new Map(),
   presentation: { name: '@layers', targets: [] },
 })
-
-/** Implementations supplied per Motion by the integration. */
-export interface ExecutorFeatures {
-  readonly layout?: typeof LayoutExecution
-  readonly presence?: typeof PresenceExecution
-  readonly controllers?: typeof ControllersExecution
-  readonly preview?: typeof PreviewExecution
-  readonly sources?: typeof SourcesExecution
-  readonly spring?: SpringPlayback & {
-    trajectory: typeof import('../motion/spring-motion.ts').springMotion
-  }
-}
 
 /**
  * Owns browser receivers, source connections, styles and native effects. Construct
@@ -145,7 +124,8 @@ export class BrowserExecutor {
   freezeEnvironment(detaching = false) {
     const definition = this.definition
     const values = this.values
-    this.presence?.freeze(definition, values, this.layerResolution.presentation)
+    for (const hooks of this.hooks)
+      hooks.freeze?.({ definition, values, presentation: this.layerResolution.presentation })
 
     if (detaching) this.frozen = { definition, values }
   }
@@ -159,7 +139,7 @@ export class BrowserExecutor {
 
   initialize(resolution: LayerResolution) {
     this.layerResolution = resolution
-    this.layout?.acceptedPresentation()
+    for (const hooks of this.hooks) hooks.onInitialize?.()
   }
 
   get bindingFacts(): BindingFacts {
@@ -178,9 +158,7 @@ export class BrowserExecutor {
 
   /** Replaces both binding indexes; the element lookup exists only during registration. */
   private replaceReceivers(targets: ReadonlyMap<string, TargetElements>) {
-    const retained = [...(this.presence?.members() ?? [])].flatMap((operation) =>
-      operation.receivers.map((binding) => binding.receiver),
-    )
+    const retained = this.retainedBindings().map(({ receiver }) => receiver)
     const byElement = new Map(retained.map((receiver) => [receiver.element, receiver]))
 
     this.receivers.clear()
@@ -211,9 +189,7 @@ export class BrowserExecutor {
   pruneReceivers() {
     const retained = new Set([
       ...[...this.targetReceivers.values()].flat().map((receiver) => receiver.id),
-      ...[...(this.presence?.members() ?? [])].flatMap((operation) =>
-        operation.receivers.map(({ receiver }) => receiver.id),
-      ),
+      ...this.retainedBindings().map(({ receiver }) => receiver.id),
       ...this.active.map((entry) => entry.receiver.id),
     ])
 
@@ -245,7 +221,7 @@ export class BrowserExecutor {
       sourceDestination: plan.sourceDestination,
       trajectory: plan.trajectory,
       reference: plan.reference,
-      session: preview ? undefined : this.sessionFor(receiver.id, plan.track.property),
+      effectOwner: preview ? undefined : this.effectOwner(receiver.id, plan.track.property),
       preview,
     }
   }
@@ -266,146 +242,103 @@ export class BrowserExecutor {
   motion!: MediaQueryList
   readonly report: (diagnostic: RuntimeDiagnostic) => void
 
-  private readonly layout?: LayoutExecution
-  private readonly presence?: PresenceExecution
-  private readonly controllers?: ControllersExecution
-  private readonly preview?: PreviewExecution
-  private readonly sources?: SourcesExecution
-  readonly spring?: SpringPlayback & {
-    trajectory: typeof import('../motion/spring-motion.ts').springMotion
+  private hooks: readonly MotionHooks[] = []
+  private timingPlayback?: Feature['playback']
+
+  get playback() {
+    return this.timingPlayback
   }
 
-  constructor(report: (diagnostic: RuntimeDiagnostic) => void, features: ExecutorFeatures = {}) {
+  constructor(report: (diagnostic: RuntimeDiagnostic) => void) {
     this.report = report
-    this.layout = features.layout && new features.layout(this)
-    this.presence = features.presence && new features.presence(this)
-    this.controllers = features.controllers && new features.controllers(this)
-    this.preview = features.preview && new features.preview(this)
-    this.sources = features.sources && new features.sources(this)
-    this.spring = features.spring
   }
 
-  get layoutRevision() {
-    return this.layout?.layoutRevision ?? 0
+  /** Installs assembled browser hooks before Runtime initialization acquires receivers. */
+  installHooks(hooks: readonly MotionHooks[], playback?: Feature['playback']) {
+    this.hooks = hooks
+    this.timingPlayback = playback
   }
 
-  onLayoutChange?: () => void
-
-  layoutCandidates(transactionRevision?: number): readonly LayoutCandidate[] {
-    return this.layout?.layoutCandidates(transactionRevision) ?? []
+  presentationContextChanged() {
+    releaseResources(this.hooks.map((hook) => () => hook.onPresentationContextChanged?.()))
   }
 
-  layoutTransform(...args: Parameters<LayoutExecution['layoutTransform']>) {
-    this.layout?.layoutTransform(...args)
-  }
-
-  layoutStyleObservation(...args: Parameters<LayoutExecution['layoutStyleObservation']>) {
-    return this.layout?.layoutStyleObservation(...args)
-  }
-
-  layoutMeasure(...args: Parameters<LayoutExecution['layoutMeasure']>) {
-    return this.layout?.layoutMeasure(...args) ?? (() => {})
-  }
-
-  layoutCleanup() {
-    this.layout?.layoutCleanup()
-  }
-
-  releaseLayout() {
-    this.layout?.releaseLayout()
+  releaseGeometry() {
+    releaseResources(this.hooks.map((hooks) => () => hooks.releaseGeometry?.()))
   }
 
   withStyleSources<T>(elements: readonly HTMLElement[], read: () => T): T {
     return observeLayoutStyles(elements, read)
   }
 
-  capturePresence(...args: Parameters<PresenceExecution['capturePresence']>) {
-    if (!this.presence) throw new Error('Missing Presence capability')
-
-    return this.presence.capturePresence(...args)
+  private retainedBindings() {
+    return this.hooks.flatMap((hooks) => hooks.retainedBindings?.() ?? [])
   }
 
-  enterExclusions(...args: Parameters<PresenceExecution['enterExclusions']>) {
-    return this.presence?.enterExclusions(...args) ?? []
+  private hasRetainedPresentation() {
+    return this.hooks.some((hooks) => hooks.hasRetainedPresentation?.())
   }
 
-  presenceLayers(
-    ...args: Parameters<PresenceExecution['presenceLayers']>
-  ): readonly EvaluatedLayer[] {
-    return this.presence?.presenceLayers(...args) ?? []
+  private allowsIncompleteBindings(definition: Definition) {
+    return this.hooks.some((hooks) => hooks.allowsIncompleteBindings?.(definition))
   }
 
-  validatePresence(...args: Parameters<PresenceExecution['validatePresence']>) {
-    this.presence?.validatePresence(...args)
+  private presentationContributions(input: PresentationInput) {
+    return this.hooks.flatMap((hooks) => hooks.planPresentation?.(input) ?? [])
   }
 
-  private sessionFor(receiver: number, property: string) {
-    return this.presence?.sessionFor(receiver, property)
+  /** Scoped contributions without accepting the resulting presentation. */
+  presentationLayers(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
+    return this.presentationContributions({ previous, next, values }).flatMap(
+      ({ layers }) => layers,
+    )
   }
 
-  private cancelEnterSessions(reason: 'superseded' | 'owner-teardown') {
-    this.presence?.cancelEnterSessions(reason)
+  validateUpdate(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
+    for (const hooks of this.hooks) hooks.validateUpdate?.({ previous, next, values })
+  }
+
+  private effectOwner(receiver: number, property: string) {
+    for (const hooks of this.hooks) {
+      const owner = hooks.effectOwner?.(receiver, property)
+      if (owner) return owner
+    }
+
+    return undefined
+  }
+
+  private cancelTransientEffects(reason: 'superseded' | 'owner-teardown') {
+    releaseResources(this.hooks.map((hooks) => () => hooks.cancelTransientEffects?.(reason)))
   }
 
   lifecycleOwns(element: HTMLElement, property: string): boolean {
-    return this.presence?.lifecycleOwns(element, property) ?? false
+    return this.hooks.some((hooks) => hooks.ownsStyle?.(element, property))
   }
 
-  configureControllers(...args: Parameters<ControllersExecution['configureControllers']>) {
-    this.controllers?.configureControllers(...args)
+  configureFeatures(definition: Definition, values: VariableValues) {
+    for (const hook of this.hooks) hook.configure?.(definition, values)
   }
 
-  releaseControllers(time?: number) {
-    this.controllers?.releaseControllers(time)
+  releaseBindings(time?: number) {
+    releaseResources(this.hooks.map((hook) => () => hook.releaseBindings?.(time)))
   }
 
-  setControllerPreview(enabled: boolean) {
-    this.controllers?.setPreview(enabled)
+  setPreviewMode(enabled: boolean) {
+    for (const hook of this.hooks) hook.onPreviewChanged?.(enabled)
   }
 
-  terminalControls(time: number) {
-    this.controllers?.terminalControls()
+  preparePresentation(time: number) {
+    for (const hook of this.hooks) hook.preparePresentation?.(time)
+
     this.flushMotionSamples(time)
   }
 
-  observeReceivers(
-    ...args: Parameters<ControllersExecution['observeReceivers']>
-  ): readonly ReceiverAddresses[] {
-    return this.controllers?.observeReceivers(...args) ?? []
+  private disconnectSources() {
+    releaseResources(this.hooks.map((hook) => () => hook.disconnectSources?.()))
   }
 
-  applyControllers(...args: Parameters<ControllersExecution['applyControllers']>) {
-    return this.controllers?.applyControllers(...args) ?? new Map<string, string | undefined>()
-  }
-
-  disconnectBindings() {
-    this.sources?.disconnectBindings()
-  }
-
-  readonly connectSource: SourceConnection = (source, publish) => {
-    if (!this.sources) throw new Error('Missing reactive source capability')
-
-    return this.sources.connectSource(source, publish)
-  }
-
-  beginPreview(writes: readonly StyleWrite[]) {
-    if (!this.preview) throw new Error('Missing preview capability')
-
-    this.preview.beginPreview(writes)
-  }
-
-  abortPreview() {
-    this.preview?.abortPreview()
-  }
-
-  endCompositionPreview() {
-    this.preview?.endCompositionPreview()
-  }
-
-  completePreview(): PreviewOperation {
-    if (!this.preview) throw new Error('Missing preview capability')
-
-    return this.preview.completePreview()
+  endTransientPresentation() {
+    for (const hook of this.hooks) hook.endTransientPresentation?.()
   }
 
   get suspended() {
@@ -424,9 +357,9 @@ export class BrowserExecutor {
   }
 
   resetPresentation() {
-    this.endCompositionPreview()
+    this.endTransientPresentation()
     this.presentationMode = 'preparing-preview'
-    this.releaseControllers()
+    this.releaseBindings()
     this.cancel()
     this.restore()
     this.dirtyProperties.clear()
@@ -447,12 +380,14 @@ export class BrowserExecutor {
     duplicate: boolean,
   ): BindingStatus {
     if (duplicate) return 'duplicate'
-    if (this.presence?.supports(definition)) return 'ready'
+    if (this.allowsIncompleteBindings(definition)) return 'ready'
 
-    const optional = this.controllers?.optionalControllerTargets(definition)
+    const optional = new Set(
+      this.hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])]),
+    )
     const missing = declarationTargets(definition).some(
       (target) =>
-        target.properties.length > 0 && !optional?.has(target.name) && !targets.has(target.name),
+        target.properties.length > 0 && !optional.has(target.name) && !targets.has(target.name),
     )
 
     return missing ? 'missing' : 'ready'
@@ -491,8 +426,8 @@ export class BrowserExecutor {
     values: VariableValues,
     retargets: ReadonlySet<string> = new Set(),
   ) {
-    const exclusions = this.enterExclusions(previous, next)
-    const presence = this.presenceLayers(next, values, exclusions)
+    const contributions = this.presentationContributions({ previous, next, values })
+    const overlays = contributions.flatMap(({ layers }) => layers)
     const facts = this.presentationFacts()
     const plans: PresentationPlan[] = []
     const accepted = new Map<string, LayerResolution>()
@@ -509,7 +444,7 @@ export class BrowserExecutor {
         },
       })
       const from = this.presented.get(key) ?? restrict(previous)
-      const to = restrict(this.project(next, receiver.id, presence))
+      const to = restrict(this.project(next, receiver.id, overlays))
       const localFacts = {
         ...facts,
         receivers: [receiver],
@@ -548,7 +483,7 @@ export class BrowserExecutor {
       for (const message of change.diagnostics) this.report({ code: 'runtime.endpoint', message })
 
       const timings = new Map(
-        change.tracks.map((source) => [source, trackTiming(source, this.spring)]),
+        change.tracks.map((source) => [source, trackTiming(source, this.playback)]),
       )
       const sources =
         facts.suspended || facts.reduced
@@ -563,7 +498,7 @@ export class BrowserExecutor {
       )
       const snapshots = this.observeTracks(observations.requests)
       const start = snapshots.map((snapshot) =>
-        planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.spring)!,
+        planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!,
       )
 
       for (const property of observations.changed) change.changed.add(property)
@@ -600,11 +535,7 @@ export class BrowserExecutor {
         start: plans.flatMap((plan) => plan.start),
       },
       () => {
-        for (const { operation, excluded } of exclusions) {
-          operation.interrupted.clear()
-
-          for (const key of excluded) operation.interrupted.add(key)
-        }
+        for (const contribution of contributions) contribution.accept?.()
       },
     )
     this.presented.clear()
@@ -635,18 +566,18 @@ export class BrowserExecutor {
       bindings.map((receiver) => ({ id: receiver.id, target })),
     )
 
-    for (const operation of this.presence?.members() ?? []) {
-      for (const { receiver, target } of operation.receivers) {
-        if (!receivers.some((item) => item.id === receiver.id && item.target === target))
-          receivers.push({ id: receiver.id, target })
-      }
+    const retained = this.retainedBindings()
+
+    for (const { receiver, target } of retained) {
+      if (!receivers.some((item) => item.id === receiver.id && item.target === target))
+        receivers.push({ id: receiver.id, target })
     }
 
     return {
       mode: this.presentationMode,
       suspended: this.suspended,
       reduced: this.motion.matches,
-      preserveLifecycle: this.presence?.hasOperations === true,
+      preserveLifecycle: this.hasRetainedPresentation(),
       receivers,
       active: this.active.map((entry) => ({
         preview: entry.preview,
@@ -793,7 +724,12 @@ export class BrowserExecutor {
           // These retained tracks already own their canonical address; empty
           // declarations cannot reject them in planTrack's ownership check.
           const start = this.observeTracks(observations.requests).map((snapshot) =>
-            planTrack(snapshot, trackTiming(snapshot.source, this.spring), 'both', this.spring)!,
+            planTrack(
+              snapshot,
+              trackTiming(snapshot.source, this.playback),
+              'both',
+              this.playback,
+            )!,
           )
 
           // Live plans register playback and completion membership without changing
@@ -817,7 +753,7 @@ export class BrowserExecutor {
         this.report({ code: 'runtime.animation', message: String(error), error })
 
         const operations = new Set(
-          changed.flatMap((entry) => (entry.session ? [entry.session] : [])),
+          changed.flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),
         )
 
         for (const operation of operations) operation.fail(error)
@@ -837,7 +773,7 @@ export class BrowserExecutor {
   }
 
   motionChanged = () => {
-    this.onLayoutChange?.()
+    this.presentationContextChanged()
     if (this.disposed) {
       if (this.motion.matches)
         this.present(
@@ -860,7 +796,7 @@ export class BrowserExecutor {
     this.clearReferenceFrame()
 
     if (!preserveControllerSnapshot) {
-      this.setControllerPreview(false)
+      this.setPreviewMode(false)
     }
 
     this.propertyMotion.reset()
@@ -870,12 +806,10 @@ export class BrowserExecutor {
   cancel(cancelEnter = true, preserveControllerSnapshot = false) {
     this.clearMotionHistory(preserveControllerSnapshot)
 
-    if (cancelEnter) this.cancelEnterSessions('superseded')
+    if (cancelEnter) this.cancelTransientEffects('superseded')
 
     const retained = this.active.filter(
-      (entry) =>
-        entry.session &&
-        (!cancelEnter || this.presence?.operation(entry.session)?.phase === 'leave'),
+      (entry) => entry.effectOwner && (!cancelEnter || entry.effectOwner.retainOnDispose),
     )
 
     for (const entry of this.active) {
@@ -900,7 +834,7 @@ export class BrowserExecutor {
   write(element: HTMLElement, property: string, value: string, priority = '') {
     const write = () => {
       if (isLayoutStyleProperty(property)) changeLayoutStyleSource(element)
-      if (property === 'transform') this.layout?.layoutTransform(element, undefined)
+      for (const hooks of this.hooks) hooks.beforeStyleWrite?.(element, property)
 
       writeOwnedStyle(this.owned, element, property, value, priority)
 
@@ -909,8 +843,15 @@ export class BrowserExecutor {
       this.dirtyProperties.set(element, dirty)
     }
 
-    if (this.layout) this.layout.writeOrdinary(element, property, write)
-    else write()
+    let next = write
+    for (const hooks of this.hooks.toReversed()) {
+      const around = hooks.aroundStyleWrite
+      if (!around) continue
+
+      const inner = next
+      next = () => around(element, property, inner)
+    }
+    next()
   }
 
   flushMotionSamples(time = performance.now()) {
@@ -937,7 +878,7 @@ export class BrowserExecutor {
   }
 
   restore(preserveLifecycle = false, elements?: ReadonlySet<HTMLElement>) {
-    const restoreProjection = this.layout?.suspendForRestore(elements)
+    const restorations = this.hooks.flatMap((hooks) => hooks.beforeStyleRestore?.(elements) ?? [])
 
     const owned = this.owned.filter((entry) => !elements || elements.has(entry.element))
     const protectedValues = preserveLifecycle
@@ -972,7 +913,7 @@ export class BrowserExecutor {
       this.write(element, property, value, priority)
     }
 
-    restoreProjection?.()
+    releaseResources(restorations.toReversed())
   }
 
   bind(entries: readonly (readonly [string, HTMLElement])[]) {
@@ -990,7 +931,8 @@ export class BrowserExecutor {
       }
     }
 
-    const duplicate = next.size !== entries.length && !this.presence?.supports(this.definition)
+    const duplicate =
+      next.size !== entries.length && !this.allowsIncompleteBindings(this.definition)
     const status = this.resolveBindingStatus(this.definition, next, duplicate)
     const unchanged =
       status === 'ready' &&
@@ -1002,22 +944,22 @@ export class BrowserExecutor {
 
     if (unchanged) return
 
-    this.releaseLayout()
-    this.endCompositionPreview()
+    this.releaseGeometry()
+    this.endTransientPresentation()
     this.environment?.invalidateBinding()
 
     const previousInputs = JSON.stringify(this.values)
 
-    this.releaseControllers()
+    this.releaseBindings()
     this.environment?.clearBindings()
     this.propertyMotion.reset()
     this.dirtyProperties.clear()
     this.cancel(false)
-    this.restore(this.presence?.hasOperations === true)
+    this.restore(this.hasRetainedPresentation())
     this.replaceReceivers(next)
 
     this.bindingStatus = status
-    this.onLayoutChange?.()
+    this.presentationContextChanged()
 
     this.environment?.rebound(previousInputs !== JSON.stringify(this.values))
 
@@ -1068,19 +1010,22 @@ export class BrowserExecutor {
 
     if (plan.mode === 'live') {
       this.layerResolution = plan.resolution
-      this.layout?.advanceRevision()
+      for (const hooks of this.hooks) hooks.onResolutionAccepted?.()
 
       if (!this.disposed) this.environment?.acceptPresentation(plan.resolution)
     }
 
-    this.layout?.presentationChanged()
+    for (const hooks of this.hooks) hooks.beforeStyleCommit?.()
 
     const groups = new Set(
-      [...replaced, ...prepared].flatMap((entry) => (entry.session ? [entry.session] : [])),
+      [...replaced, ...prepared].flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),
     )
 
-    for (const session of groups) {
-      this.presence?.replaceEffects(session, replaced, prepared)
+    for (const owner of groups) {
+      owner.replaceEffects(
+        replaced.filter((entry) => entry.effectOwner === owner).map(({ id }) => id),
+        prepared.filter((entry) => entry.effectOwner === owner).map(({ id }) => id),
+      )
     }
 
     for (const entry of replaced) entry.animation.cancel()
@@ -1155,18 +1100,18 @@ export class BrowserExecutor {
               return undefined
             }
 
-            if (entry.session) {
-              entry.session.completion.replace([entry.id], [])
+            if (entry.effectOwner) {
+              entry.effectOwner.finish(entry.id)
 
               return undefined
             }
 
-            const presence = this.presenceLayers(
+            const layers = this.presentationLayers(
+              this.layerResolution,
               this.layerResolution,
               this.values,
-              this.enterExclusions(this.layerResolution, this.layerResolution),
             )
-            const resolution = this.project(this.layerResolution, entry.receiver.id, presence)
+            const resolution = this.project(this.layerResolution, entry.receiver.id, layers)
             const facts = this.presentationFacts()
             const completion = planEffectCompletion(resolution, facts, entry.id)
 
@@ -1183,8 +1128,8 @@ export class BrowserExecutor {
           (error) => {
             if (!this.active.includes(entry)) return undefined
 
-            if (entry.session) {
-              entry.session.fail(error)
+            if (entry.effectOwner) {
+              entry.effectOwner.fail(error)
 
               return undefined
             }
@@ -1198,11 +1143,11 @@ export class BrowserExecutor {
         // Reconciliation may already have removed the effect before a write fails.
         // Such failures must be reported independently of expected cancellation.
         .catch((error) => {
-          if (entry.session && !entry.session.isFinished) entry.session.fail(error)
+          if (entry.effectOwner && !entry.effectOwner.isFinished) entry.effectOwner.fail(error)
           else this.report({ code: 'runtime.animation', message: String(error), error })
         })
     }
-    this.layout?.refreshPaintSources(prepared)
+    for (const hooks of this.hooks) hooks.afterEffectsStarted?.(prepared)
     this.scheduleReferences()
   }
 
@@ -1212,14 +1157,14 @@ export class BrowserExecutor {
     this.disposed = true
 
     releaseResources([
-      () => this.releaseLayout(),
-      () => this.onLayoutChange?.(),
-      () => this.releaseControllers(),
-      () => this.cancelEnterSessions('owner-teardown'),
-      () => this.disconnectBindings(),
+      () => this.releaseGeometry(),
+      () => this.presentationContextChanged(),
+      () => this.releaseBindings(),
+      () => this.cancelTransientEffects('owner-teardown'),
+      () => this.disconnectSources(),
       () => {
         const leave = this.active.filter(
-          (entry) => entry.session && this.presence?.operation(entry.session)?.phase === 'leave',
+          (entry) => entry.effectOwner && entry.effectOwner.retainOnDispose,
         )
         const ending = this.active.filter((entry) => !leave.includes(entry))
 
@@ -1248,12 +1193,12 @@ export class BrowserExecutor {
           this.owned.map(
             ({ element }) =>
               () =>
-                this.restore(this.presence?.hasOperations === true, new Set([element])),
+                this.restore(this.hasRetainedPresentation(), new Set([element])),
           ),
         )
       },
+      ...this.hooks.map((hook) => () => hook.dispose?.()),
       () => {
-        this.controllers?.clear()
         this.dirtyProperties.clear()
         this.targetReceivers.clear()
         this.pruneReceivers()
@@ -1261,7 +1206,7 @@ export class BrowserExecutor {
         this.environment = undefined
       },
       () => {
-        if (!this.presence?.hasOperations) {
+        if (!this.hasRetainedPresentation()) {
           releaseResources([
             () => this.clearReferenceFrame(),
             () => {

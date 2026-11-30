@@ -106,7 +106,15 @@ export function layerTargets(definition: Definition): readonly Target<Property>[
   }))
 }
 
-export type ResolveSelectedLayout = typeof import('./layout.ts').resolveSelectedLayout
+export interface LayerSelectionInput {
+  readonly selection: readonly LayerSelection[]
+  readonly values: VariableValues
+  readonly transitions: ReadonlyMap<string, GuardedTransition>
+}
+
+export type DeriveLayerResolution = (
+  input: LayerSelectionInput,
+) => Partial<Pick<LayerResolution, 'layout'>>
 
 export function resolveLayers(
   definition: Definition,
@@ -114,13 +122,13 @@ export function resolveLayers(
   previous: ReadonlyMap<string, string> = new Map(),
   advance = true,
   event?: RuntimeValue,
-  layout?: ResolveSelectedLayout,
+  derive?: DeriveLayerResolution,
 ): LayerResolution {
   return resolveLayerSelection(
     definition,
     values,
     { kind: 'live', previous, advance, event },
-    layout,
+    derive,
   )
 }
 
@@ -142,7 +150,7 @@ function resolveLayerSelection(
   definition: Definition,
   values: VariableValues,
   mode: LayerSelectionMode,
-  layout?: ResolveSelectedLayout,
+  derive?: DeriveLayerResolution,
 ): LayerResolution {
   const activeLayers: Record<string, boolean> = Object.create(null)
   const states = new Map<string, string>()
@@ -220,7 +228,8 @@ function resolveLayerSelection(
   }))
 
   return {
-    layout: layout?.(selectedLayers, values, transitions),
+    layout: undefined,
+    ...derive?.({ selection: selectedLayers, values, transitions }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
@@ -237,7 +246,7 @@ export function resolveComposition(
   composition: Composition,
   from?: Composition,
   selected: readonly CompositionTransition[] = [],
-  layout?: ResolveSelectedLayout,
+  derive?: DeriveLayerResolution,
 ): LayerResolution {
   validateComposition(definition, composition)
 
@@ -253,7 +262,7 @@ export function resolveComposition(
       composition,
       transitions,
     },
-    layout,
+    derive,
   )
 }
 

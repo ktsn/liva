@@ -1,6 +1,5 @@
 import { releaseResources } from './resource-cleanup.ts'
 import type { ReactiveNotification } from './events.ts'
-import type { ReactiveDispatcher } from '../execution/motion-features.ts'
 import type { ReactiveBuiltins } from './evaluation-builtins.ts'
 import {
   isReactiveSubscription,
@@ -13,6 +12,8 @@ import {
   type ReactiveSubscription,
   type RuntimeValue,
 } from './reactive-value.ts'
+
+type ReactiveDispatcher = (name: string, args: FunctionArguments) => FunctionResult
 
 type CallSite = {
   readonly name: string

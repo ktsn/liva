@@ -581,7 +581,7 @@ describe('Executor temporary layout ownership', () => {
     )
     expect(assembly.executor.layoutCandidates()[0].blocked).toBe(true)
     expect(root.style.transform).toBe('')
-    assembly.executor.endCompositionPreview()
+    assembly.executor.endTransientPresentation()
     assembly.executor.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
     const replacement = document.createElement('div')
     harness.append(replacement)

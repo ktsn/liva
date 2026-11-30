@@ -1,7 +1,6 @@
-import { planPresence, PresenceError } from './presence.ts'
-import { presenceReferencePlugin } from './presence-reference.ts'
+import { PresenceError } from './presence.ts'
 import { fileURLToPath } from 'node:url'
-import { emitFeatures } from './features.ts'
+import { emitFeatures, featureRenderPlugin, transformFeatureTemplate } from './feature-builds.ts'
 import { EditorService } from './editor/communication/server.ts'
 import type { Plugin, Rollup, ViteDevServer } from 'vite-plus'
 import { normalizePath } from 'vite-plus'
@@ -16,6 +15,7 @@ import {
 } from './compiler.ts'
 
 const pluginEntry = fileURLToPath(import.meta.url)
+const editorEntry = normalizePath(fileURLToPath(new URL('./editor.js', import.meta.url)))
 const compiledVue = '@liva/vue/compiled'
 const fullVue = '@liva/vue/runtime'
 
@@ -57,7 +57,7 @@ export default function liva(): [Plugin, Plugin] {
     if (!current) return undefined
 
     try {
-      const planned = planPresence(source, file, current.result.definitions)
+      const planned = transformFeatureTemplate(source, file, current.result.definitions)
 
       if (accepted) remember(file, snapshot)
 
@@ -75,7 +75,7 @@ export default function liva(): [Plugin, Plugin] {
       rejectedPresence.set(file, snapshot.block)
       context.warn(diagnostic)
 
-      return planPresence(previous.source, file, previous.result.definitions)
+      return transformFeatureTemplate(previous.source, file, previous.result.definitions)
     }
   }
 
@@ -111,15 +111,14 @@ export default function liva(): [Plugin, Plugin] {
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
     const features = emitFeatures(result.definitions)
-    const assets = features.presence ? 'component.livaPresenceBindings = PresenceBindings;' : ''
 
     return {
       code: [
-        "import { decodeBundle } from 'liva:runtime/model/definition';",
+        "import { decodeBundle } from 'liva:runtime/core';",
         features.imports,
         `const bundle = decodeBundle(${JSON.stringify(bundle)});`,
         `const features = ${features.motions};`,
-        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${assets} ${association} };`,
+        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -138,30 +137,29 @@ export default function liva(): [Plugin, Plugin] {
       editor = new EditorService(devServer.config.root)
       editor.install(devServer)
     },
-    async resolveId(id) {
+    async resolveId(id, importer) {
       if (id === '@liva/vue') return '\0liva:vue-plugin'
-      if (id === editorClient && editor)
-        return normalizePath(fileURLToPath(new URL('./editor.js', import.meta.url)))
+      if (id === editorClient && editor) return editorEntry
 
       if (id === compiledVue || id === fullVue)
         return this.resolve(id, pluginEntry, { skipSelf: true })
 
-      const feature = /^liva:(runtime|vue)\/([a-zA-Z0-9/-]+)$/.exec(id)
+      const generated = /^liva:runtime\/(core|features\/[a-zA-Z0-9/-]+)$/.exec(id)
+      const runtime = generated
+        ? `@liva/runtime/${generated[1]}`
+        : importer === editorEntry && /^@liva\/runtime(?:\/|$)/.test(id)
+          ? id
+          : undefined
 
-      if (!feature) return null
+      if (!runtime) return null
 
-      const [, workspace, path] = feature
-      const specifier = `@liva/${workspace}/features/${path}`
-
-      if (workspace === 'vue') return this.resolve(specifier, pluginEntry, { skipSelf: true })
-
-      // Vue imports @liva/runtime/core from this same package instance. Resolving
-      // from the SFC or dereferencing symlinks in Node can split runtime identity.
+      // Compiled playback and editor candidates can share live reactive snapshots.
+      // Resolve both from Vue so their runtime identities match with preserved symlinks.
       const anchor = await this.resolve(compiledVue, pluginEntry, { skipSelf: true })
 
       if (!anchor) throw new Error('Could not resolve the compiled Liva Vue entry')
 
-      return this.resolve(specifier, anchor.id, { skipSelf: true })
+      return this.resolve(runtime, anchor.id, { skipSelf: true })
     },
     load(id) {
       if (id === '\0liva:vue-plugin' && editor) {
@@ -213,7 +211,7 @@ export default function liva(): [Plugin, Plugin] {
         }
         // Preserve the previous definition and loader together if the updated
         // template cannot install its authored lifecycle boundaries.
-        planPresence(source, context.file, snapshot.result.definitions)
+        transformFeatureTemplate(source, context.file, snapshot.result.definitions)
         remember(context.file, snapshot)
       } catch (error) {
         if (error instanceof PresenceError && snapshot && valid.has(context.file))
@@ -230,5 +228,5 @@ export default function liva(): [Plugin, Plugin] {
     },
   }
 
-  return [compiler, presenceReferencePlugin]
+  return [compiler, featureRenderPlugin]
 }

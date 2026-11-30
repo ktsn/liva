@@ -83,14 +83,17 @@ describe('Vite compilation hooks', () => {
     await call('resolveId', '@liva/vue/runtime')
     expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual(['@liva/vue/runtime', anchor])
 
-    await call('resolveId', 'liva:runtime/motion/spring-playback')
+    await call('resolveId', 'liva:runtime/features/spring')
 
     expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual([
-      '@liva/runtime/features/motion/spring-playback',
+      '@liva/runtime/features/spring',
       compiled,
     ])
-    await call('resolveId', 'liva:vue/presence')
-    expect(resolve.mock.calls.at(-1)?.[0]).toBe('@liva/vue/features/presence')
+    await call('resolveId', 'liva:runtime/features/presence')
+    expect(resolve.mock.calls.at(-1)?.[0]).toBe('@liva/runtime/features/presence')
+
+    await call('resolveId', 'liva:runtime/core')
+    expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual(['@liva/runtime/core', compiled])
 
     expect(await call('resolveId', 'virtual:liva-editor')).toBeNull()
     expect(await call('resolveId', './other')).toBeNull()
@@ -102,10 +105,28 @@ describe('Vite compilation hooks', () => {
     const { call, resolve } = hooks()
     resolve.mockImplementationOnce(async () => null)
 
-    await expect(call('resolveId', 'liva:runtime/model/definition')).rejects.toThrow(
+    await expect(call('resolveId', 'liva:runtime/core')).rejects.toThrow(
       'Could not resolve the compiled Liva Vue entry',
     )
   })
+
+  it.each(['@liva/runtime', '@liva/runtime/internal', '@liva/runtime/features/preview'])(
+    'anchors the packaged editor import %s alongside compiled features',
+    async (specifier) => {
+      const { call, resolve } = hooks()
+      development(call)
+      const editor = await call('resolveId', 'virtual:liva-editor')
+      const compiled = '/packages/vue/src/compiled.ts'
+      resolve.mockImplementation(async (id) => ({
+        id: id === '@liva/vue/compiled' ? compiled : id,
+      }))
+
+      await call('resolveId', specifier, editor)
+
+      expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual([specifier, compiled])
+      expect(await call('resolveId', specifier, file)).toBeNull()
+    },
+  )
 
   it('compiles custom blocks, reuses unchanged sources and skips other queries', async () => {
     const { call } = hooks()
@@ -129,7 +150,7 @@ describe('Vite compilation hooks', () => {
 
     const first = await call('transform', block, `${file}?vue&type=liva`)
 
-    expect(first.code).toContain('decodeBundle')
+    expect(first.code).toContain("import { decodeBundle } from 'liva:runtime/core'")
     expect(first.code).toContain('toggle')
     expect(first.code).not.toContain('livaSource')
     expect(await call('transform', block, `${file}?vue&type=liva`)).toEqual(first)
@@ -266,7 +287,7 @@ it('registers Presence assets in the component emitted for a lifecycle block', a
     `${file}?vue&type=liva`,
   )
 
-  expect(loader.code).toContain('component.livaPresenceBindings = PresenceBindings')
+  expect(loader.code).toContain('["fade"]: [tweenFeature, presenceFeature]')
   expect(loader.code).not.toMatch(/component\.(components|directives)/)
 })
 
@@ -307,7 +328,7 @@ it('links Presence independently of escaped setup bindings and authored custom-b
 
   expect(linked.code).toContain('_resolveDynamicComponent(livaPresenceBoundary)')
   expect(linked.code).toContain(
-    "import { LivaPresenceBoundary as livaPresenceBoundary, livaEntry as livaPresenceEntry } from 'liva:vue/presence'",
+    "import { LivaPresenceBoundary as livaPresenceBoundary, livaEntry as livaPresenceEntry } from '@liva/vue/compiled'",
   )
   expect(linked.code).toMatch(/livaPresenceEntry,\s*livaBoundary0.item\(0\)/)
   expect(linked.code).not.toContain(presenceEntryReference)
@@ -336,7 +357,7 @@ const load = (path) => import(path)
     expect(linked.code).toContain(authored)
     expect(linked.code).toContain('render([livaPresenceBoundary__, livaPresenceBoundary__])')
     expect(linked.code).toContain(
-      "import { LivaPresenceBoundary as livaPresenceBoundary__ } from 'liva:vue/presence'",
+      "import { LivaPresenceBoundary as livaPresenceBoundary__ } from '@liva/vue/compiled'",
     )
     expect(linked.map.sources).toEqual([file])
     expect(() => parseAst(linked.code)).not.toThrow()
@@ -416,5 +437,5 @@ it('retains the accepted template and loader after structural Presence validatio
 
   expect(await call('handleHotUpdate', { file, read: async () => corrected })).toBeUndefined()
   expect((await call('transform', corrected, file)).code).toContain(presenceBoundaryReference)
-  expect((await call('transform', lifecycle, loader)).code).toContain('PresenceExecution')
+  expect((await call('transform', lifecycle, loader)).code).toContain('presenceFeature')
 })

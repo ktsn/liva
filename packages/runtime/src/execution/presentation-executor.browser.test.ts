@@ -573,8 +573,8 @@ describe('PresentationExecutor browser execution', () => {
 describe('feature-scoped browser execution', () => {
   it('renders and restores a tween Motion with only its pure implementations', async () => {
     const { MotionRuntime, BrowserExecutor } = await import('../core.ts')
-    const { tween } = await import('../evaluation/timing-builtins.ts')
-    const { linear } = await import('../evaluation/constants.ts')
+    const { tweenFeature } = await import('../features/tween.ts')
+    const { linearFeature } = await import('../features/linear.ts')
     const source: PropertyIRDefinition = {
       name: 'opacity',
       parameters: [{ name: 'active', type: 'boolean' }],
@@ -617,9 +617,10 @@ describe('feature-scoped browser execution', () => {
     const errors: unknown[] = []
     const report = (error: unknown) => errors.push(error)
     const executor = new BrowserExecutor(report)
-    const runtime = new MotionRuntime(executor, source, { active: false }, report, {
-      pure: { constants: { linear }, functions: { tween } },
-    })
+    const runtime = new MotionRuntime(executor, source, { active: false }, report, [
+      tweenFeature,
+      linearFeature,
+    ])
     const element = document.createElement('div')
     element.style.opacity = '0.2'
     harness.append(element)
@@ -671,44 +672,29 @@ describe('feature boundaries', () => {
     try {
       executor.bind([['self', target]])
 
-      const revision = executor.layoutRevision
-      const restore = executor.layoutMeasure(target, new Map([['transform', 'none']]))
-
-      expect(executor.layoutCandidates(revision)).toEqual([])
       expect(executor.lifecycleOwns(target, 'transform')).toBe(false)
       expect(target.style.transform).toBe('translateX(5px)')
-
-      restore()
       expect(target.getAnimations()).toEqual([])
     } finally {
       runtime.dispose()
     }
   })
 
-  it('reports unavailable optional operations before creating browser work', async () => {
-    const { BrowserExecutor } = await import('../core.ts')
+  it('rejects binding reactive calls without an installed evaluation hook', async () => {
+    const { BrowserExecutor, MotionRuntime } = await import('../core.ts')
+    const { timeoutFeature } = await import('../features/timeout.ts')
     const executor = new BrowserExecutor(console.warn)
-    const values = {}
-    const resolution = {
-      composition: { layers: {}, states: {} },
-      states: new Map(),
-      transitions: new Map(),
-      presentation: { name: '@layers', targets: [] },
-    }
-    const source = {
-      value: true,
-      bind() {
-        throw new Error('Unexpected browser connection')
-      },
-    }
+    const runtime = new MotionRuntime(executor, { name: 'plain', layers: [] }, {}, console.warn, [
+      timeoutFeature,
+    ])
+    const target = document.createElement('div')
+    executor.attach(runtime.environment)
 
-    expect(() => executor.capturePresence('leave', ['self'])).toThrow('Missing Presence capability')
-    expect(() => executor.connectSource(source, () => {})).toThrow(
-      'Missing reactive source capability',
-    )
-    expect(() => executor.beginPreview([])).toThrow('Missing preview capability')
-    expect(() => executor.completePreview()).toThrow('Missing preview capability')
-    expect(executor.observeReceivers(resolution, new Set(['self']), true)).toEqual([])
-    expect(executor.applyControllers([], values, performance.now(), true).size).toBe(0)
+    try {
+      expect(() => executor.bind([['self', target]])).toThrow('Missing reactive evaluation binding')
+      expect(target.getAnimations()).toEqual([])
+    } finally {
+      runtime.dispose()
+    }
   })
 })

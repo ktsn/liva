@@ -9,16 +9,13 @@ import type {
   Transition,
 } from '@liva/runtime'
 
-import { hasLifecycle } from '@liva/runtime/features/execution/lifecycle'
-import { definitionTargetNames } from '@liva/runtime/features/model/targets'
-import { allPureBuiltins } from '@liva/runtime/features/evaluation/all-builtins'
-import { allReactiveBuiltins } from '@liva/runtime/features/builtins/index'
+import { definitionTargetNames, hasLifecycle, standardFeatureScope } from '@liva/runtime/internal'
 
-const constants = new Set(Object.keys(allPureBuiltins.constants))
-const timings = new Set(Object.keys(allPureBuiltins.functions))
-const reactive = new Set(Object.keys(allReactiveBuiltins))
+const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
+const knownTimings = new Set(Object.keys(standardFeatureScope.functions))
+const knownReactive = new Set(Object.keys(standardFeatureScope.reactive))
 
-interface Features {
+export interface Features {
   readonly constants: Set<string>
   readonly timings: Set<string>
   readonly reactive: Set<string>
@@ -26,6 +23,29 @@ interface Features {
   layout: boolean
   controllers: boolean
   presence: boolean
+}
+
+function runtimeFeature(id: string) {
+  const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+
+  return { id, module: `liva:runtime/features/${file}`, exportName: `${id}Feature` }
+}
+
+/** Static module references shared by production code generation and editor candidates. */
+export function selectedFeatures(facts: Features) {
+  const runtime = [
+    ...facts.constants,
+    ...[...facts.timings].filter((id) => id !== 'spring'),
+    ...facts.reactive,
+  ]
+
+  if (facts.spring) runtime.push('spring')
+  if (facts.controllers) runtime.push('controller')
+
+  if (facts.layout) runtime.push('layout')
+  if (facts.presence) runtime.push('presence')
+
+  return runtime.map(runtimeFeature)
 }
 
 /** Collects capabilities for every reachable or inactive declaration of one validated Motion. */
@@ -53,7 +73,7 @@ export function motionFeatures(definition: Definition): Features {
       case 'reference': {
         const [name] = node.path
 
-        if (!scope.has(name) && constants.has(name)) features.constants.add(name)
+        if (!scope.has(name) && knownConstants.has(name)) features.constants.add(name)
 
         break
       }
@@ -61,8 +81,8 @@ export function motionFeatures(definition: Definition): Features {
         const name = node.function
 
         // The compiler rejects calls to parameters, targets and let values.
-        if (timings.has(name)) features.timings.add(name)
-        if (reactive.has(name)) features.reactive.add(name)
+        if (knownTimings.has(name)) features.timings.add(name)
+        if (knownReactive.has(name)) features.reactive.add(name)
         if (name === 'spring') features.spring = true
 
         for (const argument of node.arguments) expression(argument.value)
@@ -170,86 +190,4 @@ export function motionFeatures(definition: Definition): Features {
   transition(definition.leave)
 
   return features
-}
-
-const literal = (names: Set<string>) => `{ ${[...names].join(', ')} }`
-
-/** Emits the block's union of static imports and one implementation object per Motion. */
-export function emitFeatures(definitions: readonly Definition[]) {
-  const imports = new Map<string, Set<string>>()
-  const use = (path: string, ...names: string[]) => {
-    let imported = imports.get(path)
-
-    if (!imported) {
-      imported = new Set()
-      imports.set(path, imported)
-    }
-
-    for (const name of names) imported.add(name)
-  }
-
-  const motions = definitions.map((definition) => {
-    const features = motionFeatures(definition)
-    const config: string[] = []
-    const executor: string[] = []
-    const pure: string[] = []
-
-    if (features.constants.size) {
-      use('liva:runtime/evaluation/constants', ...features.constants)
-      pure.push(`constants: ${literal(features.constants)}`)
-    }
-
-    if (features.timings.size) {
-      use('liva:runtime/evaluation/timing-builtins', ...features.timings)
-      pure.push(`functions: ${literal(features.timings)}`)
-    }
-
-    if (pure.length) config.push(`pure: { ${pure.join(', ')} }`)
-
-    if (features.reactive.size) {
-      use('liva:runtime/evaluation/reactive-call-store', 'ReactiveCallStore')
-      use('liva:runtime/execution/sources-execution', 'SourcesExecution')
-
-      for (const name of features.reactive) use(`liva:runtime/builtins/${name}`, name)
-
-      config.push(`reactive: { Store: ReactiveCallStore, builtins: ${literal(features.reactive)} }`)
-      executor.push('sources: SourcesExecution')
-    }
-
-    if (features.spring) {
-      use('liva:runtime/motion/spring-playback', 'springPlayback')
-      executor.push('spring: springPlayback')
-    }
-
-    if (features.controllers) {
-      use('liva:runtime/execution/controller-feature', 'controllerFeature', 'ControllersExecution')
-      config.push('controllers: controllerFeature')
-      executor.push('controllers: ControllersExecution')
-    }
-
-    if (features.layout) {
-      use('liva:runtime/execution/layout-feature', 'layoutFeature', 'LayoutExecution')
-      use('liva:vue/layout', 'createLayoutSession')
-      config.push('layout: layoutFeature', 'layoutSession: createLayoutSession')
-      executor.push('layout: LayoutExecution')
-    }
-
-    if (features.presence) {
-      use('liva:runtime/execution/presence-execution', 'PresenceExecution')
-      use('liva:vue/presence-bindings', 'PresenceBindings')
-      executor.push('presence: PresenceExecution')
-    }
-
-    if (executor.length) config.push(`executor: { ${executor.join(', ')} }`)
-
-    return `[${JSON.stringify(definition.name)}]: { ${config.join(', ')} }`
-  })
-
-  return {
-    imports: [...imports]
-      .map(([path, names]) => `import { ${[...names].join(', ')} } from ${JSON.stringify(path)};`)
-      .join('\n'),
-    motions: `{ ${motions.join(', ')} }`,
-    presence: imports.has('liva:vue/presence-bindings'),
-  }
 }

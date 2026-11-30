@@ -2,6 +2,29 @@ import { expect, it, vi } from 'vite-plus/test'
 import { PresentationExecutor } from './presentation-executor.ts'
 import type { ReactiveSubscription } from '../evaluation/reactive-value.ts'
 
+it.each([false, true])(
+  'releases standalone setup failures, including cleanup failures=%s',
+  (cleanupFails) => {
+    const original = new Error('Feature setup failed')
+    const cleanupFailure = new Error('Cleanup failed')
+    const cleanup = vi.fn<() => void>(() => {
+      if (cleanupFails) throw cleanupFailure
+    })
+    const setup = () =>
+      new PresentationExecutor(
+        () => {},
+        ({ browser }) => {
+          vi.spyOn(browser, 'dispose').mockImplementation(cleanup)
+
+          throw original
+        },
+      )
+
+    expect(setup).toThrow(cleanupFails ? 'Could not set up browser execution' : original)
+    expect(cleanup).toHaveBeenCalledTimes(1)
+  },
+)
+
 it('releases source adapter resources once across executor and binding cleanup', () => {
   const executor = new PresentationExecutor(() => {})
   const cleanup = vi.fn<() => void>()

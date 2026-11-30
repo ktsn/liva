@@ -5,7 +5,7 @@
     "paths": {
       "@liva/runtime": ["../runtime/dist/index.d.ts"],
       "@liva/runtime/core": ["../runtime/dist/core.d.ts"],
-      "@liva/runtime/features/*": ["../runtime/dist/*.d.ts"]
+      "@liva/runtime/features/*": ["../runtime/dist/features/*.d.ts"]
     }
   },
   "include": ["src/index.ts"]

@@ -1,0 +1,61 @@
+import type { BrowserExecutor } from './browser-executor.ts'
+import type { EvaluatedLayer, LayerResolution } from '../composition/layers.ts'
+import type { ReceiverAddresses } from './presentation-planner.ts'
+import { propertyAddresses } from '../motion/property-codec.ts'
+
+export function observeReceiverDeclarations(
+  host: Pick<BrowserExecutor, 'presentationFacts' | 'receiver' | 'project'>,
+  resolution: LayerResolution,
+  targets: ReadonlySet<string>,
+  overlays: readonly EvaluatedLayer[] = [],
+): readonly ReceiverAddresses[] {
+  const receivers = host.presentationFacts().receivers
+
+  return resolution.presentation.targets
+    .filter((target) => targets.has(target.name))
+    .flatMap((target) => {
+      return receivers
+        .filter((receiver) => receiver.target === target.name)
+        .map((receiver) => {
+          const element = host.receiver(receiver.id).element
+          // Composing scoped overrides retains every ordinary target/name.
+          const properties = host
+            .project(resolution, receiver.id, overlays)
+            .presentation.targets.find((item) => item.name === target.name)!.properties
+
+          const addresses = properties.map(({ name }) => ({
+            name,
+            addresses: propertyAddresses(element, name),
+          }))
+          const scoped = new Set(
+            properties
+              .filter((property) => property.sourceProperty !== undefined)
+              .map((property) => property.name),
+          )
+          const fallbacks = target.properties
+            .filter(
+              (property) =>
+                property.binding &&
+                addresses.some(
+                  (declaration) =>
+                    scoped.has(declaration.name) &&
+                    declaration.addresses.some((address) =>
+                      addresses
+                        .find((candidate) => candidate.name === property.name)
+                        ?.addresses.includes(address),
+                    ),
+                ),
+            )
+            .map((property) => property.name)
+
+          return {
+            ...receiver,
+            bindings: properties
+              .filter((property) => property.binding)
+              .map((property) => property.name),
+            fallbacks,
+            addresses,
+          }
+        })
+    })
+}

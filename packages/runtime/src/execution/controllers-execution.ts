@@ -1,9 +1,7 @@
 import type { ControllerBinding } from './controller-planning.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
-import type { ReceiverAddresses } from './presentation-planner.ts'
-import { propertyAddresses } from '../motion/property-codec.ts'
 import { propertyController, type PropertyController } from '../motion/controllers.ts'
-import { layerTargets, type LayerResolution } from '../composition/layers.ts'
+import { layerTargets } from '../composition/layers.ts'
 import { evaluate, type VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import type { BrowserExecutor } from './browser-executor.ts'
@@ -17,35 +15,9 @@ export type ControllerState = {
 }
 
 export class ControllersExecution {
-  private readonly host: Pick<
-    BrowserExecutor,
-    | 'write'
-    | 'propertyMotion'
-    | 'report'
-    | 'presentationFacts'
-    | 'presenceLayers'
-    | 'values'
-    | 'enterExclusions'
-    | 'layerResolution'
-    | 'receiver'
-    | 'project'
-  >
+  private readonly host: Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>
 
-  constructor(
-    host: Pick<
-      BrowserExecutor,
-      | 'write'
-      | 'propertyMotion'
-      | 'report'
-      | 'presentationFacts'
-      | 'presenceLayers'
-      | 'values'
-      | 'enterExclusions'
-      | 'layerResolution'
-      | 'receiver'
-      | 'project'
-    >,
-  ) {
+  constructor(host: Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>) {
     this.host = host
   }
 
@@ -108,75 +80,11 @@ export class ControllersExecution {
     }
   }
 
-  observeReceivers(
-    resolution: LayerResolution,
-    targets: ReadonlySet<string>,
-    live: boolean,
-  ): readonly ReceiverAddresses[] {
-    const receivers = this.host.presentationFacts().receivers
-    const presence = live
-      ? this.host.presenceLayers(
-          resolution,
-          this.host.values,
-          this.host.enterExclusions(this.host.layerResolution, resolution),
-        )
-      : []
-
-    return resolution.presentation.targets
-      .filter((target) => targets.has(target.name))
-      .flatMap((target) => {
-        return receivers
-          .filter((receiver) => receiver.target === target.name)
-          .map((receiver) => {
-            const element = this.host.receiver(receiver.id).element
-            // Composing scoped overrides retains every ordinary target/name.
-            const properties = this.host
-              .project(resolution, receiver.id, presence)
-              .presentation.targets.find((item) => item.name === target.name)!.properties
-
-            const addresses = properties.map(({ name }) => ({
-              name,
-              addresses: propertyAddresses(element, name),
-            }))
-            const scoped = new Set(
-              properties
-                .filter((property) => property.sourceProperty !== undefined)
-                .map((property) => property.name),
-            )
-            const fallbacks = target.properties
-              .filter(
-                (property) =>
-                  property.binding &&
-                  addresses.some(
-                    (declaration) =>
-                      scoped.has(declaration.name) &&
-                      declaration.addresses.some((address) =>
-                        addresses
-                          .find((candidate) => candidate.name === property.name)
-                          ?.addresses.includes(address),
-                      ),
-                  ),
-              )
-              .map((property) => property.name)
-
-            return {
-              ...receiver,
-              bindings: properties
-                .filter((property) => property.binding)
-                .map((property) => property.name),
-              fallbacks,
-              addresses,
-            }
-          })
-      })
-  }
-
   /** Runtime passes only selected bindings; capability objects remain within existing controller APIs. */
   applyControllers(
     bindings: readonly ControllerBinding[],
     values: VariableValues,
     time: number,
-    live: boolean,
   ): ReadonlyMap<string, string | undefined> {
     const nextOwners = new Map<string, PropertyController>()
     const outputs = new Map<string, string | undefined>()
@@ -187,22 +95,17 @@ export class ControllersExecution {
       const key = layerPropertyKey(binding.target, binding.property)
       nextOwners.set(key, controller)
 
-      if (live) controller.acquire(time)
+      controller.acquire(time)
 
-      outputs.set(
-        key,
-        live ? controller.control()?.value : controller.render(binding.property, snapshot),
-      )
+      outputs.set(key, controller.control()?.value)
     }
 
-    if (live) {
-      for (const [controller, state] of this.controllers) {
-        const selected = nextOwners.get(state.key) === controller
+    for (const [controller, state] of this.controllers) {
+      const selected = nextOwners.get(state.key) === controller
 
-        if (state.active && !selected) controller.release(time)
+      if (state.active && !selected) controller.release(time)
 
-        state.active = selected
-      }
+      state.active = selected
     }
 
     return outputs

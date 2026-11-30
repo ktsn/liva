@@ -7,22 +7,21 @@ import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
 import liva from '../packages/vite/dist/index.js'
 
 const fixture = new URL('../packages/bundle-size/fixture/', import.meta.url)
+const builtinModules = (name: string) => [`/features/${name}.js`, `/builtins/${name}.js`]
+
 const optional = {
-  reactive: ['/reactive-call-store.js', '/sources-execution.js'],
-  builtins: [
-    '/builtins/drag.js',
-    '/builtins/interaction.js',
-    '/builtins/link.js',
-    '/builtins/measure.js',
-    '/builtins/timeout.js',
-  ],
+  reactive: ['/features/reactive.js', '/reactive-call-store.js', '/sources-execution.js'],
+  builtins: ['drag', 'interaction', 'link', 'measure', 'timeout'].flatMap(builtinModules),
   presence: [
+    '/runtime/dist/features/presence.js',
     '/presence-execution.js',
+    '/presence-entry.js',
     '/presence-operation.js',
     '/presence-bindings.js',
     '/vue/dist/presence.js',
   ],
   layout: [
+    '/runtime/dist/features/layout.js',
     '/layout-execution.js',
     '/layout-write-phase.js',
     '/layout-coordinator.js',
@@ -30,12 +29,13 @@ const optional = {
     '/style-correction.js',
   ],
   controllers: [
+    '/features/controller.js',
     '/controllers-execution.js',
     '/controller-addresses.js',
     '/controller-presentation.js',
   ],
-  spring: ['/spring.js', '/spring-motion.js'],
-  inspection: ['/inspection.js', '/preview-execution.js'],
+  spring: ['/features/spring.js', '/spring-playback.js', '/motion/spring.js', '/spring-motion.js'],
+  inspection: ['/inspection.js', '/features/preview.js', '/preview-execution.js'],
 }
 
 interface Variant {
@@ -47,18 +47,37 @@ interface Variant {
 
 const variants: Record<string, Variant> = {
   'tween only': { includes: [] },
+  'direct compiled tween with preserved symlinks': {
+    includes: [],
+    preserveSymlinks: true,
+    entry: 'compiled',
+  },
   'measure without projection': {
     motion: `motion fade(active: boolean) {
       let bounds = measure(target: button)
       layer base { button { opacity: \${bounds.width / 1000} } }
     }`,
-    includes: [...optional.reactive, '/builtins/measure.js', '/layout-bounds.js'],
+    includes: [...optional.reactive, ...builtinModules('measure'), '/layout-bounds.js'],
+  },
+  'measure and layout with two reactive functions': {
+    motion: `motion fade(active: boolean) {
+      let bounds = measure(target: button)
+      let expired = timeout(when: active, duration: 200)
+      layer base { button { $layout: position; opacity: \${bounds.width / 1000} } }
+      layer complete when expired { button { opacity: 1 } }
+    }`,
+    includes: [
+      ...optional.reactive,
+      ...optional.layout,
+      ...builtinModules('measure'),
+      ...builtinModules('timeout'),
+    ],
   },
   'link without spring': {
     motion: `motion fade(active: boolean) {
       layer base { button { translate := link(input: 10, component: "x") } }
     }`,
-    includes: [...optional.reactive, ...optional.controllers, '/builtins/link.js'],
+    includes: [...optional.reactive, ...optional.controllers, ...builtinModules('link')],
   },
   'tween layout without spring': {
     motion: `motion fade(active: boolean) {
@@ -113,6 +132,31 @@ const variants: Record<string, Variant> = {
       enter { button { opacity: 0 } }
     }`,
     includes: [...optional.spring, ...optional.presence],
+  },
+  'spring without other features': {
+    motion: `motion fade(active: boolean) {
+      @spring(duration: 300)
+      layer base { button { opacity: 0.5 } }
+      layer active when active { button { opacity: 1 } }
+    }`,
+    includes: optional.spring,
+  },
+  'tween with local Presence alone': {
+    motion: `motion fade(active: boolean) {
+      layer base { button { opacity: 1 } }
+      @tween(duration: 200)
+      enter { button { opacity: 0 } }
+    }`,
+    includes: optional.presence,
+  },
+  'tween with local Presence and layout': {
+    motion: `motion fade(active: boolean) {
+      @tween(duration: 200)
+      layer base { button { $layout: position; opacity: 1 } }
+      @tween(duration: 200)
+      enter { button { opacity: 0 } }
+    }`,
+    includes: [...optional.layout, ...optional.presence],
   },
 }
 

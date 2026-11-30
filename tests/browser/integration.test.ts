@@ -335,7 +335,7 @@ test(
 
     try {
       await writeFile(hmrFile, spring)
-      await expect.poll(moduleCode).toContain('springPlayback')
+      await expect.poll(moduleCode).toContain('springFeature')
       await button.click()
       await expect.poll(duration).toBe(600)
       await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
@@ -344,7 +344,7 @@ test(
       await expect
         .poll(async () => (await page.request.get(`${base}/tests/Hmr.vue?raw`)).text())
         .toContain('duration: invalid')
-      await expect.poll(moduleCode).toContain('springPlayback')
+      await expect.poll(moduleCode).toContain('springFeature')
       await expect(page.locator('vite-error-overlay')).toHaveCount(0)
 
       const wasActive = (await button.textContent())?.includes('true')
@@ -356,7 +356,7 @@ test(
       )
 
       await writeFile(hmrFile, tween)
-      await expect.poll(moduleCode).not.toContain('springPlayback')
+      await expect.poll(moduleCode).not.toContain('springFeature')
       await expect(button).toHaveText('HMR false')
 
       await button.click()
@@ -409,13 +409,13 @@ test(
       )
       await rejected.dispose()
       const code = await hmrLoaderCode(page)
-      expect(code).not.toContain('PresenceExecution')
+      expect(code).not.toContain('presenceFeature')
       await expect(page.locator('vite-error-overlay')).toHaveCount(0)
       await button.click()
       await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
       await writeFile(hmrFile, corrected)
-      await expect.poll(() => hmrLoaderCode(page)).toContain('PresenceExecution')
+      await expect.poll(() => hmrLoaderCode(page)).toContain('presenceFeature')
       await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     } finally {
       await restoreHmrFixture(page, original, originalLoader)

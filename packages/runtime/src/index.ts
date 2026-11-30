@@ -1,4 +1,5 @@
 export { Runtime } from './execution/runtime.ts'
+export { fullMotionFeatures } from './execution/full.ts'
 export { PresentationExecutor } from './execution/presentation-executor.ts'
 export { RuntimeInspection } from './execution/inspection.ts'
 export { PresenceOperation } from './execution/presence-operation.ts'

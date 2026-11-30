@@ -22,6 +22,8 @@ import type { BrowserExecutor } from './browser-executor.ts'
 import { restoredStyle, writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
 
 export class LayoutExecution {
+  onLayoutChange?: () => void
+
   private readonly host: Pick<
     BrowserExecutor,
     | 'disposed'
@@ -34,8 +36,7 @@ export class LayoutExecution {
     | 'suspended'
     | 'presentationMode'
     | 'motion'
-    | 'spring'
-    | 'onLayoutChange'
+    | 'playback'
   >
 
   constructor(
@@ -51,8 +52,7 @@ export class LayoutExecution {
       | 'suspended'
       | 'presentationMode'
       | 'motion'
-      | 'spring'
-      | 'onLayoutChange'
+      | 'playback'
     >,
   ) {
     this.host = host
@@ -64,7 +64,7 @@ export class LayoutExecution {
 
   acceptedPresentation() {
     this.advanceRevision()
-    this.host.onLayoutChange?.()
+    this.onLayoutChange?.()
   }
 
   presentationChanged() {
@@ -73,7 +73,7 @@ export class LayoutExecution {
       if (candidate.blocked) this.layoutTransform(candidate.element, undefined)
     }
 
-    this.host.onLayoutChange?.()
+    this.onLayoutChange?.()
   }
 
   private write(element: HTMLElement, property: string, value: string) {
@@ -222,7 +222,7 @@ export class LayoutExecution {
           )
         candidates.set(element, {
           element,
-          spring: this.host.spring?.trajectory,
+          spring: this.host.playback?.trajectory,
           configuration:
             configurations.find((configuration) => configuration.target === target.name) ??
             candidates.get(element)?.configuration,

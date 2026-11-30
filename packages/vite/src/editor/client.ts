@@ -1,10 +1,9 @@
+import { createPreviewFeature } from '@liva/runtime/features/preview'
+import { fullMotionFeatures } from '@liva/runtime/internal'
 import { inspectionFeatures } from './inspection-features.ts'
-import { handAuthoredFeatures, type InstanceBinding } from '@liva/vue/runtime'
-import { createCompiledLivaPlugin } from '@liva/vue/compiled'
-import { registerPresence } from '@liva/vue/features/presence'
-import { RuntimeInspection } from '@liva/runtime'
-import { PreviewExecution } from '@liva/runtime/features/execution/preview-execution'
-import type { App } from 'vue'
+import type { InstanceBinding } from '@liva/vue/runtime'
+import { createCompiledLivaPlugin, registerPresence } from '@liva/vue/compiled'
+import type { RuntimeInspection } from '@liva/runtime'
 import type { Edit } from './communication/protocol.ts'
 import { createEditorTransport, subscribeToEditorEvents } from './communication/client.ts'
 import { EditorController } from './controller.ts'
@@ -31,28 +30,17 @@ export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
 
   Object.assign(window, { __LIVA_EDITOR__: controller })
 
-  const plugin = createCompiledLivaPlugin({
-    defaults: handAuthoredFeatures,
+  return createCompiledLivaPlugin({
+    defaults: fullMotionFeatures,
+    features: [createPreviewFeature(inspectionFeatures)],
+    registerAssets: registerPresence,
     source: (component) => component.livaSource,
     observe: (event, binding) => {
       /* v8 ignore else -- @preserve: This adapter supplies both the observer and its inspection. */
       if (hasInspection(binding)) controller.observe(event, binding)
     },
     onDiagnostic: (diagnostic) => controller.report(diagnostic.message),
-    inspect: (runtime, executor, report) =>
-      new RuntimeInspection(runtime, executor, report, inspectionFeatures),
-    preview: {
-      controllers: handAuthoredFeatures.executor.controllers,
-      preview: PreviewExecution,
-    },
   })
-
-  return {
-    install(app: App) {
-      registerPresence(app)
-      app.use(plugin)
-    },
-  }
 }
 
 export type { Edit }

@@ -1,3 +1,4 @@
+import { PreviewExecution } from './preview-execution.ts'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { cdp } from 'vite-plus/test/browser'
 import type { CDPSession } from '@vitest/browser-playwright'
@@ -13,6 +14,15 @@ import {
 } from '../__test__/helpers/assembly.ts'
 import type { Definition } from '../model/definition.ts'
 import { PresenceOperation } from './presence-operation.ts'
+import { BrowserExecutor } from './browser-executor.ts'
+import { MotionRuntime } from './motion-runtime.ts'
+import { installMotionFeatures } from './motion-features.ts'
+import { createPreviewFeature } from '../features/preview.ts'
+import { controllerFeature } from '../features/controller.ts'
+import { linkFeature } from '../features/link.ts'
+import { RuntimeInspection } from './inspection.ts'
+import { PresentationExecutor } from './presentation-executor.ts'
+import { Runtime } from './runtime.ts'
 
 const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
 const source: Definition = {
@@ -79,6 +89,139 @@ afterEach(() => {
 })
 
 describe('scoped preview operations', () => {
+  it('inspects a compiled motion without installing preview', () => {
+    const executor = new BrowserExecutor(console.warn)
+    const runtime = new MotionRuntime(executor, source, {}, console.warn)
+
+    try {
+      executor.attach(runtime.environment)
+      executor.bind([['body', document.createElement('div')]])
+      const inspector = new RuntimeInspection(runtime, executor)
+
+      expect(inspector.inspectComposition(from).composition).toEqual(from)
+      expect(() => inspector.previewComposition(from, to)).toThrow('requires a preview feature')
+    } finally {
+      runtime.dispose()
+    }
+  })
+
+  it('shares the standalone preview between inspectors and restores live presentation', () => {
+    const element = document.createElement('div')
+    const report = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
+    const previewFeature = createPreviewFeature().setupApp()
+    const executor = new PresentationExecutor(report, (context) => {
+      expect(context.browser.playback).toBeDefined()
+
+      return previewFeature.setupMotion(context)
+    })
+    const runtime = new Runtime(executor, source, {}, report)
+    document.body.append(element)
+
+    try {
+      executor.attach(runtime.environment)
+      executor.bind([['body', element]])
+      const inspector = executor.motionHooks
+        .find((hooks) => typeof hooks.inspect === 'function')
+        ?.inspect?.(runtime)
+      if (!inspector) throw new Error('Expected explicit preview to provide inspection')
+
+      const second = new RuntimeInspection(runtime, executor, report)
+      expect(() => second.inspectComposition({ layers: { unknown: true }, states: {} })).toThrow(
+        'Invalid composition',
+      )
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ code: 'runtime.inspection' }))
+
+      const old = inspector.previewComposition(from, to)
+      const current = second.previewComposition(from, to)
+      old.end()
+      current.seek(500)
+
+      expect(nativeEffects(executor)[0].currentTime).toBe(500)
+      executor.endCompositionPreview()
+      expect(element.getAnimations()).toEqual([])
+      expect(getComputedStyle(element).opacity).toBe('0.2')
+    } finally {
+      runtime.dispose()
+      element.remove()
+    }
+  })
+
+  it('resolves the fallback of a candidate controller without installing live bindings', () => {
+    const browser = new BrowserExecutor(console.warn)
+    const candidate: Definition = {
+      ...source,
+      letBindings: [
+        {
+          name: 'movement',
+          initializer: {
+            kind: 'call',
+            function: 'link',
+            arguments: [
+              { name: 'input', value: { kind: 'number', value: 20 } },
+              { name: 'component', value: { kind: 'string', value: 'x' } },
+            ],
+          },
+        },
+      ],
+      layers: [
+        {
+          name: 'base',
+          timing,
+          targets: [
+            {
+              name: 'body',
+              properties: [{ name: 'translate', value: { kind: 'literal', value: '5px' } }],
+            },
+          ],
+        },
+        {
+          name: 'controlled',
+          timing,
+          targets: [
+            {
+              name: 'body',
+              properties: [
+                {
+                  name: 'translate',
+                  value: { kind: 'binding', expression: { kind: 'reference', path: ['movement'] } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const features = [createPreviewFeature(() => [linkFeature, controllerFeature])]
+    const hooks = installMotionFeatures(browser, features, (feature) => feature.setupApp?.())
+    const runtime = new MotionRuntime(browser, source, {}, console.warn, features, hooks)
+    const element = document.createElement('div')
+    document.body.append(element)
+
+    try {
+      browser.attach(runtime.environment)
+      browser.bind([['body', element]])
+      const [preview] = hooks
+      const inspection = preview.inspect?.(runtime)
+      if (!inspection) throw new Error('Expected the preview feature to provide inspection')
+
+      const result = inspection.inspectComposition(
+        { layers: { base: true, controlled: true }, states: {} },
+        undefined,
+        [],
+        candidate,
+      )
+
+      expect(result.presentation.targets[0].properties).toMatchObject([
+        { name: 'translate', value: '5px', owner: 'base' },
+      ])
+      expect(element.style.translate).toBe('')
+      expect(element.style.opacity).toBe('0.2')
+    } finally {
+      runtime.dispose()
+      element.remove()
+    }
+  })
+
   it('starts paused at zero, seeks both ways and ignores non-finite positions', async () => {
     const { inspection, executor, element } = setup()
     const preview = inspection.previewComposition(from, to)
@@ -164,9 +307,11 @@ describe('scoped preview operations', () => {
     const prepare = vi.spyOn(window, 'KeyframeEffect').mockImplementationOnce(function () {
       throw failure
     })
-    const restore = vi.spyOn(executor, 'abortPreview').mockImplementationOnce(() => {
-      throw cleanup
-    })
+    const restore = vi
+      .spyOn(PreviewExecution.prototype, 'abortPreview')
+      .mockImplementationOnce(() => {
+        throw cleanup
+      })
     let caught: unknown
 
     try {
@@ -183,7 +328,7 @@ describe('scoped preview operations', () => {
     prepare.mockRestore()
     restore.mockRestore()
 
-    executor.endCompositionPreview()
+    executor.endTransientPresentation()
 
     expect(element.style.opacity).toBe('0.2')
     expect(nativeEffects(executor)).toEqual([])
@@ -286,7 +431,7 @@ describe('composition and lifecycle previews', () => {
     expect(getComputedStyle(root).width).toBe('20px')
     expect(errors).toEqual([])
 
-    assembly.executor.endCompositionPreview()
+    assembly.executor.endTransientPresentation()
 
     expect(root.style.opacity).toBe('0')
     expect(root.style.width).toBe('10px')
@@ -348,7 +493,7 @@ describe('composition and lifecycle previews', () => {
     expect(getComputedStyle(root).left).toBe('5px')
     expect(errors).toEqual([])
 
-    assembly.executor.endCompositionPreview()
+    assembly.executor.endTransientPresentation()
   })
 
   it.each(['enter', 'leave'] as const)(
@@ -425,7 +570,7 @@ describe('composition and lifecycle previews', () => {
       expect(getComputedStyle(element!).opacity).toBe('0.5')
       expect(errors).toEqual([])
 
-      assembly.executor.endCompositionPreview()
+      assembly.executor.endTransientPresentation()
     },
   )
 
@@ -477,7 +622,7 @@ describe('composition and lifecycle previews', () => {
     expect(getComputedStyle(element!).left).toBe('15px')
     expect(getComputedStyle(element!).right).toBe('5px')
 
-    assembly.executor.endCompositionPreview()
+    assembly.executor.endTransientPresentation()
 
     expect(element!.style.left).toBe('20px')
     expect(nativeEffects(assembly.executor)).toEqual([])
@@ -507,7 +652,7 @@ describe('composition and lifecycle previews', () => {
     expect(Number(getComputedStyle(root!).opacity)).toBeGreaterThan(0)
     expect(Number(getComputedStyle(root!).scale)).toBeGreaterThan(0.8)
 
-    assembly.executor.endCompositionPreview()
+    assembly.executor.endTransientPresentation()
 
     expect(getComputedStyle(root!).opacity).toBe('1')
     expect(getComputedStyle(root!).scale).toBe('1')

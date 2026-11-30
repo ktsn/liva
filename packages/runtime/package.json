@@ -17,8 +17,12 @@
       "default": "./dist/core.js"
     },
     "./features/*": {
-      "types": "./dist/*.d.ts",
-      "default": "./dist/*.js"
+      "types": "./dist/features/*.d.ts",
+      "default": "./dist/features/*.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
     }
   },
   "scripts": {
