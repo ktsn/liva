@@ -54,6 +54,13 @@ export interface ReactiveCall extends ReactiveSubscription {
 
 export type FunctionResult = RuntimeValue | ReactiveSubscription | ReactiveCall
 
+export interface EvaluationBuiltins {
+  readonly constants?: Readonly<Record<string, RuntimeValue>>
+  readonly functions?: Readonly<Record<string, (args: FunctionArguments) => RuntimeValue>>
+}
+
+export type ReactiveBuiltins = Readonly<Record<string, (args: FunctionArguments) => FunctionResult>>
+
 export function isReactiveCall(value: FunctionResult): value is ReactiveCall {
   return (
     isReactiveSubscription(value) &&

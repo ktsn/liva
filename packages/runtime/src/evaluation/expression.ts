@@ -4,7 +4,6 @@ import {
   type TimingDeclaration,
 } from '../composition/layer-cascade.ts'
 import { timingValue, easingCss } from './timing-values.ts'
-import type { EvaluationBuiltins } from './evaluation-builtins.ts'
 import type {
   CallExpression,
   Expression,
@@ -16,7 +15,7 @@ import type {
 
 import type { RenderedFrame, RenderedProperty } from '../model/presentation.ts'
 
-import type { RuntimeValue, Scalar } from './reactive-value.ts'
+import type { EvaluationBuiltins, RuntimeValue, Scalar } from './reactive-value.ts'
 
 export type VariableValues = Readonly<Record<string, RuntimeValue>>
 

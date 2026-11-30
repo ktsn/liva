@@ -9,7 +9,12 @@ import type {
   Transition,
 } from '@liva/runtime'
 
-import { definitionTargetNames, hasLifecycle, standardFeatureScope } from '@liva/runtime/internal'
+import {
+  definitionTargetNames,
+  fullMotionFeatures,
+  hasLifecycle,
+  standardFeatureScope,
+} from '@liva/runtime/internal'
 
 const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
 const knownTimings = new Set(Object.keys(standardFeatureScope.functions))
@@ -25,27 +30,51 @@ export interface Features {
   presence: boolean
 }
 
-function runtimeFeature(id: string) {
-  const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
-
-  return { id, module: `liva:runtime/features/${file}`, exportName: `${id}Feature` }
-}
-
-/** Static module references shared by production code generation and editor candidates. */
-export function selectedFeatures(facts: Features) {
-  const runtime = [
+function selectedFeatureIds(facts: Features) {
+  const ids = [
     ...facts.constants,
     ...[...facts.timings].filter((id) => id !== 'spring'),
     ...facts.reactive,
   ]
 
-  if (facts.spring) runtime.push('spring')
-  if (facts.controllers) runtime.push('controller')
+  if (facts.spring) ids.push('spring')
+  if (facts.controllers) ids.push('controller')
+  if (facts.layout) ids.push('layout')
+  if (facts.presence) ids.push('presence')
 
-  if (facts.layout) runtime.push('layout')
-  if (facts.presence) runtime.push('presence')
+  return ids
+}
 
-  return runtime.map(runtimeFeature)
+/** Emits the block's union of static imports and the selected features for each Motion. */
+export function emitFeatures(definitions: readonly Definition[]) {
+  const imports = new Map<string, string>()
+
+  const motions = definitions.map((definition) => {
+    const names = selectedFeatureIds(motionFeatures(definition)).map((id) => {
+      const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+      const name = `${id}Feature`
+
+      imports.set(`liva:runtime/features/${file}`, name)
+
+      return name
+    })
+
+    return `[${JSON.stringify(definition.name)}]: [${names.join(', ')}]`
+  })
+
+  return {
+    imports: [...imports]
+      .map(([path, name]) => `import { ${name} } from ${JSON.stringify(path)};`)
+      .join('\n'),
+    motions: `{ ${motions.join(', ')} }`,
+  }
+}
+
+/** Resolves only the capabilities the candidate definition needs for inspection. */
+export function inspectionFeatures(definition: Definition) {
+  const selected = new Set(selectedFeatureIds(motionFeatures(definition)))
+
+  return fullMotionFeatures.filter((feature) => selected.has(feature.id))
 }
 
 /** Collects capabilities for every reachable or inactive declaration of one validated Motion. */

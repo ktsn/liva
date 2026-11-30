@@ -1,4 +1,3 @@
-import { planPreviewPresentation } from './preview-planning.ts'
 import type { PreviewOperation } from './preview-operation.ts'
 import {
   resolveComposition,
@@ -20,7 +19,7 @@ import {
   type MotionFeatures,
 } from './motion-features.ts'
 import type { CandidatePresentationInput, Feature } from './feature.ts'
-import { PreviewExecution } from './preview-execution.ts'
+import { planPreviewPresentation, PreviewExecution } from './preview-execution.ts'
 import { PresentationExecutor } from './presentation-executor.ts'
 import { standalonePresentation, type StandaloneExecutionPort } from './standalone-execution.ts'
 import { observeReceiverDeclarations } from './receiver-declarations.ts'

@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { readFileSync } from 'node:fs'
 import type { Definition, Timing } from '@liva/runtime'
 import { compile, type Compilation } from './compiler.ts'
-import { motionFeatures } from './features.ts'
-import { emitFeatures } from './feature-builds.ts'
+import { emitFeatures, motionFeatures } from './features.ts'
 
 function definitions(source: string): Compilation['definitions'] {
   const result = compile(source, false)

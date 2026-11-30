@@ -7,9 +7,8 @@ import type {
   CallExpression,
 } from '../model/definition.ts'
 import type { ReactiveCallEvaluation } from './reactive-call-store.ts'
-import type { RuntimeValue } from './reactive-value.ts'
+import type { EvaluationBuiltins, RuntimeValue } from './reactive-value.ts'
 import { evaluate, withBuiltins, type VariableValues } from './expression.ts'
-import type { EvaluationBuiltins } from './evaluation-builtins.ts'
 
 export function targetValues(
   definition: Definition,

@@ -1,6 +1,9 @@
-import { PresenceError } from './presence.ts'
+import type { Definition } from '@liva/runtime'
+import { hasLifecycle } from '@liva/runtime/internal'
+import { planPresence, PresenceError } from './presence.ts'
+import { presenceReferencePlugin } from './presence-reference.ts'
 import { fileURLToPath } from 'node:url'
-import { emitFeatures, featureRenderPlugin, transformFeatureTemplate } from './feature-builds.ts'
+import { emitFeatures } from './features.ts'
 import { EditorService } from './editor/communication/server.ts'
 import type { Plugin, Rollup, ViteDevServer } from 'vite-plus'
 import { normalizePath } from 'vite-plus'
@@ -21,6 +24,12 @@ const fullVue = '@liva/vue/runtime'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
 const editorClient = 'virtual:liva-editor'
+
+function transformPresence(source: string, file: string, definitions: readonly Definition[]) {
+  return definitions.some(hasLifecycle)
+    ? planPresence(source, file, definitions)
+    : { code: source, map: null }
+}
 
 export default function liva(): [Plugin, Plugin] {
   let server: ViteDevServer | undefined
@@ -57,7 +66,7 @@ export default function liva(): [Plugin, Plugin] {
     if (!current) return undefined
 
     try {
-      const planned = transformFeatureTemplate(source, file, current.result.definitions)
+      const planned = transformPresence(source, file, current.result.definitions)
 
       if (accepted) remember(file, snapshot)
 
@@ -75,7 +84,7 @@ export default function liva(): [Plugin, Plugin] {
       rejectedPresence.set(file, snapshot.block)
       context.warn(diagnostic)
 
-      return transformFeatureTemplate(previous.source, file, previous.result.definitions)
+      return transformPresence(previous.source, file, previous.result.definitions)
     }
   }
 
@@ -211,7 +220,7 @@ export default function liva(): [Plugin, Plugin] {
         }
         // Preserve the previous definition and loader together if the updated
         // template cannot install its authored lifecycle boundaries.
-        transformFeatureTemplate(source, context.file, snapshot.result.definitions)
+        transformPresence(source, context.file, snapshot.result.definitions)
         remember(context.file, snapshot)
       } catch (error) {
         if (error instanceof PresenceError && snapshot && valid.has(context.file))
@@ -228,5 +237,5 @@ export default function liva(): [Plugin, Plugin] {
     },
   }
 
-  return [compiler, featureRenderPlugin]
+  return [compiler, presenceReferencePlugin]
 }

@@ -4,7 +4,22 @@ import {
   resolveLayerTracks as tracks,
 } from './layers.ts'
 import { deriveLayout, resolveLayoutConfigurations as persistentLayout } from './layout.ts'
-import { builtinValues } from '../evaluation/full-expression.ts'
+import {
+  renderFrame as frame,
+  withDefaultBuiltins,
+  type VariableValues,
+} from '../evaluation/expression.ts'
+import { standardFeatureScope } from '../execution/standard-features.ts'
+
+/** Supplies the standard built-ins when values have no existing Motion scope. */
+export function builtinValues(values: VariableValues): VariableValues {
+  return withDefaultBuiltins(values, standardFeatureScope)
+}
+
+/** Evaluates a frame's CSS value and easing with the standard evaluation scope. */
+export function renderFrame(...[source, values]: Parameters<typeof frame>) {
+  return frame(source, builtinValues(values))
+}
 
 /** Resolves standalone compositions with the full standard evaluation environment. */
 export function resolveComposition(

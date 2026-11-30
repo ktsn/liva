@@ -34,7 +34,7 @@ const optional = {
     '/controller-addresses.js',
     '/controller-presentation.js',
   ],
-  spring: ['/features/spring.js', '/spring-playback.js', '/motion/spring.js', '/spring-motion.js'],
+  spring: ['/features/spring.js', '/motion/spring.js', '/spring-motion.js'],
   inspection: ['/inspection.js', '/features/preview.js', '/preview-execution.js'],
 }
 

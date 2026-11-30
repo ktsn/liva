@@ -1,8 +1,8 @@
 import { callBuiltin } from '../../builtins/index.ts'
-import { allPureBuiltins } from '../../evaluation/all-builtins.ts'
+import { standardFeatureScope } from '../../execution/standard-features.ts'
 import { controllerAddresses } from '../../evaluation/controller-addresses.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
-export { builtinValues } from '../../evaluation/full-expression.ts'
+export { builtinValues } from '../../composition/full-resolution.ts'
 import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
 import { ReactiveCallStore } from '../../evaluation/reactive-call-store.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
@@ -22,7 +22,7 @@ export class EvaluationFixture {
     this.graph = new LetBindingGraph(
       bindings,
       (nodes) => controllerAddresses(nodes, targets),
-      allPureBuiltins,
+      standardFeatureScope,
     )
     this.calls = new ReactiveCallStore(
       (name, args) => callBuiltin(name, args),

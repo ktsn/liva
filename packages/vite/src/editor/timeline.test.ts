@@ -1,4 +1,4 @@
-import { builtinValues } from '../../../runtime/src/evaluation/full-expression.ts'
+import { builtinValues } from '../../../runtime/src/composition/full-resolution.ts'
 import { resolveComposition, type Definition } from '@liva/runtime'
 import { renderTransition as render } from '../../../runtime/src/evaluation/expression.ts'
 import { describe, expect, it } from 'vite-plus/test'

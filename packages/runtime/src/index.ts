@@ -1,3 +1,6 @@
+import { LayoutCoordinator as Coordinator } from './layout/layout-coordinator.ts'
+import { springMotion } from './motion/spring-motion.ts'
+
 export { Runtime } from './execution/runtime.ts'
 export { fullMotionFeatures } from './execution/full.ts'
 export { PresentationExecutor } from './execution/presentation-executor.ts'
@@ -55,8 +58,11 @@ export {
   transitionPropertySources,
 } from './composition/layer-cascade.ts'
 export type { PropertySource, TimingSource } from './composition/layer-cascade.ts'
-export { renderFrame } from './evaluation/full-expression.ts'
-export { resolveComposition, resolveLayerTracks } from './composition/full-resolution.ts'
+export {
+  renderFrame,
+  resolveComposition,
+  resolveLayerTracks,
+} from './composition/full-resolution.ts'
 export { sampleSpring } from './motion/spring.ts'
 
 export type {
@@ -115,4 +121,9 @@ export type {
   ProjectionShapeMotionResult,
 } from './layout/projection-shape.ts'
 
-export { LayoutCoordinator } from './layout/full-layout-coordinator.ts'
+/** Coordinates layout with the standard spring solver for standalone participants. */
+export class LayoutCoordinator extends Coordinator {
+  constructor(report: (error: unknown) => void) {
+    super(report, springMotion)
+  }
+}

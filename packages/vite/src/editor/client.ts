@@ -1,6 +1,6 @@
 import { createPreviewFeature } from '@liva/runtime/features/preview'
 import { fullMotionFeatures } from '@liva/runtime/internal'
-import { inspectionFeatures } from './inspection-features.ts'
+import { inspectionFeatures } from '../features.ts'
 import type { InstanceBinding } from '@liva/vue/runtime'
 import { createCompiledLivaPlugin, registerPresence } from '@liva/vue/compiled'
 import type { RuntimeInspection } from '@liva/runtime'

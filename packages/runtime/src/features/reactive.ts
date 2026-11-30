@@ -1,7 +1,7 @@
 import { ReactiveCallStore } from '../evaluation/reactive-call-store.ts'
 import { SourcesExecution } from '../execution/sources-execution.ts'
 import type { Feature, MotionContext, ReactiveListener } from '../execution/feature.ts'
-import type { ReactiveBuiltins } from '../evaluation/evaluation-builtins.ts'
+import type { ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 
 /** Shared transactional call evaluation and receiver-local subscriptions. */
 export const reactiveFeature = {

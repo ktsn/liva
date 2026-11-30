@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { BrowserExecutor, MotionRuntime } from '@liva/runtime/core'
 import { compile } from '../compiler.ts'
-import { inspectionFeatures } from './inspection-features.ts'
+import { inspectionFeatures } from '../features.ts'
 
 function evaluate(source: string) {
   const result = compile(source, true)

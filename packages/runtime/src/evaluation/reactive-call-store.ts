@@ -1,6 +1,5 @@
 import { releaseResources } from './resource-cleanup.ts'
 import type { ReactiveNotification } from './events.ts'
-import type { ReactiveBuiltins } from './evaluation-builtins.ts'
 import {
   isReactiveSubscription,
   isReactiveCall,
@@ -9,6 +8,7 @@ import {
   type SourceConnection,
   type FunctionArguments,
   type FunctionResult,
+  type ReactiveBuiltins,
   type ReactiveSubscription,
   type RuntimeValue,
 } from './reactive-value.ts'

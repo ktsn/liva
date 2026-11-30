@@ -1,5 +1,12 @@
 import type { PreviewOperation } from './preview-operation.ts'
-import type { StyleWrite } from './presentation-planner.ts'
+import type { LayerResolution } from '../composition/layers.ts'
+import {
+  presentationWrites,
+  type PresentationPlan,
+  type ReceiverFacts,
+  type StyleWrite,
+  type TrackPlan,
+} from './presentation-planner.ts'
 import type { BrowserExecutor } from './browser-executor.ts'
 
 export class PreviewExecution {
@@ -95,5 +102,22 @@ export class PreviewExecution {
         if (current()) this.endCompositionPreview()
       },
     })
+  }
+}
+
+/** Preview acceptance is isolated from application composition and always supports manual seeking. */
+export function planPreviewPresentation(
+  resolution: LayerResolution,
+  receivers: readonly ReceiverFacts[],
+  start: readonly TrackPlan[],
+): PresentationPlan {
+  return {
+    resolution,
+    mode: 'preview',
+    cancel: [],
+    restore: true,
+    preserveLifecycle: false,
+    writes: presentationWrites(resolution, receivers),
+    start,
   }
 }

@@ -1,6 +1,6 @@
 import { planControllerBindings, planControllerPresentation } from './controller-planning.ts'
-import { planPreviewPresentation } from './preview-planning.ts'
-import { springPlayback } from '../motion/spring-playback.ts'
+import { planPreviewPresentation } from './preview-execution.ts'
+import { springFeature } from '../features/spring.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { type LayerResolution } from '../composition/layers.ts'
@@ -483,7 +483,9 @@ function receiverSnapshot(overrides: Partial<TrackSnapshot> = {}): TrackSnapshot
 }
 
 function finalPlan(snapshot: TrackSnapshot) {
-  return planTrack(snapshot, trackTiming(snapshot.track, springPlayback), 'both', springPlayback)
+  const { playback } = springFeature
+
+  return planTrack(snapshot, trackTiming(snapshot.track, playback), 'both', playback)
 }
 
 describe('final pure track planning', () => {

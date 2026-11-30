@@ -1,8 +1,7 @@
-import { builtinValues } from '../evaluation/full-expression.ts'
 import { expect, it } from 'vite-plus/test'
 import type { Transition } from '../model/definition.ts'
 import fixture from '../../../../fixtures/lifecycle.json'
-import { resolveLayers } from '../composition/full-resolution.ts'
+import { builtinValues, resolveLayers } from '../composition/full-resolution.ts'
 import { decodeBundle } from '../model/definition.ts'
 import {
   captureLifecycleDefinition as capture,

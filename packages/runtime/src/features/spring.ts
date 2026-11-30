@@ -1,9 +1,14 @@
 import { spring } from '../evaluation/timing-builtins.ts'
-import { springPlayback } from '../motion/spring-playback.ts'
+import { prepareSpringMotion, springMotion } from '../motion/spring-motion.ts'
+import { sampleSpring } from '../motion/spring.ts'
 import type { Feature } from '../execution/feature.ts'
 
 export const springFeature = {
   id: 'spring',
   scope: () => ({ functions: { spring } }),
-  playback: springPlayback,
+  playback: {
+    timing: sampleSpring,
+    frames: prepareSpringMotion,
+    trajectory: springMotion,
+  },
 } satisfies Feature
