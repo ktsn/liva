@@ -23,13 +23,7 @@ import {
 } from '../../execution/motion-features.ts'
 import type { CandidatePresentationInput, Feature } from '../../execution/feature.ts'
 import { planPreviewPresentation, PreviewExecution } from './preview-execution.ts'
-import { PresentationExecutor } from '../../execution/presentation-executor.ts'
-import {
-  standalonePresentation,
-  type StandaloneExecutionPort,
-} from '../../execution/standalone-execution.ts'
 import { observeReceiverDeclarations } from '../../execution/receiver-declarations.ts'
-import { fullMotionFeatures } from '../../execution/full.ts'
 import { captureLifecycleDefinition, resolveLifecycleTracks } from '../../execution/lifecycle.ts'
 import {
   planTrackObservations,
@@ -43,19 +37,6 @@ import {
 } from '../../execution/presentation-planner.ts'
 
 type PreviewPort = Pick<PreviewExecution, 'beginPreview' | 'abortPreview' | 'completePreview'>
-type StandaloneInspectionPort = Omit<InspectionExecutionPort, 'receiver' | 'project'> &
-  Pick<StandaloneExecutionPort, 'observeReceivers' | 'applyControllers' | 'releaseControllers'> &
-  PreviewPort
-
-/** Both standalone inspection entry points share the executor's preview and its generation. */
-export function standalonePreview(execution: InspectionExecutionPort) {
-  if (execution instanceof PresentationExecutor) {
-    return execution.enableInspectionPreview((executor) => new PreviewExecution(executor))
-  }
-
-  return undefined
-}
-
 /**
  * Evaluates isolated candidate definitions and coordinates inspection/paused previews.
  * Runtime owns candidate calls; Executor owns all observations, styles and effects.
@@ -63,26 +44,24 @@ export function standalonePreview(execution: InspectionExecutionPort) {
  */
 export class RuntimeInspection {
   private readonly runtime: MotionRuntime
-  private readonly execution: InspectionExecutionPort | StandaloneInspectionPort
-  private readonly preview?: PreviewPort
+  private readonly execution: InspectionExecutionPort
+  private readonly preview: PreviewPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
   private readonly selectFeatures: (definition: Definition) => MotionFeatures
 
-  /** Inspect with the public standalone executor or supply the preview installed for this Motion. */
   constructor(
     runtime: MotionRuntime,
-    execution: InspectionExecutionPort | StandaloneInspectionPort,
-    report: (diagnostic: RuntimeDiagnostic) => void = console.warn,
-    selectFeatures: (definition: Definition) => MotionFeatures = () => fullMotionFeatures,
-    preview?: PreviewPort,
+    execution: InspectionExecutionPort,
+    report: (diagnostic: RuntimeDiagnostic) => void,
+    selectFeatures: (definition: Definition) => MotionFeatures,
+    preview: PreviewPort,
   ) {
     this.runtime = runtime
     this.execution = execution
     this.report = report
     this.selectFeatures = selectFeatures
-    this.preview =
-      preview ?? ('beginPreview' in execution ? execution : standalonePreview(execution))
+    this.preview = preview
   }
 
   private evaluateCandidate<T>(
@@ -106,12 +85,9 @@ export class RuntimeInspection {
     from?: Composition,
     transitions?: readonly CompositionTransition[],
   ) {
-    const execution = this.execution
-    const hooks =
-      'applyControllers' in execution
-        ? [standalonePresentation(execution, false)]
-        : features.flatMap((feature) => feature.resolveCandidatePresentation ?? [])
-    const resolve = presentationResolver<CandidatePresentationInput>(hooks)
+    const resolve = presentationResolver<CandidatePresentationInput>(
+      features.flatMap((feature) => feature.resolveCandidatePresentation ?? []),
+    )
 
     return resolve({
       observeReceivers: (resolution, targets) => this.observeReceivers(resolution, targets),
@@ -130,11 +106,7 @@ export class RuntimeInspection {
   }
 
   private observeReceivers(resolution: LayerResolution, targets: ReadonlySet<string>) {
-    const execution = this.execution
-
-    return 'observeReceivers' in execution
-      ? execution.observeReceivers(resolution, targets, false)
-      : observeReceiverDeclarations(execution, resolution, targets)
+    return observeReceiverDeclarations(this.execution, resolution, targets)
   }
 
   /** Numeric/displayed observations are requested only after canonical ownership is known. */
@@ -275,7 +247,6 @@ export class RuntimeInspection {
     }
 
     const preview = this.preview
-    if (!preview) throw new Error('Composition preview requires a preview feature')
 
     try {
       const candidate = this.evaluateCandidate(definition, (values, features) => {

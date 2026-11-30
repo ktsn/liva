@@ -141,11 +141,8 @@ export class LayoutCoordinator {
   private disposed = false
 
   private readonly report: (error: unknown) => void
-  private readonly solveSpring?: LayoutCandidate['spring']
-
-  constructor(report: (error: unknown) => void, solveSpring?: LayoutCandidate['spring']) {
+  constructor(report: (error: unknown) => void) {
     this.report = report
-    this.solveSpring = solveSpring
   }
 
   register(participant: LayoutParticipant): () => void {
@@ -444,7 +441,7 @@ export class LayoutCoordinator {
         configuration.axes,
         timing,
         tween,
-        candidate.spring ?? this.solveSpring,
+        candidate.spring,
       )
       if (motion.kind === 'settle' && !parentMotion(candidate.element, this.motions)) continue
 

@@ -48,7 +48,7 @@ export interface BindingFacts {
 
 /** Evaluation callbacks carry accepted environments, never browser observations. */
 export interface ExecutionEnvironment {
-  /** Returns Runtime's current definition, including explicit replacements. */
+  /** Returns the compiled definition. */
   readonly definition: () => Definition
 
   /** Returns accepted inputs and evaluated let values; does not reevaluate or sample the DOM. */
@@ -117,7 +117,7 @@ export interface ExecutionPort {
   ): void
 
   /** Retain accepted inputs before subscription cleanup can change detached observations. */
-  freezeEnvironment(detaching?: boolean): void
+  freezeEnvironment(): void
 
   /** Current binding validity; Runtime connects reactive calls only when not suspended. */
   readonly bindingFacts: BindingFacts
@@ -139,20 +139,10 @@ export interface ExecutionPort {
   releaseBindings(time?: number): void
 
   /**
-   * Ends previews, releases controllers, cancels ordinary effects and enter sessions,
-   * restores owned styles while preserving external edits, and clears motion history.
-   * Does not disconnect reactive calls or replace target bindings.
-   */
-  resetPresentation(): void
-
-  /**
    * Flushes feature-owned writes and records dirty properties at time before
    * displayed transition endpoints are observed. time uses performance-clock ms.
    */
   preparePresentation(time: number): void
-
-  /** Rechecks required targets for definition, retaining the last bind's duplicate-binding status. */
-  refreshSuspension(definition: Definition): void
 
   /** Current receiver/effect metadata and playback policy; performs no CSSOM reads. */
   presentationFacts(): PresentationFacts

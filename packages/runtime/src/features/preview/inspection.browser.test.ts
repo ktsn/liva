@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   assembleRuntime,
   nativeEffects,
+  testAppContext,
   type RuntimeAssembly,
 } from '../../__test__/helpers/assembly.ts'
 import type { Definition } from '../../model/definition.ts'
@@ -20,9 +21,6 @@ import { installMotionFeatures } from '../../execution/motion-features.ts'
 import { createPreviewFeature } from './index.ts'
 import { controllerFeature } from '../controller/index.ts'
 import { linkFeature } from '../link/index.ts'
-import { RuntimeInspection } from './inspection.ts'
-import { PresentationExecutor } from '../../execution/presentation-executor.ts'
-import { Runtime } from '../../execution/runtime.ts'
 
 const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
 const source: Definition = {
@@ -89,63 +87,6 @@ afterEach(() => {
 })
 
 describe('scoped preview operations', () => {
-  it('inspects a compiled motion without installing preview', () => {
-    const executor = new BrowserExecutor(console.warn)
-    const runtime = new MotionRuntime(executor, source, {}, console.warn)
-
-    try {
-      executor.attach(runtime.environment)
-      executor.bind([['body', document.createElement('div')]])
-      const inspector = new RuntimeInspection(runtime, executor)
-
-      expect(inspector.inspectComposition(from).composition).toEqual(from)
-      expect(() => inspector.previewComposition(from, to)).toThrow('requires a preview feature')
-    } finally {
-      runtime.dispose()
-    }
-  })
-
-  it('shares the standalone preview between inspectors and restores live presentation', () => {
-    const element = document.createElement('div')
-    const report = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
-    const previewFeature = createPreviewFeature().setupApp()
-    const executor = new PresentationExecutor(report, (context) => {
-      expect(context.browser.playback).toBeDefined()
-
-      return previewFeature.setupMotion(context)
-    })
-    const runtime = new Runtime(executor, source, {}, report)
-    document.body.append(element)
-
-    try {
-      executor.attach(runtime.environment)
-      executor.bind([['body', element]])
-      const inspector = executor.motionHooks
-        .find((hooks) => typeof hooks.inspect === 'function')
-        ?.inspect?.(runtime)
-      if (!inspector) throw new Error('Expected explicit preview to provide inspection')
-
-      const second = new RuntimeInspection(runtime, executor, report)
-      expect(() => second.inspectComposition({ layers: { unknown: true }, states: {} })).toThrow(
-        'Invalid composition',
-      )
-      expect(report).toHaveBeenCalledWith(expect.objectContaining({ code: 'runtime.inspection' }))
-
-      const old = inspector.previewComposition(from, to)
-      const current = second.previewComposition(from, to)
-      old.end()
-      current.seek(500)
-
-      expect(nativeEffects(executor)[0].currentTime).toBe(500)
-      executor.endCompositionPreview()
-      expect(element.getAnimations()).toEqual([])
-      expect(getComputedStyle(element).opacity).toBe('0.2')
-    } finally {
-      runtime.dispose()
-      element.remove()
-    }
-  })
-
   it('resolves the fallback of a candidate controller without installing live bindings', () => {
     const browser = new BrowserExecutor(console.warn)
     const candidate: Definition = {
@@ -192,7 +133,8 @@ describe('scoped preview operations', () => {
       ],
     }
     const features = [createPreviewFeature(() => [linkFeature, controllerFeature])]
-    const hooks = installMotionFeatures(browser, features, (feature) => feature.setupApp?.())
+    const app = testAppContext()
+    const hooks = installMotionFeatures(browser, features, (feature) => feature.setupApp?.(app))
     const runtime = new MotionRuntime(browser, source, {}, console.warn, features, hooks)
     const element = document.createElement('div')
     document.body.append(element)
@@ -274,8 +216,8 @@ describe('scoped preview operations', () => {
   })
 
   it('does not scrub retained live leave and expires its handle on disposal', async () => {
-    const { runtime, inspection, executor, element } = setup()
-    const leave = new PresenceOperation([executor.capturePresence('leave', ['body'])], 'leave')
+    const { runtime, inspection, executor, element, capturePresence } = setup()
+    const leave = new PresenceOperation([capturePresence('leave', ['body'])], 'leave')
     leave.play()
     const effect = nativeEffects(executor)[0]
     effect.pause()
@@ -761,7 +703,7 @@ describe('composition and lifecycle previews', () => {
         ['body', second],
       ])
 
-      assembly.inspection.previewLifecycle(phase)
+      const preview = assembly.inspection.previewLifecycle(phase)
       expect(nativeEffects(assembly.executor)).toHaveLength(2)
 
       for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 100
@@ -771,7 +713,7 @@ describe('composition and lifecycle previews', () => {
         expect(element.isConnected).toBe(true)
       }
 
-      assembly.runtime.replaceDefinition(def)
+      preview.end()
 
       expect(nativeEffects(assembly.executor)).toHaveLength(0)
       expect(getComputedStyle(second).opacity).toBe('1')

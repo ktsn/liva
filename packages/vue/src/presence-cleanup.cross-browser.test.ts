@@ -11,7 +11,8 @@ import {
   type App,
 } from 'vue'
 import type { Definition, RuntimeDiagnostic } from '@liva/runtime'
-import { createLivaPlugin, type InstanceBinding } from './runtime.ts'
+import { type InstanceBinding } from './compiled.ts'
+import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, livaEntry, PresenceEntry } from './presence.ts'
 
 const apps: App[] = []
@@ -41,7 +42,7 @@ async function mount(
   const diagnostics: RuntimeDiagnostic[] = []
   const errors: unknown[] = []
   const app = createApp(component).use(
-    createLivaPlugin({ observe, onDiagnostic: (diagnostic) => diagnostics.push(diagnostic) }),
+    createTestLivaPlugin({ observe, onDiagnostic: (diagnostic) => diagnostics.push(diagnostic) }),
   )
   app.config.errorHandler = (error) => errors.push(error)
   apps.push(app)

@@ -1,7 +1,6 @@
 export interface FeatureFixture {
-  readonly motion?: string
+  readonly motion: string
   readonly presence?: boolean
-  readonly full?: boolean
 }
 
 const spring = `
@@ -27,21 +26,41 @@ const presence = `
   leave { button { opacity: 0 } }
 `
 
+const sources = `
+  let pointer = drag(target: button)
+  let ui = interaction(target: button)
+  let expired = timeout(when: active, duration: 200)
+  layer dragging when pointer.active { button { --drag-x: \${pointer.offset.x}px @instant } }
+  layer hovered when ui.hover { button { opacity: 0.8 @tween(easing: ease) } }
+  layer ready when expired { button { opacity: 1 @tween(easing: easeIn) } }
+`
+
+const easings = `
+  layer timing when active {
+    button {
+      opacity ~> { 0%: 0.5 @stepStart; 50%: 0.8 @stepEnd; 100%: 1 @easeInOut }
+      scale: 1.1 @tween(easing: easeOut)
+      box-shadow: 0 0 2px black @tween(easing: steps(count: 3))
+      color: red @tween(easing: cubicBezier(x1: 0.3, y1: 0, x2: 0.7, y2: 1))
+    }
+  }
+`
+
 /** Additional production fixtures, in the order used by the PR report. */
 export const featureFixtures = {
   spring: { label: 'Spring', motion: spring },
   controller: { label: 'Controller', motion: link },
   'measure-layout': { label: 'Measure + Layout', motion: measure + layout },
   presence: { label: 'Presence', motion: presence, presence: true },
-  full: { label: 'Full', full: true },
+  full: {
+    label: 'Full',
+    motion: spring + link + measure + layout + presence + sources + easings,
+    presence: true,
+  },
 } satisfies Record<string, FeatureFixture & { label: string }>
 
-export function fixtureSources(
-  source: string,
-  entry: string,
-  variant: FeatureFixture,
-): { source: string; entry: string } {
-  if (variant.motion) source = source.replace('}\n</liva>', variant.motion + '}\n</liva>')
+export function fixtureSource(source: string, variant: FeatureFixture): string {
+  source = source.replace('}\n</liva>', variant.motion + '}\n</liva>')
 
   if (variant.presence)
     source = source
@@ -51,10 +70,5 @@ export function fixtureSources(
       )
       .replace('    @click="active = !active"\n', '')
 
-  if (variant.full)
-    entry = entry
-      .replace("import liva from '@liva/vue'", "import { createLivaPlugin } from '@liva/vue'")
-      .replace('.use(liva)', '.use(createLivaPlugin())')
-
-  return { source, entry }
+  return source
 }

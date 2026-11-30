@@ -78,10 +78,10 @@ function project(
   matrix: ProjectionMatrix = distortion,
   transform = `matrix(${matrix.a},${matrix.b},${matrix.c},${matrix.d},0,0)`,
 ) {
-  const observation = assembly.executor.layoutStyleObservation(element, 200, 100)
+  const observation = assembly.layout.layoutStyleObservation(element, 200, 100)
   if (observation) observeLayoutStyles([observation.element], () => observation.read())
 
-  assembly.executor.layoutTransform(element, transform, undefined, {
+  assembly.layout.layoutTransform(element, transform, undefined, {
     width: 200,
     height: 100,
     distortion: matrix,
@@ -241,7 +241,7 @@ describe('Executor layout paint correction', () => {
     expect(rect).not.toHaveBeenCalled()
     read.mockRestore()
     expect(values(root).slice(0, 4)).toEqual(['24px 64px', '36px 80px', '48px 104px', '60px 128px'])
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     expect(root.style.borderRadius).toBe('12px 18px 24px 30px / 16px 20px 26px 32px')
     expect(root.getAnimations()).toEqual([])
     expect(errors).toEqual([])
@@ -257,7 +257,7 @@ describe('Executor layout paint correction', () => {
     project(assembly, root)
 
     expect(values(root)).toEqual(['4px 8px', '8px', '12px', '16px', 'none'])
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     expect(root.style.width).toBe('120px')
     expect(root.style.height).toBe('60px')
   })
@@ -282,7 +282,7 @@ describe('Executor layout paint correction', () => {
     project(assembly, root)
     project(assembly, root, { a: 2, b: 0.5, c: 0, d: 0.5, e: 0, f: 0 })
     expect(getComputedStyle(root).boxShadow).toBe(getComputedStyle(native).boxShadow)
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     expect(root.style.boxShadow).toContain('var(--shadow-color)')
     expect(root.style.boxShadow).toBe(authoredShadow)
   })
@@ -307,7 +307,7 @@ describe('Executor layout paint correction', () => {
     expect(keyframes(output).every((frame) => !('borderTopLeftRadius' in frame))).toBe(true)
     root.style.borderRadius = '6px'
     // A new source interval observes the recovered native syntax without changing box support.
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     project(assembly, root)
     expect(getComputedStyle(root).borderTopLeftRadius).toBe('12px 24px')
   })
@@ -357,7 +357,7 @@ describe('Executor layout paint correction', () => {
     project(actual.assembly, actual.root)
 
     expect(getComputedStyle(actual.root).borderTopLeftRadius).toBe('16px 32px')
-    actual.assembly.executor.layoutCleanup()
+    actual.assembly.layout.layoutCleanup()
     expect(values(actual.root)).toEqual(values(source.root))
     expect(actual.root.style.borderRadius).toBe('')
     expect(actual.root.style.boxShadow).toBe('')
@@ -412,7 +412,7 @@ describe('Executor layout paint correction', () => {
       ['max-inline-size', '200px'],
     ] as const)
     project(actual.assembly, actual.root)
-    actual.assembly.executor.layoutTransform(actual.root, 'scale(.5,.25)', constraints)
+    actual.assembly.layout.layoutTransform(actual.root, 'scale(.5,.25)', constraints)
     const before = actual.root.getBoundingClientRect()
 
     for (const { root } of [actual, source]) {
@@ -433,7 +433,7 @@ describe('Executor layout paint correction', () => {
     expect(actual.root.getBoundingClientRect().width).toBe(before.width)
     expect(actual.root.style.minInlineSize).toBe('200px')
     expect(actual.root.style.paddingInlineEnd).toBe('20px')
-    actual.assembly.executor.layoutCleanup()
+    actual.assembly.layout.layoutCleanup()
     expect(values(actual.root)).toEqual(values(source.root))
     expect(actual.root.style.getPropertyPriority('border-top-left-radius')).toBe('important')
     expect(actual.root.getAnimations()).toEqual([])
@@ -483,8 +483,8 @@ describe('Executor layout paint correction', () => {
       project(child.assembly, child.root, identity, transform)
       expect(getComputedStyle(child.root).borderTopLeftRadius).toBe('8px')
 
-      child.assembly.executor.layoutCleanup()
-      parent.assembly.executor.layoutCleanup()
+      child.assembly.layout.layoutCleanup()
+      parent.assembly.layout.layoutCleanup()
       expect(child.root.style.borderRadius).toBe('inherit')
       expect(child.root.style.boxShadow).toBe('inherit')
     },
@@ -528,7 +528,7 @@ describe('Executor layout paint correction', () => {
     for (const { assembly } of owners)
       for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
     const observations = owners.map(({ assembly, root }) =>
-      assembly.executor.layoutStyleObservation(root, 200, 100),
+      assembly.layout.layoutStyleObservation(root, 200, 100),
     )
     if (observations.some((observation) => !observation))
       throw new Error('Expected active source observations')
@@ -556,7 +556,7 @@ describe('Executor layout paint correction', () => {
     paused(assembly, 250)
     project(assembly, root)
     for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
-    const observation = assembly.executor.layoutStyleObservation(root, 200, 100)
+    const observation = assembly.layout.layoutStyleObservation(root, 200, 100)
     if (!observation) throw new Error('Expected active source observation')
     observeLayoutStyles([observation.element], () => {
       assembly.runtime.dispose()
@@ -593,7 +593,7 @@ describe('Executor layout paint correction', () => {
     fail.mockRestore()
     project(assembly, root)
     expect(getComputedStyle(root).borderTopLeftRadius).toBe('32px 64px')
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     expect(root.style.borderRadius).toBe('24px')
   })
 })

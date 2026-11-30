@@ -25,9 +25,9 @@ import {
   type PresenceEntry,
   type RuntimeDiagnostic,
 } from '@liva/runtime/core'
-import type { Runtime, RuntimeInspection } from '@liva/runtime'
+import type { RuntimeInspection } from '@liva/runtime'
 
-export { LivaPresenceBoundary, livaEntry, registerPresence } from './presence.ts'
+export { LivaPresenceBoundary, livaEntry } from './presence.ts'
 
 export type CompiledMotionFeatures = readonly Feature[]
 
@@ -112,16 +112,11 @@ function motionInputs(binding: DirectiveBinding<MotionInputs>): MotionInputs {
 }
 
 interface PluginOptions extends LivaOptions {
-  readonly defaults?: CompiledMotionFeatures
   readonly features?: CompiledMotionFeatures
-  readonly registerAssets?: (app: App) => void
-  /** The named full plugin exposes replacement with any valid definition. */
-  readonly Runtime?: typeof Runtime
 }
 
 /** Vue integration for compiled definitions, with optional development instruments. */
 export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
-  const defaults = options.defaults ?? []
   const appFeatures = options.features ?? []
 
   return {
@@ -154,8 +149,6 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
           report({ code: 'vue.initialization-cleanup', message: String(error), error })
         }
       }
-
-      options.registerAssets?.(app)
 
       let domFlushScheduled = false
       const scheduleDomFlush = () => {
@@ -279,10 +272,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
         target: string,
       ) => {
         const component: ComponentCustomOptions = owner.$options
-        const features =
-          !options.Runtime && component.livaFeatures
-            ? Object.values(component.livaFeatures).flat()
-            : defaults
+        const features = Object.values(component.livaFeatures ?? {}).flat()
         const selected = resolveFeatures([...features, ...appFeatures])
         const compiled = compiledBinding(binding)
         const registered: AppFeature[] = []
@@ -348,16 +338,12 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
 
         try {
           const source = options.source?.(component)
-          const selected = options.Runtime
-            ? defaults
-            : (component.livaFeatures?.[definition.name] ?? defaults)
+          const selected = component.livaFeatures?.[definition.name] ?? []
           const features = [...selected, ...appFeatures]
           const value = motionInputs(binding)
           const hooks = installMotionFeatures(executor, features, installFeature)
           const inputs = value === undefined ? {} : value
-          const instance = options.Runtime
-            ? new options.Runtime(executor, definition, inputs, report, features, hooks)
-            : new MotionRuntime(executor, definition, inputs, report, features, hooks)
+          const instance = new MotionRuntime(executor, definition, inputs, report, features, hooks)
           runtime = instance
           executor.attach(instance.environment)
 

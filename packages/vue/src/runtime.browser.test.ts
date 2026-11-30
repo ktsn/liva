@@ -12,11 +12,12 @@ import {
 import constrainedFixture from '../../../fixtures/constrained.json'
 import fixture from '../../../fixtures/toggle.json'
 import reactiveFixture from '../../../fixtures/reactive-toggle.json'
-import { decodeBundle, Runtime, type Definition, type RuntimeDiagnostic } from '@liva/runtime'
-import * as functions from '../../runtime/src/builtins/index.ts'
-import { createLivaPlugin, type InstanceBinding, type LivaOptions } from './runtime.ts'
+import { decodeBundle, type Definition, type RuntimeDiagnostic } from '@liva/runtime'
+import * as functions from '../../runtime/src/__test__/helpers/builtins.ts'
+import { type InstanceBinding, type LivaOptions } from './compiled.ts'
+import { createTestLivaPlugin } from './__test__/plugin.ts'
 
-vi.mock('../../runtime/src/builtins/index.ts', { spy: true })
+vi.mock('../../runtime/src/__test__/helpers/builtins.ts', { spy: true })
 
 const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
 const apps: App[] = []
@@ -76,7 +77,7 @@ async function mount(
   hosts.push(host)
 
   const app = createApp(component).use(
-    createLivaPlugin({
+    createTestLivaPlugin({
       source,
       observe: (event, binding) => records.push({ event, binding }),
       onDiagnostic: (error) => errors.push(error),
@@ -112,7 +113,7 @@ describe('Vue motion directives', () => {
       document.body.append(host)
       hosts.push(host)
       const app = createApp(component).use(
-        createLivaPlugin({
+        createTestLivaPlugin({
           observe(event, binding) {
             if (event === 'mount') records.push(binding)
           },
@@ -436,7 +437,7 @@ describe('built-in self target', () => {
     })
     const host = document.createElement('div')
     const app = createApp(component).use(
-      createLivaPlugin({ onDiagnostic: (error) => errors.push(error) }),
+      createTestLivaPlugin({ onDiagnostic: (error) => errors.push(error) }),
     )
     hosts.push(host)
     apps.push(app)
@@ -825,7 +826,7 @@ describe('compiled and full Vue integration', () => {
     })
     const host = document.createElement('div')
     hosts.push(host)
-    const app = createApp(component).use(createCompiledLivaPlugin({ defaults: [layoutFeature] }))
+    const app = createApp(component).use(createCompiledLivaPlugin())
     apps.push(app)
     app.mount(host)
     await nextTick()
@@ -847,7 +848,6 @@ describe('compiled and full Vue integration', () => {
   it('enables preview through an app feature on a compiled Motion without controller bindings', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
     const { createPreviewFeature } = await import('@liva/runtime/features/preview')
-    const { RuntimeInspection } = await import('@liva/runtime')
     const source: Definition = {
       name: 'fade',
       layers: [
@@ -888,7 +888,7 @@ describe('compiled and full Vue integration', () => {
     hosts.push(host)
     const app = createApp(component).use(
       createCompiledLivaPlugin({
-        features: [createPreviewFeature()],
+        features: [createPreviewFeature(() => [])],
         observe(event, binding) {
           if (event === 'mount') records.push(binding)
         },
@@ -901,7 +901,7 @@ describe('compiled and full Vue integration', () => {
     const [record] = records
     const element = host.querySelector('div')!
     expect(element.style.opacity).toBe('0.4')
-    expect(record.inspection).toBeInstanceOf(RuntimeInspection)
+    expect(record.inspection).toBeDefined()
 
     const preview = record.inspection!.previewComposition(record.runtime.composition, {
       layers: { base: true, active: true },
@@ -916,86 +916,6 @@ describe('compiled and full Vue integration', () => {
 
     expect(element.getAnimations()).toEqual([])
     expect(element.style.opacity).toBe('0.4')
-  })
-
-  it('accepts an explicit replacement with capabilities absent from the original compiled Motion', async () => {
-    const source: Definition = {
-      name: 'fade',
-      layers: [
-        {
-          name: 'base',
-          targets: [
-            {
-              name: 'self',
-              properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.4' } }],
-            },
-          ],
-        },
-      ],
-    }
-    const records: InstanceBinding[] = []
-    const component = defineComponent({
-      livaDefinitions: [source],
-      livaFeatures: { fade: [] },
-      setup() {
-        const directive = resolveDirective('liva')!
-
-        return () =>
-          withDirectives(h('div', { 'data-target': 'fade' }), [[directive, {}, source.name]])
-      },
-    })
-    const host = document.createElement('div')
-    document.body.append(host)
-    hosts.push(host)
-    const app = createApp(component).use(
-      createLivaPlugin({
-        observe(event, binding) {
-          if (event === 'mount') records.push(binding)
-        },
-      }),
-    )
-    apps.push(app)
-    app.mount(host)
-
-    await nextTick()
-    expect(host.firstElementChild).toBeInstanceOf(HTMLElement)
-    const element = host.querySelector<HTMLElement>('[data-target="fade"]')!
-    expect(element.style.opacity).toBe('0.4')
-
-    expect(records[0].runtime).toBeInstanceOf(Runtime)
-
-    const replacement: Definition = {
-      ...source,
-      letBindings: [
-        {
-          name: 'timer',
-          initializer: {
-            kind: 'call',
-            function: 'timeout',
-            arguments: [
-              { name: 'when', value: { kind: 'boolean', value: true } },
-              { name: 'duration', value: { kind: 'number', value: 0 } },
-            ],
-          },
-        },
-      ],
-      layers: [
-        ...source.layers,
-        {
-          name: 'ready',
-          when: { kind: 'reference', path: ['timer'] },
-          targets: [
-            {
-              name: 'self',
-              properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
-            },
-          ],
-        },
-      ],
-    }
-    records[0].runtime.replaceDefinition(replacement)
-
-    await expect.poll(() => element.style.opacity).toBe('1')
   })
 
   it('registers compiled child Presence targets and releases them through the thin plugin', async () => {

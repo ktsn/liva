@@ -133,7 +133,6 @@ export interface MotionHooks {
   onPresentationContextChanged?(): void
   dispose?(): void
   validateUpdate?(input: PresentationInput): void
-  freeze?(snapshot: AcceptedSnapshot): void
   allowsIncompleteBindings?(definition: Definition): boolean
   retainedBindings?(): readonly RetainedBinding[]
   hasRetainedPresentation?(): boolean
@@ -187,6 +186,6 @@ export interface Feature {
     snapshot: AcceptedSnapshot & Pick<LayerResolution, 'composition'>,
   ): Partial<Pick<LayerResolution, 'layout'>>
 
-  /** Creates state for one app. Standalone execution has no DOM-update host. */
-  setupApp?(context?: FeatureAppContext): AppFeature
+  /** Creates state for one app using the host's root registry and DOM-update hooks. */
+  setupApp?(context: FeatureAppContext): AppFeature
 }

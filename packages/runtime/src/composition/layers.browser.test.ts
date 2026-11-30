@@ -395,14 +395,6 @@ describe('reactive layer instances', () => {
     })
   })
 
-  it('replaces layer definitions using current parameter values', () => {
-    const { instance, element } = setup(definition, { hover: true, press: false, size: 1.4 })
-
-    instance.runtime.replaceDefinition({ ...definition, layers: definition.layers.slice(0, 1) })
-
-    expect(element.style.scale).toBe('1')
-  })
-
   it('accepts updates before targets are bound without writing to other elements', () => {
     const { instance, element, errors } = setup()
     instance.executor.bind([])
@@ -1347,32 +1339,25 @@ describe('layer lifecycle composition', () => {
     expect(errors).toEqual([])
   })
 
-  it.each(['preview', 'replacement'] as const)(
-    'ignores queued enter completion after cancellation through %s',
-    async (operation) => {
-      const source = { ...timedDefinition(), enter: lifecycle }
-      const { instance, element } = setup(source)
-      const session = start('enter', instance, element)
+  it('ignores queued enter completion after preview cancels it', async () => {
+    const source = { ...timedDefinition(), enter: lifecycle }
+    const { instance, element } = setup(source)
+    const session = start('enter', instance, element)
 
-      if (operation === 'preview') {
-        instance.inspection.previewComposition(
-          instance.runtime.composition,
-          instance.runtime.composition,
-        )
-        instance.executor.endTransientPresentation()
-      } else {
-        instance.runtime.replaceDefinition(source)
-      }
+    instance.inspection.previewComposition(
+      instance.runtime.composition,
+      instance.runtime.composition,
+    )
+    instance.executor.endTransientPresentation()
 
-      expect(session.isFinished).toBe(true)
+    expect(session.isFinished).toBe(true)
 
-      element.style.scale = '1.7'
+    element.style.scale = '1.7'
 
-      await session.finished
+    await session.finished
 
-      expect(element.style.scale).toBe('1.7')
-    },
-  )
+    expect(element.style.scale).toBe('1.7')
+  })
 
   it('does not register an already finished lifecycle session for later restoration', async () => {
     const { instance, element } = setup(timedDefinition())
@@ -1636,54 +1621,47 @@ describe('layer lifecycle composition', () => {
     expect(errors).toEqual([])
   })
 
-  it.each(['dispose', 'replace'] as const)(
-    'starts captured leave with the final original environment after %s',
-    async (operation) => {
-      const source: Definition = {
-        ...definition,
-        leave: {
-          timing: lifecycle.timing,
-          targets: [
-            {
-              name: 'body',
-              properties: [
-                {
-                  name: 'scale',
-                  keyframes: [{ offset: 1, value: { kind: 'template', parts: [ref('size')] } }],
-                },
-              ],
-            },
-          ],
-        },
-      }
-      const { instance, element, errors } = setup(source)
-      const work = capturePresence(instance, 'leave', ['body'])
+  it('starts captured leave with the last accepted inputs after disposal', async () => {
+    const source: Definition = {
+      ...definition,
+      leave: {
+        timing: lifecycle.timing,
+        targets: [
+          {
+            name: 'body',
+            properties: [
+              {
+                name: 'scale',
+                keyframes: [{ offset: 1, value: { kind: 'template', parts: [ref('size')] } }],
+              },
+            ],
+          },
+        ],
+      },
+    }
+    const { instance, element, errors } = setup(source)
+    const work = capturePresence(instance, 'leave', ['body'])
 
-      instance.runtime.updateParameters({ hover: false, press: false, size: 1.7 })
+    instance.runtime.updateParameters({ hover: false, press: false, size: 1.7 })
 
-      if (operation === 'dispose') {
-        instance.runtime.dispose()
-        element.remove()
-      } else {
-        instance.runtime.replaceDefinition({ ...source, leave: undefined })
-      }
+    instance.runtime.dispose()
+    element.remove()
 
-      const session = new PresenceOperation(work, 'leave')
+    const session = new PresenceOperation(work, 'leave')
 
-      cleanup.push(() => session.cancel('owner-teardown'))
-      session.initialize()
-      session.play()
+    cleanup.push(() => session.cancel('owner-teardown'))
+    session.initialize()
+    session.play()
 
-      const animation = nativeEffects(instance.executor)[0]
+    const animation = nativeEffects(instance.executor)[0]
 
-      expect(keyframeEffect(animation).getKeyframes().at(-1)?.scale).toBe('1.7')
+    expect(keyframeEffect(animation).getKeyframes().at(-1)?.scale).toBe('1.7')
 
-      animation.finish()
+    animation.finish()
 
-      expect(await session.finished).toBe('completed')
-      expect(errors).toEqual([])
-    },
-  )
+    expect(await session.finished).toBe('completed')
+    expect(errors).toEqual([])
+  })
 
   it('distinguishes authored spring endpoints from ordinary completion values', async () => {
     const source: Definition = {
@@ -3372,16 +3350,6 @@ describe('composition preview sessions', () => {
     expect(() => instance.inspection.previewComposition(from, to)).toThrow('mounted layer instance')
   })
 
-  it('ends previews when the definition is replaced', () => {
-    const { instance, element } = setup(timedDefinition())
-
-    instance.inspection.previewComposition(from, to)
-    instance.runtime.replaceDefinition(definition)
-
-    expect(element.style.scale).toBe('1')
-    expect(nativeEffects(instance.executor)).toHaveLength(0)
-  })
-
   it('animates equal compositions with intermediate style motion', async () => {
     const { instance, element } = setup({
       ...definition,
@@ -3774,11 +3742,6 @@ describe('typed timing playback', () => {
     }
 
     expect(errors).toHaveLength(3)
-
-    instance.runtime.replaceDefinition(structuredClone(source))
-
-    expect(element.style.opacity).toBe('0.75')
-    expect(element.style.getPropertyValue('--position')).toBe('start')
 
     instance.runtime.updateParameters({ amount: 0.5, count: 2, position: 'end' })
 

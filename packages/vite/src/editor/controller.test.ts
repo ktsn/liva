@@ -28,12 +28,6 @@ function binding(label: string) {
   const runtime = {
     definition,
     composition: from,
-    replaceDefinition: vi.fn<InstanceBinding['runtime']['replaceDefinition']>(function (
-      this: { definition: Definition },
-      next: Definition,
-    ) {
-      this.definition = next
-    }),
   }
   const inspection = {
     inspectComposition: vi.fn<NonNullable<InstanceBinding['inspection']>['inspectComposition']>(),
@@ -471,7 +465,7 @@ it('ignores unrelated instance updates and only reattaches matching remounts', a
 
   controller.observe('update', first)
 
-  expect(first.runtime.replaceDefinition).not.toHaveBeenCalled()
+  expect(first.runtime.definition).toBe(definition)
 
   controller.observe('unmount', first)
   controller.observe('mount', binding('Different'))
@@ -519,7 +513,7 @@ describe('lifecycle preview coordination', () => {
         lifecycle,
       )
       expect(first.inspection.previewComposition).not.toHaveBeenCalled()
-      expect(first.runtime.replaceDefinition).not.toHaveBeenCalled()
+      expect(first.runtime.definition).toBe(definition)
 
       controller.endPreview()
 
@@ -557,7 +551,7 @@ describe('composition preview coordination', () => {
       [],
       definition,
     )
-    expect(first.runtime.replaceDefinition).not.toHaveBeenCalled()
+    expect(first.runtime.definition).toBe(definition)
     expect(controller.previewActive).toBe(true)
   })
 

@@ -16,8 +16,6 @@ function setupPresenceMotion({ browser }: MotionContext) {
     retainedBindings: () => [...execution.members()].flatMap(({ receivers }) => receivers),
     hasRetainedPresentation: () => execution.hasOperations,
     ownsStyle: (element, property) => execution.lifecycleOwns(element, property),
-    freeze: ({ definition, values, presentation }) =>
-      execution.freeze(definition, values, presentation),
     validateUpdate: ({ previous, next, values }) =>
       execution.validatePresence(previous, orderedResolution(next, browser.definition), values),
     planPresentation: (input) => execution.plan(input),
@@ -31,9 +29,7 @@ function setupPresenceMotion({ browser }: MotionContext) {
 export const presenceFeature = {
   id: 'presence',
   bindTargets: true,
-  setupApp(context?: FeatureAppContext) {
-    if (!context) return { setupMotion: setupPresenceMotion }
-
+  setupApp(context: FeatureAppContext) {
     const bindings = new PresenceBindings(context.roots, context.reconcile, () =>
       context.beforeDomMutation('retained-node-removal'),
     )

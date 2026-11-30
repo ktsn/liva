@@ -8,6 +8,7 @@ export type {
   Cleanup,
   DomMutation,
   Feature,
+  FeatureAppContext,
   FeatureRoot,
   MotionFeature,
   MotionInputs,

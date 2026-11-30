@@ -38,10 +38,6 @@ export type CapturedPresenceWork = {
   readonly element: HTMLElement
   readonly track: ResolvedTrack
   readonly rebased: boolean
-  readonly capture: {
-    readonly definition: Definition
-    readonly environment: { values: VariableValues; presentation: LayerResolution['presentation'] }
-  }
 }
 
 /** A scoped evaluated layer and its completion lifetime; native effects remain in active. */
@@ -126,11 +122,6 @@ export class PresenceExecution {
 
   private readonly operations = new Map<PresenceOperation, PresenceState>()
 
-  private readonly captureEnvironments = new WeakMap<
-    Definition,
-    { values: VariableValues; presentation: LayerResolution['presentation'] }
-  >()
-
   private nextLifecycleId = 0
 
   supports(definition: Definition) {
@@ -157,19 +148,6 @@ export class PresenceExecution {
           for (const key of excluded) operation.interrupted.add(key)
         }
       },
-    }
-  }
-
-  freeze(
-    definition: Definition,
-    values: VariableValues,
-    presentation: LayerResolution['presentation'],
-  ) {
-    const captured = this.captureEnvironments.get(definition)
-
-    if (captured) {
-      captured.values = values
-      captured.presentation = presentation
     }
   }
 
@@ -204,7 +182,7 @@ export class PresenceExecution {
    * produce an empty participant; expression failures throw without publishing a handle.
    * An interrupted capture rebases starts from displayed
    * CSS before the previous operation is cancelled. Capture itself does not write or
-   * cancel effects. Detached leave remains usable after Runtime disposal/replacement.
+   * cancel effects. Detached leave remains usable after Runtime disposal.
    */
   capturePresence(
     phase: 'enter' | 'leave',
@@ -251,14 +229,6 @@ export class PresenceExecution {
       this.host.layerResolution.presentation,
       read,
     )
-    const environment = this.captureEnvironments.get(definition) ?? {
-      values: this.host.values,
-      presentation: this.host.layerResolution.presentation,
-    }
-
-    environment.values = this.host.values
-    environment.presentation = this.host.layerResolution.presentation
-    this.captureEnvironments.set(definition, environment)
 
     const work = tracks
       .filter((track) => !options.properties || options.properties.includes(track.property))
@@ -274,7 +244,6 @@ export class PresenceExecution {
             }
           : track,
         rebased: options.interrupted === true,
-        capture: { definition, environment },
       }))
     const handle = createPresenceCapture(this.presenceParticipant, phase)
 
@@ -337,19 +306,16 @@ export class PresenceExecution {
   ): EvaluatedLayer[] {
     return exclusions.flatMap(({ operation, excluded }) =>
       operation.work.flatMap((item, index) => {
-        const { track, capture } = item
+        const { track } = item
         const binding = operation.receivers[index]
         const rendered = resolvePresenceTrack({
           receiver: binding.receiver.id,
           phase: operation.phase,
           track,
           rebased: item.rebased,
-          definition: capture.definition,
-          values: capture.definition === this.host.definition ? values : capture.environment.values,
-          presentation:
-            capture.definition === this.host.definition
-              ? resolution.presentation
-              : capture.environment.presentation,
+          definition: this.host.definition,
+          values,
+          presentation: resolution.presentation,
           addresses: propertyAddresses(binding.receiver.element, track.property),
           excluded,
         })
@@ -425,14 +391,12 @@ export class PresenceExecution {
     if (session.isFinished) return
 
     for (const item of work) {
-      const { element, track, capture } = item
+      const { element, track } = item
       const rendered = evaluateLifecycleTrack(
         phase,
-        capture.definition[phase],
-        capture.definition === this.host.definition
-          ? this.host.layerResolution.presentation
-          : capture.environment.presentation,
-        capture.definition === this.host.definition ? this.host.values : capture.environment.values,
+        this.host.definition[phase],
+        this.host.layerResolution.presentation,
+        this.host.values,
         track,
         item.rebased,
       )

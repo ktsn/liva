@@ -1,5 +1,4 @@
 import {
-  type App,
   type Component,
   defineComponent,
   h,
@@ -11,12 +10,6 @@ import { PresenceOperation } from '@liva/runtime'
 import { PresenceEntry } from '@liva/runtime/core'
 
 export { PresenceEntry }
-
-/** Register the public Presence assets used by authored templates. */
-export function registerPresence(app: App) {
-  app.component('LivaPresenceBoundary', LivaPresenceBoundary)
-  app.directive('liva-entry', livaEntry)
-}
 
 export const LivaPresenceBoundary = defineComponent({
   name: 'LivaPresenceBoundary',

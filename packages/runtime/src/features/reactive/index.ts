@@ -1,6 +1,11 @@
 import { ReactiveCallStore } from './reactive-call-store.ts'
 import { SourcesExecution } from './sources-execution.ts'
-import type { Feature, MotionContext, ReactiveListener } from '../../execution/feature.ts'
+import type {
+  Feature,
+  FeatureAppContext,
+  MotionContext,
+  ReactiveListener,
+} from '../../execution/feature.ts'
 import type { ReactiveBuiltins } from '../../evaluation/reactive-value.ts'
 
 /** Shared transactional call evaluation and receiver-local subscriptions. */
@@ -8,13 +13,12 @@ export const reactiveFeature = {
   id: 'reactive',
   createEvaluation: (scope, previous, retained) =>
     new ReactiveCallStore(scope.reactive, previous, retained),
-  setupApp() {
+  setupApp(_context: FeatureAppContext) {
     return {
       setupMotion({ browser }: MotionContext) {
         const sources = new SourcesExecution(browser)
 
         return {
-          sources,
           bindEvaluation: (store: ReactiveCallStore, notify: ReactiveListener) =>
             store.bind(sources.connectSource, notify),
           disconnectSources: () => sources.disconnectBindings(),

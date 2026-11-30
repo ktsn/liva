@@ -10,21 +10,10 @@ import type { ReactiveCallEvaluation } from '../features/reactive/reactive-call-
 import type { EvaluationBuiltins, RuntimeValue } from './reactive-value.ts'
 import { evaluate, withBuiltins, type VariableValues } from './expression.ts'
 
-export function targetValues(
-  definition: Definition,
-  previous: VariableValues = {},
-): VariableValues {
+export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
 
-  return Object.fromEntries(
-    [...names].map((name) => {
-      const retained = Object.hasOwn(previous, name) ? previous[name] : undefined
-      const value =
-        typeof retained === 'object' && retained.name === name ? retained : Object.freeze({ name })
-
-      return [name, value]
-    }),
-  )
+  return Object.fromEntries([...names].map((name) => [name, Object.freeze({ name })]))
 }
 
 export type LetBindingNode = {

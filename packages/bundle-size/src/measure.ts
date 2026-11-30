@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite-plus'
 import { array, object, text } from './data.ts'
-import { featureFixtures, fixtureSources, type FeatureFixture } from './fixtures.ts'
+import { featureFixtures, fixtureSource, type FeatureFixture } from './fixtures.ts'
 import { validateMeasurement } from './model.ts'
 import type { BundleSize, Bytes, Measurement, Metadata, Specification } from './types.ts'
 import assert from 'node:assert/strict'
@@ -87,7 +87,7 @@ export async function measure(
   const require = createRequire(join(target, 'package.json'))
   const playgroundRequire = createRequire(join(target, 'playground/package.json'))
   const runtime = playgroundRequire.resolve('@liva/runtime')
-  const vueRuntime = playgroundRequire.resolve('@liva/vue/runtime')
+  const vueEntry = playgroundRequire.resolve('@liva/vue')
   const plugin = playgroundRequire.resolve('@liva/vite')
   const viteManifest = require.resolve('vite-plus/package.json')
   const builder: unknown = await import(
@@ -112,15 +112,9 @@ export async function measure(
 
     if (variant) {
       const component = join(root, 'Button.vue')
-      const entry = join(root, 'main.ts')
-      const sources = fixtureSources(
-        await readFile(component, 'utf8'),
-        await readFile(entry, 'utf8'),
-        variant,
-      )
+      const source = await readFile(component, 'utf8')
 
-      await writeFile(component, sources.source)
-      await writeFile(entry, sources.entry)
+      await writeFile(component, fixtureSource(source, variant))
     }
 
     let definition: string | undefined
@@ -129,6 +123,10 @@ export async function measure(
     const observe: Plugin = {
       name: 'bundle-size-observer',
       enforce: 'post',
+      resolveId(id) {
+        // Older comparison targets import this entry from their virtual Vue module.
+        return id === '@liva/vue/runtime' ? playgroundRequire.resolve(id) : null
+      },
       transform(code, id) {
         if (id.includes('type=liva')) {
           assert.equal(definition, undefined, 'Expected exactly one production loader')
@@ -157,10 +155,7 @@ export async function measure(
       logLevel: 'warn',
       plugins: [livaPlugin.default(), vuePlugin.default(), observe],
       resolve: {
-        alias: [
-          { find: /^@liva\/runtime$/, replacement: runtime },
-          { find: '@liva/vue/runtime', replacement: vueRuntime },
-        ],
+        alias: [{ find: /^@liva\/runtime$/, replacement: runtime }],
       },
       define: { 'process.env.NODE_ENV': '"production"' },
       build: {
@@ -184,7 +179,7 @@ export async function measure(
     )
 
     for (const required of [
-      dirname(vueRuntime) + '/',
+      dirname(vueEntry) + '/',
       dirname(runtime) + '/',
       'type=liva',
       '/Button.vue',

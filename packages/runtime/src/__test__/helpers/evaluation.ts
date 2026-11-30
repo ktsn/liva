@@ -1,4 +1,4 @@
-import { callBuiltin } from '../../builtins/index.ts'
+import { callBuiltin } from './builtins.ts'
 import { standardFeatureScope } from '../../execution/standard-features.ts'
 import { controllerAddresses } from '../../features/controller/controller-addresses.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'

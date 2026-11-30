@@ -1,4 +1,4 @@
-import { featureScope } from './motion-features.ts'
+import { featureScope, type MotionFeatures } from './motion-features.ts'
 import { cubicBezierFeature } from '../features/cubic-bezier.ts'
 import { stepsFeature } from '../features/steps.ts'
 import { tweenFeature } from '../features/tween.ts'
@@ -20,8 +20,8 @@ import { controllerFeature } from '../features/controller/index.ts'
 import { layoutFeature } from '../features/layout/index.ts'
 import { presenceFeature } from '../features/presence/index.ts'
 
-/** Canonical catalog for full playback and build-time built-in discovery. */
-export const standardFeatures = [
+/** Catalog for compiler feature discovery and edited definitions in the preview. */
+export const standardFeatures: MotionFeatures = [
   cubicBezierFeature,
   stepsFeature,
   tweenFeature,

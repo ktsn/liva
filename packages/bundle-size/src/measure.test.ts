@@ -51,6 +51,8 @@ beforeEach(() => {
 
         if (id === '@liva/runtime')
           return join(target, 'packages/runtime', entryDirectory, `index.${extension}`)
+        if (id === '@liva/vue')
+          return join(target, 'packages/vue', entryDirectory, `index.${extension}`)
         if (id === '@liva/vue/runtime')
           return join(target, 'packages/vue', entryDirectory, `runtime.${extension}`)
         if (id === '@liva/vite') return join(target, 'packages/vite/src/index.ts')

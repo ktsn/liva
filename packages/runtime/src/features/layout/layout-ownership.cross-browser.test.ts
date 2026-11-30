@@ -61,16 +61,16 @@ describe('Executor temporary layout ownership', () => {
     const root = targets.get('self')!
     root.style.setProperty('transform', 'rotate(20deg)', 'important')
     root.style.width = '100px'
-    assembly.executor.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
+    assembly.layout.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
 
     expect(root.style.getPropertyPriority('transform')).toBe('important')
     root.style.setProperty('transform', 'rotate(35deg)', 'important')
     root.style.width = '200px'
-    assembly.executor.layoutTransform(root, 'matrix(.75, 0, 0, .75, 0, 0)')
+    assembly.layout.layoutTransform(root, 'matrix(.75, 0, 0, .75, 0, 0)')
     assembly.runtime.updateParameters({ active: false })
     expect(root.style.transform.startsWith('matrix(')).toBe(true)
 
-    assembly.executor.layoutTransform(root, undefined)
+    assembly.layout.layoutTransform(root, undefined)
 
     expect(root.style.transform).toBe('rotate(35deg)')
     expect(root.style.getPropertyPriority('transform')).toBe('important')
@@ -95,7 +95,7 @@ describe('Executor temporary layout ownership', () => {
 
     batchLayoutWrites(() => {
       for (const [index, { assembly }] of owners.entries()) {
-        assembly.executor.layoutTransform(elements[index], 'scale(.5)')
+        assembly.layout.layoutTransform(elements[index], 'scale(.5)')
         events.push(`write${index}`)
       }
     })
@@ -109,19 +109,19 @@ describe('Executor temporary layout ownership', () => {
     const { assembly, targets } = setup(layoutDefinition(), { active: false })
     const root = targets.get('self')!
     root.style.transform = 'rotate(20deg)'
-    assembly.executor.layoutTransform(root, 'scale(.5)')
+    assembly.layout.layoutTransform(root, 'scale(.5)')
     const output = root.getAnimations()[0]
 
     batchLayoutWrites(() => {
-      assembly.executor.layoutTransform(root, undefined)
-      assembly.executor.layoutTransform(root, undefined)
-      assembly.executor.layoutTransform(root, 'scale(.75)')
+      assembly.layout.layoutTransform(root, undefined)
+      assembly.layout.layoutTransform(root, undefined)
+      assembly.layout.layoutTransform(root, 'scale(.75)')
     })
 
     expect(root.getAnimations()).toEqual([output])
     expect(output.playState).toBe('paused')
     expect(getComputedStyle(root).transform).toBe('matrix(0.75, 0, 0, 0.75, 0, 0)')
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     expect(root.getAnimations()).toEqual([])
     expect(root.style.transform).toBe('rotate(20deg)')
   })
@@ -133,7 +133,7 @@ describe('Executor temporary layout ownership', () => {
     ]
     const elements = owners.map(({ targets }) => targets.get('self')!)
     for (const [index, { assembly }] of owners.entries())
-      assembly.executor.layoutTransform(elements[index], 'scale(.5)')
+      assembly.layout.layoutTransform(elements[index], 'scale(.5)')
     const cause = new Error('Projection write failed')
     const readCause = new Error('Transition materialization failed')
     const failed = vi.spyOn(elements[0], 'getAnimations').mockImplementationOnce(() => {
@@ -144,7 +144,7 @@ describe('Executor temporary layout ownership', () => {
     expect(() =>
       batchLayoutWrites(() => {
         for (const [index, { assembly }] of owners.entries())
-          assembly.executor.layoutTransform(elements[index], undefined)
+          assembly.layout.layoutTransform(elements[index], undefined)
         throw cause
       }),
     ).toThrow(
@@ -154,7 +154,7 @@ describe('Executor temporary layout ownership', () => {
     expect(independent).toHaveBeenCalledTimes(1)
     failed.mockRestore()
     independent.mockRestore()
-    for (const { assembly } of owners) assembly.executor.layoutCleanup()
+    for (const { assembly } of owners) assembly.layout.layoutCleanup()
     expect(
       elements.every(
         (element) => element.getAnimations().length === 0 && element.style.transform === '',
@@ -172,10 +172,10 @@ describe('Executor temporary layout ownership', () => {
       ['max-inline-size', '200px'],
     ] as const)
 
-    assembly.executor.layoutTransform(root, 'scale(.5)', constraints)
+    assembly.layout.layoutTransform(root, 'scale(.5)', constraints)
     expect(getComputedStyle(root).width).toBe('200px')
     root.style.setProperty('max-inline-size', '300px', 'important')
-    assembly.executor.layoutTransform(
+    assembly.layout.layoutTransform(
       root,
       'scale(.75)',
       new Map([
@@ -184,7 +184,7 @@ describe('Executor temporary layout ownership', () => {
       ]),
     )
     expect(getComputedStyle(root).width).toBe('250px')
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     expect(root.style.minInlineSize).toBe('80px')
     expect(root.style.maxInlineSize).toBe('300px')
@@ -203,7 +203,7 @@ describe('Executor temporary layout ownership', () => {
       const root = targets.get('self')!
       root.style.cssText = `width:400px;height:400px;writing-mode:${writingMode};min-inline-size:80px!important;max-inline-size:500px!important;min-width:100px!important;max-width:450px!important;min-height:100px!important;max-height:450px!important;transition:all 1000ms linear;`
 
-      assembly.executor.layoutTransform(
+      assembly.layout.layoutTransform(
         root,
         'scale(.5)',
         new Map([
@@ -214,7 +214,7 @@ describe('Executor temporary layout ownership', () => {
 
       expect(getComputedStyle(root).inlineSize).toBe('200px')
       expect(getComputedStyle(root).blockSize).toBe('400px')
-      assembly.executor.layoutCleanup()
+      assembly.layout.layoutCleanup()
       expect(getComputedStyle(root).inlineSize).toBe('400px')
       expect(getComputedStyle(root).blockSize).toBe('400px')
       expect(root.style.minInlineSize).toBe('80px')
@@ -228,7 +228,7 @@ describe('Executor temporary layout ownership', () => {
     const root = targets.get('self')!
     root.style.cssText =
       'width:400px;height:400px;writing-mode:horizontal-tb;min-width:100px!important;max-width:450px!important;min-height:100px!important;max-height:450px!important;transition:all 1000ms linear;'
-    assembly.executor.layoutTransform(
+    assembly.layout.layoutTransform(
       root,
       'scale(.5)',
       new Map([
@@ -239,7 +239,7 @@ describe('Executor temporary layout ownership', () => {
     expect(getComputedStyle(root).width).toBe('200px')
 
     root.style.writingMode = 'vertical-rl'
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     expect(getComputedStyle(root).width).toBe('400px')
     expect(getComputedStyle(root).height).toBe('400px')
@@ -258,11 +258,11 @@ describe('Executor temporary layout ownership', () => {
       ['padding-block-start', '20px'],
       ['padding-block-end', '20px'],
     ] as const)
-    assembly.executor.layoutTransform(root, 'scale(.5)', constraints)
+    assembly.layout.layoutTransform(root, 'scale(.5)', constraints)
     expect(getComputedStyle(root).paddingTop).toBe('20px')
 
     root.style.setProperty('padding', '10%', 'important')
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     expect(root.style.padding).toBe('10%')
     expect(root.style.getPropertyPriority('padding')).toBe('important')
@@ -294,7 +294,7 @@ describe('Executor temporary layout ownership', () => {
         ['padding-block-start', '20px'],
         ['padding-block-end', '20px'],
       ] as const)
-      assembly.executor.layoutTransform(root, 'scale(.5)', constraints)
+      assembly.layout.layoutTransform(root, 'scale(.5)', constraints)
       const apply = (element: HTMLElement) => {
         element.style.writingMode = writingMode
         const shorthand = () =>
@@ -311,7 +311,7 @@ describe('Executor temporary layout ownership', () => {
 
       apply(root)
       apply(native)
-      assembly.executor.layoutCleanup()
+      assembly.layout.layoutCleanup()
 
       const properties = [
         'padding-top',
@@ -343,11 +343,7 @@ describe('Executor temporary layout ownership', () => {
       const native = document.createElement('div')
       native.style.cssText = root.style.cssText
       harness.append(native)
-      assembly.executor.layoutTransform(
-        root,
-        'scale(.5)',
-        new Map([['padding-inline-end', '20px']]),
-      )
+      assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
       const apply = (element: HTMLElement) => {
         if (mode === 'remove') element.style.removeProperty('padding-inline-end')
         else if (mode === 'attribute')
@@ -361,7 +357,7 @@ describe('Executor temporary layout ownership', () => {
 
       apply(root)
       apply(native)
-      assembly.executor.layoutCleanup()
+      assembly.layout.layoutCleanup()
 
       const properties = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'color']
       expect(computedProperties(root, properties)).toEqual(computedProperties(native, properties))
@@ -378,11 +374,11 @@ describe('Executor temporary layout ownership', () => {
     const native = document.createElement('div')
     native.style.cssText = root.style.cssText
     harness.append(native)
-    assembly.executor.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
+    assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
 
     root.style.cssText += ';color:green!important;'
     native.style.cssText += ';color:green!important;'
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     const properties = ['padding-right', 'color', 'width', 'height']
     expect(computedProperties(root, properties)).toEqual(computedProperties(native, properties))
@@ -397,7 +393,7 @@ describe('Executor temporary layout ownership', () => {
     const native = document.createElement('div')
     native.style.cssText = root.style.cssText
     harness.append(native)
-    assembly.executor.layoutTransform(
+    assembly.layout.layoutTransform(
       root,
       'scale(.5)',
       new Map([
@@ -410,7 +406,7 @@ describe('Executor temporary layout ownership', () => {
       element.style.setProperty('padding-inline-end', '7%', 'important')
       element.style.cssText += ';color:green;'
     }
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     const properties = ['padding-left', 'padding-right', 'color']
     expect(computedProperties(root, properties)).toEqual(computedProperties(native, properties))
@@ -425,7 +421,7 @@ describe('Executor temporary layout ownership', () => {
     const native = document.createElement('div')
     native.style.cssText = root.style.cssText
     harness.append(native)
-    assembly.executor.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
+    assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
     for (const element of [root, native]) {
       element.style.setProperty('padding', '9% 4%', 'important')
       element.style.setProperty('padding-inline-end', '7%', 'important')
@@ -451,8 +447,8 @@ describe('Executor temporary layout ownership', () => {
         set.call(this, property, value, priority)
       })
 
-    expect(() => assembly.executor.layoutCleanup()).toThrow(cause)
-    assembly.executor.layoutCleanup()
+    expect(() => assembly.layout.layoutCleanup()).toThrow(cause)
+    assembly.layout.layoutCleanup()
 
     expect(failed).toBe(true)
     expect(computedProperties(root, ['padding-left', 'padding-right'])).toEqual(
@@ -470,26 +466,18 @@ describe('Executor temporary layout ownership', () => {
     native.style.cssText = root.style.cssText
     harness.append(native)
     batchLayoutWrites(() => {
-      assembly.executor.layoutTransform(
-        root,
-        'scale(.5)',
-        new Map([['padding-inline-end', '20px']]),
-      )
-      assembly.executor.layoutTransform(root, undefined)
-      assembly.executor.layoutTransform(
-        root,
-        'scale(.75)',
-        new Map([['padding-inline-end', '30px']]),
-      )
-      assembly.executor.layoutTransform(root, undefined)
+      assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
+      assembly.layout.layoutTransform(root, undefined)
+      assembly.layout.layoutTransform(root, 'scale(.75)', new Map([['padding-inline-end', '30px']]))
+      assembly.layout.layoutTransform(root, undefined)
     })
-    assembly.executor.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
+    assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
 
     for (const element of [root, native]) {
       element.style.setProperty('padding', '9% 4%', 'important')
       element.style.setProperty('padding-inline-end', '7%', 'important')
     }
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     expect(computedProperties(root, ['padding-left', 'padding-right'])).toEqual(
       computedProperties(native, ['padding-left', 'padding-right']),
@@ -502,14 +490,14 @@ describe('Executor temporary layout ownership', () => {
     const { assembly, targets } = setup(layoutDefinition(), { active: false })
     const root = targets.get('self')!
     root.style.cssText = 'width:200px;height:100px;color:red;'
-    assembly.executor.layoutTransform(root, 'scale(.5)')
+    assembly.layout.layoutTransform(root, 'scale(.5)')
     const output = root.getAnimations()[0]
     root.remove()
     await Promise.resolve()
     await Promise.resolve()
 
     root.style.color = 'purple'
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
 
     expect(root.style.color).toBe('purple')
     expect(root.style.transform).toBe('')
@@ -527,8 +515,8 @@ describe('Executor temporary layout ownership', () => {
       throw cause
     })
 
-    expect(() => assembly.executor.layoutTransform(root, 'scale(.5)')).toThrow(cause)
-    assembly.executor.layoutCleanup()
+    expect(() => assembly.layout.layoutTransform(root, 'scale(.5)')).toThrow(cause)
+    assembly.layout.layoutCleanup()
 
     expect(root.style.transform).toBe('rotate(20deg)')
     expect(root.getAnimations()).toEqual([])
@@ -558,14 +546,14 @@ describe('Executor temporary layout ownership', () => {
       ['self', root],
       ['alias', root],
     ])
-    const before = assembly.executor.layoutCandidates()
+    const before = assembly.layout.layoutCandidates()
     expect(before).toHaveLength(1)
     expect(before[0].blocked).toBe(false)
-    assembly.executor.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
+    assembly.layout.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
 
     assembly.runtime.updateParameters({ active: true })
 
-    expect(assembly.executor.layoutCandidates()[0].blocked).toBe(true)
+    expect(assembly.layout.layoutCandidates()[0].blocked).toBe(true)
     expect(root.style.transform).toBe('none')
     expect(errors).toEqual([])
   })
@@ -573,23 +561,23 @@ describe('Executor temporary layout ownership', () => {
   it('suspends temporary projection through preview and releases it on receiver replacement', () => {
     const { assembly, targets, errors } = setup(layoutDefinition(), { active: false })
     const root = targets.get('self')!
-    assembly.executor.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
+    assembly.layout.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
 
     assembly.inspection.previewComposition(
       { layers: { base: true, active: false }, states: {} },
       { layers: { base: true, active: true }, states: {} },
     )
-    expect(assembly.executor.layoutCandidates()[0].blocked).toBe(true)
+    expect(assembly.layout.layoutCandidates()[0].blocked).toBe(true)
     expect(root.style.transform).toBe('')
     assembly.executor.endTransientPresentation()
-    assembly.executor.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
+    assembly.layout.layoutTransform(root, 'matrix(.5, 0, 0, .5, 0, 0)')
     const replacement = document.createElement('div')
     harness.append(replacement)
 
     assembly.executor.bind([['self', replacement]])
 
     expect(root.style.transform).toBe('')
-    expect(assembly.executor.layoutCandidates()[0].element).toBe(replacement)
+    expect(assembly.layout.layoutCandidates()[0].element).toBe(replacement)
     expect(errors).toEqual([])
   })
   it('cancels a partially prepared observation effect when native startup fails', () => {
@@ -602,7 +590,7 @@ describe('Executor temporary layout ownership', () => {
     let caught: unknown
 
     try {
-      assembly.executor.layoutMeasure(root, new Map([['transform', 'none']]))
+      assembly.layout.layoutMeasure(root, new Map([['transform', 'none']]))
     } catch (error) {
       caught = error
     }
@@ -639,12 +627,12 @@ describe('Executor temporary layout ownership', () => {
       }
       const { assembly, targets, errors } = setup(source, { active: false })
       const root = targets.get('self')!
-      assembly.executor.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
+      assembly.layout.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
       assembly.runtime.updateParameters({ active: true })
       for (const animation of nativeEffects(assembly.executor)) animation.pause()
 
       expect(nativeEffects(assembly.executor)).toHaveLength(1)
-      expect(assembly.executor.layoutCandidates()[0].blocked).toBe(property === 'transform')
+      expect(assembly.layout.layoutCandidates()[0].blocked).toBe(property === 'transform')
       expect(root.style.transform.startsWith('matrix(')).toBe(property !== 'transform')
       expect(errors).toEqual([])
     },
@@ -652,7 +640,7 @@ describe('Executor temporary layout ownership', () => {
 
   it('does not retain stale layout configuration when an accepted resolution omits layout output', () => {
     const { assembly } = setup(layoutDefinition(), { active: false })
-    expect(assembly.executor.layoutCandidates()[0].configuration).toBeDefined()
+    expect(assembly.layout.layoutCandidates()[0].configuration).toBeDefined()
 
     assembly.executor.initialize({
       composition: { layers: {}, states: {} },
@@ -661,7 +649,7 @@ describe('Executor temporary layout ownership', () => {
       presentation: { name: '@layers', targets: [] },
     })
 
-    expect(assembly.executor.layoutCandidates()[0].configuration).toBeUndefined()
+    expect(assembly.layout.layoutCandidates()[0].configuration).toBeUndefined()
   })
 
   it('keeps another receiver projection while captured Presence restores only its own receiver', () => {
@@ -696,12 +684,12 @@ describe('Executor temporary layout ownership', () => {
     }
     const { assembly, targets, errors } = setup(source, { active: false })
     const root = targets.get('self')!
-    assembly.executor.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
+    assembly.layout.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
     const operation = new PresenceOperation(capturePresence(assembly, 'leave', ['other']), 'leave')
 
     try {
       operation.play()
-      expect(assembly.executor.layoutCandidates()[0].blocked).toBe(false)
+      expect(assembly.layout.layoutCandidates()[0].blocked).toBe(false)
       expect(root.style.transform.startsWith('matrix(')).toBe(true)
       expect(errors).toEqual([])
     } finally {
@@ -713,9 +701,9 @@ describe('Executor temporary layout ownership', () => {
     (retry) => {
       const { assembly, targets } = setup(layoutDefinition(), { active: false })
       const root = targets.get('self')!
-      assembly.executor.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
+      assembly.layout.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
       const before = new Set(root.getAnimations())
-      const restore = assembly.executor.layoutMeasure(
+      const restore = assembly.layout.layoutMeasure(
         root,
         new Map([['transform', 'matrix(1,0,0,1,0,0)']]),
       )
@@ -735,12 +723,9 @@ describe('Executor temporary layout ownership', () => {
       expect(held.playState).toBe('paused')
       let next: (() => void) | undefined
 
-      if (retry === 'cleanup') assembly.executor.layoutCleanup()
+      if (retry === 'cleanup') assembly.layout.layoutCleanup()
       else if (retry === 'next-read')
-        next = assembly.executor.layoutMeasure(
-          root,
-          new Map([['transform', 'matrix(1,0,0,1,0,0)']]),
-        )
+        next = assembly.layout.layoutMeasure(root, new Map([['transform', 'matrix(1,0,0,1,0,0)']]))
       else assembly.runtime.dispose()
 
       expect(held.playState).toBe('idle')
@@ -754,7 +739,7 @@ describe('Executor temporary layout ownership', () => {
         retry === 'next-read' ? 'matrix(1, 0, 0, 1, 0, 0)' : 'none',
       )
       next?.()
-      assembly.executor.layoutCleanup()
+      assembly.layout.layoutCleanup()
       expect(root.getAnimations()).toEqual([])
       cancel.mockRestore()
     },
@@ -801,7 +786,7 @@ describe('Executor temporary layout ownership', () => {
     assembly.runtime.updateParameters({ active: true })
     const ordinary = [...nativeEffects(assembly.executor)]
     const frame: unknown = Reflect.get(assembly.executor, 'referenceFrame')
-    assembly.executor.layoutTransform(root, 'scale(.5)')
+    assembly.layout.layoutTransform(root, 'scale(.5)')
     const output = root
       .getAnimations()
       .find(
@@ -815,10 +800,10 @@ describe('Executor temporary layout ownership', () => {
     const cancel = vi.spyOn(output, 'cancel')
     const restore = vi.spyOn(root.style, 'cssText', 'set')
     const notification = vi.fn<() => void>(() => {
-      expect(assembly.executor.layoutCandidates()).toEqual([])
+      expect(assembly.layout.layoutCandidates()).toEqual([])
       if (failure === 'notification' || failure === 'combined') throw notificationCause
     })
-    assembly.executor.onLayoutChange = notification
+    assembly.layout.onLayoutChange = notification
 
     if (failure === 'layout cancel' || failure === 'combined')
       cancel.mockImplementationOnce(() => {
@@ -873,17 +858,17 @@ describe('Executor temporary layout ownership', () => {
 
       assembly.executor.bind([...targets])
       expect(assembly.executor.presentationFacts().receivers).toEqual([])
-      assembly.executor.layoutCleanup()
-      assembly.executor.onLayoutChange = undefined
+      assembly.layout.layoutCleanup()
+      assembly.layout.onLayoutChange = undefined
       assembly.executor.dispose()
       expect(output.playState).toBe('idle')
       expect(root.style.transform).toBe('')
       expect(root.getAnimations()).toEqual([independent])
     } finally {
-      assembly.executor.onLayoutChange = undefined
+      assembly.layout.onLayoutChange = undefined
       cancel.mockRestore()
       restore.mockRestore()
-      assembly.executor.layoutCleanup()
+      assembly.layout.layoutCleanup()
       independent.cancel()
       removed.mockRestore()
       cancelledFrame.mockRestore()
@@ -939,14 +924,14 @@ describe('Executor temporary layout ownership', () => {
     let caught: unknown
 
     try {
-      assembly.executor.layoutMeasure(root, new Map([['transform', 'none']]))
+      assembly.layout.layoutMeasure(root, new Map([['transform', 'none']]))
     } catch (error) {
       caught = error
     }
 
     expect(caught).toBeInstanceOf(AggregateError)
     expect(caught).toMatchObject({ cause, errors: [cause, cleanupCause] })
-    assembly.executor.layoutCleanup()
+    assembly.layout.layoutCleanup()
     expect(cancel).toHaveBeenCalledTimes(2)
     expect(root.getAnimations()).toEqual([])
     pause.mockRestore()

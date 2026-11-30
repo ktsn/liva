@@ -19,7 +19,6 @@ import {
 const pluginEntry = fileURLToPath(import.meta.url)
 const editorEntry = normalizePath(fileURLToPath(new URL('./editor.js', import.meta.url)))
 const compiledVue = '@liva/vue/compiled'
-const fullVue = '@liva/vue/runtime'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
 const editorClient = 'virtual:liva-editor'
@@ -138,7 +137,7 @@ export default function liva(): [Plugin, Plugin] {
     name: 'liva',
     enforce: 'pre',
     config() {
-      return { optimizeDeps: { exclude: ['@liva/vue', compiledVue, fullVue] } }
+      return { optimizeDeps: { exclude: ['@liva/vue', compiledVue] } }
     },
     configureServer(devServer) {
       server = devServer
@@ -149,8 +148,7 @@ export default function liva(): [Plugin, Plugin] {
       if (id === '@liva/vue') return '\0liva:vue-plugin'
       if (id === editorClient && editor) return editorEntry
 
-      if (id === compiledVue || id === fullVue)
-        return this.resolve(id, pluginEntry, { skipSelf: true })
+      if (id === compiledVue) return this.resolve(id, pluginEntry, { skipSelf: true })
 
       const generated = /^liva:runtime\/(core|features\/[a-zA-Z0-9/-]+)$/.exec(id)
       const runtime = generated
@@ -171,10 +169,10 @@ export default function liva(): [Plugin, Plugin] {
     },
     load(id) {
       if (id === '\0liva:vue-plugin' && editor) {
-        return `export * from "${fullVue}"; import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
+        return `import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
       }
       if (id === '\0liva:vue-plugin')
-        return `export * from "${fullVue}"; import { createCompiledLivaPlugin } from '${compiledVue}'; export default createCompiledLivaPlugin();`
+        return `import { createCompiledLivaPlugin } from '${compiledVue}'; export default createCompiledLivaPlugin();`
       return null
     },
     async transform(code, id) {

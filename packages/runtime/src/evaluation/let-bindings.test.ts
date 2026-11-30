@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { LetBindingGraph } from './let-bindings.ts'
 import { EvaluationFixture } from '../__test__/helpers/evaluation.ts'
 import { propertyController } from '../motion/controllers.ts'
-import * as functions from '../builtins/index.ts'
+import * as functions from '../__test__/helpers/builtins.ts'
 import type { ReactiveCall, ReactiveSubscription, RuntimeValue } from './reactive-value.ts'
 import type { LetBinding, Target, Property } from '../model/definition.ts'
 

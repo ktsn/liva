@@ -1,4 +1,4 @@
-import { resolveLayoutConfigurations } from '@liva/runtime'
+import { resolveLayoutConfigurations } from '../../composition/full-resolution.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { layerTargets } from '../../composition/layers.ts'
 import {

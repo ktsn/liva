@@ -1,8 +1,6 @@
 import { createPreviewFeature } from '@liva/runtime/features/preview'
-import { fullMotionFeatures } from '@liva/runtime/internal'
 import { inspectionFeatures } from '../features.ts'
-import type { InstanceBinding } from '@liva/vue/runtime'
-import { createCompiledLivaPlugin, registerPresence } from '@liva/vue/compiled'
+import { createCompiledLivaPlugin, type InstanceBinding } from '@liva/vue/compiled'
 import type { RuntimeInspection } from '@liva/runtime'
 import type { Edit } from './communication/protocol.ts'
 import { createEditorTransport, subscribeToEditorEvents } from './communication/client.ts'
@@ -31,9 +29,7 @@ export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
   Object.assign(window, { __LIVA_EDITOR__: controller })
 
   return createCompiledLivaPlugin({
-    defaults: fullMotionFeatures,
     features: [createPreviewFeature(inspectionFeatures)],
-    registerAssets: registerPresence,
     source: (component) => component.livaSource,
     observe: (event, binding) => {
       /* v8 ignore else -- @preserve: This adapter supplies both the observer and its inspection. */

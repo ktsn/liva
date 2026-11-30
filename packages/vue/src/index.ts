@@ -1,4 +1,5 @@
-import { createLivaPlugin } from './runtime.ts'
+import { createCompiledLivaPlugin } from './compiled.ts'
 
-export * from './runtime.ts'
-export default createLivaPlugin()
+export type { InstanceBinding } from './compiled.ts'
+
+export default createCompiledLivaPlugin()

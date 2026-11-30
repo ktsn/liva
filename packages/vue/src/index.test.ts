@@ -1,9 +1,8 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { createApp } from 'vue'
-import liva, { createLivaPlugin } from '@liva/vue'
-import { createLivaPlugin as createRuntimePlugin } from '@liva/vue/runtime'
+import liva from '@liva/vue'
 
-it("exports a usable package plugin without Vite's virtual module resolver", () => {
+it('exports a usable package plugin for compiled directives', () => {
   const app = createApp({})
   const register = vi.spyOn(app, 'directive')
 
@@ -16,6 +15,5 @@ it("exports a usable package plugin without Vite's virtual module resolver", () 
       .filter((call) => call.length === 2)
       .map(([name]) => name)
       .toSorted(),
-  ).toEqual(['liva', 'liva-entry', 'liva-target'])
-  expect(createLivaPlugin).toBe(createRuntimePlugin)
+  ).toEqual(['liva', 'liva-target'])
 })

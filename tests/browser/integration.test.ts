@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
 import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
 import { createServer } from 'vite-plus'
-import type { InstanceBinding } from '../../packages/vue/src/runtime.ts'
+import type { InstanceBinding } from '../../packages/vue/src/compiled.ts'
 
 declare global {
   interface Window {

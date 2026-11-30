@@ -6,7 +6,12 @@ import {
   resolveControllerPresentation,
 } from './controller-presentation.ts'
 import { observeReceiverDeclarations } from '../../execution/receiver-declarations.ts'
-import type { Feature, LivePresentationInput, MotionContext } from '../../execution/feature.ts'
+import type {
+  Feature,
+  FeatureAppContext,
+  LivePresentationInput,
+  MotionContext,
+} from '../../execution/feature.ts'
 
 export const controllerFeature = {
   id: 'controller',
@@ -20,7 +25,7 @@ export const controllerFeature = {
       time,
     )
   },
-  setupApp() {
+  setupApp(_context: FeatureAppContext) {
     return {
       setupMotion({ browser }: MotionContext) {
         const execution = new ControllersExecution(browser)

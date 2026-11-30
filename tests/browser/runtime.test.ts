@@ -11,6 +11,7 @@ declare global {
     definition: Runtime.Definition
     errors: Runtime.RuntimeDiagnostic[]
     instance: RuntimeAssembly
+    mountMotion: (definition: Runtime.Definition, inputs?: Record<string, unknown>) => void
     sibling: RuntimeAssembly
     track: HTMLElement
     thumb: HTMLElement
@@ -29,14 +30,19 @@ test.beforeEach(async ({ page }) => {
     thumb.style.cssText = 'width:20px;height:20px'
     track.append(thumb)
     document.querySelector('#fixture')!.append(track)
-    const instance = window.assembleRuntime(window.definition, { mode: 'off' }, (error) =>
-      window.errors.push(error),
-    )
-    Object.assign(window, { track, thumb, instance })
-    instance.executor.bind([
-      ['track', track],
-      ['thumb', thumb],
-    ])
+    window.mountMotion = (definition, inputs = { mode: 'off' }) => {
+      window.instance?.runtime.dispose()
+      const instance = window.assembleRuntime(definition, inputs, (error) =>
+        window.errors.push(error),
+      )
+      window.instance = instance
+      instance.executor.bind([
+        ['track', track],
+        ['thumb', thumb],
+      ])
+    }
+    Object.assign(window, { track, thumb })
+    window.mountMotion(window.definition)
   })
 })
 
@@ -183,7 +189,7 @@ test('spring overshoot is evaluated by the browser', async ({ page }) => {
         })),
       })),
     }
-    window.instance.runtime.replaceDefinition(definition)
+    window.mountMotion(definition)
     window.instance.runtime.updateParameters({ mode: 'on' })
     await Promise.all(window.nativeEffects(window.instance.executor).map((a) => a.ready))
     const curve = window.liva.sampleSpring({
@@ -364,8 +370,7 @@ test('zero duration settles synchronously', async ({ page }) => {
       ],
     }
 
-    window.instance.runtime.updateParameters({ mode: '0' })
-    window.instance.runtime.replaceDefinition(definition)
+    window.mountMotion(definition, { mode: '0' })
     window.instance.runtime.updateParameters({ mode: '1' })
 
     return {
@@ -380,13 +385,13 @@ test('zero duration settles synchronously', async ({ page }) => {
 test('WAAPI exceptions retain a usable instance', async ({ page }) => {
   const result = await page.evaluate(() => {
     const targetName = window.definition.layers[0].targets[0].name
-    const make = (easing: string): Runtime.Definition => ({
+    const definition: Runtime.Definition = {
       name: 'failure',
       parameters: [{ name: 'mode', type: 'string' }],
       layers: [
         {
           name: 'base',
-          timing: { kind: 'tween', durationMs: 300, easing },
+          timing: { kind: 'tween', durationMs: 300, easing: 'linear' },
           targets: [
             {
               name: targetName,
@@ -403,15 +408,23 @@ test('WAAPI exceptions retain a usable instance', async ({ page }) => {
           ],
         },
       ],
-    })
+    }
+    window.mountMotion(definition, { mode: '0' })
+    const NativeEffect = window.KeyframeEffect
 
-    window.instance.runtime.updateParameters({ mode: '0' })
-    window.instance.runtime.replaceDefinition(make('invalid-easing'))
-    window.instance.runtime.updateParameters({ mode: '1' })
+    try {
+      window.KeyframeEffect = new Proxy(NativeEffect, {
+        construct() {
+          throw new Error('Could not prepare the native effect')
+        },
+      })
+      window.instance.runtime.updateParameters({ mode: '1' })
+    } finally {
+      window.KeyframeEffect = NativeEffect
+    }
 
     const count = document.getAnimations().length
 
-    window.instance.runtime.replaceDefinition(make('linear'))
     window.instance.runtime.updateParameters({ mode: '1' })
 
     const recovered = window.nativeEffects(window.instance.executor).length > 0
@@ -463,7 +476,7 @@ test('opaque CSS reaches the adapter', async ({ page }) => {
       })),
     }
 
-    window.instance.runtime.replaceDefinition(definition)
+    window.mountMotion(definition)
     window.instance.runtime.updateParameters({ mode: 'on' })
 
     const count = window.nativeEffects(window.instance.executor).length
@@ -519,7 +532,7 @@ for (const [easing, expected] of [
         })),
       }
 
-      window.instance.runtime.replaceDefinition(definition)
+      window.mountMotion(definition)
       window.instance.runtime.updateParameters({ mode: 'on' })
       await Promise.all(
         window.nativeEffects(window.instance.executor).map((animation) => animation.ready),
@@ -618,7 +631,7 @@ test('keyframe easing applies to the outgoing interval only', async ({ page }) =
       ],
     }
 
-    window.instance.runtime.replaceDefinition(definition)
+    window.mountMotion(definition)
     window.instance.runtime.updateParameters({ mode: 'on' })
 
     await Promise.all(
@@ -645,11 +658,11 @@ test('keyframe easing applies to the outgoing interval only', async ({ page }) =
   expect(result.secondInterval).toBeCloseTo(0.75, 2)
 })
 
-test('definition replacement preserves duplicate suspension and disposal respects external styles', async ({
+test('duplicate bindings suspend playback and disposal respects external styles', async ({
   page,
 }) => {
   const result = await page.evaluate(() => {
-    const { instance, track, thumb, definition } = window
+    const { instance, track, thumb } = window
     const extra = document.createElement('div')
     document.body.append(extra)
     instance.executor.bind([
@@ -657,7 +670,6 @@ test('definition replacement preserves duplicate suspension and disposal respect
       ['thumb', thumb],
       ['thumb', extra],
     ])
-    instance.runtime.replaceDefinition(definition)
     instance.runtime.updateParameters({ mode: 'on' })
     const suspended = window.nativeEffects(instance.executor).length
     instance.executor.bind([

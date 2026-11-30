@@ -1,6 +1,6 @@
 import { MotionHistory } from '../../motion/motion-history.ts'
 import { createBrowserRuntimeHarness } from '../../__test__/helpers/browser-runtime.ts'
-import * as functions from '../../builtins/index.ts'
+import * as functions from '../../__test__/helpers/builtins.ts'
 import { cdp } from 'vite-plus/test/browser'
 import type { CDPSession } from '@vitest/browser-playwright'
 import fixture from '../../../../../fixtures/toggle.json'
@@ -17,11 +17,9 @@ import { PresenceOperation, createPresenceCapture } from './presence-operation.t
 import { evaluate } from '../../evaluation/expression.ts'
 import { builtinValues } from '../../composition/full-resolution.ts'
 import { timingValue } from '../../evaluation/timing-values.ts'
-import { Runtime } from '../../execution/runtime.ts'
-import { PresentationExecutor } from '../../execution/presentation-executor.ts'
 import type { Definition, Timing, Frame } from '../../model/definition.ts'
 
-vi.mock('../../builtins/index.ts', { spy: true })
+vi.mock('../../__test__/helpers/builtins.ts', { spy: true })
 
 const elements: HTMLElement[] = []
 const sessions: PresenceOperation[] = []
@@ -504,11 +502,9 @@ describe('lifecycle effects', () => {
     const element = document.createElement('div')
     document.body.append(element)
     elements.push(element)
-    const executor = new PresentationExecutor(() => {})
-    const runtime = new Runtime(executor, source, {}, () => {})
-    executor.attach(runtime.environment)
+    const { executor, runtime, capturePresence: capture } = assembleRuntime(source)
     executor.bind([['box', element]])
-    const operation = new PresenceOperation([executor.capturePresence('enter', ['box'])], 'enter')
+    const operation = new PresenceOperation([capture('enter', ['box'])], 'enter')
     const refresh = vi
       .spyOn(runtime.environment, 'refreshOwnership')
       .mockImplementationOnce(() => operation.cancel('owner-teardown'))
@@ -524,69 +520,6 @@ describe('lifecycle effects', () => {
       refresh.mockRestore()
       runtime.dispose()
     }
-  })
-
-  it('uses the captured definition final accepted baseline after replacement', async () => {
-    const source: Definition = {
-      name: 'retained-baseline',
-      parameters: [{ name: 'amount', type: 'number' }],
-      layers: [
-        {
-          name: 'base',
-          targets: [
-            {
-              name: 'box',
-              properties: [
-                {
-                  name: 'opacity',
-                  value: { kind: 'template', parts: [{ kind: 'reference', path: ['amount'] }] },
-                },
-              ],
-            },
-          ],
-        },
-      ],
-      leave: {
-        timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
-        targets: [{ name: 'box', properties: [{ name: 'opacity' }] }],
-      },
-    }
-    const instance = assembleRuntime(source, { amount: 0.5 })
-    const element = document.createElement('div')
-    document.body.append(element)
-    elements.push(element)
-    instances.push(instance)
-    instance.executor.bind([['box', element]])
-    const captures = capturePresence(instance, 'leave', ['box'])
-
-    instance.runtime.updateParameters({ amount: 0.8 })
-    instance.runtime.replaceDefinition({
-      ...source,
-      layers: [
-        {
-          name: 'base',
-          targets: [
-            {
-              name: 'box',
-              properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.2' } }],
-            },
-          ],
-        },
-      ],
-    })
-    const operation = new PresenceOperation(captures, 'leave')
-    sessions.push(operation)
-    operation.play()
-    const effect = element.getAnimations()[0].effect
-
-    if (!(effect instanceof KeyframeEffect)) throw new Error('Expected retained leave effect')
-
-    expect(effect.getKeyframes().at(-1)?.opacity).toBe('0.8')
-
-    operation.cancel('owner-teardown')
-
-    expect(await operation.finished).toBe('owner-teardown')
-    expect(element.style.opacity).toBe('0.2')
   })
 
   it('reports restoration failures while releasing effects and the boundary result', async () => {

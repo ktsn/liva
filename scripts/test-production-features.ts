@@ -47,7 +47,7 @@ interface Variant {
   readonly motion?: string
   readonly includes: readonly string[]
   readonly preserveSymlinks?: boolean
-  readonly entry?: 'compiled' | 'full' | 'named'
+  readonly entry?: 'compiled'
 }
 
 const variants: Record<string, Variant> = {
@@ -108,28 +108,6 @@ const variants: Record<string, Variant> = {
     preserveSymlinks: true,
     entry: 'compiled',
   },
-  'named full plugin and compiled Motions with preserved symlinks': {
-    motion: `motion fade(active: boolean) {
-      @tween(duration: 200, easing: linear)
-      layer base { button { $layout: position } }
-    }`,
-    includes: Object.entries(optional).flatMap(([feature, modules]) =>
-      feature === 'inspection' ? [] : modules,
-    ),
-    preserveSymlinks: true,
-    entry: 'full',
-  },
-  'named Vue re-export and compiled Motions with preserved symlinks': {
-    motion: `motion fade(active: boolean) {
-      @tween(duration: 200, easing: linear)
-      layer base { button { $layout: position } }
-    }`,
-    includes: Object.entries(optional).flatMap(([feature, modules]) =>
-      feature === 'inspection' ? [] : modules,
-    ),
-    preserveSymlinks: true,
-    entry: 'named',
-  },
   'spring with local Presence': {
     motion: `motion fade(active: boolean) {
       layer base { button { opacity: 1 } }
@@ -182,17 +160,14 @@ export async function assertProductionFeatures() {
         motion ? original.replace(/motion fade[\s\S]*?(?=<\/liva>)/, motion + '\n') : original,
       )
 
-      const vueImport = {
-        compiled: "import { createCompiledLivaPlugin as factory } from '@liva/vue/compiled'",
-        full: "import { createLivaPlugin as factory } from '@liva/vue/runtime'",
-        named: "import { createLivaPlugin as factory } from '@liva/vue'",
-      }
-
       await writeFile(
         entryFile,
         entry
           ? originalEntry
-              .replace("import liva from '@liva/vue'", vueImport[entry])
+              .replace(
+                "import liva from '@liva/vue'",
+                "import { createCompiledLivaPlugin as factory } from '@liva/vue/compiled'",
+              )
               .replace('.use(liva)', '.use(factory())')
           : originalEntry,
       )

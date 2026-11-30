@@ -33,12 +33,12 @@ import {
  * the previous composition, and may invalidate the binding before presentation.
  */
 export class MotionRuntime {
-  private currentDefinition: Definition
+  readonly definition: Definition
   onUpdate?: () => void
   onEvent?: (name: string) => void
   private values: VariableValues
-  private graph: LetBindingGraph
-  private calls?: ReactiveCallStore
+  private readonly graph: LetBindingGraph
+  private readonly calls?: ReactiveCallStore
   private bindingCleanups: (() => void)[] = []
   private resolution: LayerResolution
   private readonly events = new Map<string, boolean>()
@@ -86,7 +86,7 @@ export class MotionRuntime {
 
         for (const event of definition.events ?? []) evaluate(event.when, values)
       })
-      this.currentDefinition = definition
+      this.definition = definition
       execution.configureFeatures(definition, this.values)
       this.evaluateEvents(false)
       this.resolution = this.resolveLayers(definition, this.values)
@@ -104,10 +104,6 @@ export class MotionRuntime {
 
       throw error
     }
-  }
-
-  get definition(): Definition {
-    return this.currentDefinition
   }
 
   get isDisposed(): boolean {
@@ -295,73 +291,6 @@ export class MotionRuntime {
     this.execution.initialize(this.resolution)
   }
 
-  replaceDefinition(definition: Definition) {
-    if (this.disposed) return
-
-    this.execution.endTransientPresentation()
-    this.invalidateBinding()
-    this.execution.freezeEnvironment()
-
-    const inputs = Object.fromEntries(
-      (definition.parameters ?? [])
-        .filter((parameter) =>
-          this.definition.parameters?.some((previous) => previous.name === parameter.name),
-        )
-        .map((parameter) => [parameter.name, this.values[parameter.name]]),
-    )
-    const variables = parameterValues(
-      definition.parameters ?? [],
-      targetValues(definition, this.values),
-      inputs,
-    )
-    const graph = this.createGraph(definition)
-
-    const calls = this.createStore(
-      this.features,
-      this.scope,
-      this.calls,
-      graph.compatibleBindings(this.graph),
-    )
-
-    const validate = (values: VariableValues) => {
-      this.resolveLayers(definition, values)
-
-      for (const event of definition.events ?? []) evaluate(event.when, values)
-
-      return values
-    }
-
-    try {
-      if (calls) calls.evaluate((operations) => graph.evaluate(variables, operations, validate))
-      else graph.evaluate(variables, undefined, validate)
-    } catch (error) {
-      calls?.dispose(this.calls)
-
-      throw error
-    }
-
-    this.execution.releaseBindings()
-    // The candidate can borrow live calls. Resampling the retiring store after
-    // disconnection could retire a call that the candidate still holds.
-    this.disconnectBindings()
-    this.execution.resetPresentation()
-    this.calls?.dispose(calls)
-    this.graph = graph
-    this.calls = calls
-    this.values = this.evaluateValues(variables)
-    this.currentDefinition = definition
-    this.execution.configureFeatures(definition, this.values)
-    this.events.clear()
-    this.evaluateEvents(false)
-    this.resolution = this.resolveLayers(definition, this.values)
-    this.execution.initialize(this.resolution)
-    this.execution.refreshSuspension(definition)
-
-    if (!this.execution.bindingFacts.suspended) this.connectBindings()
-
-    this.reconcilePresentation()
-  }
-
   updateParameters(inputs: Readonly<Record<string, unknown>>) {
     if (this.disposed) return
 
@@ -486,8 +415,6 @@ export class MotionRuntime {
   }
 
   private reconcilePresentation() {
-    if (this.execution.bindingFacts.suspended) return
-
     const facts = this.execution.presentationFacts()
     this.execution.applyPlan(planReconciliation(this.resolution, facts.receivers))
   }
@@ -521,7 +448,7 @@ export class MotionRuntime {
       // Keep normal phase order while allowing independent teardown to finish
       // after a disposer fails. Freeze detached leave before disconnecting inputs.
       releaseResources([
-        () => this.execution.freezeEnvironment(true),
+        () => this.execution.freezeEnvironment(),
         () => this.execution.releaseBindings(),
         () => this.clearBindings(),
         () => this.calls?.dispose(),

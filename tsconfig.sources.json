@@ -28,7 +28,6 @@
       "@liva/runtime/features/timeout": ["./packages/runtime/src/features/timeout/index.ts"],
       "@liva/runtime/features/tween": ["./packages/runtime/src/features/tween.ts"],
       "@liva/runtime/internal": ["./packages/runtime/src/internal.ts"],
-      "@liva/vue/runtime": ["./packages/vue/src/runtime.ts"],
       "@liva/vue/compiled": ["./packages/vue/src/compiled.ts"],
       "@liva/vue": ["./packages/vue/src/index.ts"],
       "@liva/vite": ["./packages/vite/src/index.ts"]

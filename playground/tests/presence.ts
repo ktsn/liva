@@ -1,11 +1,11 @@
 import { createApp } from 'vue'
-import { createLivaPlugin, type InstanceBinding } from '@liva/vue/runtime'
+import { createCompiledLivaPlugin, type InstanceBinding } from '@liva/vue/compiled'
 import Presence from './Presence.vue'
 
 const records = new Set<InstanceBinding>()
 const diagnostics: unknown[] = []
 const app = createApp(Presence).use(
-  createLivaPlugin({
+  createCompiledLivaPlugin({
     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     observe(event, record) {
       if (event === 'mount') records.add(record)

@@ -3,10 +3,7 @@ import type { PreviewOperation, Composition, CompositionTransition } from '@liva
 import type { EditorReply, EditorRequest, Edit, Inspection } from './communication/protocol.ts'
 
 export type EditorBinding = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'> & {
-  readonly runtime: Pick<
-    InstanceBinding['runtime'],
-    'definition' | 'replaceDefinition' | 'composition'
-  >
+  readonly runtime: Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
   readonly inspection: Pick<
     NonNullable<InstanceBinding['inspection']>,
     'inspectComposition' | 'inspectLifecycle' | 'previewComposition' | 'previewLifecycle'

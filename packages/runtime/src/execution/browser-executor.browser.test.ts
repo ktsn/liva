@@ -98,7 +98,7 @@ function setupRepeatedThumb() {
   return { assembly, targets, first, second, errors }
 }
 
-describe('PresentationExecutor browser execution', () => {
+describe('BrowserExecutor', () => {
   it('captures a repeated target from its last accepted receiver', () => {
     const { assembly, second, errors } = setupRepeatedThumb()
 
@@ -251,7 +251,7 @@ describe('PresentationExecutor browser execution', () => {
     expect(errors).toEqual([])
   })
 
-  it('keeps missing bindings suspended across definition replacement and empty input updates', () => {
+  it('keeps missing bindings suspended during empty input updates', () => {
     const source = {
       name: 'static',
       layers: [
@@ -277,7 +277,6 @@ describe('PresentationExecutor browser execution', () => {
     const { assembly, targets } = setup(source)
 
     assembly.executor.bind([])
-    assembly.runtime.replaceDefinition(source)
     assembly.runtime.updateParameters({})
 
     expect(nativeEffects(assembly.executor)).toHaveLength(0)
@@ -288,23 +287,19 @@ describe('PresentationExecutor browser execution', () => {
     expect(targets.get('body')!.style.opacity).toBe('1')
   })
 
-  it('keeps rejected duplicates suspended when replacement adds lifecycle support until rebinding', () => {
-    const { assembly, targets, errors } = setup()
-    // setup binds every target declared by the toggle fixture, including thumb.
+  it('suspends duplicate bindings until the host supplies distinct targets', () => {
+    const { assembly, targets, errors } = setup(definition)
     const thumb = targets.get('thumb')!
-    const duplicate = [...targets, ['thumb', thumb] as const]
 
-    assembly.executor.bind(duplicate)
-    assembly.runtime.replaceDefinition({ ...definition, enter: { targets: [] } })
+    assembly.executor.bind([...targets, ['thumb', thumb]])
     updateMode(assembly, 'on')
 
-    expect(thumb.style.translate).toBe('')
     expect(nativeEffects(assembly.executor)).toHaveLength(0)
     expect(errors).toEqual([
       expect.objectContaining({ code: 'runtime.targets', message: 'Duplicate target binding' }),
     ])
 
-    assembly.executor.bind(duplicate)
+    assembly.executor.bind([...targets])
 
     expect(thumb.style.translate).toBe('24px')
   })
@@ -361,7 +356,7 @@ describe('PresentationExecutor browser execution', () => {
     expect(element.style.getPropertyPriority('margin')).toBe('important')
   })
 
-  it.each(['dispose', 'replace', 'presence'] as const)(
+  it.each(['dispose', 'presence'] as const)(
     'ignores a queued animation completion after %s',
     async (operation) => {
       const { assembly, targets } = setup({
@@ -393,7 +388,6 @@ describe('PresentationExecutor browser execution', () => {
       const finished = animation.finished
 
       if (operation === 'dispose') assembly.runtime.dispose()
-      else if (operation === 'replace') assembly.runtime.replaceDefinition(definition)
       else {
         presence = new PresenceOperation(capturePresence(assembly, 'leave', ['track']), 'leave')
         presence.initialize()
@@ -640,9 +634,6 @@ describe('feature-scoped browser execution', () => {
       await animation.finished
       expect(element.style.opacity).toBe('1')
 
-      runtime.replaceDefinition({ ...source, layers: source.layers.slice(0, 1) })
-
-      expect(element.style.opacity).toBe('0.4')
       expect(runtime.evaluateCandidate(source, (values) => values.timing)).toEqual({
         kind: 'tween',
         durationMs: 300,

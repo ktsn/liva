@@ -1,9 +1,25 @@
-import { Runtime } from '../../execution/runtime.ts'
-import type { BrowserExecutor } from '../../execution/browser-executor.ts'
-import { PresentationExecutor } from '../../execution/presentation-executor.ts'
+import { MotionRuntime } from '../../execution/motion-runtime.ts'
+import { BrowserExecutor } from '../../execution/browser-executor.ts'
+import { installMotionFeatures } from '../../execution/motion-features.ts'
+import { layoutFeature } from '../../features/layout/index.ts'
+import { presenceFeature } from '../../features/presence/index.ts'
+import * as builtins from './builtins.ts'
 import { createPreviewFeature } from '../../features/preview/index.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
+import type { AppFeature, FeatureAppContext } from '../../execution/feature.ts'
+
+/** Direct executor tests bind receivers and drive DOM updates themselves. */
+export function testAppContext(
+  report: FeatureAppContext['report'] = console.warn,
+): FeatureAppContext {
+  return {
+    roots: new Map(),
+    reconcile: () => {},
+    beforeDomMutation: () => {},
+    report,
+  }
+}
 
 /** Test setup exposes actual role participants; tests call replacement APIs directly. */
 export function assembleRuntime(
@@ -11,13 +27,39 @@ export function assembleRuntime(
   inputs: Readonly<Record<string, unknown>> = {},
   report: (diagnostic: RuntimeDiagnostic) => void = console.warn,
 ) {
-  const preview = createPreviewFeature().setupApp()
-  const executor = new PresentationExecutor(report, (context) => preview.setupMotion(context))
-  let runtime: Runtime | undefined
+  const app = testAppContext(report)
+  const features = builtins.testMotionFeatures(builtins.callBuiltin)
+  const preview = createPreviewFeature(() => features)
+  const executor = new BrowserExecutor(report)
+  const motion = { browser: executor }
+  const layout = layoutFeature.setupApp(app).setupMotion(motion)
+  const presence = presenceFeature.setupApp(app).setupMotion(motion)
+  const prepared = new Map<string, AppFeature>([
+    [layoutFeature.id, { setupMotion: () => layout }],
+    [presenceFeature.id, { setupMotion: () => presence }],
+  ])
+  let runtime: MotionRuntime | undefined
 
   try {
-    runtime = new Runtime(executor, definition, inputs, report)
+    const installed = [...features, preview]
+    const hooks = installMotionFeatures(
+      executor,
+      installed,
+      (feature) => prepared.get(feature.id) ?? feature.setupApp?.(app),
+    )
+    runtime = new MotionRuntime(executor, definition, inputs, report, installed, hooks)
     executor.attach(runtime.environment)
+
+    const inspection = hooks.find((hook) => typeof hook.inspect === 'function')?.inspect?.(runtime)
+    if (!inspection) throw new Error('Expected the preview feature to provide inspection')
+
+    return {
+      runtime,
+      executor,
+      inspection,
+      layout: layout.layout,
+      capturePresence: presence.capture,
+    }
   } catch (error) {
     try {
       if (runtime) runtime.dispose()
@@ -32,13 +74,6 @@ export function assembleRuntime(
 
     throw error
   }
-
-  const inspection = executor.motionHooks
-    .find((hook) => typeof hook.inspect === 'function')
-    ?.inspect?.(runtime)
-  if (!inspection) throw new Error('Expected the preview feature to provide inspection')
-
-  return { runtime, executor, inspection }
 }
 
 export type RuntimeAssembly = ReturnType<typeof assembleRuntime>

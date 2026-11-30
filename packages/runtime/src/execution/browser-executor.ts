@@ -121,13 +121,8 @@ export class BrowserExecutor {
     return this.environment.values()
   }
 
-  freezeEnvironment(detaching = false) {
-    const definition = this.definition
-    const values = this.values
-    for (const hooks of this.hooks)
-      hooks.freeze?.({ definition, values, presentation: this.layerResolution.presentation })
-
-    if (detaching) this.frozen = { definition, values }
+  freezeEnvironment() {
+    this.frozen = { definition: this.definition, values: this.values }
   }
 
   attach(environment: ExecutionEnvironment) {
@@ -356,31 +351,13 @@ export class BrowserExecutor {
     }
   }
 
-  resetPresentation() {
-    this.endTransientPresentation()
-    this.presentationMode = 'preparing-preview'
-    this.releaseBindings()
-    this.cancel()
-    this.restore()
-    this.dirtyProperties.clear()
-  }
-
-  refreshSuspension(definition: Definition) {
-    // A definition replacement does not validate previously rejected duplicate entries.
-    this.bindingStatus = this.resolveBindingStatus(
-      definition,
-      this.targetReceivers,
-      this.bindingStatus === 'duplicate',
-    )
-  }
-
   private resolveBindingStatus(
     definition: Definition,
     targets: ReadonlyMap<string, unknown>,
-    duplicate: boolean,
+    repeated: boolean,
   ): BindingStatus {
-    if (duplicate) return 'duplicate'
     if (this.allowsIncompleteBindings(definition)) return 'ready'
+    if (repeated) return 'duplicate'
 
     const optional = new Set(
       this.hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])]),
@@ -931,9 +908,7 @@ export class BrowserExecutor {
       }
     }
 
-    const duplicate =
-      next.size !== entries.length && !this.allowsIncompleteBindings(this.definition)
-    const status = this.resolveBindingStatus(this.definition, next, duplicate)
+    const status = this.resolveBindingStatus(this.definition, next, next.size !== entries.length)
     const unchanged =
       status === 'ready' &&
       !this.suspended &&

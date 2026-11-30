@@ -17,7 +17,8 @@ import {
   type VNode,
 } from 'vue'
 import { type Definition, type LayoutAxes, type RuntimeDiagnostic } from '@liva/runtime'
-import { createLivaPlugin, type LivaOptions, type InstanceBinding } from './runtime.ts'
+import { type LivaOptions, type InstanceBinding } from './compiled.ts'
+import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, PresenceEntry } from './presence.ts'
 import { measure } from '../../runtime/src/features/measure/measure.ts'
 import { readLayoutBounds } from '../../runtime/src/layout/layout-bounds.ts'
@@ -98,7 +99,7 @@ async function mount(component: ReturnType<typeof defineComponent>, options: Liv
   hosts.push(host)
   const errors: RuntimeDiagnostic[] = []
   const app = createApp(component).use(
-    createLivaPlugin({
+    createTestLivaPlugin({
       ...options,
       onDiagnostic: (error) => {
         errors.push(error)

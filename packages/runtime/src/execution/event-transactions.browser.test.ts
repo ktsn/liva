@@ -13,8 +13,8 @@ import type { RuntimeDiagnostic } from './execution-contracts.ts'
 import { springMotion } from '../features/spring/property-motion.ts'
 const sourceState = vi.hoisted<{ source?: ReactiveSubscription }>(() => ({}))
 
-vi.mock('../builtins/index.ts', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../builtins/index.ts')>()
+vi.mock('../__test__/helpers/builtins.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../__test__/helpers/builtins.ts')>()
 
   return {
     ...original,

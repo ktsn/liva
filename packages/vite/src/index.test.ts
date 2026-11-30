@@ -77,14 +77,10 @@ describe('Vite compilation hooks', () => {
     }))
 
     expect(call('config')).toEqual({
-      optimizeDeps: { exclude: ['@liva/vue', '@liva/vue/compiled', '@liva/vue/runtime'] },
+      optimizeDeps: { exclude: ['@liva/vue', '@liva/vue/compiled'] },
     })
     expect(await call('resolveId', '@liva/vue')).toBe('\0liva:vue-plugin')
     expect(await call('resolveId', '@liva/vue/compiled')).toEqual({ id: compiled })
-    const anchor = resolve.mock.calls.at(-1)?.[1]
-
-    await call('resolveId', '@liva/vue/runtime')
-    expect(resolve.mock.calls.at(-1)?.slice(0, 2)).toEqual(['@liva/vue/runtime', anchor])
 
     await call('resolveId', 'liva:runtime/features/spring')
 

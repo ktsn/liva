@@ -5,6 +5,7 @@ import { decodeBundle } from '@liva/runtime'
 import { createDevPlugin } from './client.ts'
 import { EditorController } from './controller.ts'
 import { subscribeToEditorEvents } from './communication/client.ts'
+import { inspectionFeatures } from '../features.ts'
 
 it('mounts the development editor and observes real component lifetimes', async () => {
   const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
@@ -29,6 +30,7 @@ it('mounts the development editor and observes real component lifetimes', async 
 
   const component = defineComponent({
     livaDefinitions: [definition],
+    livaFeatures: { [definition.name]: inspectionFeatures(definition) },
     livaSource: 'source',
     setup() {
       const directive = resolveDirective('liva')!

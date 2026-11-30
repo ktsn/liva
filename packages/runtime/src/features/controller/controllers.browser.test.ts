@@ -822,7 +822,7 @@ describe('relative property controllers', () => {
     },
   )
 
-  it('replaces a source call moved to another receiving address during HMR', () => {
+  it('releases the old receiver before mounting a Motion that controls another address', () => {
     const { instance, element, inputs, errors } = setup()
     instance.runtime.updateParameters({ ...inputs, enabled: true, input: 10 })
     instance.runtime.updateParameters({ ...inputs, enabled: true, input: 30 })
@@ -839,12 +839,18 @@ describe('relative property controllers', () => {
       })),
     }
 
-    instance.runtime.replaceDefinition(updated)
-    instance.executor.bind([['other', replacement]])
-    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 40 })
+    instance.runtime.dispose()
+
+    const next = assembleRuntime(updated, { ...inputs, destination: 250, input: 30 }, (error) =>
+      errors.push(error),
+    )
+    instances.push(next)
+    next.executor.bind([['other', replacement]])
+    next.runtime.updateParameters({ ...inputs, destination: 250, enabled: true, input: 30 })
+    next.runtime.updateParameters({ ...inputs, destination: 250, enabled: true, input: 40 })
 
     expect(decodeProperty(element, 'translate')?.values).toEqual([100, 20, 3])
-    expect(decodeProperty(replacement, 'translate')?.values).toEqual([260, 40, 5])
+    expect(decodeProperty(replacement, 'translate')?.values).toEqual([260, 20, 3])
     expect(errors).toEqual([])
   })
 

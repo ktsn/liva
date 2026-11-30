@@ -34,9 +34,7 @@ export const layoutFeature = {
   derivePersistent: ({ definition, values, composition }) => ({
     layout: resolveLayoutConfigurations(definition, values, composition),
   }),
-  setupApp(context?: FeatureAppContext) {
-    if (!context) return { setupMotion: setupLayoutMotion }
-
+  setupApp(context: FeatureAppContext) {
     const report = (error: unknown) =>
       context.report({ code: 'vue.layout', message: String(error), error })
     const coordinator = new LayoutCoordinator(report)
