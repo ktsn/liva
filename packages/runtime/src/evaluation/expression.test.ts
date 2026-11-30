@@ -65,7 +65,13 @@ describe('expression evaluation', () => {
   })
 
   it('rejects missing and inherited references and scalar member access', () => {
-    for (const path of [['missing'], ['toString'], ['value', 'x'], ['nested', 'missing']]) {
+    for (const path of [
+      ['missing'],
+      ['toString'],
+      ['value', 'x'],
+      ['nested', 'missing'],
+      ['nested', 'toString'],
+    ]) {
       expect(() => evaluate({ kind: 'reference', path }, { value: 1, nested: { x: 2 } })).toThrow(
         'Unknown variable reference',
       )
@@ -74,6 +80,16 @@ describe('expression evaluation', () => {
     expect(() =>
       evaluateScalar({ kind: 'reference', path: ['nested'] }, { nested: { x: 2 } }),
     ).toThrow('scalar')
+  })
+
+  it('resolves members of arbitrary nested object values', () => {
+    const values = { custom: { nested: { value: 7 }, label: 'ready' } }
+
+    expect(evaluate({ kind: 'reference', path: ['custom', 'nested', 'value'] }, values)).toBe(7)
+    expect(evaluate({ kind: 'reference', path: ['custom', 'label'] }, values)).toBe('ready')
+    expect(evaluate({ kind: 'reference', path: ['custom', 'nested'] }, values)).toBe(
+      values.custom.nested,
+    )
   })
 
   it('requires a call context and rejects unsupported operators', () => {

@@ -1,12 +1,11 @@
-import { callBuiltin } from './builtins.ts'
-import { standardFeatureScope } from '../../execution/standard-features.ts'
-import { controllerAddresses } from '../../features/controller/controller-addresses.ts'
-import type { VariableValues } from '../../evaluation/expression.ts'
-export { builtinValues } from '../../composition/full-resolution.ts'
-import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
-import { ReactiveCallStore } from '../../features/reactive/reactive-call-store.ts'
-import type { ReactiveNotification } from '../../evaluation/events.ts'
-import type { LetBinding, Property, Target } from '../../model/definition.ts'
+import { callBuiltin } from '../../../__test__/helpers/builtins.ts'
+import { standardFeatureScope } from '../../../execution/standard-features.ts'
+import { controllerAddresses } from '../../../features/controller/controller-addresses.ts'
+import type { VariableValues } from '../../../evaluation/expression.ts'
+import { LetBindingGraph } from '../../../evaluation/let-bindings.ts'
+import { ReactiveCallStore } from '../reactive-call-store.ts'
+import type { ReactiveNotification } from '../../../evaluation/events.ts'
+import type { LetBinding, Property, Target } from '../../../model/definition.ts'
 
 /** Test assembly for exercising graph evaluation within independently owned call stores. */
 export class EvaluationFixture {

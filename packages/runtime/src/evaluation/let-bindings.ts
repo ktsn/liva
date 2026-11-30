@@ -6,8 +6,7 @@ import type {
   LetBinding,
   CallExpression,
 } from '../model/definition.ts'
-import type { ReactiveCallEvaluation } from '../features/reactive/reactive-call-store.ts'
-import type { EvaluationBuiltins, RuntimeValue } from './reactive-value.ts'
+import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
 import { evaluate, withBuiltins, type VariableValues } from './expression.ts'
 
 export function targetValues(definition: Definition): VariableValues {
@@ -21,14 +20,18 @@ export type LetBindingNode = {
   readonly callIds: ReadonlyMap<CallExpression, number>
 }
 
+/** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
+export interface CallEvaluation {
+  invoke(binding: string, id: number, name: string, args: FunctionArguments): RuntimeValue
+}
+
 /**
  * Evaluates motion-local let bindings and validates their candidate environment.
- * Owns expression dependencies and call-site identities; ReactiveCallStore owns
- * cached call results, subscriptions, and their resource lifetime.
+ * Owns expression dependencies and call-site identities.
  *
  * Construction only analyzes dependencies and throws on cycles. Evaluation uses
- * operations supplied for that synchronous evaluation; the graph owns no call
- * resources. Runtime uses compatibleBindings to select safe store borrowing.
+ * operations supplied for that synchronous evaluation. The caller can compare
+ * graphs to determine if they describe compatible call sites.
  */
 export class LetBindingGraph {
   private readonly nodes: LetBindingNode[] = []
@@ -97,18 +100,18 @@ export class LetBindingGraph {
    * Returns a new environment containing the inputs and evaluated let values.
    * afterEvaluate runs synchronously and must not publish candidate state; it may
    * reject values needed by presentation or other consumers by throwing.
-   * The caller must run this method inside Store.evaluate, including afterEvaluate,
-   * before subscriptions and prepared calls are accepted. Errors propagate.
+   * The caller runs this method and afterEvaluate inside the same transaction
+   * before accepting call results. Errors propagate to the caller.
    */
-  evaluate(variables: VariableValues, operations: ReactiveCallEvaluation): VariableValues
+  evaluate(variables: VariableValues, operations: CallEvaluation): VariableValues
   evaluate<T>(
     variables: VariableValues,
-    operations: ReactiveCallEvaluation | undefined,
+    operations: CallEvaluation | undefined,
     afterEvaluate: (values: VariableValues) => T,
   ): T
   evaluate<T>(
     variables: VariableValues,
-    operations: ReactiveCallEvaluation | undefined,
+    operations: CallEvaluation | undefined,
     afterEvaluate?: (values: VariableValues) => T,
   ): T | VariableValues {
     // Keep candidate variables local so a later failure cannot publish a partial

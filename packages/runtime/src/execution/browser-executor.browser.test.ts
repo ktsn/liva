@@ -671,21 +671,20 @@ describe('feature boundaries', () => {
     }
   })
 
-  it('rejects binding reactive calls without an installed evaluation hook', async () => {
+  it('rejects evaluating reactive calls without an installed evaluation hook', async () => {
     const { BrowserExecutor, MotionRuntime } = await import('../core.ts')
     const { timeoutFeature } = await import('../features/timeout/index.ts')
     const executor = new BrowserExecutor(console.warn)
-    const runtime = new MotionRuntime(executor, { name: 'plain', layers: [] }, {}, console.warn, [
-      timeoutFeature,
-    ])
-    const target = document.createElement('div')
-    executor.attach(runtime.environment)
-
-    try {
-      expect(() => executor.bind([['self', target]])).toThrow('Missing reactive evaluation binding')
-      expect(target.getAnimations()).toEqual([])
-    } finally {
-      runtime.dispose()
+    const source: PropertyIRDefinition = {
+      name: 'timer',
+      layers: [],
+      letBindings: [
+        { name: 'expired', initializer: { kind: 'call', function: 'timeout', arguments: [] } },
+      ],
     }
+
+    expect(() => new MotionRuntime(executor, source, {}, console.warn, [timeoutFeature])).toThrow(
+      'initializer context',
+    )
   })
 })

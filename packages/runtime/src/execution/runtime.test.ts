@@ -5,6 +5,9 @@ import type { PresentationPlan } from './presentation-planner.ts'
 import { planReconciliation } from './presentation-planner.ts'
 import * as functions from '../__test__/helpers/builtins.ts'
 import { MotionRuntime } from './motion-runtime.ts'
+import { BrowserExecutor } from './browser-executor.ts'
+import { reactiveFeature } from '../features/reactive/index.ts'
+import { testAppContext } from '../__test__/helpers/assembly.ts'
 
 const runtimes: MotionRuntime[] = []
 
@@ -35,6 +38,22 @@ const definition: Definition = {
       ],
     },
   ],
+}
+
+function createRuntime(
+  execution: ExecutionPort,
+  source: Definition,
+  inputs: Record<string, unknown>,
+  report: (diagnostic: RuntimeDiagnostic) => void,
+) {
+  const features = functions.testMotionFeatures(
+    (...args) => functions.callBuiltin(...args),
+    ['createResource', 'resource', 'source'],
+  )
+  const browser = new BrowserExecutor(report)
+  const reactive = reactiveFeature.setupApp(testAppContext(report)).setupMotion({ browser })
+
+  return new MotionRuntime(execution, source, inputs, report, features, [reactive])
 }
 
 /** A browser-free execution port whose terminal write and release change later observations. */
@@ -81,19 +100,7 @@ function setup(
     },
   }
 
-  runtime = new MotionRuntime(
-    execution,
-    initialDefinition,
-    inputs,
-    (error) => errors.push(error),
-    functions.testMotionFeatures((...args) => functions.callBuiltin(...args)),
-    [
-      {
-        bindEvaluation: (store, notify) =>
-          store.bind((source, publish) => source.bind(new Map(), publish), notify),
-      },
-    ],
-  )
+  runtime = createRuntime(execution, initialDefinition, inputs, (error) => errors.push(error))
   runtimes.push(runtime)
 
   return { runtime, execution, plans, observations, errors }
@@ -436,15 +443,8 @@ describe('Runtime presentation coordination', () => {
       }
 
       try {
-        expect(
-          () =>
-            new MotionRuntime(
-              execution,
-              source,
-              {},
-              (diagnostic) => errors.push(diagnostic),
-              functions.testMotionFeatures((...args) => functions.callBuiltin(...args)),
-            ),
+        expect(() =>
+          createRuntime(execution, source, {}, (diagnostic) => errors.push(diagnostic)),
         ).toThrow(failure)
         expect(dispose).toHaveBeenCalledTimes(1)
         const expectedErrors = cleanupFails

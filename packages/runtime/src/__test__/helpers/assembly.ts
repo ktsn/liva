@@ -21,14 +21,17 @@ export function testAppContext(
   }
 }
 
-/** Test setup exposes actual role participants; tests call replacement APIs directly. */
+/** Assembles the production hooks for direct browser tests. */
 export function assembleRuntime(
   definition: Definition,
   inputs: Readonly<Record<string, unknown>> = {},
   report: (diagnostic: RuntimeDiagnostic) => void = console.warn,
 ) {
   const app = testAppContext(report)
-  const features = builtins.testMotionFeatures(builtins.callBuiltin)
+  const features = builtins.testMotionFeatures(
+    (...args) => builtins.callBuiltin(...args),
+    ['resource', 'testSource'],
+  )
   const preview = createPreviewFeature(() => features)
   const executor = new BrowserExecutor(report)
   const motion = { browser: executor }

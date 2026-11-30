@@ -5,7 +5,10 @@ import { livaEntry } from '../presence.ts'
 
 /** Supplies component metadata for directive tests that construct their own definitions. */
 export function createTestLivaPlugin(options?: LivaOptions) {
-  const features = builtins.testMotionFeatures(builtins.callBuiltin)
+  const features = builtins.testMotionFeatures(
+    (...args) => builtins.callBuiltin(...args),
+    ['resource', 'source'],
+  )
 
   return {
     install(app: App) {

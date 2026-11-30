@@ -2,8 +2,7 @@ import type { EvaluatedLayer, LayerResolution, LayerSelectionInput } from '../co
 import type { Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
-import type { LetBindingNode } from '../evaluation/let-bindings.ts'
-import type { ReactiveCallStore } from '../features/reactive/reactive-call-store.ts'
+import type { LetBindingGraph, LetBindingNode } from '../evaluation/let-bindings.ts'
 import type { EvaluationBuiltins, ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
 import type { MotionRuntime } from './motion-runtime.ts'
@@ -76,12 +75,42 @@ export interface CandidatePresentationInput extends LivePresentationInput {
 
 export type ReactiveListener = (notification?: ReactiveNotification) => void
 
+/** The dependency graph and feature scope for one compiled or edited definition. */
+export interface EvaluationProgram {
+  readonly graph: LetBindingGraph
+  readonly scope: FeatureScope
+}
+
+/** Reads an edited program synchronously without committing its inputs or subscriptions. */
+export type EvaluateCandidate = <T>(
+  program: EvaluationProgram,
+  inputs: VariableValues,
+  read: (values: VariableValues) => T,
+) => T
+
+/** Owns evaluation resources for one mounted Motion. */
+export interface MotionEvaluation {
+  /** Accepts a complete evaluation after validate returns. A thrown validation rejects it. */
+  evaluate<T>(
+    inputs: VariableValues,
+    validate: (values: VariableValues) => T,
+    notification?: ReactiveNotification,
+  ): T
+  /** Connects to the current receivers after the previous binding has been released. */
+  bind(notify: ReactiveListener): void
+  /** Releases the current receiver binding while retaining accepted evaluation data. */
+  unbind(): void
+  /** Releases the binding and accepted evaluation resources. */
+  dispose(): void
+  readonly evaluateCandidate: EvaluateCandidate
+}
+
 export interface MotionFeature extends MotionHooks {
   bindRoot?(root: FeatureRoot): Cleanup | void
   beforeUnbindRoot?(root: FeatureRoot): void
   inspect?(runtime: MotionRuntime): RuntimeInspection
   readonly resolvePresentation?: (input: LivePresentationInput) => LayerResolution
-  readonly bindEvaluation?: (store: ReactiveCallStore, notify: ReactiveListener) => Cleanup[]
+  createEvaluation?(program: EvaluationProgram): MotionEvaluation
 }
 
 export interface PresentationInput {
@@ -125,7 +154,6 @@ export interface MotionHooks {
 
   /** Releases live ownership while the current receivers and source samples are still available. */
   releaseBindings?(time?: number): void
-  disconnectSources?(): void
   optionalTargets?(definition: Definition): ReadonlySet<string>
   endTransientPresentation?(): void
   onPreviewChanged?(enabled: boolean): void
@@ -166,12 +194,8 @@ export interface Feature {
   /** Contributes lexical constants and callable names to this Motion's evaluation scope. */
   scope?(): Partial<FeatureScope>
 
-  /** Opens transactional call evaluation, borrowing only compatible bindings from a previous store. */
-  readonly createEvaluation?: (
-    scope: FeatureScope,
-    previous?: ReactiveCallStore,
-    retained?: readonly string[],
-  ) => ReactiveCallStore
+  /** Evaluates a candidate when this capability is first introduced by an edit. */
+  readonly evaluateCandidate?: EvaluateCandidate
 
   /** Identifies receiving addresses after dependency sorting, before any call instance is reused. */
   readonly bindingAddresses?: (

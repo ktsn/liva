@@ -1,11 +1,19 @@
 import { createEventValue, type ReactiveNotification } from './events.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { LetBindingGraph } from './let-bindings.ts'
-import { EvaluationFixture } from '../__test__/helpers/evaluation.ts'
+import { evaluate } from './expression.ts'
+import { LetBindingGraph, targetValues } from './let-bindings.ts'
+import { EvaluationFixture } from '../features/reactive/__test__/evaluation.ts'
 import { propertyController } from '../motion/controllers.ts'
 import * as functions from '../__test__/helpers/builtins.ts'
 import type { ReactiveCall, ReactiveSubscription, RuntimeValue } from './reactive-value.ts'
-import type { LetBinding, Target, Property } from '../model/definition.ts'
+import {
+  decodeBundle,
+  type Expression,
+  type LetBinding,
+  type Target,
+  type Property,
+} from '../model/definition.ts'
+import cardFixture from '../../../../fixtures/card.json'
 
 it('evaluates forward dependencies and keeps failed evaluations out of committed snapshots', () => {
   const definitions: LetBinding[] = [
@@ -56,6 +64,39 @@ it('detects dependency cycles in externally supplied definitions', () => {
   ]
 
   expect(() => new EvaluationFixture(definitions, {})).toThrow('Cyclic let binding dependency')
+})
+
+it('resolves a declared target in a let initializer', () => {
+  const definition = decodeBundle(JSON.stringify(cardFixture)).definitions[0]
+  const inputs = targetValues(definition)
+  // The card fixture declares let bindings for the drag source.
+  const bindings = definition.letBindings!
+  const graph = new EvaluationFixture(bindings, inputs)
+
+  expect(graph.evaluate(inputs).movement).toMatchObject({
+    active: false,
+    released: false,
+    offset: { x: 0, y: 0 },
+  })
+  expect(() => new EvaluationFixture(bindings, {})).toThrow('Unknown variable reference: body')
+})
+
+it('keeps target and drag event identities local to each Motion', () => {
+  const definition = decodeBundle(JSON.stringify(cardFixture)).definitions[0]
+  const firstInputs = targetValues(definition)
+  const secondInputs = targetValues(definition)
+  // The card fixture declares let bindings for the drag source.
+  const bindings = definition.letBindings!
+  const first = new EvaluationFixture(bindings, firstInputs)
+  const second = new EvaluationFixture(bindings, secondInputs)
+  const release: Expression = { kind: 'reference', path: ['movement', 'release'] }
+
+  const firstRelease = evaluate(release, first.evaluate(firstInputs))
+  const secondRelease = evaluate(release, second.evaluate(secondInputs))
+
+  expect(firstInputs.body).not.toBe(secondInputs.body)
+  expect(evaluate(release, first.evaluate(firstInputs))).toBe(firstRelease)
+  expect(secondRelease).not.toBe(firstRelease)
 })
 
 it('retains call handles for matching arguments and resolves changed target aliases on replacement', () => {

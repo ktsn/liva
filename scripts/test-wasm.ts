@@ -1,5 +1,5 @@
 import { isCssProperty } from '../packages/runtime/src/model/definition.ts'
-import { EvaluationFixture } from '../packages/runtime/src/__test__/helpers/evaluation.ts'
+import { EvaluationFixture } from '../packages/runtime/src/features/reactive/__test__/evaluation.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compile } from '../packages/vite/wasm/liva_wasm.js'

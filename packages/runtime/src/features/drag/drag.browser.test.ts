@@ -5,6 +5,25 @@ import type { ReactiveNotification } from '../../evaluation/events.ts'
 import { isEventValue } from '../../evaluation/events.ts'
 import type { RuntimeValue } from '../../evaluation/reactive-value.ts'
 
+it.each([1, {}])('rejects a drag argument without a named target (%j)', (target) => {
+  expect(() => drag({ target })).toThrow('requires a target')
+})
+
+it('keeps its initial state when the target has no DOM binding', () => {
+  const subscription = drag({ target: { name: 'body' } })
+  const cleanup = subscription.bind(new Map(), () => {
+    throw new Error('An absent target cannot emit updates')
+  })
+
+  cleanup()
+
+  expect(subscription.value).toMatchObject({
+    active: false,
+    released: false,
+    offset: { x: 0, y: 0 },
+  })
+})
+
 it('tracks real pointer movement, release and cleanup independently for each target', async () => {
   const source = document.createElement('div')
   const destination = document.createElement('div')

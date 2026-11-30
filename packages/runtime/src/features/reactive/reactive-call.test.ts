@@ -1,7 +1,7 @@
 import { createEventValue } from '../../evaluation/events.ts'
 import { ReactiveCallStore } from './reactive-call-store.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { EvaluationFixture } from '../../__test__/helpers/evaluation.ts'
+import { EvaluationFixture } from './__test__/evaluation.ts'
 import * as functions from '../../__test__/helpers/builtins.ts'
 import type { LetBinding } from '../../model/definition.ts'
 import type {

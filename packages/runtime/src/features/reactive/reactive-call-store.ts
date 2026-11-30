@@ -1,5 +1,6 @@
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
+import type { CallEvaluation } from '../../evaluation/let-bindings.ts'
 import {
   isReactiveSubscription,
   isReactiveCall,
@@ -34,15 +35,6 @@ type SubscriptionBinding = {
   connect: SourceConnection
   update: (notification?: ReactiveNotification) => void
   connections: Map<ReactiveSubscription, SubscriptionConnection>
-}
-
-/**
- * Reads call results within one synchronous evaluation. Binding names and call-site
- * indices must identify the same expression across evaluations. Do not retain this
- * reader beyond the evaluation callback.
- */
-export interface ReactiveCallEvaluation {
-  invoke(binding: string, id: number, name: string, args: FunctionArguments): RuntimeValue
 }
 
 /**
@@ -153,10 +145,7 @@ export class ReactiveCallStore {
    * and releasing candidate resources. Disposed or recursive evaluation throws.
    * Notifications emitted during evaluation are deferred until it finishes.
    */
-  evaluate<T>(
-    read: (evaluation: ReactiveCallEvaluation) => T,
-    notification?: ReactiveNotification,
-  ): T {
+  evaluate<T>(read: (evaluation: CallEvaluation) => T, notification?: ReactiveNotification): T {
     if (this.disposed) throw new Error('Cannot evaluate a disposed let graph')
     if (this.evaluating) throw new Error('Cannot reenter a let evaluation')
 
@@ -400,7 +389,7 @@ function invalidateConnections(connections: readonly SubscriptionConnection[]): 
  * snapshots without updating retained calls; the store must either commit prepared
  * updates or discard them and release newly created calls.
  */
-class PreparedCalls implements ReactiveCallEvaluation {
+class PreparedCalls implements CallEvaluation {
   readonly calls: CallSites = new Map()
   private readonly prepared: PreparedUpdate[] = []
   private readonly created = new Set<ReactiveCall>()

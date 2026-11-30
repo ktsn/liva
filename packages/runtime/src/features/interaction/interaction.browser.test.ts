@@ -33,6 +33,30 @@ async function nextFrame() {
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 }
 
+it.each([1, {}, 'body'])(
+  'rejects an interaction argument without a named target (%j)',
+  (target) => {
+    expect(() => interaction({ target })).toThrow('requires a target')
+  },
+)
+
+it('keeps its initial state when the target has no DOM binding', () => {
+  const subscription = interaction({ target: { name: 'body' } })
+  const cleanup = subscription.bind(new Map(), () => {
+    throw new Error('An absent target cannot emit updates')
+  })
+
+  expect(subscription.value).toEqual({
+    hover: false,
+    active: false,
+    focus: false,
+    focusVisible: false,
+    focusWithin: false,
+  })
+
+  cleanup()
+})
+
 it('initializes from the target matching state', async () => {
   const binding = await bindInteraction(true)
 

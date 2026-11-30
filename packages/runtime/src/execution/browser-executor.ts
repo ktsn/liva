@@ -328,10 +328,6 @@ export class BrowserExecutor {
     this.flushMotionSamples(time)
   }
 
-  private disconnectSources() {
-    releaseResources(this.hooks.map((hook) => () => hook.disconnectSources?.()))
-  }
-
   endTransientPresentation() {
     for (const hook of this.hooks) hook.endTransientPresentation?.()
   }
@@ -1136,7 +1132,6 @@ export class BrowserExecutor {
       () => this.presentationContextChanged(),
       () => this.releaseBindings(),
       () => this.cancelTransientEffects('owner-teardown'),
-      () => this.disconnectSources(),
       () => {
         const leave = this.active.filter(
           (entry) => entry.effectOwner && entry.effectOwner.retainOnDispose,
