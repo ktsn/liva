@@ -1,7 +1,7 @@
-import { ProjectionReadBatch } from './projection-read.ts'
+import { ProjectionReadBatch } from '../features/layout/projection-read.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { readLayoutBounds, missingBounds } from './layout-bounds.ts'
-import { measure } from '../builtins/measure.ts'
+import { measure } from '../features/measure/measure.ts'
 
 const cleanups: (() => void)[] = []
 

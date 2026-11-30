@@ -6,7 +6,7 @@ import type {
   LetBinding,
   CallExpression,
 } from '../model/definition.ts'
-import type { ReactiveCallEvaluation } from './reactive-call-store.ts'
+import type { ReactiveCallEvaluation } from '../features/reactive/reactive-call-store.ts'
 import type { EvaluationBuiltins, RuntimeValue } from './reactive-value.ts'
 import { evaluate, withBuiltins, type VariableValues } from './expression.ts'
 

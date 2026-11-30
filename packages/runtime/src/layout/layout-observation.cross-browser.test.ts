@@ -1,4 +1,4 @@
-import { ProjectionReadBatch } from './projection-read.ts'
+import { ProjectionReadBatch } from '../features/layout/projection-read.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { missingBounds } from './layout-bounds.ts'
 import { observeLayoutInline, registerLayoutRead, writeLayoutStyle } from './layout-scheduler.ts'

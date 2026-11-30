@@ -1,7 +1,7 @@
 import { Runtime } from '../../execution/runtime.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { PresentationExecutor } from '../../execution/presentation-executor.ts'
-import { createPreviewFeature } from '../../features/preview.ts'
+import { createPreviewFeature } from '../../features/preview/index.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
 

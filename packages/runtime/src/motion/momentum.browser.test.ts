@@ -8,8 +8,8 @@ import { capturePresence } from '../__test__/helpers/presence.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { RuntimeDiagnostic } from '../execution/execution-contracts.ts'
 import type { Definition, Timing } from '../model/definition.ts'
-import { PresenceOperation } from '../execution/presence-operation.ts'
-import { springMotion } from './property-motion.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
+import { springMotion } from '../features/spring/property-motion.ts'
 import { decodeProperty } from './property-codec.ts'
 
 const physics: Timing = { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 }

@@ -4,7 +4,7 @@ export default defineConfig(
   {
     compiler: false,
     pack: {
-      entry: ['src/index.ts', 'src/core.ts', 'src/internal.ts', 'src/features/preview.ts'],
+      entry: ['src/index.ts', 'src/core.ts', 'src/internal.ts', 'src/features/preview/index.ts'],
       unbundle: true,
       tsconfig: 'tsconfig.build.json',
       format: 'esm',

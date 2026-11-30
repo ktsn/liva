@@ -7,35 +7,40 @@ import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
 import liva from '../packages/vite/dist/index.js'
 
 const fixture = new URL('../packages/bundle-size/fixture/', import.meta.url)
-const builtinModules = (name: string) => [`/features/${name}.js`, `/builtins/${name}.js`]
+const featureModules = (name: string, ...modules: string[]) =>
+  ['index', ...modules].map((module) => `/runtime/dist/features/${name}/${module}.js`)
+const builtinModules = (name: string) => featureModules(name, name)
+const layoutWritePhase = '/runtime/dist/features/layout/layout-write-phase.js'
 
 const optional = {
-  reactive: ['/features/reactive.js', '/reactive-call-store.js', '/sources-execution.js'],
+  reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
   builtins: ['drag', 'interaction', 'link', 'measure', 'timeout'].flatMap(builtinModules),
   presence: [
-    '/runtime/dist/features/presence.js',
-    '/presence-execution.js',
-    '/presence-entry.js',
-    '/presence-operation.js',
-    '/presence-bindings.js',
+    ...featureModules(
+      'presence',
+      'presence-execution',
+      'presence-entry',
+      'presence-operation',
+      'presence-bindings',
+    ),
     '/vue/dist/presence.js',
   ],
-  layout: [
-    '/runtime/dist/features/layout.js',
-    '/layout-execution.js',
-    '/layout-write-phase.js',
-    '/layout-coordinator.js',
-    '/projection-read.js',
-    '/style-correction.js',
-  ],
-  controllers: [
-    '/features/controller.js',
-    '/controllers-execution.js',
-    '/controller-addresses.js',
-    '/controller-presentation.js',
-  ],
-  spring: ['/features/spring.js', '/motion/spring.js', '/spring-motion.js'],
-  inspection: ['/inspection.js', '/features/preview.js', '/preview-execution.js'],
+  layout: featureModules(
+    'layout',
+    'layout-execution',
+    'layout-write-phase',
+    'layout-coordinator',
+    'projection-read',
+    'style-correction',
+  ),
+  controllers: featureModules(
+    'controller',
+    'controllers-execution',
+    'controller-addresses',
+    'controller-presentation',
+  ),
+  spring: featureModules('spring', 'spring', 'spring-motion'),
+  inspection: featureModules('preview', 'inspection', 'preview-execution'),
 }
 
 interface Variant {
@@ -220,11 +225,9 @@ export async function assertProductionFeatures() {
             )
           }
 
-          const layoutWrites = '/layout/layout-write-phase.js'
-
           assert.equal(
-            modules.filter((id) => id.endsWith(layoutWrites)).length,
-            includes.includes('/layout-write-phase.js') ? 1 : 0,
+            modules.filter((id) => id.endsWith(layoutWritePhase)).length,
+            includes.includes(layoutWritePhase) ? 1 : 0,
             `${name} should share the layout write phase`,
           )
 

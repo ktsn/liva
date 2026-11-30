@@ -1,6 +1,6 @@
-import { PresenceExecution } from '../../runtime/src/execution/presence-execution.ts'
-import { LayoutExecution } from '../../runtime/src/execution/layout-execution.ts'
-import { LayoutCoordinator } from '../../runtime/src/layout/layout-coordinator.ts'
+import { PresenceExecution } from '../../runtime/src/features/presence/presence-execution.ts'
+import { LayoutExecution } from '../../runtime/src/features/layout/layout-execution.ts'
+import { LayoutCoordinator } from '../../runtime/src/features/layout/layout-coordinator.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createApp,
@@ -19,7 +19,7 @@ import {
 import { type Definition, type LayoutAxes, type RuntimeDiagnostic } from '@liva/runtime'
 import { createLivaPlugin, type LivaOptions, type InstanceBinding } from './runtime.ts'
 import { LivaPresenceBoundary, PresenceEntry } from './presence.ts'
-import { measure } from '../../runtime/src/builtins/measure.ts'
+import { measure } from '../../runtime/src/features/measure/measure.ts'
 import { readLayoutBounds } from '../../runtime/src/layout/layout-bounds.ts'
 
 const all: LayoutAxes = { x: true, y: true, width: true, height: true }

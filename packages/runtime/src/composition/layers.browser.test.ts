@@ -4,7 +4,7 @@ import {
   type RuntimeAssembly,
 } from '../__test__/helpers/assembly.ts'
 import { capturePresence } from '../__test__/helpers/presence.ts'
-import { PresenceOperation } from '../execution/presence-operation.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vite-plus/test'
 import { cdp, userEvent } from 'vite-plus/test/browser'
 import type { RuntimeDiagnostic } from '../execution/execution-contracts.ts'

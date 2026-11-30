@@ -1,6 +1,9 @@
-import { planControllerBindings, planControllerPresentation } from './controller-planning.ts'
-import { planPreviewPresentation } from './preview-execution.ts'
-import { springFeature } from '../features/spring.ts'
+import {
+  planControllerBindings,
+  planControllerPresentation,
+} from '../features/controller/controller-planning.ts'
+import { planPreviewPresentation } from '../features/preview/preview-execution.ts'
+import { springFeature } from '../features/spring/index.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { type LayerResolution } from '../composition/layers.ts'

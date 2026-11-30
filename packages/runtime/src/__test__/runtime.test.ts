@@ -3,7 +3,12 @@ import fixture from '../../../../fixtures/toggle.json'
 import { decodeBundle, type Definition, type Timing, type Transition } from '../model/definition.ts'
 import { normalizeFrames } from '../composition/resolve.ts'
 import { resolveComposition, resolveLayerTracks } from '../composition/full-resolution.ts'
-import { sampleSpring, springResponse, springState, SPRING_ERROR } from '../motion/spring.ts'
+import {
+  sampleSpring,
+  springResponse,
+  springState,
+  SPRING_ERROR,
+} from '../features/spring/spring.ts'
 import { waapiProperty } from '../motion/animation.ts'
 
 const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]

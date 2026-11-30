@@ -3,7 +3,10 @@ import {
   resolveLayers as layers,
   resolveLayerTracks as tracks,
 } from './layers.ts'
-import { deriveLayout, resolveLayoutConfigurations as persistentLayout } from './layout.ts'
+import {
+  deriveLayout,
+  resolveLayoutConfigurations as persistentLayout,
+} from '../features/layout/layout-resolution.ts'
 import {
   renderFrame as frame,
   withDefaultBuiltins,

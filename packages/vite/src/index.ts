@@ -1,7 +1,6 @@
 import type { Definition } from '@liva/runtime'
 import { hasLifecycle } from '@liva/runtime/internal'
-import { planPresence, PresenceError } from './presence.ts'
-import { presenceReferencePlugin } from './presence-reference.ts'
+import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
 import { fileURLToPath } from 'node:url'
 import { emitFeatures } from './features.ts'
 import { EditorService } from './editor/communication/server.ts'

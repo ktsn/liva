@@ -557,7 +557,7 @@ export interface TrackSnapshot {
 /** Scalar timing, shared by ordinary playback and manually scrubbed previews. */
 export type SpringPlayback = {
   timing(timing: Exclude<Timing, { kind: 'tween' }>): { durationMs: number; easing: string }
-  frames: typeof import('../motion/spring-motion.ts').prepareSpringMotion
+  frames: typeof import('../features/spring/spring-motion.ts').prepareSpringMotion
 }
 
 export function trackTiming(track: ResolvedTrack, spring?: SpringPlayback) {

@@ -16,9 +16,93 @@
       "types": "./dist/core.d.ts",
       "default": "./dist/core.js"
     },
-    "./features/*": {
-      "types": "./dist/features/*.d.ts",
-      "default": "./dist/features/*.js"
+    "./features/controller": {
+      "types": "./dist/features/controller/index.d.ts",
+      "default": "./dist/features/controller/index.js"
+    },
+    "./features/cubic-bezier": {
+      "types": "./dist/features/cubic-bezier.d.ts",
+      "default": "./dist/features/cubic-bezier.js"
+    },
+    "./features/drag": {
+      "types": "./dist/features/drag/index.d.ts",
+      "default": "./dist/features/drag/index.js"
+    },
+    "./features/ease-in-out": {
+      "types": "./dist/features/ease-in-out.d.ts",
+      "default": "./dist/features/ease-in-out.js"
+    },
+    "./features/ease-in": {
+      "types": "./dist/features/ease-in.d.ts",
+      "default": "./dist/features/ease-in.js"
+    },
+    "./features/ease-out": {
+      "types": "./dist/features/ease-out.d.ts",
+      "default": "./dist/features/ease-out.js"
+    },
+    "./features/ease": {
+      "types": "./dist/features/ease.d.ts",
+      "default": "./dist/features/ease.js"
+    },
+    "./features/instant": {
+      "types": "./dist/features/instant.d.ts",
+      "default": "./dist/features/instant.js"
+    },
+    "./features/interaction": {
+      "types": "./dist/features/interaction/index.d.ts",
+      "default": "./dist/features/interaction/index.js"
+    },
+    "./features/layout": {
+      "types": "./dist/features/layout/index.d.ts",
+      "default": "./dist/features/layout/index.js"
+    },
+    "./features/linear": {
+      "types": "./dist/features/linear.d.ts",
+      "default": "./dist/features/linear.js"
+    },
+    "./features/link": {
+      "types": "./dist/features/link/index.d.ts",
+      "default": "./dist/features/link/index.js"
+    },
+    "./features/measure": {
+      "types": "./dist/features/measure/index.d.ts",
+      "default": "./dist/features/measure/index.js"
+    },
+    "./features/presence": {
+      "types": "./dist/features/presence/index.d.ts",
+      "default": "./dist/features/presence/index.js"
+    },
+    "./features/preview": {
+      "types": "./dist/features/preview/index.d.ts",
+      "default": "./dist/features/preview/index.js"
+    },
+    "./features/reactive": {
+      "types": "./dist/features/reactive/index.d.ts",
+      "default": "./dist/features/reactive/index.js"
+    },
+    "./features/spring": {
+      "types": "./dist/features/spring/index.d.ts",
+      "default": "./dist/features/spring/index.js"
+    },
+    "./features/step-end": {
+      "types": "./dist/features/step-end.d.ts",
+      "default": "./dist/features/step-end.js"
+    },
+    "./features/step-start": {
+      "types": "./dist/features/step-start.d.ts",
+      "default": "./dist/features/step-start.js"
+    },
+    "./features/steps": {
+      "types": "./dist/features/steps.d.ts",
+      "default": "./dist/features/steps.js"
+    },
+    "./features/timeout": {
+      "types": "./dist/features/timeout/index.d.ts",
+      "default": "./dist/features/timeout/index.js"
+    },
+    "./features/tween": {
+      "types": "./dist/features/tween.d.ts",
+      "default": "./dist/features/tween.js"
     },
     "./internal": {
       "types": "./dist/internal.d.ts",

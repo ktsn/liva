@@ -2,7 +2,7 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution } from '../composition/layers.ts'
 import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
 import { evaluate, type VariableValues } from '../evaluation/expression.ts'
-import type { ReactiveCallStore } from '../evaluation/reactive-call-store.ts'
+import type { ReactiveCallStore } from '../features/reactive/reactive-call-store.ts'
 import {
   deriveLayers,
   featureScope,

@@ -1,17 +1,17 @@
-import { LayoutCoordinator as Coordinator } from './layout/layout-coordinator.ts'
-import { springMotion } from './motion/spring-motion.ts'
+import { LayoutCoordinator as Coordinator } from './features/layout/layout-coordinator.ts'
+import { springMotion } from './features/spring/spring-motion.ts'
 
 export { Runtime } from './execution/runtime.ts'
 export { fullMotionFeatures } from './execution/full.ts'
 export { PresentationExecutor } from './execution/presentation-executor.ts'
-export { RuntimeInspection } from './execution/inspection.ts'
-export { PresenceOperation } from './execution/presence-operation.ts'
+export { RuntimeInspection } from './features/preview/inspection.ts'
+export { PresenceOperation } from './features/presence/presence-operation.ts'
 export type {
   PresenceCapture,
   PresencePhase,
   PresenceResult,
-} from './execution/presence-operation.ts'
-export type { PreviewOperation } from './execution/preview-operation.ts'
+} from './features/presence/presence-operation.ts'
+export type { PreviewOperation } from './features/preview/preview-operation.ts'
 export type { RuntimeDiagnostic } from './execution/execution-contracts.ts'
 
 // Definition IR and validation are shared by compiler, integration and editor.
@@ -63,7 +63,7 @@ export {
   resolveComposition,
   resolveLayerTracks,
 } from './composition/full-resolution.ts'
-export { sampleSpring } from './motion/spring.ts'
+export { sampleSpring } from './features/spring/spring.ts'
 
 export type {
   LayoutAxes,
@@ -85,7 +85,7 @@ export {
   projectionComponents,
   projectionState,
   projectionTransform,
-} from './layout/projection.ts'
+} from './features/layout/projection.ts'
 export type {
   ProjectionBox,
   ProjectionState,
@@ -94,32 +94,32 @@ export type {
   ProjectionTweenSampler,
   ProjectionComponents,
   ProjectionTransformResult,
-} from './layout/projection.ts'
+} from './features/layout/projection.ts'
 export {
   decodeCornerRadii,
   decodeBoxShadows,
   correctCornerRadii,
   correctBoxShadows,
-} from './layout/style-correction.ts'
+} from './features/layout/style-correction.ts'
 export type {
   CornerRadii,
   Radius,
   BoxShadow,
   CorrectionScale,
   CorrectionTransform,
-} from './layout/style-correction.ts'
+} from './features/layout/style-correction.ts'
 
 export {
   projectionShape,
   projectionShapeMotion,
   projectionShapeTransform,
-} from './layout/projection-shape.ts'
+} from './features/layout/projection-shape.ts'
 export type {
   ProjectionPoint,
   ProjectionShape,
   ProjectionShapeState,
   ProjectionShapeMotionResult,
-} from './layout/projection-shape.ts'
+} from './features/layout/projection-shape.ts'
 
 /** Coordinates layout with the standard spring solver for standalone participants. */
 export class LayoutCoordinator extends Coordinator {

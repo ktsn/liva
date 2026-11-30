@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { controllerSnapshot, propertyController } from './controllers.ts'
-import { link } from '../builtins/link.ts'
+import { link } from '../features/link/link.ts'
 
 describe('controller capability validation', () => {
   it('rejects forged records and ordinary values as property owners', () => {

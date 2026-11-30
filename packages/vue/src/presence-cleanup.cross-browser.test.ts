@@ -1,4 +1,4 @@
-import { PresenceExecution } from '../../runtime/src/execution/presence-execution.ts'
+import { PresenceExecution } from '../../runtime/src/features/presence/presence-execution.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createApp,

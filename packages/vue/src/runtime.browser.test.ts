@@ -565,7 +565,8 @@ describe('compiled and full Vue integration', () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
     const { PresenceEntry } = await import('./presence.ts')
     const { presenceFeature } = await import('@liva/runtime/features/presence')
-    const { PresenceExecution } = await import('../../runtime/src/execution/presence-execution.ts')
+    const { PresenceExecution } =
+      await import('../../runtime/src/features/presence/presence-execution.ts')
     const capture = vi.spyOn(PresenceExecution.prototype, 'capturePresence')
     const entry = new PresenceEntry()
     const name = ref<string | undefined>('old')

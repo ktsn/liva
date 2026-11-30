@@ -3,12 +3,12 @@ import type { Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
 import type { LetBindingNode } from '../evaluation/let-bindings.ts'
-import type { ReactiveCallStore } from '../evaluation/reactive-call-store.ts'
+import type { ReactiveCallStore } from '../features/reactive/reactive-call-store.ts'
 import type { EvaluationBuiltins, ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
 import type { MotionRuntime } from './motion-runtime.ts'
-import type { RuntimeInspection } from './inspection.ts'
-import type { PresenceEntry } from './presence-entry.ts'
+import type { RuntimeInspection } from '../features/preview/inspection.ts'
+import type { PresenceEntry } from '../features/presence/presence-entry.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { SpringPlayback } from './presentation-planner.ts'
 
@@ -161,7 +161,7 @@ export interface Feature {
 
   /** Supplies scalar and numeric timing for non-tween tracks, including geometry projections. */
   readonly playback?: SpringPlayback & {
-    readonly trajectory: typeof import('../motion/spring-motion.ts').springMotion
+    readonly trajectory: typeof import('../features/spring/spring-motion.ts').springMotion
   }
 
   /** Contributes lexical constants and callable names to this Motion's evaluation scope. */

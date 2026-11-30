@@ -1,12 +1,12 @@
 import { BrowserExecutor } from './browser-executor.ts'
-import { layoutFeature } from '../features/layout.ts'
-import { presenceFeature } from '../features/presence.ts'
-import { reactiveFeature } from '../features/reactive.ts'
+import { layoutFeature } from '../features/layout/index.ts'
+import { presenceFeature } from '../features/presence/index.ts'
+import { reactiveFeature } from '../features/reactive/index.ts'
 import { fullMotionFeatures } from './full.ts'
 import { installMotionFeatures } from './motion-features.ts'
 import type { MotionContext, MotionFeature } from './feature.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
-import type { PreviewExecution } from './preview-execution.ts'
+import type { PreviewExecution } from '../features/preview/preview-execution.ts'
 import type { SourceConnection } from '../evaluation/reactive-value.ts'
 
 /** Standalone browser assembly for hand-authored definitions. */

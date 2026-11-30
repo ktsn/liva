@@ -6,7 +6,7 @@ import type { PresentationPlan } from './presentation-planner.ts'
 import { planReconciliation } from './presentation-planner.ts'
 import * as functions from '../builtins/index.ts'
 import { Runtime } from './runtime.ts'
-import { RuntimeInspection } from './inspection.ts'
+import { RuntimeInspection } from '../features/preview/inspection.ts'
 
 const runtimes: Runtime[] = []
 

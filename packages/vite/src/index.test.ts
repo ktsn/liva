@@ -5,7 +5,10 @@ import { join } from 'node:path'
 import liva from './index.ts'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
 import { parseAst, type Plugin } from 'vite-plus'
-import { presenceBoundaryReference, presenceEntryReference } from './presence-reference.ts'
+import {
+  presenceBoundaryReference,
+  presenceEntryReference,
+} from './features/presence/presence-reference.ts'
 
 let root: string
 let file: string

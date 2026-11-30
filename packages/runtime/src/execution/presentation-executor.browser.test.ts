@@ -6,7 +6,7 @@ import {
 } from '../__test__/helpers/assembly.ts'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { capturePresence } from '../__test__/helpers/presence.ts'
-import { PresenceOperation } from './presence-operation.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import { decodeBundle, type Definition as PropertyIRDefinition } from '../model/definition.ts'
 import fixture from '../../../../fixtures/toggle.json'
 import selfFixture from '../../../../fixtures/self-target.json'
@@ -682,7 +682,7 @@ describe('feature boundaries', () => {
 
   it('rejects binding reactive calls without an installed evaluation hook', async () => {
     const { BrowserExecutor, MotionRuntime } = await import('../core.ts')
-    const { timeoutFeature } = await import('../features/timeout.ts')
+    const { timeoutFeature } = await import('../features/timeout/index.ts')
     const executor = new BrowserExecutor(console.warn)
     const runtime = new MotionRuntime(executor, { name: 'plain', layers: [] }, {}, console.warn, [
       timeoutFeature,

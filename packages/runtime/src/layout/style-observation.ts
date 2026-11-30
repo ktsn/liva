@@ -1,4 +1,4 @@
-import type { ProjectionMatrix } from './projection.ts'
+import type { ProjectionMatrix } from '../features/layout/projection.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 
 /** Natural destination border-box CSS px and cumulative generated local distortion. */
