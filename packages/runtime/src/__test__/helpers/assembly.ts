@@ -32,7 +32,7 @@ export function assembleRuntime(
     (...args) => builtins.callBuiltin(...args),
     ['resource', 'testSource'],
   )
-  const preview = createPreviewFeature(() => features)
+  const preview = createPreviewFeature(features)
   const executor = new BrowserExecutor(report)
   const motion = { browser: executor }
   const layout = layoutFeature.setupApp(app).setupMotion(motion)

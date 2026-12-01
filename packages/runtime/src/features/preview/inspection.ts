@@ -5,6 +5,7 @@ import {
   completeLayerTrack,
   type Composition,
   type CompositionTransition,
+  type DeriveLayerResolution,
   type LayerResolution,
 } from '../../composition/layers.ts'
 import { renderTransition, type VariableValues } from '../../evaluation/expression.ts'
@@ -15,12 +16,7 @@ import type {
   RuntimeDiagnostic,
 } from '../../execution/execution-contracts.ts'
 import type { MotionRuntime } from '../../execution/motion-runtime.ts'
-import {
-  deriveLayers,
-  presentationResolver,
-  resolveFeatures,
-  type MotionFeatures,
-} from '../../execution/motion-features.ts'
+import type { MotionFeatures } from '../../execution/motion-features.ts'
 import type { CandidatePresentationInput, Feature } from '../../execution/feature.ts'
 import { planPreviewPresentation, PreviewExecution } from './preview-execution.ts'
 import { observeReceiverDeclarations } from '../../execution/receiver-declarations.ts'
@@ -37,6 +33,14 @@ import {
 } from '../../execution/presentation-planner.ts'
 
 type PreviewPort = Pick<PreviewExecution, 'beginPreview' | 'abortPreview' | 'completePreview'>
+
+interface PreviewCapabilities {
+  readonly features: MotionFeatures
+  readonly derive: DeriveLayerResolution
+  readonly resolvePresentation: (input: CandidatePresentationInput) => LayerResolution
+  readonly playback: Feature['playback']
+}
+
 /**
  * Evaluates isolated candidate definitions and coordinates inspection/paused previews.
  * Runtime owns candidate calls; Executor owns all observations, styles and effects.
@@ -48,48 +52,34 @@ export class PreviewInspection implements RuntimeInspection {
   private readonly preview: PreviewPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
-  private readonly selectFeatures: (definition: Definition) => MotionFeatures
+  private readonly capabilities: PreviewCapabilities
 
   constructor(
     runtime: MotionRuntime,
     execution: InspectionExecutionPort,
     report: (diagnostic: RuntimeDiagnostic) => void,
-    selectFeatures: (definition: Definition) => MotionFeatures,
+    capabilities: PreviewCapabilities,
     preview: PreviewPort,
   ) {
     this.runtime = runtime
     this.execution = execution
     this.report = report
-    this.selectFeatures = selectFeatures
+    this.capabilities = capabilities
     this.preview = preview
   }
 
-  private evaluateCandidate<T>(
-    definition: Definition,
-    transform: (values: VariableValues, features: MotionFeatures) => T,
-  ) {
-    const features = resolveFeatures(this.selectFeatures(definition))
-
-    return this.runtime.evaluateCandidate(
-      definition,
-      (values) => transform(values, features),
-      features,
-    )
+  private evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
+    return this.runtime.evaluateCandidate(definition, transform, this.capabilities.features)
   }
 
   private resolveComposition(
-    features: MotionFeatures,
     definition: Definition,
     values: VariableValues,
     composition: Composition,
     from?: Composition,
     transitions?: readonly CompositionTransition[],
   ) {
-    const resolve = presentationResolver<CandidatePresentationInput>(
-      features.flatMap((feature) => feature.resolveCandidatePresentation ?? []),
-    )
-
-    return resolve({
+    return this.capabilities.resolvePresentation({
       observeReceivers: (resolution, targets) => this.observeReceivers(resolution, targets),
       definition,
       resolution: resolveComposition(
@@ -98,7 +88,7 @@ export class PreviewInspection implements RuntimeInspection {
         composition,
         from,
         transitions,
-        deriveLayers(features),
+        this.capabilities.derive,
       ),
       values,
       time: performance.now(),
@@ -118,8 +108,8 @@ export class PreviewInspection implements RuntimeInspection {
     }[],
     facts: PresentationFacts,
     fill: TrackPlan['fill'],
-    playback: Feature['playback'],
   ) {
+    const { playback } = this.capabilities
     const timings = new Map(sources.map(({ source }) => [source, trackTiming(source, playback)]))
     const candidates = this.execution.expandTracks(sources)
     const observations = planTrackObservations(candidates, facts.active, false)
@@ -141,8 +131,8 @@ export class PreviewInspection implements RuntimeInspection {
     composition: Composition,
     definition = this.runtime.definition,
   ) {
-    return this.evaluateCandidate(definition, (values, features) => ({
-      presentation: this.resolveComposition(features, definition, values, composition).presentation,
+    return this.evaluateCandidate(definition, (values) => ({
+      presentation: this.resolveComposition(definition, values, composition).presentation,
       transition: captureLifecycleDefinition(definition, phase, values),
     }))
   }
@@ -155,9 +145,8 @@ export class PreviewInspection implements RuntimeInspection {
     definition = this.runtime.definition,
   ): LayerResolution {
     try {
-      return this.evaluateCandidate(definition, (values, features) => {
+      return this.evaluateCandidate(definition, (values) => {
         const resolution = this.resolveComposition(
-          features,
           definition,
           values,
           composition,
@@ -249,15 +238,14 @@ export class PreviewInspection implements RuntimeInspection {
     const preview = this.preview
 
     try {
-      const candidate = this.evaluateCandidate(definition, (values, features) => {
-        const previous = this.resolveComposition(features, definition, values, from)
-        const next = this.resolveComposition(features, definition, values, to, from, transitions)
+      const candidate = this.evaluateCandidate(definition, (values) => {
+        const previous = this.resolveComposition(definition, values, from)
+        const next = this.resolveComposition(definition, values, to, from, transitions)
         const lifecycle = phase ? captureLifecycleDefinition(definition, phase, values) : undefined
-        const playback = features.find((feature) => feature.playback)?.playback
 
-        return { values, previous, next, lifecycle, playback }
+        return { values, previous, next, lifecycle }
       })
-      const { values, previous, next, lifecycle, playback } = candidate
+      const { values, previous, next, lifecycle } = candidate
       const facts = this.execution.presentationFacts()
       preview.beginPreview(presentationWrites(previous, facts.receivers))
 
@@ -341,7 +329,6 @@ export class PreviewInspection implements RuntimeInspection {
         })),
         facts,
         phase === 'leave' ? 'both' : 'backwards',
-        playback,
       )
       this.execution.applyPlan(planPreviewPresentation(next, facts.receivers, tracks.start))
 

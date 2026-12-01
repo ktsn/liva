@@ -888,7 +888,7 @@ describe('compiled and full Vue integration', () => {
     hosts.push(host)
     const app = createApp(component).use(
       createCompiledLivaPlugin({
-        features: [createPreviewFeature(() => [])],
+        features: [createPreviewFeature([])],
         observe(event, binding) {
           if (event === 'mount') records.push(binding)
         },

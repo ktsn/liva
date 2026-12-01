@@ -19,8 +19,7 @@ import { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { MotionRuntime } from '../../execution/motion-runtime.ts'
 import { installMotionFeatures } from '../../execution/motion-features.ts'
 import { createPreviewFeature } from './index.ts'
-import { controllerFeature } from '../controller/index.ts'
-import { linkFeature } from '../link/index.ts'
+import { standardFeatures } from '../../standard-features.ts'
 
 const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
 const source: Definition = {
@@ -132,7 +131,7 @@ describe('scoped preview operations', () => {
         },
       ],
     }
-    const features = [createPreviewFeature(() => [linkFeature, controllerFeature])]
+    const features = [createPreviewFeature(standardFeatures)]
     const app = testAppContext()
     const hooks = installMotionFeatures(browser, features, (feature) => feature.setupApp?.(app))
     const runtime = new MotionRuntime(browser, source, {}, console.warn, features, hooks)

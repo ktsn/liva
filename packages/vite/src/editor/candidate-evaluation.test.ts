@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { BrowserExecutor, MotionRuntime } from '@liva/runtime'
+import { standardFeatures } from '@liva/runtime/internal'
 import { compile } from '../compiler.ts'
-import { inspectionFeatures } from '../features.ts'
 
 function evaluate(source: string) {
   const result = compile(source, true)
@@ -15,11 +15,11 @@ function evaluate(source: string) {
     console.warn,
   )
 
-  return runtime.evaluateCandidate(definition, (values) => values, inspectionFeatures(definition))
+  return runtime.evaluateCandidate(definition, (values) => values, standardFeatures)
 }
 
-describe('editor candidate feature resolution', () => {
-  it('evaluates newly added spring timing without a reactive call store', () => {
+describe('editor candidate evaluation', () => {
+  it('evaluates newly added spring timing in a Motion without spring playback', () => {
     const values = evaluate(`
       motion candidate {
         let timing = spring(duration: 400, bounce: 0.25)

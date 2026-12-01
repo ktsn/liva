@@ -4,17 +4,11 @@ import type {
   Definition,
   Expression,
   Frame,
-  MotionFeatures,
   Target,
   Timing,
   Transition,
 } from '@liva/runtime'
-import {
-  definitionTargetNames,
-  standardFeatures,
-  hasLifecycle,
-  standardFeatureScope,
-} from '@liva/runtime/internal'
+import { definitionTargetNames, hasLifecycle, standardFeatureScope } from '@liva/runtime/internal'
 
 const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
 const knownTimings = new Set(Object.keys(standardFeatureScope.functions))
@@ -68,13 +62,6 @@ export function emitFeatures(definitions: readonly Definition[]) {
       .join('\n'),
     motions: `{ ${motions.join(', ')} }`,
   }
-}
-
-/** Resolves only the capabilities the candidate definition needs for inspection. */
-export function inspectionFeatures(definition: Definition): MotionFeatures {
-  const selected = new Set(selectedFeatureIds(motionFeatures(definition)))
-
-  return standardFeatures.filter((feature) => selected.has(feature.id))
 }
 
 /** Collects capabilities for every reachable or inactive declaration of one validated Motion. */
