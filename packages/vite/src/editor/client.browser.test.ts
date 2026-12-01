@@ -2,6 +2,11 @@ import { assert, expect, it, vi } from 'vite-plus/test'
 import { createApp, defineComponent, h, nextTick, resolveDirective, withDirectives } from 'vue'
 import fixture from '../../../../fixtures/toggle.json'
 import { decodeBundle } from '@liva/runtime'
+import { easeInFeature } from '@liva/runtime/features/ease-in'
+import { easeInOutFeature } from '@liva/runtime/features/ease-in-out'
+import { easeOutFeature } from '@liva/runtime/features/ease-out'
+import { springFeature } from '@liva/runtime/features/spring'
+import { tweenFeature } from '@liva/runtime/features/tween'
 import { createDevPlugin } from './client.ts'
 import { EditorController } from './controller.ts'
 import { subscribeToEditorEvents } from './communication/client.ts'
@@ -29,6 +34,9 @@ it('mounts the development editor and observes real component lifetimes', async 
 
   const component = defineComponent({
     livaDefinitions: [definition],
+    livaFeatures: {
+      toggle: [tweenFeature, springFeature, easeInFeature, easeOutFeature, easeInOutFeature],
+    },
     livaSource: 'source',
     setup() {
       const directive = resolveDirective('liva')!

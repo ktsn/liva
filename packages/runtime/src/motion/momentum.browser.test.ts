@@ -1,3 +1,4 @@
+import { MotionHistory } from './motion-history.ts'
 import {
   assembleRuntime,
   nativeEffects,
@@ -7,8 +8,8 @@ import { capturePresence } from '../__test__/helpers/presence.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { RuntimeDiagnostic } from '../execution/execution-contracts.ts'
 import type { Definition, Timing } from '../model/definition.ts'
-import { PresenceOperation } from '../execution/presence-operation.ts'
-import { PropertyMotion, springMotion } from './property-motion.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
+import { springMotion } from '../features/spring/property-motion.ts'
 import { decodeProperty } from './property-codec.ts'
 
 const physics: Timing = { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 }
@@ -20,6 +21,10 @@ function setup(
   destination: string,
   timing: Timing = physics,
   additional: Definition['layers'] = [],
+  options?: {
+    configure: (definition: Definition) => Definition
+    targets?: readonly (readonly [string, HTMLElement])[]
+  },
 ) {
   const parent = document.createElement('div')
   parent.style.cssText = 'position:relative;width:400px;height:300px;'
@@ -74,9 +79,10 @@ function setup(
       ...additional,
     ],
   }
-  const instance = assembleRuntime(definition, { enabled: false }, (error) => errors.push(error))
+  const source = options ? options.configure(definition) : definition
+  const instance = assembleRuntime(source, { enabled: false }, (error) => errors.push(error))
   instances.push(instance)
-  instance.executor.bind([['self', element]])
+  instance.executor.bind([['self', element], ...(options?.targets ?? [])])
 
   return { instance, element, parent, errors }
 }
@@ -95,43 +101,45 @@ afterEach(() => {
 describe('displayed momentum integration', () => {
   it('hands ordinary velocity into leave and its spring trajectory back into re-entry', async () => {
     const timing = { kind: 'spring-physics', stiffness: 100, damping: 20, mass: 1 } as const
-    const { instance, element, errors } = setup('translate', '100px', {
-      kind: 'tween',
-      durationMs: 1000,
-      easing: 'linear',
-    })
-
-    instance.runtime.replaceDefinition({
-      ...instance.runtime.definition,
-      enter: {
-        timing,
-        targets: [
-          {
-            name: 'self',
-            properties: [
+    const { instance, element, errors } = setup(
+      'translate',
+      '100px',
+      { kind: 'tween', durationMs: 1000, easing: 'linear' },
+      [],
+      {
+        configure: (definition) => ({
+          ...definition,
+          enter: {
+            timing,
+            targets: [
               {
-                name: 'translate',
-                keyframes: [{ offset: 0, value: { kind: 'literal', value: '0px' } }],
+                name: 'self',
+                properties: [
+                  {
+                    name: 'translate',
+                    keyframes: [{ offset: 0, value: { kind: 'literal', value: '0px' } }],
+                  },
+                ],
               },
             ],
           },
-        ],
-      },
-      leave: {
-        timing,
-        targets: [
-          {
-            name: 'self',
-            properties: [
+          leave: {
+            timing,
+            targets: [
               {
-                name: 'translate',
-                keyframes: [{ offset: 1, value: { kind: 'literal', value: '200px' } }],
+                name: 'self',
+                properties: [
+                  {
+                    name: 'translate',
+                    keyframes: [{ offset: 1, value: { kind: 'literal', value: '200px' } }],
+                  },
+                ],
               },
             ],
           },
-        ],
+        }),
       },
-    })
+    )
     instance.runtime.updateParameters({ enabled: true })
 
     const ordinary = element.getAnimations()[0]
@@ -139,7 +147,7 @@ describe('displayed momentum integration', () => {
     ordinary.pause()
     ordinary.currentTime = 250
 
-    const observations = vi.spyOn(PropertyMotion.prototype, 'observeSpring')
+    const observations = vi.spyOn(MotionHistory.prototype, 'observeSpring')
     const leave = new PresenceOperation(capturePresence(instance, 'leave', ['self']), 'leave')
     let enter: PresenceOperation | undefined
 
@@ -257,25 +265,27 @@ describe('displayed momentum integration', () => {
   )
 
   it('reconciles a completed track without rewriting unrelated receiving elements', async () => {
-    const { instance, element, errors } = setup('width', '200px', {
-      kind: 'tween',
-      durationMs: 1000,
-      easing: 'linear',
-    })
     const other = document.createElement('div')
     other.style.cssText = 'width:100px;height:80px;'
     document.body.append(other)
     elements.push(other)
-    const definition = instance.runtime.definition
-    const layers = definition.layers.map((layer) => ({
-      ...layer,
-      targets: [...layer.targets, { ...layer.targets[0], name: 'other' }],
-    }))
-    instance.runtime.replaceDefinition({ ...definition, layers })
-    instance.executor.bind([
-      ['self', element],
-      ['other', other],
-    ])
+    const { instance, element, errors } = setup(
+      'width',
+      '200px',
+      { kind: 'tween', durationMs: 1000, easing: 'linear' },
+      [],
+      {
+        configure: (definition) => ({
+          ...definition,
+          layers: definition.layers.map((layer) => ({
+            ...layer,
+            targets: [...layer.targets, { ...layer.targets[0], name: 'other' }],
+          })),
+        }),
+        targets: [['other', other]],
+      },
+    )
+
     instance.runtime.updateParameters({ enabled: true })
     const finished = nativeEffects(instance.executor).find(
       (animation) =>
@@ -301,7 +311,7 @@ describe('displayed momentum integration', () => {
     const { instance, element, errors } = setup('translate', '100% 0px')
     instance.runtime.updateParameters({ enabled: true })
     const failure = new Error('Failed to sample replacement effect')
-    const sampling = vi.spyOn(PropertyMotion.prototype, 'read').mockImplementationOnce(() => {
+    const sampling = vi.spyOn(MotionHistory.prototype, 'read').mockImplementationOnce(() => {
       throw failure
     })
     element.style.width = '200px'

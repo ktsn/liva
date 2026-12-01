@@ -8,13 +8,13 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { Definition, Expression } from '../model/definition.ts'
 import type { ReactiveSubscription, RuntimeValue } from '../evaluation/reactive-value.ts'
 import { createEventValue, type ReactiveNotification } from '../evaluation/events.ts'
-import { PresenceOperation } from './presence-operation.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
-import { springMotion } from '../motion/property-motion.ts'
+import { springMotion } from '../features/spring/property-motion.ts'
 const sourceState = vi.hoisted<{ source?: ReactiveSubscription }>(() => ({}))
 
-vi.mock('../builtins/index.ts', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../builtins/index.ts')>()
+vi.mock('../__test__/helpers/builtins.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../__test__/helpers/builtins.ts')>()
 
   return {
     ...original,

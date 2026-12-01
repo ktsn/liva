@@ -16,9 +16,7 @@ declare global {
 
 const base = 'http://127.0.0.1:4180'
 
-test('HMR derives an aliased controller address from inactive property bindings', async ({
-  page,
-}) => {
+test('derives aliased controller addresses from inactive property bindings', async ({ page }) => {
   const definitions = ['width', 'height'].map(
     (property) =>
       decodeBundle(
@@ -44,7 +42,7 @@ test('HMR derives an aliased controller address from inactive property bindings'
     document.body.append(element)
     const errors: RuntimeDiagnostic[] = []
     const inputs = { input: 0, active: false }
-    const instance = window.assembleRuntime(before, inputs, (error) => errors.push(error))
+    let instance = window.assembleRuntime(before, inputs, (error) => errors.push(error))
 
     try {
       instance.executor.bind([['self', element]])
@@ -52,8 +50,11 @@ test('HMR derives an aliased controller address from inactive property bindings'
       instance.runtime.updateParameters({ ...inputs, active: true, input: 30 })
       const controlledWidth = getComputedStyle(element).width
 
-      instance.runtime.updateParameters({ ...inputs, input: 30 })
-      instance.runtime.replaceDefinition(after)
+      instance.runtime.dispose()
+      instance = window.assembleRuntime(after, { ...inputs, input: 30 }, (error) =>
+        errors.push(error),
+      )
+      instance.executor.bind([['self', element]])
       instance.runtime.updateParameters({ ...inputs, active: true, input: 30 })
       instance.runtime.updateParameters({ ...inputs, active: true, input: 40 })
 
@@ -362,9 +363,7 @@ test('normal Vue playground includes a draggable card selectable in the editor',
   await expect(card).toHaveCSS('scale', '1')
 })
 
-test('lost capture, target rebinding and editor replacement do not retain dragging state', async ({
-  page,
-}) => {
+test('lost capture and target rebinding clear the dragging state', async ({ page }) => {
   await page.goto('/tests/browser/')
   await page.waitForFunction(() => !!window.liva)
   await page.evaluate((fixture) => {
@@ -382,7 +381,7 @@ test('lost capture, target rebinding and editor replacement do not retain draggi
   }, cardFixture)
   const box = (await page.locator('#card').boundingBox())!
 
-  for (const operation of ['lost', 'rebind', 'replace'] as const) {
+  for (const operation of ['lost', 'rebind'] as const) {
     await page.mouse.move(box.x + 30, box.y + 30)
     await page.mouse.down()
     expect(await page.evaluate(() => window.instance.runtime.composition.states.interaction)).toBe(
@@ -393,11 +392,9 @@ test('lost capture, target rebinding and editor replacement do not retain draggi
       const { instance, track } = window
       const id = Number(track.dataset.pointer)
       if (action === 'lost') track.releasePointerCapture(id)
-      else if (action === 'rebind') {
+      else {
         instance.executor.bind([])
         instance.executor.bind([['body', track]])
-      } else {
-        instance.runtime.replaceDefinition(instance.runtime.definition)
       }
       return {
         captured: track.hasPointerCapture(id),
@@ -538,7 +535,6 @@ test('typed parameter instances update CSS independently and retain values after
     instances[0].runtime.updateParameters({ progress: 25, label: 'updated', enabled: true })
     instances[0].runtime.updateParameters({ progress: Infinity, label: 'invalid', enabled: true })
     instances[0].runtime.updateParameters({ unknown: true })
-    instances[0].runtime.replaceDefinition(definition)
     const snapshot = elements.map((element) => ({
       translate: element.style.translate,
       label: element.style.getPropertyValue('--label'),
@@ -558,7 +554,7 @@ test('typed parameter instances update CSS independently and retain values after
   })
 })
 
-test('missing parameters reject creation, updates and incompatible replacements without disturbing effects', async ({
+test('missing parameters reject creation and invalid updates preserve active effects', async ({
   page,
 }) => {
   await page.goto('/tests/browser/')
@@ -597,17 +593,6 @@ test('missing parameters reject creation, updates and incompatible replacements 
 
     instance.runtime.updateParameters({})
 
-    for (const parameters of [
-      [...definition.parameters!, { name: 'added', type: 'number' as const }],
-      [{ name: 'checked', type: 'number' as const }],
-    ]) {
-      try {
-        instance.runtime.replaceDefinition({ ...definition, parameters })
-      } catch (error) {
-        failures.push(String(error))
-      }
-    }
-
     const retained = {
       definition: instance.runtime.definition === definition,
       state: instance.runtime.composition.states.toggle,
@@ -630,17 +615,13 @@ test('missing parameters reject creation, updates and incompatible replacements 
     'Error: Missing motion parameter: checked',
     'Error: Missing motion parameter: checked',
     'Error: Motion inputs must be a parameter object',
-    'Error: Missing motion parameter: added',
-    'Error: Motion parameter checked requires number',
   ])
   expect(result.diagnostics).toEqual(['Error: Missing motion parameter: checked'])
   expect(result.retained).toEqual({ definition: true, state: 'on', selected: 'on', effects: true })
   expect(result.recovered).toBe('off')
 })
 
-test('built-in subscriptions keep instance-local values across definition replacement', async ({
-  page,
-}) => {
+test('built-in subscriptions keep values local to their Motion instances', async ({ page }) => {
   await page.goto('/tests/browser/')
   await page.waitForFunction(() => !!window.liva)
   await page.evaluate((fixture) => {
@@ -672,10 +653,6 @@ test('built-in subscriptions keep instance-local values across definition replac
   await expect(first).toHaveCSS('translate', '70px 30px')
   await expect(second).toHaveCSS('translate', '0px')
 
-  await page.evaluate(() => {
-    const instance = window.letInstances[0]
-    instance.runtime.replaceDefinition(instance.runtime.definition)
-  })
   await page.mouse.up()
 
   await expect(first).toHaveCSS('translate', '70px 30px')
@@ -752,10 +729,6 @@ test('derived let bindings follow parameters and drag through aliases and preser
     await page.evaluate(() => window.letInstances[0].runtime.composition.layers.dragging),
   ).toBe(false)
 
-  await page.evaluate(() => {
-    const instance = window.letInstances[0]
-    instance.runtime.replaceDefinition(instance.runtime.definition)
-  })
   await expect(first).toHaveCSS('translate', '80px')
   await expect(second).toHaveCSS('translate', '10px')
   expect(await page.evaluate(() => window.errors.map((error) => error.code))).toEqual([
@@ -767,9 +740,7 @@ test('derived let bindings follow parameters and drag through aliases and preser
   })
 })
 
-test('object properties drive styles and retain controller address checks through replacement', async ({
-  page,
-}) => {
+test('object properties drive styles and controllers across motion remounts', async ({ page }) => {
   const definitions = ['width', 'height'].map(
     (property) =>
       decodeBundle(
@@ -793,9 +764,9 @@ test('object properties drive styles and retain controller address checks throug
     const element = document.createElement('div')
     document.body.append(element)
     const errors: RuntimeDiagnostic[] = []
-    const instance = window.assembleRuntime(before, { input: 0, active: false }, (error) =>
-      errors.push(error),
-    )
+    const report = (error: RuntimeDiagnostic) => errors.push(error)
+    let instance = window.assembleRuntime(before, { input: 0, active: false }, report)
+
     try {
       instance.executor.bind([['self', element]])
       instance.runtime.updateParameters({ input: 0, active: true })
@@ -804,9 +775,13 @@ test('object properties drive styles and retain controller address checks throug
       instance.runtime.updateParameters({ input: 10, active: true })
       const width = getComputedStyle(element).width
       instance.runtime.updateParameters({ input: 10, active: false })
-      instance.runtime.replaceDefinition(after)
+
+      instance.runtime.dispose()
+      instance = window.assembleRuntime(after, { input: 10, active: false }, report)
+      instance.executor.bind([['self', element]])
       instance.runtime.updateParameters({ input: 10, active: true })
       instance.runtime.updateParameters({ input: 20, active: true })
+
       return { opacity, width, height: getComputedStyle(element).height, errors }
     } finally {
       instance.runtime.dispose()
@@ -816,7 +791,7 @@ test('object properties drive styles and retain controller address checks throug
   expect(result).toEqual({ opacity: '0.5', width: '110px', height: '210px', errors: [] })
 })
 
-test('replacing swapped sibling object controllers keeps their receiving addresses separate', async ({
+test('swapping sibling object controllers drives the selected properties on remount', async ({
   page,
 }) => {
   const definitions = [false, true].map(
@@ -825,7 +800,7 @@ test('replacing swapped sibling object controllers keeps their receiving address
         compile(
           `
     motion siblings(input: number) {
-      let config = { a: link(input: input), b: link(input: input) }
+      let config = { a: link(input: input), b: link(input: input * 2) }
       let first = config.${swap ? 'b' : 'a'}
       let second = config.${swap ? 'a' : 'b'}
       layer base { width := first; height := second }
@@ -842,13 +817,19 @@ test('replacing swapped sibling object controllers keeps their receiving address
     element.style.cssText = 'width: 100px; height: 200px'
     document.body.append(element)
     const errors: RuntimeDiagnostic[] = []
-    const instance = window.assembleRuntime(before, { input: 0 }, (error) => errors.push(error))
+    const report = (error: RuntimeDiagnostic) => errors.push(error)
+    let instance = window.assembleRuntime(before, { input: 0 }, report)
+
     try {
       instance.executor.bind([['self', element]])
       instance.runtime.updateParameters({ input: 10 })
       const initial = [getComputedStyle(element).width, getComputedStyle(element).height]
-      instance.runtime.replaceDefinition(after)
+
+      instance.runtime.dispose()
+      instance = window.assembleRuntime(after, { input: 10 }, report)
+      instance.executor.bind([['self', element]])
       instance.runtime.updateParameters({ input: 30 })
+
       return {
         initial,
         updated: [getComputedStyle(element).width, getComputedStyle(element).height],
@@ -859,5 +840,5 @@ test('replacing swapped sibling object controllers keeps their receiving address
       element.remove()
     }
   }, definitions)
-  expect(result).toEqual({ initial: ['110px', '210px'], updated: ['120px', '220px'], errors: [] })
+  expect(result).toEqual({ initial: ['110px', '220px'], updated: ['140px', '220px'], errors: [] })
 })

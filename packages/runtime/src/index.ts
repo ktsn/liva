@@ -1,13 +1,23 @@
-export { Runtime } from './execution/runtime.ts'
-export { PresentationExecutor } from './execution/presentation-executor.ts'
-export { RuntimeInspection } from './execution/inspection.ts'
-export { PresenceOperation } from './execution/presence-operation.ts'
+export { MotionRuntime } from './execution/motion-runtime.ts'
+export { BrowserExecutor } from './execution/browser-executor.ts'
+export { installMotionFeatures, resolveFeatures } from './execution/motion-features.ts'
+export type { MotionFeatures } from './execution/motion-features.ts'
 export type {
-  PresenceCapture,
-  PresencePhase,
-  PresenceResult,
-} from './execution/presence-operation.ts'
-export type { PreviewOperation } from './execution/preview-operation.ts'
+  AppFeature,
+  Cleanup,
+  DomMutation,
+  Feature,
+  FeatureAppContext,
+  FeatureRoot,
+  MotionFeature,
+  MotionInputs,
+} from './execution/feature.ts'
+export { releaseResources } from './evaluation/resource-cleanup.ts'
+
+export { PresenceEntry } from './features/presence/presence-entry.ts'
+export { PresenceOperation } from './features/presence/presence-operation.ts'
+export type { PresenceBindingEntry, PresenceResult } from './execution/presence-contracts.ts'
+export type { PreviewOperation, RuntimeInspection } from './execution/inspection-contracts.ts'
 export type { RuntimeDiagnostic } from './execution/execution-contracts.ts'
 
 // Definition IR and validation are shared by compiler, integration and editor.
@@ -15,29 +25,17 @@ export { decodeBundle } from './model/definition.ts'
 export type {
   Timing,
   Frame,
-  CallExpression,
   Expression,
-  MotionParameter,
-  LetBinding,
   CssValue,
-  PropertyValue,
-  Property,
   Declaration,
   Target,
-  State,
-  GuardedTransition,
   Layer,
-  PropertyTransition,
   Transition,
   Definition,
-  DefinitionBundle,
 } from './model/definition.ts'
 export { isRecord, isArrayOf, isDefinition } from './model/validation.ts'
-// Shared adapter/runtime teardown preserves independent owners and original causes.
-export { releaseResources } from './evaluation/resource-cleanup.ts'
-export { ROOT_TARGET, rootTargetBindings } from './model/targets.ts'
-export type { RenderedFrame, RenderedProperty, RenderedState } from './model/presentation.ts'
-export type { ResolvedTrack } from './composition/resolve.ts'
+export { rootTargetBindings, ROOT_TARGET } from './model/targets.ts'
+export type { RenderedFrame, RenderedState } from './model/presentation.ts'
 
 // Deliberate calculation entry points for compiler presence and editor timelines/provenance.
 export {
@@ -45,13 +43,7 @@ export {
   lifecycleTransitions,
   resolveLifecycleTracks,
 } from './execution/lifecycle.ts'
-export {
-  layerTargets,
-  declarationTargets,
-  resolveComposition,
-  resolveLayerTracks,
-  compositionTransitions,
-} from './composition/layers.ts'
+export { layerTargets, compositionTransitions } from './composition/layers.ts'
 export type { Composition, CompositionTransition, LayerResolution } from './composition/layers.ts'
 export {
   compositionLayerSelection,
@@ -60,63 +52,7 @@ export {
   transitionPropertySources,
 } from './composition/layer-cascade.ts'
 export type { PropertySource, TimingSource } from './composition/layer-cascade.ts'
-export { renderFrame } from './evaluation/expression.ts'
-export { sampleSpring } from './motion/spring.ts'
+export { renderFrame, resolveComposition, resolveLayerTracks } from './full-resolution.ts'
+export { sampleSpring } from './features/spring/spring.ts'
 
-export type {
-  LayoutAxes,
-  LayoutDeclaration,
-  LayoutDeclarationSource,
-  LayoutTimingSource,
-  ResolvedLayoutConfiguration,
-} from './model/layout.ts'
-
-export { isCssProperty } from './model/definition.ts'
-
-export { resolveLayoutConfigurations } from './composition/layout.ts'
-
-export {
-  identityProjection,
-  multiplyProjection,
-  inverseProjection,
-  projectionMotion,
-  projectionComponents,
-  projectionState,
-  projectionTransform,
-} from './layout/projection.ts'
-export type {
-  ProjectionBox,
-  ProjectionState,
-  ProjectionMatrix,
-  ProjectionMotionResult,
-  ProjectionTweenSampler,
-  ProjectionComponents,
-  ProjectionTransformResult,
-} from './layout/projection.ts'
-export {
-  decodeCornerRadii,
-  decodeBoxShadows,
-  correctCornerRadii,
-  correctBoxShadows,
-} from './layout/style-correction.ts'
-export type {
-  CornerRadii,
-  Radius,
-  BoxShadow,
-  CorrectionScale,
-  CorrectionTransform,
-} from './layout/style-correction.ts'
-
-export {
-  projectionShape,
-  projectionShapeMotion,
-  projectionShapeTransform,
-} from './layout/projection-shape.ts'
-export type {
-  ProjectionPoint,
-  ProjectionShape,
-  ProjectionShapeState,
-  ProjectionShapeMotionResult,
-} from './layout/projection-shape.ts'
-
-export { LayoutCoordinator } from './layout/layout-coordinator.ts'
+export type { LayoutAxes } from './model/layout.ts'

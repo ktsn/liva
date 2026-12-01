@@ -6,8 +6,8 @@ import type { ReactiveSubscription } from '../../packages/runtime/src/evaluation
 declare global {
   interface Window {
     browserInputs: {
-      interaction: typeof import('../../packages/runtime/src/builtins/interaction.ts').interaction
-      drag: typeof import('../../packages/runtime/src/builtins/drag.ts').drag
+      interaction: typeof import('../../packages/runtime/src/features/interaction/interaction.ts').interaction
+      drag: typeof import('../../packages/runtime/src/features/drag/drag.ts').drag
     }
     interactions: {
       subscription: ReactiveSubscription

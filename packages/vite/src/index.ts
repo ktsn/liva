@@ -1,5 +1,8 @@
-import { planPresence, PresenceError } from './presence.ts'
+import type { Definition } from '@liva/runtime'
+import { hasLifecycle } from '@liva/runtime/internal'
+import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
 import { fileURLToPath } from 'node:url'
+import { emitFeatures } from './features.ts'
 import { EditorService } from './editor/communication/server.ts'
 import type { Plugin, Rollup, ViteDevServer } from 'vite-plus'
 import { normalizePath } from 'vite-plus'
@@ -13,15 +16,32 @@ import {
   type SourceSnapshot,
 } from './compiler.ts'
 
+const pluginEntry = fileURLToPath(import.meta.url)
+const editorEntry = normalizePath(fileURLToPath(new URL('./editor.js', import.meta.url)))
+const compiledVue = '@liva/vue/compiled'
+
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
 const editorClient = 'virtual:liva-editor'
 
-export default function liva(): Plugin {
+function transformPresence(source: string, file: string, definitions: readonly Definition[]) {
+  return definitions.some(hasLifecycle)
+    ? planPresence(source, file, definitions)
+    : { code: source, map: null }
+}
+
+export default function liva(): [Plugin, Plugin] {
   let server: ViteDevServer | undefined
   let editor: EditorService | undefined
   const valid = new Map<string, SourceSnapshot>()
 
   const blocks = new Map<string, { source: string; result: Compilation }>()
+  const rejectedPresence = new Map<string, string>()
+
+  const remember = (file: string, snapshot: SourceSnapshot) => {
+    rejectedPresence.delete(file)
+    valid.set(file, snapshot)
+    blocks.set(file, { source: snapshot.block, result: snapshot.result })
+  }
 
   const preprocess = (context: TransformContext, source: string, file: string) => {
     if (!hasLivaBlock(source, file)) return undefined
@@ -29,12 +49,9 @@ export default function liva(): Plugin {
     const previous = valid.get(file)
     const snapshot = previous?.source === source ? previous : compileSfc(source, file, !!server)
 
-    if (!hasErrors(snapshot)) {
-      valid.set(file, snapshot)
-      blocks.set(file, { source: snapshot.block, result: snapshot.result })
-    }
+    const accepted = !hasErrors(snapshot)
 
-    if (hasErrors(snapshot) && !server) {
+    if (!accepted && !server) {
       const diagnostic = snapshot.result.diagnostics.find((d) => d.severity === 'error')!
       context.error({
         message: diagnostic.message,
@@ -43,17 +60,29 @@ export default function liva(): Plugin {
       })
     }
 
-    const current = valid.get(file)
+    const current = accepted ? snapshot : previous
     if (!current) return undefined
 
     try {
-      return planPresence(source, file, current.result.definitions)
+      const planned = transformPresence(source, file, current.result.definitions)
+
+      if (accepted) remember(file, snapshot)
+
+      return planned
     } catch (error) {
-      /* v8 ignore else -- @preserve: Presence planning reports authored errors as PresenceError; other exceptions are internal faults. */
-      if (error instanceof PresenceError)
-        context.error({ message: error.message, id: file, loc: error.loc })
-      /* v8 ignore next -- @preserve: Vite's error hook throws for the handled PresenceError. */
-      throw error
+      /* v8 ignore if -- @preserve: Presence planning reports authored errors as PresenceError; other exceptions are internal faults. */
+      if (!(error instanceof PresenceError)) throw error
+
+      const diagnostic = { message: error.message, id: file, loc: error.loc }
+
+      if (!server || !previous) context.error(diagnostic)
+
+      // Vue's HMR hooks can still request a module after a rejected update.
+      // Keep its template, definitions, and generated imports on the same snapshot.
+      rejectedPresence.set(file, snapshot.block)
+      context.warn(diagnostic)
+
+      return transformPresence(previous.source, file, previous.result.definitions)
     }
   }
 
@@ -64,7 +93,9 @@ export default function liva(): Plugin {
     id: string,
   ) => {
     const previous = blocks.get(file)
-    let result = previous?.source === code ? previous.result : compile(code, !!server)
+    const rejected = rejectedPresence.get(file) === code
+    const reused = previous && (previous.source === code || rejected)
+    let result = reused ? previous.result : compile(code, !!server)
     const diagnostic = result.diagnostics.find((d) => d.severity === 'error')
 
     if (diagnostic) {
@@ -76,7 +107,7 @@ export default function liva(): Plugin {
       if (!server || !previous) context.error(error)
       context.warn(error)
       result = previous.result
-    } else {
+    } else if (!reused) {
       blocks.set(file, { source: code, result })
     }
 
@@ -86,36 +117,62 @@ export default function liva(): Plugin {
     const association = editor
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
+    const features = emitFeatures(result.definitions)
+
     return {
-      code: `import { decodeBundle } from '@liva/runtime'; const bundle = decodeBundle(${JSON.stringify(bundle)}); export default (component) => { component.livaDefinitions = bundle.definitions; ${association} };`,
+      code: [
+        "import { decodeBundle } from 'liva:runtime';",
+        features.imports,
+        `const bundle = decodeBundle(${JSON.stringify(bundle)});`,
+        `const features = ${features.motions};`,
+        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
       map: null,
     }
   }
 
-  return {
+  const compiler: Plugin = {
     name: 'liva',
     enforce: 'pre',
     config() {
-      return { optimizeDeps: { exclude: ['@liva/vue'] } }
+      return { optimizeDeps: { exclude: ['@liva/vue', compiledVue] } }
     },
     configureServer(devServer) {
       server = devServer
       editor = new EditorService(devServer.config.root)
       editor.install(devServer)
     },
-    resolveId(id) {
+    async resolveId(id, importer) {
       if (id === '@liva/vue') return '\0liva:vue-plugin'
-      if (id === editorClient && editor)
-        return normalizePath(fileURLToPath(new URL('./editor.js', import.meta.url)))
+      if (id === editorClient && editor) return editorEntry
 
-      return null
+      if (id === compiledVue) return this.resolve(id, pluginEntry, { skipSelf: true })
+
+      const generated = /^liva:runtime(\/features\/[a-zA-Z0-9/-]+)?$/.exec(id)
+      const runtime = generated
+        ? `@liva/runtime${generated[1] ?? ''}`
+        : importer === editorEntry && /^@liva\/runtime(?:\/|$)/.test(id)
+          ? id
+          : undefined
+
+      if (!runtime) return null
+
+      // Compiled playback and editor candidates can share live reactive snapshots.
+      // Resolve both from Vue so their runtime identities match with preserved symlinks.
+      const anchor = await this.resolve(compiledVue, pluginEntry, { skipSelf: true })
+
+      if (!anchor) throw new Error('Could not resolve the compiled Liva Vue entry')
+
+      return this.resolve(runtime, anchor.id, { skipSelf: true })
     },
     load(id) {
       if (id === '\0liva:vue-plugin' && editor) {
-        return `export * from "@liva/vue/runtime"; import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
+        return `import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
       }
       if (id === '\0liva:vue-plugin')
-        return `export * from "@liva/vue/runtime"; import { createLivaPlugin } from '@liva/vue/runtime'; export default createLivaPlugin();`
+        return `import { createCompiledLivaPlugin } from '${compiledVue}'; export default createCompiledLivaPlugin();`
       return null
     },
     async transform(code, id) {
@@ -137,6 +194,7 @@ export default function liva(): Plugin {
       if (!hasLivaBlock(source, context.file)) return undefined
 
       let sourceId: string | undefined
+      let snapshot: SourceSnapshot | undefined
 
       try {
         sourceId = await editor?.register(context.file)
@@ -148,7 +206,7 @@ export default function liva(): Plugin {
             event: 'liva:source-changed',
             data: { sourceId },
           })
-        const snapshot = compileSfc(source, context.file, true)
+        snapshot = compileSfc(source, context.file, true)
         if (hasErrors(snapshot)) {
           server?.ws.send({
             type: 'custom',
@@ -157,8 +215,14 @@ export default function liva(): Plugin {
           })
           return []
         }
-        valid.set(context.file, snapshot)
+        // Preserve the previous definition and loader together if the updated
+        // template cannot install its authored lifecycle boundaries.
+        transformPresence(source, context.file, snapshot.result.definitions)
+        remember(context.file, snapshot)
       } catch (error) {
+        if (error instanceof PresenceError && snapshot && valid.has(context.file))
+          rejectedPresence.set(context.file, snapshot.block)
+
         server?.ws.send({
           type: 'custom',
           event: 'liva:diagnostics',
@@ -169,4 +233,6 @@ export default function liva(): Plugin {
       return undefined
     },
   }
+
+  return [compiler, presenceReferencePlugin]
 }

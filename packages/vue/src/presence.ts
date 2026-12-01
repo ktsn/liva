@@ -6,45 +6,9 @@ import {
   Transition,
   TransitionGroup,
 } from 'vue'
-import { PresenceOperation, type PresenceCapture } from '@liva/runtime'
+import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva/runtime'
 
-export interface PresenceTarget {
-  capture(phase: 'enter' | 'leave', interrupted: boolean): PresenceCapture | undefined
-}
-
-export class PresenceEntry {
-  element?: HTMLElement
-  beforeMutation?: () => void
-  readonly targets = new Set<PresenceTarget>()
-  readonly snapshots = new Map<PresenceTarget, PresenceCapture>()
-  session?: PresenceOperation
-  leaving = false
-
-  capture(phase: 'enter' | 'leave') {
-    const work = [...this.targets].flatMap((target) => {
-      const capture = target.capture(phase, this.session !== undefined)
-
-      return capture ? [capture] : []
-    })
-
-    if (phase === 'leave') work.push(...this.snapshots.values())
-    this.snapshots.clear()
-    return work
-  }
-
-  cancel(reason: 'superseded' | 'owner-teardown') {
-    this.session?.cancel(reason)
-    this.session = undefined
-  }
-
-  dispose() {
-    this.cancel('owner-teardown')
-    this.targets.clear()
-    this.snapshots.clear()
-    this.element = undefined
-    this.beforeMutation = undefined
-  }
-}
+export { PresenceEntry }
 
 export const LivaPresenceBoundary = defineComponent({
   name: 'LivaPresenceBoundary',
@@ -82,7 +46,7 @@ export const LivaPresenceBoundary = defineComponent({
         return
       }
 
-      const complete = (result: import('@liva/runtime').PresenceResult) => {
+      const complete = (result: PresenceResult) => {
         if (entry.session !== session) return
         entry.session = undefined
         try {
@@ -137,3 +101,13 @@ export const LivaPresenceBoundary = defineComponent({
       )
   },
 })
+
+/** Connects the compiler's structural element to its local Presence entry. */
+export const livaEntry: import('vue').ObjectDirective<HTMLElement, PresenceEntry> = {
+  created(element, binding) {
+    binding.value.element = element
+  },
+  beforeUpdate(element, binding) {
+    binding.value.element = element
+  },
+}

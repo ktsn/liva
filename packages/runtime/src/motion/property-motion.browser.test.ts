@@ -5,7 +5,7 @@ import {
   canonicalTracks,
   propertyReference,
 } from './property-codec.ts'
-import { PropertyMotion } from './property-motion.ts'
+import { PropertyMotion } from '../features/spring/property-motion.ts'
 
 const elements: HTMLElement[] = []
 

@@ -66,6 +66,9 @@ import App from './App.vue'
 createApp(App).use(liva).mount('#app')
 ```
 
+The Vite plugin compiles each `<liva>` block and supplies each Motion with the
+runtime features it uses.
+
 See complete component examples in
 [Toggle.vue](playground/src/components/Toggle.vue) and [drag.vue](playground/src/pages/drag.vue).
 

@@ -1,8 +1,17 @@
-import { createLivaPlugin } from '@liva/vue/runtime'
+import { createPreviewFeature } from '@liva/runtime/features/preview'
+import { standardFeatures } from '@liva/runtime/internal'
+import { createCompiledLivaPlugin, type InstanceBinding } from '@liva/vue/compiled'
+import type { RuntimeInspection } from '@liva/runtime'
 import type { Edit } from './communication/protocol.ts'
 import { createEditorTransport, subscribeToEditorEvents } from './communication/client.ts'
 import { EditorController } from './controller.ts'
 import { mountEditor } from './ui.ts'
+
+function hasInspection(
+  binding: InstanceBinding,
+): binding is InstanceBinding & { readonly inspection: RuntimeInspection } {
+  return binding.inspection !== undefined
+}
 
 /** The consuming dev server provides the session token and the virtual module's HMR context. */
 export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
@@ -18,9 +27,14 @@ export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
   })
 
   Object.assign(window, { __LIVA_EDITOR__: controller })
-  return createLivaPlugin({
+
+  return createCompiledLivaPlugin({
+    features: [createPreviewFeature(standardFeatures)],
     source: (component) => component.livaSource,
-    observe: (event, binding) => controller.observe(event, binding),
+    observe: (event, binding) => {
+      /* v8 ignore else -- @preserve: This adapter supplies both the observer and its inspection. */
+      if (hasInspection(binding)) controller.observe(event, binding)
+    },
     onDiagnostic: (diagnostic) => controller.report(diagnostic.message),
   })
 }

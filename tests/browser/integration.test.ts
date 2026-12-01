@@ -1,4 +1,11 @@
-import type { InstanceBinding } from '../../packages/vue/src/runtime.ts'
+import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test, expect, type Page } from '@playwright/test'
+import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
+import { createServer } from 'vite-plus'
+import type { InstanceBinding } from '../../packages/vue/src/compiled.ts'
 
 declare global {
   interface Window {
@@ -6,9 +13,71 @@ declare global {
     diagnostics: unknown[]
   }
 }
-import { test, expect } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
+const playground = new URL('../../playground/', import.meta.url)
+
+const hmrTest = test.extend<{ hmr: { file: string; pageUrl: string; componentUrl: string } }>({
+  async hmr({ browserName }, use) {
+    test.skip(browserName !== 'chromium', 'A source-writing HMR transaction runs once')
+
+    // Prepare and remove each copy outside the lifetime of its Vite watcher and module graph.
+    const directory = await mkdtemp(join(await realpath(tmpdir()), 'liva-hmr-'))
+
+    try {
+      await Promise.all([
+        ...['Hmr.vue', 'hmr.html', 'hmr.ts'].map((file) =>
+          copyFile(new URL(`tests/${file}`, playground), join(directory, file)),
+        ),
+        symlink(new URL('node_modules/', playground), join(directory, 'node_modules'), 'junction'),
+      ])
+
+      const { default: liva } = await import('../../packages/vite/dist/index.js')
+      const configure = defineConfig(
+        {
+          root: directory,
+          cacheDir: join(directory, '.vite'),
+          plugins: [liva()],
+          server: {
+            host: '127.0.0.1',
+            port: 0,
+            fs: { allow: [directory, fileURLToPath(new URL('../', playground))] },
+            // Only Hmr.vue changes during a test. The entry files must stay loaded
+            // while we observe updates to the component.
+            watch: { ignored: [join(directory, 'hmr.html'), join(directory, 'hmr.ts')] },
+          },
+        },
+        { tasks: false },
+      )
+      const config = await configure({ command: 'serve', mode: 'development' })
+      const server = await createServer({ ...config, configFile: false })
+
+      try {
+        await server.listen()
+        const origin = server.resolvedUrls?.local[0]
+        if (!origin) throw new Error('Expected the HMR server to listen on a local URL')
+
+        await use({
+          file: join(directory, 'Hmr.vue'),
+          pageUrl: new URL('hmr.html', origin).href,
+          componentUrl: new URL('Hmr.vue', origin).href,
+        })
+      } finally {
+        await server.close()
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+})
+
+async function hmrLoaderCode(page: Page, componentUrl: string) {
+  const response = await page.request.get(`${componentUrl}?vue&type=liva&index=0&lang=liva`)
+
+  expect(response.ok()).toBe(true)
+
+  return response.text()
+}
 
 test.describe('toggle demo', () => {
   test('mounts OFF and ON side by side with only accessible switch controls', async ({ page }) => {
@@ -183,28 +252,27 @@ test('nearest-root registration handles nested roots and conditional targets', a
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
-test(
+hmrTest(
   'invalid source retains last valid definition and fixed source resumes HMR',
   { lock: '-exclusive-' },
-  async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
-    const { readFile, writeFile } = await import('node:fs/promises')
-    const file = new URL('../../playground/tests/Hmr.vue', import.meta.url)
-    const original = await readFile(file, 'utf8')
+  async ({ page, hmr }) => {
+    const original = await readFile(hmr.file, 'utf8')
 
-    try {
-      await page.goto(`${base}/tests/hmr.html`)
-      const button = page.getByRole('button')
-      await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    await page.goto(hmr.pageUrl)
+    const button = page.getByRole('button')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
 
-      const updated = await page.evaluateHandle(async (origin) => {
+    const component = new URL(hmr.componentUrl)
+
+    const updated = await page.evaluateHandle(
+      async ({ origin, path: componentPath }) => {
         const { createHotContext } = await import(`${origin}/@vite/client`)
         const hot = createHotContext('/tests/hmr-observer')
 
         return {
           finished: new Promise<void>((resolve) => {
             const complete = ({ updates }: { updates: { path: string }[] }) => {
-              if (!updates.some(({ path }) => path.includes('/tests/Hmr.vue'))) return
+              if (!updates.some(({ path }) => path.split('?')[0] === componentPath)) return
 
               hot.off('vite:afterUpdate', complete)
               resolve()
@@ -213,27 +281,180 @@ test(
             hot.on('vite:afterUpdate', complete)
           }),
         }
-      }, base)
+      },
+      { origin: component.origin, path: component.pathname },
+    )
 
-      await writeFile(file, original.replace('duration: 50', 'duration: invalid'))
+    await writeFile(hmr.file, original.replace('duration: 50', 'duration: invalid'))
 
-      await expect
-        .poll(async () => (await page.request.get(`${base}/tests/Hmr.vue?raw`)).text())
-        .toContain('invalid')
+    await expect
+      .poll(async () => (await page.request.get(`${hmr.componentUrl}?raw`)).text())
+      .toContain('invalid')
 
-      await updated.evaluate(({ finished }) => finished)
+    await updated.evaluate(({ finished }) => finished)
 
-      await updated.dispose()
+    await updated.dispose()
 
-      await button.click()
-      await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
-      await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    await button.click()
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
 
-      await writeFile(file, original.replace('background-color: red', 'background-color: green'))
-      await expect(button).toHaveCSS('background-color', 'rgb(0, 128, 0)')
-      await expect.poll(() => button.evaluate((e) => e.getAnimations().length)).toBe(0)
-    } finally {
-      await writeFile(file, original)
-    }
+    await writeFile(hmr.file, original.replace('background-color: red', 'background-color: green'))
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 128, 0)')
+    await expect.poll(() => button.evaluate((e) => e.getAnimations().length)).toBe(0)
+  },
+)
+
+test('generated Presence preserves authored local components and directives', async ({ page }) => {
+  await page.goto(`${base}/tests/feature-layout.html`)
+  const authored = page.getByTestId('authored-presence')
+
+  await expect(authored).toHaveText('Authored component')
+  await expect(authored).toHaveAttribute('data-authored', 'true')
+
+  const setup = page.getByTestId('authored-setup-presence')
+  await expect(setup).toHaveText('Authored setup component')
+  await expect(setup).toHaveAttribute('data-authored', 'true')
+})
+
+test('projects a sibling from its retained position when local Presence removes the leave DOM', async ({
+  page,
+}) => {
+  await page.goto(`${base}/tests/feature-layout.html`)
+  const remove = page.getByRole('button', { name: 'Remove first item' })
+  const departing = page.getByTestId('departing')
+  const survivor = page.getByTestId('survivor')
+  const top = () => survivor.evaluate((element) => element.getBoundingClientRect().top)
+  const before = await top()
+
+  const observation = await survivor.evaluateHandle((element) => ({
+    done: new Promise<{ top: number; projected: boolean }>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (element.parentElement?.querySelector('[data-testid="departing"]')) return
+
+        observer.disconnect()
+        queueMicrotask(() =>
+          resolve({
+            top: element.getBoundingClientRect().top,
+            projected: getComputedStyle(element).transform !== 'none',
+          }),
+        )
+      })
+
+      observer.observe(element.parentElement!, { childList: true })
+    }),
+  }))
+
+  await remove.click()
+
+  await expect(departing).toBeVisible()
+  await expect.poll(() => departing.evaluate((element) => element.getAnimations().length)).toBe(1)
+  expect(await top()).toBe(before)
+
+  const handoff = await observation.evaluate(({ done }) => done)
+
+  await observation.dispose()
+
+  // Capture precedes removal, then the renderer compensates from the previous
+  // geometry in the same microtask checkpoint, before the first painted frame.
+  expect(handoff).toEqual({ top: before, projected: true })
+  await expect(departing).toHaveCount(0)
+  await expect(survivor).toHaveCSS('transform', 'none')
+  expect(await top()).toBeLessThan(before)
+})
+
+hmrTest(
+  'hot updates add and remove spring imports with their live definition',
+  { lock: '-exclusive-' },
+  async ({ page, hmr }) => {
+    const original = await readFile(hmr.file, 'utf8')
+    const spring = original.replace('tween(duration: 50)', 'spring(duration: 600, bounce: 0.2)')
+    const invalid = spring.replace('duration: 600', 'duration: invalid')
+    const tween = original.replace('duration: 50', 'duration: 250')
+
+    await page.goto(hmr.pageUrl)
+    const button = page.getByRole('button')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    const moduleCode = () => hmrLoaderCode(page, hmr.componentUrl)
+    const duration = () =>
+      button.evaluate((element) => element.getAnimations()[0]?.effect?.getComputedTiming().duration)
+
+    await writeFile(hmr.file, spring)
+    await expect.poll(moduleCode).toContain('springFeature')
+    await button.click()
+    await expect.poll(duration).toBe(600)
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
+
+    await writeFile(hmr.file, invalid)
+    await expect
+      .poll(async () => (await page.request.get(`${hmr.componentUrl}?raw`)).text())
+      .toContain('duration: invalid')
+    await expect.poll(moduleCode).toContain('springFeature')
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+
+    const wasActive = (await button.textContent())?.includes('true')
+    await button.click()
+    await expect.poll(duration).toBe(600)
+    await expect(button).toHaveCSS(
+      'background-color',
+      wasActive ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 255)',
+    )
+
+    await writeFile(hmr.file, tween)
+    await expect.poll(moduleCode).not.toContain('springFeature')
+    await expect(button).toHaveText('HMR false')
+
+    await button.click()
+    await expect.poll(duration).toBe(250)
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
+  },
+)
+
+hmrTest(
+  'keeps a valid Motion after HMR rejects a conflicting Presence structure',
+  { lock: '-exclusive-' },
+  async ({ page, hmr }) => {
+    const original = await readFile(hmr.file, 'utf8')
+    const withLeave = original.replace(
+      '  @tween(duration: 50)',
+      '  @tween(duration: 400) leave { box { opacity: 0 } }\n  @tween(duration: 50)',
+    )
+    const conflict = withLeave
+      .replace('<button v-liva', '<Transition><button v-if="true" v-liva')
+      .replace('</button>', '</button></Transition>')
+    const corrected = withLeave.replace('<button v-liva', '<button v-if="true" v-liva')
+    await page.goto(hmr.pageUrl)
+    const button = page.getByRole('button')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+
+    const rejected = await page.evaluateHandle(async (origin) => {
+      const { createHotContext } = await import(`${origin}/@vite/client`)
+      const hot = createHotContext('/tests/presence-hmr-observer')
+      const diagnostics = new Promise<string>((resolve) => {
+        const receive = (event: { diagnostics: { message: string }[] }) => {
+          hot.off('liva:diagnostics', receive)
+          resolve(event.diagnostics.map(({ message }) => message).join('\n'))
+        }
+
+        hot.on('liva:diagnostics', receive)
+      })
+
+      return { diagnostics }
+    }, new URL(hmr.componentUrl).origin)
+
+    await writeFile(hmr.file, conflict)
+    expect(await rejected.evaluate(({ diagnostics }) => diagnostics)).toContain(
+      'Vue Transition conflicts with Liva lifecycle ownership',
+    )
+    await rejected.dispose()
+    const code = await hmrLoaderCode(page, hmr.componentUrl)
+    expect(code).not.toContain('presenceFeature')
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    await button.click()
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
+
+    await writeFile(hmr.file, corrected)
+    await expect.poll(() => hmrLoaderCode(page, hmr.componentUrl)).toContain('presenceFeature')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
   },
 )

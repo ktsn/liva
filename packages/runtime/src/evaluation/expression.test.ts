@@ -5,9 +5,9 @@ import {
   evaluateScalar,
   renderValue,
   renderProperty,
-  renderTransition,
+  renderTransition as render,
 } from './expression.ts'
-import { resolveComposition, resolveLayerTracks } from '../composition/layers.ts'
+import { builtinValues, resolveComposition, resolveLayerTracks } from '../full-resolution.ts'
 import type { Definition, Expression, Property } from '../model/definition.ts'
 
 const number = (value: number): Expression => ({ kind: 'number', value })
@@ -87,7 +87,13 @@ describe('expression evaluation', () => {
   })
 
   it('rejects missing and inherited references and scalar member access', () => {
-    for (const path of [['missing'], ['toString'], ['value', 'x'], ['nested', 'missing']]) {
+    for (const path of [
+      ['missing'],
+      ['toString'],
+      ['value', 'x'],
+      ['nested', 'missing'],
+      ['nested', 'toString'],
+    ]) {
       expect(() => evaluate({ kind: 'reference', path }, { value: 1, nested: { x: 2 } })).toThrow(
         'Unknown variable reference',
       )
@@ -96,6 +102,16 @@ describe('expression evaluation', () => {
     expect(() =>
       evaluateScalar({ kind: 'reference', path: ['nested'] }, { nested: { x: 2 } }),
     ).toThrow('scalar')
+  })
+
+  it('resolves members of arbitrary nested object values', () => {
+    const values = { custom: { nested: { value: 7 }, label: 'ready' } }
+
+    expect(evaluate({ kind: 'reference', path: ['custom', 'nested', 'value'] }, values)).toBe(7)
+    expect(evaluate({ kind: 'reference', path: ['custom', 'label'] }, values)).toBe('ready')
+    expect(evaluate({ kind: 'reference', path: ['custom', 'nested'] }, values)).toBe(
+      values.custom.nested,
+    )
   })
 
   it('requires a call context and rejects unsupported operators', () => {
@@ -318,3 +334,7 @@ describe('expression evaluation', () => {
     })
   })
 })
+
+function renderTransition(...[transition, values]: Parameters<typeof render>) {
+  return render(transition, builtinValues(values))
+}

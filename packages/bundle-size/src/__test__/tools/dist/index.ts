@@ -37,8 +37,12 @@ export async function output(
   const root = text(input.root)
   const aliases = array(object(input.resolve).alias)
   const runtime = text(object(aliases[0]).replacement)
-  const vueRuntime = text(object(aliases[1]).replacement)
   const observer = object(array(input.plugins).at(-1))
+  const resolve = observer.resolveId
+  assert(typeof resolve === 'function')
+  const vueRuntime = text(resolve('@liva/vue/runtime'))
+  assert.equal(resolve('vue'), null)
+
   const transform = observer.transform
   const generate = observer.generateBundle
 
