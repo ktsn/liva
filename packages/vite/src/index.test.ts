@@ -205,6 +205,19 @@ describe('Vite compilation hooks', () => {
     }
   })
 
+  it('checks generated style tracks inside layer states', async () => {
+    const { call } = hooks()
+    const authored = `motion fade(active: boolean) {
+      layer base {
+        state off initial { opacity: 0 }
+        state on { opacity ~> { 50%: 0.5; 100%: 1 } }
+        transition off -> on when active
+      }
+    }`
+    const loader = await call('transform', authored, `${file}?vue&type=liva`)
+    expect(loader.code).toContain("import { loadGeneratedBundle } from 'liva:runtime'")
+  })
+
   it('retains the validating loader on the dev server', async () => {
     const { call } = hooks()
     development(call)
