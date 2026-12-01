@@ -2,16 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { nativeEffects, type RuntimeAssembly } from '../__test__/helpers/assembly.ts'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { capturePresence } from '../__test__/helpers/presence.ts'
-import { PresenceOperation } from './presence-operation.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import { decodeBundle } from '../model/definition.ts'
 import fixture from '../../../../fixtures/toggle.json'
-import * as functions from '../builtins/index.ts'
+import * as functions from '../__test__/helpers/builtins.ts'
 import { userEvent } from 'vite-plus/test/browser'
-import constrainedFixture from '../../../../fixtures/constrained.json'
 import reactiveFixture from '../../../../fixtures/reactive-toggle.json'
 import cardFixture from '../../../../fixtures/card.json'
 
-vi.mock('../builtins/index.ts', { spy: true })
+vi.mock('../__test__/helpers/builtins.ts', { spy: true })
 
 const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
 const harness = createBrowserRuntimeHarness()
@@ -104,40 +103,11 @@ describe('Runtime browser coordination', () => {
     expect(errors.at(-1)?.error).toBe(failure)
   })
 
-  it('rejects incompatible string constraints on replacement without changing the live definition', () => {
-    const source = decodeBundle(JSON.stringify(constrainedFixture)).definitions[0]
-    const { assembly, targets } = setup(source, { position: 'start', axis: 'x' })
-    const replacement = {
-      ...source,
-      parameters: [
-        { name: 'position', type: { kind: 'stringUnion' as const, values: ['end'] } },
-        { name: 'axis', type: { kind: 'stringUnion' as const, values: ['x'] } },
-      ],
-    }
-    const thumb = targets.get('thumb')
-
-    expect(() => assembly.runtime.replaceDefinition(replacement)).toThrow(
-      'Motion parameter position requires "end"',
-    )
-    expect(assembly.runtime.definition).toBe(source)
-    expect(thumb?.style.getPropertyValue('--position')).toBe('start')
-    expect(thumb?.style.opacity).toBe('1')
-
-    assembly.runtime.updateParameters({ position: 'end', axis: 'x' })
-
-    expect(thumb?.style.getPropertyValue('--position')).toBe('end')
-    expect(thumb?.style.opacity).toBe('0.25')
-  })
-
-  it('updates reactive parameters and retains them through definition replacement', () => {
+  it('retains the accepted state after a reactive parameter is rejected', () => {
     const reactive = decodeBundle(JSON.stringify(reactiveFixture)).definitions[0]
     const { assembly, errors } = setup(reactive, { checked: false })
 
     assembly.runtime.updateParameters({ checked: true })
-
-    expect(assembly.runtime.composition.states.toggle).toBe('on')
-
-    assembly.runtime.replaceDefinition(structuredClone(reactive))
 
     expect(assembly.runtime.composition.states.toggle).toBe('on')
 

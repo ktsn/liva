@@ -3,10 +3,13 @@ import type { Definition } from '../model/definition.ts'
 import type { ExecutionPort, RuntimeDiagnostic } from './execution-contracts.ts'
 import type { PresentationPlan } from './presentation-planner.ts'
 import { planReconciliation } from './presentation-planner.ts'
-import * as functions from '../builtins/index.ts'
-import { Runtime } from './runtime.ts'
+import * as functions from '../__test__/helpers/builtins.ts'
+import { MotionRuntime } from './motion-runtime.ts'
+import { BrowserExecutor } from './browser-executor.ts'
+import { reactiveFeature } from '../features/reactive/index.ts'
+import { testAppContext } from '../__test__/helpers/assembly.ts'
 
-const runtimes: Runtime[] = []
+const runtimes: MotionRuntime[] = []
 
 afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.dispose()
@@ -37,45 +40,52 @@ const definition: Definition = {
   ],
 }
 
+function createRuntime(
+  execution: ExecutionPort,
+  source: Definition,
+  inputs: Record<string, unknown>,
+  report: (diagnostic: RuntimeDiagnostic) => void,
+) {
+  const features = functions.testMotionFeatures(
+    (...args) => functions.callBuiltin(...args),
+    ['createResource', 'resource', 'source'],
+  )
+  const browser = new BrowserExecutor(report)
+  const reactive = reactiveFeature.setupApp(testAppContext(report)).setupMotion({ browser })
+
+  return new MotionRuntime(execution, source, inputs, report, features, [reactive])
+}
+
 /** A browser-free execution port whose terminal write and release change later observations. */
 function setup(
   initialDefinition = definition,
   inputs: Record<string, unknown> = { enabled: false },
 ) {
   let displayed = 0.2
-  let velocity = 0
-  let runtime: Runtime
+  let runtime: MotionRuntime
   const plans: PresentationPlan[] = []
-  const observations: { displayed: number; velocity: number }[] = []
+  const observations: number[] = []
   const errors: RuntimeDiagnostic[] = []
   const execution: ExecutionPort = {
     bindingFacts: { suspended: false },
 
     freezeEnvironment() {},
 
-    validatePresence() {},
+    validateUpdate() {},
 
     present(_previous, next) {
-      observations.push({ displayed, velocity })
+      observations.push(displayed)
       execution.applyPlan(planReconciliation(next, execution.presentationFacts().receivers))
     },
 
     initialize() {},
-    configureControllers() {},
-    connectSource(source, publish) {
-      return source.bind(new Map(), publish)
-    },
-    resetPresentation() {},
-    refreshSuspension() {},
-    endCompositionPreview() {},
+    configureFeatures() {},
+    endTransientPresentation() {},
     dispose() {},
-    terminalControls() {
+    preparePresentation() {
       displayed = 0.4
     },
-    releaseControllers() {
-      velocity = 0.002
-    },
-    applyControllers: () => new Map(),
+    releaseBindings() {},
     presentationFacts: () => ({
       mode: 'live',
       suspended: false,
@@ -84,31 +94,53 @@ function setup(
       receivers: [{ id: 3, target: 'box' }],
       active: [],
     }),
-    observeReceivers: () => [
-      {
-        id: 3,
-        target: 'box',
-
-        fallbacks: [],
-        addresses: [{ name: 'opacity', addresses: ['opacity'] }],
-      },
-    ],
-    expandTracks: () => [],
-    observeDisplayed: () => [],
-    observeTracks: () => [],
     applyPlan: (plan) => {
       plans.push(plan)
       runtime.environment.acceptPresentation(plan.resolution)
     },
   }
 
-  runtime = new Runtime(execution, initialDefinition, inputs, (error) => errors.push(error))
+  runtime = createRuntime(execution, initialDefinition, inputs, (error) => errors.push(error))
   runtimes.push(runtime)
 
   return { runtime, execution, plans, observations, errors }
 }
 
 describe('Runtime presentation coordination', () => {
+  it('commits notifications from a bound reactive source', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+
+    try {
+      const source: Definition = {
+        name: 'source-timeout',
+        letBindings: [
+          {
+            name: 'expired',
+            initializer: {
+              kind: 'call',
+              function: 'timeout',
+              arguments: [
+                { name: 'when', value: { kind: 'boolean', value: true } },
+                { name: 'duration', value: { kind: 'number', value: 20 } },
+              ],
+            },
+          },
+        ],
+        layers: [{ name: 'visible', targets: [], when: { kind: 'reference', path: ['expired'] } }],
+      }
+      const { runtime, errors } = setup(source, {})
+      expect(runtime.composition.layers.visible).toBe(false)
+
+      runtime.environment.rebound(false)
+      await vi.advanceTimersByTimeAsync(20)
+
+      expect(runtime.composition.layers.visible).toBe(true)
+      expect(errors).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('exposes persistent layout without replaying an accepted directional transition', () => {
     const axes = { x: true, y: true, width: false, height: false }
     const spring = { kind: 'spring-duration', durationMs: 500, bounce: 0.1 } as const
@@ -148,14 +180,14 @@ describe('Runtime presentation coordination', () => {
     expect(errors).toEqual([])
   })
 
-  it('requests presentation after terminal writes and controller release', () => {
+  it('requests presentation after terminal writes', () => {
     const { runtime, plans, observations, errors } = setup()
 
     runtime.updateParameters({ enabled: true })
 
     expect(plans).toHaveLength(1)
     expect(plans[0].writes).toEqual([{ receiver: 3, property: 'opacity', value: '1' }])
-    expect(observations).toEqual([{ displayed: 0.4, velocity: 0.002 }])
+    expect(observations).toEqual([0.4])
     expect(runtime.composition.layers.active).toBe(true)
     expect(errors).toEqual([])
 
@@ -182,85 +214,6 @@ describe('Runtime presentation coordination', () => {
     expect(errors).toEqual([expect.objectContaining({ error: failure })])
 
     runtime.dispose()
-  })
-
-  it('rejects invalid replacement layers before retiring the accepted environment', () => {
-    const { runtime, errors } = setup()
-    const previous = runtime.composition
-    const invalid: Definition = {
-      ...definition,
-      layers: [
-        ...definition.layers,
-        {
-          name: 'invalid',
-          when: { kind: 'reference', path: ['missing'] },
-          targets: [],
-        },
-      ],
-    }
-
-    expect(() => runtime.replaceDefinition(invalid)).toThrow('Unknown variable')
-    expect(runtime.definition).toBe(definition)
-    expect(runtime.composition).toEqual(previous)
-
-    runtime.updateParameters({ enabled: true })
-
-    expect(runtime.composition.layers.active).toBe(true)
-    expect(errors).toEqual([])
-
-    runtime.dispose()
-  })
-
-  it('does not retire a borrowed call twice when disconnecting a replacement changes a source branch', () => {
-    let active = true
-    const dispose = vi.fn<() => void>()
-    const factory = vi.spyOn(functions, 'callBuiltin').mockImplementation((name) =>
-      name === 'source'
-        ? {
-            get value() {
-              return active
-            },
-            bind() {
-              return () => {
-                active = false
-              }
-            },
-          }
-        : {
-            value: true,
-            bind: () => () => {},
-            prepareUpdate: () => {
-              throw new Error('No argument updates in this scenario')
-            },
-            dispose,
-          },
-    )
-    const sourceDefinition: Definition = {
-      name: 'borrowed',
-      layers: [],
-      letBindings: [
-        { name: 'active', initializer: { kind: 'call', function: 'source', arguments: [] } },
-        {
-          name: 'resource',
-          initializer: {
-            kind: 'binary',
-            operator: '&&',
-            left: { kind: 'reference', path: ['active'] },
-            right: { kind: 'call', function: 'acquireResource', arguments: [] },
-          },
-        },
-      ],
-    }
-    const { runtime } = setup(sourceDefinition, {})
-
-    runtime.environment.rebound(false)
-
-    runtime.replaceDefinition(sourceDefinition)
-
-    expect(dispose).toHaveBeenCalledTimes(1)
-
-    runtime.dispose()
-    factory.mockRestore()
   })
 
   it.each([false, true])(
@@ -451,7 +404,6 @@ describe('Runtime presentation coordination', () => {
 
       runtime.dispose()
       runtime.updateParameters({})
-      runtime.replaceDefinition({ ...source, name: 'replacement' })
 
       expect(runtime.definition).toBe(source)
       expect(dispose).toHaveBeenCalledTimes(1)
@@ -479,7 +431,7 @@ describe('Runtime presentation coordination', () => {
         },
         dispose,
       })
-      execution.configureControllers = () => {
+      execution.configureFeatures = () => {
         throw failure
       }
       const source: Definition = {
@@ -491,8 +443,8 @@ describe('Runtime presentation coordination', () => {
       }
 
       try {
-        expect(
-          () => new Runtime(execution, source, {}, (diagnostic) => errors.push(diagnostic)),
+        expect(() =>
+          createRuntime(execution, source, {}, (diagnostic) => errors.push(diagnostic)),
         ).toThrow(failure)
         expect(dispose).toHaveBeenCalledTimes(1)
         const expectedErrors = cleanupFails
@@ -589,24 +541,6 @@ describe('event lifecycle', () => {
 
     expect(emitted).toEqual([])
     expect(runtime.onEvent).toBeUndefined()
-  })
-
-  it('initializes replacement definitions without emitting an already-true condition', () => {
-    const runtime = createEventRuntime(true)
-    const emitted: string[] = []
-    runtime.onEvent = (name) => emitted.push(name)
-    const replacement: Definition = {
-      ...eventDefinition,
-      events: [{ name: 'replacement', when: { kind: 'reference', path: ['ready'] } }],
-    }
-
-    runtime.replaceDefinition(replacement)
-    runtime.updateParameters({ ready: true })
-    expect(emitted).toEqual([])
-
-    runtime.updateParameters({ ready: false })
-    runtime.updateParameters({ ready: true })
-    expect(emitted).toEqual(['replacement'])
   })
 })
 

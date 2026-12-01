@@ -1,0 +1,209 @@
+import type {
+  CssValue,
+  Declaration,
+  Definition,
+  Expression,
+  Frame,
+  Target,
+  Timing,
+  Transition,
+} from '@liva/runtime'
+import { definitionTargetNames, hasLifecycle, standardFeatureScope } from '@liva/runtime/internal'
+
+const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
+const knownTimings = new Set(Object.keys(standardFeatureScope.functions))
+const knownReactive = new Set(Object.keys(standardFeatureScope.reactive))
+
+export interface Features {
+  readonly constants: Set<string>
+  readonly timings: Set<string>
+  readonly reactive: Set<string>
+  spring: boolean
+  layout: boolean
+  controllers: boolean
+  presence: boolean
+}
+
+function selectedFeatureIds(facts: Features) {
+  const ids = [
+    ...facts.constants,
+    ...[...facts.timings].filter((id) => id !== 'spring'),
+    ...facts.reactive,
+  ]
+
+  if (facts.spring) ids.push('spring')
+  if (facts.controllers) ids.push('controller')
+  if (facts.layout) ids.push('layout')
+  if (facts.presence) ids.push('presence')
+
+  return ids
+}
+
+/** Emits the block's union of static imports and the selected features for each Motion. */
+export function emitFeatures(definitions: readonly Definition[]) {
+  const imports = new Map<string, string>()
+
+  const motions = definitions.map((definition) => {
+    const names = selectedFeatureIds(motionFeatures(definition)).map((id) => {
+      const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+      const name = `${id}Feature`
+
+      imports.set(`liva:runtime/features/${file}`, name)
+
+      return name
+    })
+
+    return `[${JSON.stringify(definition.name)}]: [${names.join(', ')}]`
+  })
+
+  return {
+    imports: [...imports]
+      .map(([path, name]) => `import { ${name} } from ${JSON.stringify(path)};`)
+      .join('\n'),
+    motions: `{ ${motions.join(', ')} }`,
+  }
+}
+
+/** Collects capabilities for every reachable or inactive declaration of one validated Motion. */
+export function motionFeatures(definition: Definition): Features {
+  const features: Features = {
+    constants: new Set(),
+    timings: new Set(),
+    reactive: new Set(),
+    spring: false,
+    layout: false,
+    controllers: false,
+    presence: hasLifecycle(definition),
+  }
+
+  const scope = new Set([
+    ...definitionTargetNames(definition),
+    ...(definition.parameters ?? []).map(({ name }) => name),
+    ...(definition.letBindings ?? []).map(({ name }) => name),
+  ])
+
+  const expression = (node?: Expression) => {
+    if (!node) return
+
+    switch (node.kind) {
+      case 'reference': {
+        const [name] = node.path
+
+        if (!scope.has(name) && knownConstants.has(name)) features.constants.add(name)
+
+        break
+      }
+      case 'call': {
+        const name = node.function
+
+        // The compiler rejects calls to parameters, targets and let values.
+        if (knownTimings.has(name)) features.timings.add(name)
+        if (knownReactive.has(name)) features.reactive.add(name)
+        if (name === 'spring') features.spring = true
+
+        for (const argument of node.arguments) expression(argument.value)
+
+        break
+      }
+      case 'binary':
+        expression(node.left)
+        expression(node.right)
+        break
+      case 'unary':
+        expression(node.operand)
+        break
+    }
+  }
+
+  const timing = (provider: { timing?: Timing; timingExpression?: Expression }) => {
+    if (provider.timing && provider.timing.kind !== 'tween') features.spring = true
+
+    expression(provider.timingExpression)
+  }
+
+  const css = (value: CssValue) => {
+    if (value.kind === 'template') {
+      for (const part of value.parts) {
+        if (typeof part !== 'string') expression(part)
+      }
+    }
+  }
+
+  const frame = (item: Frame) => {
+    expression(item.easingExpression)
+    css(item.value)
+  }
+
+  const transition = (item?: Transition) => {
+    if (!item) return
+
+    timing(item)
+
+    for (const target of item.targets) {
+      timing(target)
+
+      for (const property of target.properties) {
+        if (property.name === '$layout') features.layout = true
+
+        timing(property)
+
+        for (const value of property.keyframes ?? []) frame(value)
+      }
+    }
+  }
+
+  const declarations = (targets: readonly Target<Declaration>[]) => {
+    for (const target of targets) {
+      timing(target)
+
+      for (const property of target.properties) {
+        timing(property)
+
+        if ('kind' in property) {
+          features.layout = true
+          continue
+        }
+
+        const value = property.value
+
+        switch (value.kind) {
+          case 'binding':
+            features.controllers = true
+            expression(value.expression)
+            break
+          case 'keyframes':
+            for (const item of value.frames) frame(item)
+            break
+          default:
+            css(value)
+        }
+      }
+    }
+  }
+
+  for (const binding of definition.letBindings ?? []) expression(binding.initializer)
+
+  for (const event of definition.events ?? []) expression(event.when)
+
+  for (const layer of definition.layers) {
+    timing(layer)
+    expression(layer.when)
+    declarations(layer.targets)
+
+    for (const state of layer.states ?? []) {
+      timing(state)
+      declarations(state.targets)
+    }
+
+    for (const guarded of layer.transitions ?? []) {
+      expression(guarded.event)
+      expression(guarded.when)
+      transition(guarded.transition)
+    }
+  }
+
+  transition(definition.enter)
+  transition(definition.leave)
+
+  return features
+}

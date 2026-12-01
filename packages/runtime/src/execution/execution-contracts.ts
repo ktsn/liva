@@ -1,15 +1,11 @@
-import type { PreviewOperation } from './preview-operation.ts'
 import type { Composition, LayerResolution } from '../composition/layers.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
-import type { SourceConnection } from '../evaluation/reactive-value.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import type {
-  ControllerBinding,
   PresentationFacts,
   PresentationPlan,
   ReceiverAddresses,
-  StyleWrite,
   TrackCandidate,
   TrackObservationRequest,
   TrackSnapshot,
@@ -52,7 +48,7 @@ export interface BindingFacts {
 
 /** Evaluation callbacks carry accepted environments, never browser observations. */
 export interface ExecutionEnvironment {
-  /** Returns Runtime's current definition, including explicit replacements. */
+  /** Returns the compiled definition. */
   readonly definition: () => Definition
 
   /** Returns accepted inputs and evaluated let values; does not reevaluate or sample the DOM. */
@@ -112,11 +108,16 @@ export interface ExecutionPort {
     retargets?: ReadonlySet<string>,
   ): void
 
-  /** Validate still-applicable presence expressions before reactive calls/events are accepted. */
-  validatePresence(previous: LayerResolution, next: LayerResolution, values: VariableValues): void
+  /** Validate feature contributions before reactive calls and events are accepted. */
+  validateUpdate(
+    previous: LayerResolution,
+    next: LayerResolution,
+    values: VariableValues,
+    definition: Definition,
+  ): void
 
   /** Retain accepted inputs before subscription cleanup can change detached observations. */
-  freezeEnvironment(detaching?: boolean): void
+  freezeEnvironment(): void
 
   /** Current binding validity; Runtime connects reactive calls only when not suspended. */
   readonly bindingFacts: BindingFacts
@@ -125,64 +126,51 @@ export interface ExecutionPort {
   initialize(resolution: LayerResolution): void
 
   /**
-   * Configures all declared property controllers with their target/property and
-   * shared motion history. Does not acquire live control. Invalid bindings throw.
+   * Configures installed features for the definition and accepted values.
+   * Live receivers are acquired separately. Invalid bindings throw.
    */
-  configureControllers(definition: Definition, values: VariableValues): void
-
-  /** Connects source adapters to current receivers. Executor owns native cleanups. */
-  readonly connectSource: SourceConnection
+  configureFeatures(definition: Definition, values: VariableValues): void
 
   /**
-   * Releases current controller owners and hands their final input velocity to
-   * motion history. time defaults to performance.now(); release before disconnecting
-   * subscriptions, while receiving elements and control sessions remain available.
+   * Releases feature-owned bindings, including handing final control velocity to
+   * motion history. Release before disconnecting subscriptions or replacing receivers.
+   * Time defaults to performance.now().
    */
-  releaseControllers(time?: number): void
+  releaseBindings(time?: number): void
 
   /**
-   * Ends previews, releases controllers, cancels ordinary effects and enter sessions,
-   * restores owned styles while preserving external edits, and clears motion history.
-   * Does not disconnect reactive calls or replace target bindings.
-   */
-  resetPresentation(): void
-
-  /**
-   * Writes current controller outputs and records dirty properties at time before
+   * Flushes feature-owned writes and records dirty properties at time before
    * displayed transition endpoints are observed. time uses performance-clock ms.
    */
-  terminalControls(time: number): void
-
-  /** Rechecks required targets for definition, retaining the last bind's duplicate-binding status. */
-  refreshSuspension(definition: Definition): void
+  preparePresentation(time: number): void
 
   /** Current receiver/effect metadata and playback policy; performs no CSSOM reads. */
   presentationFacts(): PresentationFacts
 
   /**
-   * Captures canonical addresses for selected targets, in declaration order.
-   * Live observations include scoped presence ownership; isolated inspection and
-   * preview use only the supplied ordinary resolution (live=false).
+   * Materializes every start before cancelling old effects. On successful preparation,
+   * notifies acceptPresentation before applying writes/playback. A preparation failure
+   * cancels only newly prepared effects and leaves the accepted presentation unchanged.
+   * Preview plans never publish ordinary composition and start paused at time zero.
    */
-  observeReceivers(
-    resolution: LayerResolution,
-    targets: ReadonlySet<string>,
-    live: boolean,
-  ): readonly ReceiverAddresses[]
+  applyPlan(plan: PresentationPlan): void
+
+  /** Ends an active preview and restores the accepted presentation; otherwise does nothing. */
+  endTransientPresentation(): void
 
   /**
-   * Executes selected bindings in source order, then releases deselected old owners.
-   * Returns only CSS values keyed by logical target/property. In preview/inspection,
-   * formats supplied snapshots without acquiring/releasing or reading live control.
-   * Caller must finish this phase before observing spring/displayed start values.
+   * Releases subscriptions, controllers, effects, motion history, target references,
+   * and media-query observation, restoring owned styles. Cancels enter sessions;
+   * independent leave sessions continue. Runtime guards repeated disposal.
    */
-  applyControllers(
-    bindings: readonly ControllerBinding[],
-    values: VariableValues,
-    time: number,
-    live: boolean,
-  ): ReadonlyMap<string, string | undefined>
+  dispose(): void
+}
 
+/** Browser capabilities used only by isolated inspection/preview coordination. */
+export interface InspectionExecutionPort
+  extends
+    Pick<ExecutionPort, 'bindingFacts' | 'presentationFacts' | 'applyPlan'>,
+    Pick<import('./browser-executor.ts').BrowserExecutor, 'receiver' | 'project'> {
   /**
    * Browser CSS normalization only; ownership and interruption are decided by the planner.
    * Omitted declarations give each source its own scope, as required by lifecycle previews.
@@ -204,47 +192,6 @@ export interface ExecutionPort {
    * addresses, and interruption decisions; only observations and fresh effect IDs are added.
    */
   observeTracks(requests: readonly TrackObservationRequest[]): readonly TrackSnapshot[]
-
-  /**
-   * Materializes every start before cancelling old effects. On successful preparation,
-   * notifies acceptPresentation before applying writes/playback. A preparation failure
-   * cancels only newly prepared effects and leaves the accepted presentation unchanged.
-   * Preview plans never publish ordinary composition and start paused at time zero.
-   */
-  applyPlan(plan: PresentationPlan): void
-
-  /** Ends an active preview and restores the accepted presentation; otherwise does nothing. */
-  endCompositionPreview(): void
-
-  /**
-   * Releases subscriptions, controllers, effects, motion history, target references,
-   * and media-query observation, restoring owned styles. Cancels enter sessions;
-   * independent leave sessions continue. Runtime guards repeated disposal.
-   */
-  dispose(): void
-}
-
-/** Browser capabilities used only by isolated inspection/preview coordination. */
-export interface InspectionExecutionPort extends Pick<
-  ExecutionPort,
-  | 'bindingFacts'
-  | 'releaseControllers'
-  | 'observeReceivers'
-  | 'applyControllers'
-  | 'presentationFacts'
-  | 'expandTracks'
-  | 'observeDisplayed'
-  | 'observeTracks'
-  | 'applyPlan'
-> {
-  /** Freezes controller snapshots, clears old preview/live effects, and writes the planned baseline. */
-  beginPreview(writes: readonly StyleWrite[]): void
-
-  /** Restores application presentation after preview evaluation, observation, or preparation failed. */
-  abortPreview(): void
-
-  /** Returns a handle scoped to the successfully materialized paused preview. */
-  completePreview(): PreviewOperation
 }
 
 /** Copies layer activation and state selections without reevaluation or exposing mutable internal records. */

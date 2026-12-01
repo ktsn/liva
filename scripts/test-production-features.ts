@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { build, type Plugin } from 'vite-plus'
+import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
+import liva from '../packages/vite/dist/index.js'
+
+const fixture = new URL('../packages/bundle-size/fixture/', import.meta.url)
+const featureModules = (name: string, ...modules: string[]) =>
+  ['index', ...modules].map((module) => `/runtime/dist/features/${name}/${module}.js`)
+const builtinModules = (name: string) => featureModules(name, name)
+const layoutWritePhase = '/runtime/dist/features/layout/layout-write-phase.js'
+
+const optional = {
+  reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
+  builtins: ['drag', 'interaction', 'link', 'measure', 'timeout'].flatMap(builtinModules),
+  presence: [
+    '/runtime/dist/execution/presence-contracts.js',
+    ...featureModules(
+      'presence',
+      'presence-execution',
+      'presence-entry',
+      'presence-operation',
+      'presence-bindings',
+    ),
+    '/vue/dist/presence.js',
+  ],
+  layout: featureModules(
+    'layout',
+    'layout-execution',
+    'layout-write-phase',
+    'layout-coordinator',
+    'projection-read',
+    'style-correction',
+  ),
+  controllers: featureModules(
+    'controller',
+    'controllers-execution',
+    'controller-addresses',
+    'controller-presentation',
+  ),
+  spring: featureModules('spring', 'spring', 'spring-motion'),
+  inspection: [
+    ...featureModules('preview', 'inspection', 'preview-execution'),
+    '/runtime/dist/full-resolution.js',
+    '/runtime/dist/standard-features.js',
+  ],
+}
+
+interface Variant {
+  readonly motion?: string
+  readonly includes: readonly string[]
+  readonly preserveSymlinks?: boolean
+  readonly entry?: 'compiled'
+}
+
+const variants: Record<string, Variant> = {
+  'tween only': { includes: [] },
+  'direct compiled tween with preserved symlinks': {
+    includes: [],
+    preserveSymlinks: true,
+    entry: 'compiled',
+  },
+  'measure without projection': {
+    motion: `motion fade(active: boolean) {
+      let bounds = measure(target: button)
+      layer base { button { opacity: \${bounds.width / 1000} } }
+    }`,
+    includes: [...optional.reactive, ...builtinModules('measure'), '/layout-bounds.js'],
+  },
+  'measure and layout with two reactive functions': {
+    motion: `motion fade(active: boolean) {
+      let bounds = measure(target: button)
+      let expired = timeout(when: active, duration: 200)
+      layer base { button { $layout: position; opacity: \${bounds.width / 1000} } }
+      layer complete when expired { button { opacity: 1 } }
+    }`,
+    includes: [
+      ...optional.reactive,
+      ...optional.layout,
+      ...builtinModules('measure'),
+      ...builtinModules('timeout'),
+    ],
+  },
+  'link without spring': {
+    motion: `motion fade(active: boolean) {
+      layer base { button { translate := link(input: 10, component: "x") } }
+    }`,
+    includes: [...optional.reactive, ...optional.controllers, ...builtinModules('link')],
+  },
+  'tween layout without spring': {
+    motion: `motion fade(active: boolean) {
+      @tween(duration: 200)
+      layer base { button { $layout: position } }
+    }`,
+    includes: optional.layout,
+  },
+  'layout with preserved symlinks': {
+    motion: `motion fade(active: boolean) {
+      @tween(duration: 200, easing: linear)
+      layer base { button { $layout: position } }
+    }`,
+    includes: optional.layout,
+    preserveSymlinks: true,
+  },
+  'direct compiled layout with preserved symlinks': {
+    motion: `motion fade(active: boolean) {
+      @tween(duration: 200, easing: linear)
+      layer base { button { $layout: position } }
+    }`,
+    includes: optional.layout,
+    preserveSymlinks: true,
+    entry: 'compiled',
+  },
+  'spring with local Presence': {
+    motion: `motion fade(active: boolean) {
+      layer base { button { opacity: 1 } }
+      @spring(duration: 300)
+      enter { button { opacity: 0 } }
+    }`,
+    includes: [...optional.spring, ...optional.presence],
+  },
+  'spring without other features': {
+    motion: `motion fade(active: boolean) {
+      @spring(duration: 300)
+      layer base { button { opacity: 0.5 } }
+      layer active when active { button { opacity: 1 } }
+    }`,
+    includes: optional.spring,
+  },
+  'tween with local Presence alone': {
+    motion: `motion fade(active: boolean) {
+      layer base { button { opacity: 1 } }
+      @tween(duration: 200)
+      enter { button { opacity: 0 } }
+    }`,
+    includes: optional.presence,
+  },
+  'tween with local Presence and layout': {
+    motion: `motion fade(active: boolean) {
+      @tween(duration: 200)
+      layer base { button { $layout: position; opacity: 1 } }
+      @tween(duration: 200)
+      enter { button { opacity: 0 } }
+    }`,
+    includes: [...optional.layout, ...optional.presence],
+  },
+}
+
+/** Inspect rendered Rolldown modules for each isolated production entry. */
+export async function assertProductionFeatures() {
+  const root = await mkdtemp(join(tmpdir(), 'liva-production-features-'))
+
+  try {
+    await cp(fixture, root, { recursive: true })
+    const file = join(root, 'Button.vue')
+    const original = await readFile(file, 'utf8')
+    const entryFile = join(root, 'main.ts')
+    const originalEntry = await readFile(entryFile, 'utf8')
+
+    for (const [name, { motion, includes, preserveSymlinks, entry }] of Object.entries(variants)) {
+      await writeFile(
+        file,
+        motion ? original.replace(/motion fade[\s\S]*?(?=<\/liva>)/, motion + '\n') : original,
+      )
+
+      await writeFile(
+        entryFile,
+        entry
+          ? originalEntry
+              .replace(
+                "import liva from '@liva/vue'",
+                "import { createCompiledLivaPlugin as factory } from '@liva/vue/compiled'",
+              )
+              .replace('.use(liva)', '.use(factory())')
+          : originalEntry,
+      )
+
+      const observe: Plugin = {
+        name: 'liva-feature-assertions',
+        generateBundle(_options, bundle) {
+          const modules = Object.values(bundle).flatMap((chunk) =>
+            chunk.type === 'chunk'
+              ? Object.entries(chunk.modules)
+                  .filter(([, info]) => info.renderedLength > 0)
+                  .map(([id]) => id)
+              : [],
+          )
+
+          assert(
+            modules.some((id) => id.endsWith('/browser-executor.js')),
+            `${name} should include core`,
+          )
+
+          for (const shared of [
+            '/evaluation/expression.js',
+            '/layout/geometry-animations.js',
+            '/execution/browser-executor.js',
+          ]) {
+            assert.equal(
+              modules.filter((id) => id.endsWith(shared)).length,
+              1,
+              `${name} should include one ${shared}`,
+            )
+          }
+
+          assert.equal(
+            modules.filter((id) => id.endsWith(layoutWritePhase)).length,
+            includes.includes(layoutWritePhase) ? 1 : 0,
+            `${name} should share the layout write phase`,
+          )
+
+          for (const included of includes) {
+            assert(
+              modules.some((id) => id.endsWith(included)),
+              `${name} should include ${included}`,
+            )
+          }
+
+          for (const excluded of Object.values(optional)
+            .flat()
+            .filter((id) => !includes.includes(id))) {
+            assert(
+              !modules.some((id) => id.endsWith(excluded)),
+              `${name} should exclude ${excluded}`,
+            )
+          }
+        },
+      }
+
+      const configure = defineConfig(
+        {
+          envDir: false,
+          root,
+          logLevel: 'error',
+          plugins: [liva(), observe],
+          resolve: {
+            preserveSymlinks,
+          },
+          build: {
+            target: 'es2023',
+            minify: 'oxc',
+            write: false,
+            rolldownOptions: {
+              input: entryFile,
+              external: ['vue'],
+            },
+          },
+        },
+        { tasks: false },
+      )
+      const config = await configure({ command: 'build', mode: 'production' })
+
+      await build({ ...config, configFile: false })
+
+      console.log(`Production capabilities passed (${name}).`)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}

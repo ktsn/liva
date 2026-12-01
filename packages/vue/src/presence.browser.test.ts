@@ -12,7 +12,8 @@ import {
   type DirectiveArguments,
 } from 'vue'
 import { PresenceOperation, type Definition } from '@liva/runtime'
-import { createLivaPlugin, type InstanceBinding } from './runtime.ts'
+import { type InstanceBinding } from './compiled.ts'
+import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, type PresenceEntry } from './presence.ts'
 
 const definition: Definition = {
@@ -147,7 +148,7 @@ async function mount(persisted: boolean, group = false, motion = definition, roo
   host = document.createElement('div')
   document.body.append(host)
   app = createApp(defineComponent({ setup: () => () => [h(component), h(component)] })).use(
-    createLivaPlugin({ observe: (event, binding) => records.push({ event, binding }) }),
+    createTestLivaPlugin({ observe: (event, binding) => records.push({ event, binding }) }),
   )
   app.mount(host)
 
@@ -611,7 +612,7 @@ it.each([false, true])(
     host = document.createElement('div')
     document.body.append(host)
     app = createApp(component).use(
-      createLivaPlugin({ onDiagnostic: (error) => errors.push(error) }),
+      createTestLivaPlugin({ onDiagnostic: (error) => errors.push(error) }),
     )
     app.mount(host)
 

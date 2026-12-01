@@ -79,24 +79,39 @@ test.describe('layout transitions consumer', () => {
     const details = page.locator('#topic-details-garden')
     const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
 
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(details).toBeVisible()
-    await expect
-      .poll(() =>
-        card.evaluate((node) => {
-          if (!(node instanceof HTMLElement)) throw new Error('Expected topic card')
+    const observed = await card.evaluateHandle((node) => {
+      const trigger = node.querySelector<HTMLButtonElement>('.topic-toggle')
+      if (!(node instanceof HTMLElement) || !trigger) throw new Error('Expected topic card')
 
-          const height = node.getBoundingClientRect().height
-          return height > node.offsetHeight - 1 ? 'settled' : 'active'
-        }),
-      )
-      .toBe('active')
+      const state: { retained?: boolean; leaving?: boolean } = {}
+
+      // React to a projected frame in the page, before a separate click can miss it.
+      const observer = new MutationObserver(() => {
+        if (trigger.getAttribute('aria-expanded') !== 'true') return
+
+        const content = document.getElementById(trigger.getAttribute('aria-controls') ?? '')
+        if (!content || node.getBoundingClientRect().height > node.offsetHeight - 1) return
+
+        observer.disconnect()
+        trigger.click()
+
+        queueMicrotask(() => {
+          state.retained = content.isConnected
+          state.leaving = content
+            .getAnimations()
+            .some((animation) => animation.playState === 'running')
+        })
+      })
+      observer.observe(node, { attributes: true, attributeFilter: ['style'] })
+
+      return state
+    })
 
     await toggle.click()
+    await expect.poll(() => observed.jsonValue()).toEqual({ retained: true, leaving: true })
+    await observed.dispose()
 
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(details).toBeAttached()
     await expect(details).not.toBeAttached()
     await settled(page)
     await expect

@@ -1,0 +1,519 @@
+import {
+  nextTick,
+  type App,
+  type ComponentCustomOptions,
+  type DirectiveBinding,
+  type ObjectDirective,
+  type ObjectPlugin,
+} from 'vue'
+import {
+  MotionRuntime,
+  BrowserExecutor,
+  ROOT_TARGET,
+  rootTargetBindings,
+  releaseResources,
+  installMotionFeatures,
+  resolveFeatures,
+  type AppFeature,
+  type Cleanup,
+  type Definition,
+  type DomMutation,
+  type Feature,
+  type FeatureRoot,
+  type MotionFeature,
+  type MotionInputs,
+  type PresenceBindingEntry,
+  type RuntimeDiagnostic,
+  type RuntimeInspection,
+} from '@liva/runtime'
+
+export { LivaPresenceBoundary, livaEntry } from './presence.ts'
+
+export type CompiledMotionFeatures = readonly Feature[]
+
+declare module 'vue' {
+  interface ComponentCustomOptions {
+    /** Opaque source identity attached by the Vite development plugin. */
+    livaSource?: string
+    livaDefinitions?: readonly Definition[]
+    livaFeatures?: Readonly<Record<string, CompiledMotionFeatures>>
+  }
+}
+
+/** Plain viewport-relative CSS-pixel bounds, read only when requested. */
+export interface InstanceBounds {
+  readonly top: number
+  readonly bottom: number
+  readonly left: number
+  readonly right: number
+  readonly width: number
+  readonly height: number
+}
+
+/** Editor/integration capabilities; target elements and native execution remain private to Vue. */
+export interface InstanceBinding {
+  readonly label: string
+  /** Optional opaque source identity supplied by the integration, never a filesystem path. */
+  readonly source?: string
+  readonly runtime: MotionRuntime
+  /** Available when the development editor supplies inspection. */
+  readonly inspection?: RuntimeInspection
+  readonly definition: Definition
+
+  /** Reads current viewport geometry; returns undefined after this registration unmounts. */
+  bounds(): InstanceBounds | undefined
+}
+
+interface RootBinding extends FeatureRoot {
+  readonly executor: BrowserExecutor
+  readonly definition: Definition
+  readonly hooks: readonly MotionFeature[]
+  readonly cleanups: Cleanup[]
+  readonly observed?: Omit<InstanceBinding, 'label'> & { label: string }
+}
+
+interface TargetRegistration {
+  readonly hooks: readonly AppFeature[]
+  readonly cleanups: readonly Cleanup[]
+}
+
+export interface LivaOptions {
+  /**
+   * Extracts an optional opaque source identity before Runtime construction.
+   * A thrown error reports vue.initialization and aborts assembly. Development
+   * integration reads compiler mappings here; production needs no source metadata.
+   */
+  source?: (component: ComponentCustomOptions) => string | undefined
+  onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
+  observe?: (event: 'mount' | 'update' | 'unmount', instance: InstanceBinding) => void
+}
+
+interface CompiledBinding {
+  readonly value: MotionInputs
+  readonly owner: readonly unknown[]
+  readonly entries?: readonly PresenceBindingEntry[]
+}
+
+/** Generated directives include route metadata under the compiler-owned modifier. */
+function isCompiledBinding(
+  binding: DirectiveBinding,
+): binding is DirectiveBinding<CompiledBinding> {
+  return !!binding.modifiers.compiled
+}
+
+function compiledBinding(binding: DirectiveBinding): CompiledBinding | undefined {
+  return isCompiledBinding(binding) ? binding.value : undefined
+}
+
+function motionInputs(binding: DirectiveBinding<MotionInputs>): MotionInputs {
+  const compiled = compiledBinding(binding)
+
+  return compiled ? compiled.value : binding.value
+}
+
+interface PluginOptions extends LivaOptions {
+  readonly features?: CompiledMotionFeatures
+}
+
+/** Vue integration for compiled definitions, with optional development instruments. */
+export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
+  const appFeatures = options.features ?? []
+
+  return {
+    install(app: App) {
+      let disposed = false
+      // Vue can still deliver already-queued directive hooks after a callback
+      // unmounts the application. Those hooks must not reacquire browser owners.
+      const whileActive =
+        <Args extends unknown[]>(action: (...args: Args) => void) =>
+        (...args: Args) => {
+          if (!disposed) action(...args)
+        }
+      const roots = new Map<HTMLElement, RootBinding>()
+      const targets = new Map<
+        HTMLElement,
+        {
+          name: string
+          owner: object
+          registration?: TargetRegistration
+        }
+      >()
+      const report = options.onDiagnostic ?? console.warn
+      const appHooks = new Map<Feature, AppFeature>()
+      const rootTargets = new WeakMap<HTMLElement, TargetRegistration>()
+
+      const rollbackInitialization = (cleanups: readonly Cleanup[]) => {
+        try {
+          releaseResources(cleanups)
+        } catch (error) {
+          report({ code: 'vue.initialization-cleanup', message: String(error), error })
+        }
+      }
+
+      let domFlushScheduled = false
+      const scheduleDomFlush = () => {
+        if (
+          domFlushScheduled ||
+          ![...appHooks.values()].some((hook) => typeof hook.afterDomMutation === 'function')
+        )
+          return
+
+        domFlushScheduled = true
+        void nextTick().then(
+          whileActive(() => {
+            domFlushScheduled = false
+
+            try {
+              releaseResources(
+                [...appHooks.values()].map((hooks) => () => hooks.afterDomMutation?.()),
+              )
+            } catch (error) {
+              report({ code: 'vue.dom-mutation', message: String(error), error })
+            }
+          }),
+        )
+      }
+
+      const beforeDomMutation = whileActive((reason: DomMutation) => {
+        try {
+          releaseResources(
+            [...appHooks.values()].map((hooks) => () => hooks.beforeDomMutation?.(reason)),
+          )
+        } finally {
+          scheduleDomFlush()
+        }
+      })
+
+      const beforeMutation = () => beforeDomMutation('host-update')
+      app.mixin({
+        beforeMount: beforeMutation,
+        beforeUpdate: beforeMutation,
+        beforeUnmount: beforeMutation,
+      })
+      app.onUnmount(() => {
+        disposed = true
+        releaseResources([...appHooks.values()].map((hooks) => () => hooks.dispose?.()))
+      })
+
+      let scheduled = false
+
+      const reconcileNow = whileActive(() => {
+        const bindings = new Map<RootBinding, [string, HTMLElement][]>()
+
+        for (const root of roots.values()) {
+          bindings.set(root, [])
+        }
+
+        for (const [element, target] of targets) {
+          const resolved = [...appHooks.values()]
+            .map((hooks) => hooks.resolveRoot?.(element))
+            .find((result) => result !== undefined)
+          let root = resolved?.root
+
+          if (!resolved) {
+            let parent: HTMLElement | null = element
+            while (parent && !roots.has(parent)) parent = parent.parentElement
+            root = parent ? roots.get(parent) : undefined
+          }
+
+          const record = root && roots.get(root.root)
+
+          if (record && record.owner === target.owner) {
+            bindings.get(record)!.push([target.name, element])
+          }
+        }
+
+        for (const [root, entries] of bindings) {
+          root.executor.bind(rootTargetBindings(root.root, entries))
+        }
+      })
+
+      const reconcile = () => {
+        if (scheduled) return
+        scheduled = true
+
+        queueMicrotask(() => {
+          scheduled = false
+          reconcileNow()
+        })
+      }
+
+      const installFeature = (feature: Feature) => {
+        let installed = appHooks.get(feature)
+
+        if (!installed && feature.setupApp) {
+          const hooks = feature.setupApp({
+            roots,
+            reconcile: reconcileNow,
+            beforeDomMutation,
+            report,
+          })
+
+          try {
+            // The first root may be created after the enclosing beforeMount.
+            hooks.beforeDomMutation?.('host-update')
+          } catch (error) {
+            rollbackInitialization([() => hooks.dispose?.()])
+            throw error
+          }
+
+          installed = hooks
+          appHooks.set(feature, hooks)
+          scheduleDomFlush()
+        }
+
+        return installed
+      }
+
+      const bindFeatureTarget = (
+        element: HTMLElement,
+        binding: DirectiveBinding,
+        owner: NonNullable<DirectiveBinding['instance']>,
+        target: string,
+      ) => {
+        const component: ComponentCustomOptions = owner.$options
+        const features = Object.values(component.livaFeatures ?? {}).flat()
+        const selected = resolveFeatures([...features, ...appFeatures])
+        const compiled = compiledBinding(binding)
+        const registered: AppFeature[] = []
+        const cleanups: Cleanup[] = []
+
+        try {
+          for (const feature of selected) {
+            const hooks = feature.bindTargets ? installFeature(feature) : appHooks.get(feature)
+            if (!hooks?.bindTarget) continue
+
+            const cleanup = hooks.bindTarget({
+              element,
+              owner,
+              name: target,
+              routeKey: compiled?.owner,
+              entries: compiled?.entries,
+            })
+
+            registered.push(hooks)
+            if (cleanup) cleanups.push(cleanup)
+          }
+        } catch (error) {
+          rollbackInitialization(cleanups.toReversed())
+          throw error
+        }
+
+        return { hooks: registered, cleanups } satisfies TargetRegistration
+      }
+
+      const unbindFeatureTarget = (element: HTMLElement) => {
+        const target = targets.get(element)
+        const registrations = [rootTargets.get(element), target?.registration]
+        rootTargets.delete(element)
+
+        // The element can have both directives. Capture once with both names and
+        // keep the ordinary receiver available until capture has finished.
+        if (target) target.registration = undefined
+
+        const hooks = new Set(registrations.flatMap((registration) => registration?.hooks ?? []))
+
+        releaseResources([
+          ...[...hooks].map((hook) => () => hook.beforeUnbindTarget?.(element)),
+          ...registrations.flatMap((registration) => registration?.cleanups ?? []).toReversed(),
+        ])
+      }
+
+      const mount = (element: HTMLElement, binding: DirectiveBinding) => {
+        const owner = binding.instance
+        const component: ComponentCustomOptions | undefined = owner?.$options
+        const definition = component?.livaDefinitions?.find((d) => d.name === binding.arg)
+
+        if (!owner || !component || !definition) {
+          report({
+            code: 'vue.definition',
+            message: `Unknown component Liva definition: ${binding.arg}`,
+          })
+          return
+        }
+
+        const executor = new BrowserExecutor(report)
+        const cleanups: Cleanup[] = []
+        let runtime: MotionRuntime | undefined
+
+        try {
+          const source = options.source?.(component)
+          const selected = component.livaFeatures?.[definition.name] ?? []
+          const features = [...selected, ...appFeatures]
+          const value = motionInputs(binding)
+          const hooks = installMotionFeatures(executor, features, installFeature)
+          const inputs = value === undefined ? {} : value
+          const instance = new MotionRuntime(executor, definition, inputs, report, features, hooks)
+          runtime = instance
+          executor.attach(instance.environment)
+
+          instance.onEvent = whileActive((name: string) =>
+            element.dispatchEvent(new CustomEvent(`liva-${name}`, { bubbles: true })),
+          )
+          const inspection = hooks
+            .find((hook) => typeof hook.inspect === 'function')
+            ?.inspect?.(instance)
+          const observed = options.observe
+            ? {
+                label: definition.name,
+                source,
+                runtime: instance,
+                ...(inspection && { inspection }),
+                get definition() {
+                  return instance.definition
+                },
+                bounds() {
+                  if (roots.get(element) !== record) return undefined
+
+                  const { top, bottom, left, right, width, height } =
+                    element.getBoundingClientRect()
+
+                  return { top, bottom, left, right, width, height }
+                },
+              }
+            : undefined
+          const record: RootBinding = {
+            root: element,
+            owner,
+            routeKey: compiledBinding(binding)?.owner,
+            runtime: instance,
+            executor,
+            definition,
+            observed,
+            hooks,
+            cleanups,
+          }
+
+          for (const hook of hooks) {
+            const cleanup = hook.bindRoot?.(record)
+
+            if (cleanup) cleanups.push(cleanup)
+          }
+
+          if (observed) instance.onUpdate = whileActive(() => options.observe?.('update', observed))
+          roots.set(element, record)
+
+          reconcile()
+        } catch (error) {
+          rollbackInitialization([...cleanups.toReversed(), () => (runtime ?? executor).dispose()])
+          report({ code: 'vue.initialization', message: String(error), error })
+        }
+      }
+
+      const unmount = (element: HTMLElement) => {
+        const record = roots.get(element)
+
+        if (!record) return
+
+        // Capture while the old binding can still resolve its receivers. Capture
+        // failures cannot skip another target, registration invalidation, or any
+        // independent browser/runtime owner. Invalidate before release callbacks
+        // so reentrant teardown cannot dispose/notify this registration twice.
+        releaseResources([
+          ...record.hooks.map((hook) => () => hook.beforeUnbindRoot?.(record)),
+          () => {
+            roots.delete(element)
+          },
+          ...record.cleanups.toReversed(),
+          () => {
+            try {
+              record.runtime.dispose()
+            } catch (error) {
+              report({ code: 'vue.disposal', message: String(error), error })
+            }
+          },
+          () => {
+            if (record.observed) options.observe?.('unmount', record.observed)
+          },
+          reconcile,
+        ])
+      }
+
+      const observeMount = (element: HTMLElement) => {
+        const record = roots.get(element)
+        if (!record?.observed) return
+
+        // Vue has now populated attributes/children from its created-hook setup.
+        record.observed.label =
+          element.getAttribute('aria-label') ??
+          `${record.definition.name} ${element.textContent.trim().slice(0, 30)}`
+        options.observe?.('mount', record.observed)
+      }
+
+      const bindRootTarget = (element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
+        if (rootTargets.has(element)) return
+
+        // The target belongs to the Vue node even if initial inputs prevent a Motion mount.
+        /* v8 ignore else -- @preserve: Vue withDirectives records the rendering instance before running directive hooks. */
+        if (binding.instance) {
+          rootTargets.set(
+            element,
+            bindFeatureTarget(element, binding, binding.instance, ROOT_TARGET),
+          )
+        }
+      }
+
+      const rootDirective: ObjectDirective<HTMLElement, MotionInputs> = {
+        created: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
+          bindRootTarget(element, binding)
+          mount(element, binding)
+        }),
+        mounted: whileActive(observeMount),
+        updated: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
+          const record = roots.get(element)
+
+          if (!record || record.definition.name !== binding.arg) {
+            unmount(element)
+            bindRootTarget(element, binding)
+            mount(element, binding)
+            observeMount(element)
+            return
+          }
+
+          const value = motionInputs(binding)
+          record.runtime.updateParameters(value ?? {})
+
+          reconcile()
+        }),
+        beforeUnmount(element) {
+          releaseResources([() => unbindFeatureTarget(element), () => unmount(element)])
+        },
+      }
+
+      const bindTarget = (element: HTMLElement, binding: DirectiveBinding) => {
+        const { arg: name, instance: owner } = binding
+        const previous = targets.get(element)
+
+        if (previous && previous.name === name && previous.owner === owner) {
+          reconcile()
+
+          return
+        }
+
+        if (name && owner) {
+          const registration = bindFeatureTarget(element, binding, owner, name)
+          targets.set(element, { name, owner, registration })
+        } else {
+          targets.delete(element)
+        }
+
+        releaseResources([...(previous?.registration?.cleanups ?? []).toReversed(), reconcile])
+      }
+
+      app.directive('liva', rootDirective)
+      app.directive('liva-target', {
+        created: whileActive(bindTarget),
+        updated: whileActive(bindTarget),
+        beforeUnmount(element: HTMLElement) {
+          releaseResources([
+            () => unbindFeatureTarget(element),
+            () => {
+              targets.delete(element)
+            },
+            reconcile,
+          ])
+        },
+      })
+    },
+  }
+}

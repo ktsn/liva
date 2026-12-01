@@ -4,7 +4,7 @@ import {
   type RuntimeAssembly,
 } from '../__test__/helpers/assembly.ts'
 import { capturePresence } from '../__test__/helpers/presence.ts'
-import { PresenceOperation } from '../execution/presence-operation.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vite-plus/test'
 import { cdp, userEvent } from 'vite-plus/test/browser'
 import type { RuntimeDiagnostic } from '../execution/execution-contracts.ts'
@@ -393,14 +393,6 @@ describe('reactive layer instances', () => {
       layers: { base: true, hover: false, press: false },
       states: {},
     })
-  })
-
-  it('replaces layer definitions using current parameter values', () => {
-    const { instance, element } = setup(definition, { hover: true, press: false, size: 1.4 })
-
-    instance.runtime.replaceDefinition({ ...definition, layers: definition.layers.slice(0, 1) })
-
-    expect(element.style.scale).toBe('1')
   })
 
   it('accepts updates before targets are bound without writing to other elements', () => {
@@ -1347,32 +1339,25 @@ describe('layer lifecycle composition', () => {
     expect(errors).toEqual([])
   })
 
-  it.each(['preview', 'replacement'] as const)(
-    'ignores queued enter completion after cancellation through %s',
-    async (operation) => {
-      const source = { ...timedDefinition(), enter: lifecycle }
-      const { instance, element } = setup(source)
-      const session = start('enter', instance, element)
+  it('ignores queued enter completion after preview cancels it', async () => {
+    const source = { ...timedDefinition(), enter: lifecycle }
+    const { instance, element } = setup(source)
+    const session = start('enter', instance, element)
 
-      if (operation === 'preview') {
-        instance.inspection.previewComposition(
-          instance.runtime.composition,
-          instance.runtime.composition,
-        )
-        instance.executor.endCompositionPreview()
-      } else {
-        instance.runtime.replaceDefinition(source)
-      }
+    instance.inspection.previewComposition(
+      instance.runtime.composition,
+      instance.runtime.composition,
+    )
+    instance.executor.endTransientPresentation()
 
-      expect(session.isFinished).toBe(true)
+    expect(session.isFinished).toBe(true)
 
-      element.style.scale = '1.7'
+    element.style.scale = '1.7'
 
-      await session.finished
+    await session.finished
 
-      expect(element.style.scale).toBe('1.7')
-    },
-  )
+    expect(element.style.scale).toBe('1.7')
+  })
 
   it('does not register an already finished lifecycle session for later restoration', async () => {
     const { instance, element } = setup(timedDefinition())
@@ -1636,54 +1621,47 @@ describe('layer lifecycle composition', () => {
     expect(errors).toEqual([])
   })
 
-  it.each(['dispose', 'replace'] as const)(
-    'starts captured leave with the final original environment after %s',
-    async (operation) => {
-      const source: Definition = {
-        ...definition,
-        leave: {
-          timing: lifecycle.timing,
-          targets: [
-            {
-              name: 'body',
-              properties: [
-                {
-                  name: 'scale',
-                  keyframes: [{ offset: 1, value: { kind: 'template', parts: [ref('size')] } }],
-                },
-              ],
-            },
-          ],
-        },
-      }
-      const { instance, element, errors } = setup(source)
-      const work = capturePresence(instance, 'leave', ['body'])
+  it('starts captured leave with the last accepted inputs after disposal', async () => {
+    const source: Definition = {
+      ...definition,
+      leave: {
+        timing: lifecycle.timing,
+        targets: [
+          {
+            name: 'body',
+            properties: [
+              {
+                name: 'scale',
+                keyframes: [{ offset: 1, value: { kind: 'template', parts: [ref('size')] } }],
+              },
+            ],
+          },
+        ],
+      },
+    }
+    const { instance, element, errors } = setup(source)
+    const work = capturePresence(instance, 'leave', ['body'])
 
-      instance.runtime.updateParameters({ hover: false, press: false, size: 1.7 })
+    instance.runtime.updateParameters({ hover: false, press: false, size: 1.7 })
 
-      if (operation === 'dispose') {
-        instance.runtime.dispose()
-        element.remove()
-      } else {
-        instance.runtime.replaceDefinition({ ...source, leave: undefined })
-      }
+    instance.runtime.dispose()
+    element.remove()
 
-      const session = new PresenceOperation(work, 'leave')
+    const session = new PresenceOperation(work, 'leave')
 
-      cleanup.push(() => session.cancel('owner-teardown'))
-      session.initialize()
-      session.play()
+    cleanup.push(() => session.cancel('owner-teardown'))
+    session.initialize()
+    session.play()
 
-      const animation = nativeEffects(instance.executor)[0]
+    const animation = nativeEffects(instance.executor)[0]
 
-      expect(keyframeEffect(animation).getKeyframes().at(-1)?.scale).toBe('1.7')
+    expect(keyframeEffect(animation).getKeyframes().at(-1)?.scale).toBe('1.7')
 
-      animation.finish()
+    animation.finish()
 
-      expect(await session.finished).toBe('completed')
-      expect(errors).toEqual([])
-    },
-  )
+    expect(await session.finished).toBe('completed')
+    expect(errors).toEqual([])
+  })
 
   it('distinguishes authored spring endpoints from ordinary completion values', async () => {
     const source: Definition = {
@@ -2236,7 +2214,7 @@ describe('layer lifecycle composition', () => {
           ending.startsWith('preview') ? [element, replacement] : [replacement],
         )
 
-        if (ending.startsWith('preview')) instance.executor.endCompositionPreview()
+        if (ending.startsWith('preview')) instance.executor.endTransientPresentation()
 
         expect(registered()).toEqual([replacement])
 
@@ -2425,7 +2403,7 @@ describe('layer lifecycle composition', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeLessThan(Number(displayed))
 
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
 
       expect(element.getAnimations()).toEqual([])
       expect(element.style.scale).toBe('1')
@@ -3158,7 +3136,7 @@ describe('composition preview sessions', () => {
     animation.currentTime = 0
     expect(Number(getComputedStyle(element).scale)).toBeCloseTo(1)
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
 
     expect(nativeEffects(instance.executor)).toHaveLength(0)
     expect(element.style.scale).toBe('1')
@@ -3201,7 +3179,7 @@ describe('composition preview sessions', () => {
     expect(second.element.style.scale).toBe('1')
 
     first.instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
-    first.instance.executor.endCompositionPreview()
+    first.instance.executor.endTransientPresentation()
 
     expect(first.instance.runtime.composition).toEqual(to)
     expect(first.element.style.scale).toBe('1.4')
@@ -3220,7 +3198,7 @@ describe('composition preview sessions', () => {
     instance.inspection.previewComposition(off, on)
     expect(element.style.scale).toBe('1.1')
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     expect(element.style.scale).toBe('0.7')
   })
 
@@ -3281,7 +3259,7 @@ describe('composition preview sessions', () => {
     const done = { layers: {}, states: { machine: 'done' } }
 
     instance.inspection.previewComposition(done, idle)
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     instance.runtime.updateParameters({ hover: false, press: false, size: 1.1 })
 
     expect(instance.runtime.composition).toEqual(done)
@@ -3317,7 +3295,7 @@ describe('composition preview sessions', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeCloseTo(1)
     } finally {
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
       await setReducedMotion(false)
     }
   })
@@ -3370,16 +3348,6 @@ describe('composition preview sessions', () => {
     expect(element.style.scale).toBe('')
     expect(nativeEffects(instance.executor)).toHaveLength(0)
     expect(() => instance.inspection.previewComposition(from, to)).toThrow('mounted layer instance')
-  })
-
-  it('ends previews when the definition is replaced', () => {
-    const { instance, element } = setup(timedDefinition())
-
-    instance.inspection.previewComposition(from, to)
-    instance.runtime.replaceDefinition(definition)
-
-    expect(element.style.scale).toBe('1')
-    expect(nativeEffects(instance.executor)).toHaveLength(0)
   })
 
   it('animates equal compositions with intermediate style motion', async () => {
@@ -3532,7 +3500,7 @@ describe('composition preview sessions', () => {
 
     expect(nativeEffects(instance.executor)).toHaveLength(1)
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
 
     expect(element.style.scale).toBe('1')
   })
@@ -3775,11 +3743,6 @@ describe('typed timing playback', () => {
 
     expect(errors).toHaveLength(3)
 
-    instance.runtime.replaceDefinition(structuredClone(source))
-
-    expect(element.style.opacity).toBe('0.75')
-    expect(element.style.getPropertyValue('--position')).toBe('start')
-
     instance.runtime.updateParameters({ amount: 0.5, count: 2, position: 'end' })
 
     expect(element.style.opacity).toBe('0.5')
@@ -3873,7 +3836,7 @@ describe('typed timing playback', () => {
     animation.currentTime = 400
     expect(Number(getComputedStyle(element).opacity)).toBeCloseTo(1)
 
-    instance.executor.endCompositionPreview()
+    instance.executor.endTransientPresentation()
     expect(element.style.opacity).toBe('0')
   })
 })
@@ -4002,7 +3965,7 @@ describe('composition lifecycle previews', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeCloseTo(phase === 'enter' ? 0 : 1.1)
 
-      instance.executor.endCompositionPreview()
+      instance.executor.endTransientPresentation()
 
       expect(element.style.scale).toBe('1')
       expect(nativeEffects(instance.executor)).toHaveLength(0)

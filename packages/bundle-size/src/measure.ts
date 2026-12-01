@@ -1,7 +1,8 @@
 import type { Plugin } from 'vite-plus'
 import { array, object, text } from './data.ts'
+import { featureFixtures, fixtureSource, type FeatureFixture } from './fixtures.ts'
 import { validateMeasurement } from './model.ts'
-import type { Bytes, Measurement, Metadata, Specification } from './types.ts'
+import type { BundleSize, Bytes, Measurement, Metadata, Specification } from './types.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -74,14 +75,19 @@ function isPluginFactory(value: unknown): value is { default: () => Plugin | Plu
   return typeof object(value).default === 'function'
 }
 
-/** Target must have its own frozen dependencies, compiler WASM, and any package build outputs. */
-export async function measure(target: string, sha: string, output?: string): Promise<Measurement> {
+/** Build one fixture with the target's frozen dependencies, compiler WASM, and package outputs. */
+export async function measure(
+  target: string,
+  sha: string,
+  output?: string,
+  variant?: FeatureFixture,
+): Promise<Measurement> {
   assert.equal(process.versions.node, settings.node, `Use Node ${settings.node}`)
 
   const require = createRequire(join(target, 'package.json'))
   const playgroundRequire = createRequire(join(target, 'playground/package.json'))
   const runtime = playgroundRequire.resolve('@liva/runtime')
-  const vueRuntime = playgroundRequire.resolve('@liva/vue/runtime')
+  const vueEntry = playgroundRequire.resolve('@liva/vue')
   const plugin = playgroundRequire.resolve('@liva/vite')
   const viteManifest = require.resolve('vite-plus/package.json')
   const builder: unknown = await import(
@@ -104,12 +110,23 @@ export async function measure(target: string, sha: string, output?: string): Pro
   try {
     await cp(fixture, root, { recursive: true })
 
+    if (variant) {
+      const component = join(root, 'Button.vue')
+      const source = await readFile(component, 'utf8')
+
+      await writeFile(component, fixtureSource(source, variant))
+    }
+
     let definition: string | undefined
     let modules: string[] | undefined
 
     const observe: Plugin = {
       name: 'bundle-size-observer',
       enforce: 'post',
+      resolveId(id) {
+        // Older comparison targets import this entry from their virtual Vue module.
+        return id === '@liva/vue/runtime' ? playgroundRequire.resolve(id) : null
+      },
       transform(code, id) {
         if (id.includes('type=liva')) {
           assert.equal(definition, undefined, 'Expected exactly one production loader')
@@ -138,10 +155,7 @@ export async function measure(target: string, sha: string, output?: string): Pro
       logLevel: 'warn',
       plugins: [livaPlugin.default(), vuePlugin.default(), observe],
       resolve: {
-        alias: [
-          { find: '@liva/runtime', replacement: runtime },
-          { find: '@liva/vue/runtime', replacement: vueRuntime },
-        ],
+        alias: [{ find: /^@liva\/runtime$/, replacement: runtime }],
       },
       define: { 'process.env.NODE_ENV': '"production"' },
       build: {
@@ -165,7 +179,7 @@ export async function measure(target: string, sha: string, output?: string): Pro
     )
 
     for (const required of [
-      dirname(vueRuntime) + '/',
+      dirname(vueEntry) + '/',
       dirname(runtime) + '/',
       'type=liva',
       '/Button.vue',
@@ -266,7 +280,9 @@ export async function measure(target: string, sha: string, output?: string): Pro
 
 export async function specification(): Promise<Specification> {
   const parts = await Promise.all(
-    ['Button.vue', 'main.ts'].map((name) => readFile(join(fixture, name))),
+    ['../fixture/Button.vue', '../fixture/main.ts', 'fixtures.ts'].map((name) =>
+      readFile(new URL(name, import.meta.url)),
+    ),
   )
 
   return {
@@ -286,7 +302,18 @@ export async function specification(): Promise<Specification> {
 
 if (process.argv[1] === import.meta.filename) {
   const [target, sha, resultFile, output] = process.argv.slice(2)
-  const result = await measure(target, sha, output)
+  const core = await measure(target, sha, output)
+  const features: Record<string, BundleSize> = {}
 
-  await writeFile(resultFile, JSON.stringify(result))
+  for (const [name, variant] of Object.entries(featureFixtures)) {
+    try {
+      const { bytes, bundle } = await measure(target, sha, output && join(output, name), variant)
+
+      features[name] = { bytes, bundle }
+    } catch (error) {
+      throw new Error(`${name} measurement failed`, { cause: error })
+    }
+  }
+
+  await writeFile(resultFile, JSON.stringify({ ...core, features }))
 }

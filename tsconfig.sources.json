@@ -2,7 +2,32 @@
   "compilerOptions": {
     "paths": {
       "@liva/runtime": ["./packages/runtime/src/index.ts"],
-      "@liva/vue/runtime": ["./packages/vue/src/runtime.ts"],
+      "@liva/runtime/features/controller": ["./packages/runtime/src/features/controller/index.ts"],
+      "@liva/runtime/features/cubic-bezier": ["./packages/runtime/src/features/cubic-bezier.ts"],
+      "@liva/runtime/features/drag": ["./packages/runtime/src/features/drag/index.ts"],
+      "@liva/runtime/features/ease-in-out": ["./packages/runtime/src/features/ease-in-out.ts"],
+      "@liva/runtime/features/ease-in": ["./packages/runtime/src/features/ease-in.ts"],
+      "@liva/runtime/features/ease-out": ["./packages/runtime/src/features/ease-out.ts"],
+      "@liva/runtime/features/ease": ["./packages/runtime/src/features/ease.ts"],
+      "@liva/runtime/features/instant": ["./packages/runtime/src/features/instant.ts"],
+      "@liva/runtime/features/interaction": [
+        "./packages/runtime/src/features/interaction/index.ts"
+      ],
+      "@liva/runtime/features/layout": ["./packages/runtime/src/features/layout/index.ts"],
+      "@liva/runtime/features/linear": ["./packages/runtime/src/features/linear.ts"],
+      "@liva/runtime/features/link": ["./packages/runtime/src/features/link/index.ts"],
+      "@liva/runtime/features/measure": ["./packages/runtime/src/features/measure/index.ts"],
+      "@liva/runtime/features/presence": ["./packages/runtime/src/features/presence/index.ts"],
+      "@liva/runtime/features/preview": ["./packages/runtime/src/features/preview/index.ts"],
+      "@liva/runtime/features/reactive": ["./packages/runtime/src/features/reactive/index.ts"],
+      "@liva/runtime/features/spring": ["./packages/runtime/src/features/spring/index.ts"],
+      "@liva/runtime/features/step-end": ["./packages/runtime/src/features/step-end.ts"],
+      "@liva/runtime/features/step-start": ["./packages/runtime/src/features/step-start.ts"],
+      "@liva/runtime/features/steps": ["./packages/runtime/src/features/steps.ts"],
+      "@liva/runtime/features/timeout": ["./packages/runtime/src/features/timeout/index.ts"],
+      "@liva/runtime/features/tween": ["./packages/runtime/src/features/tween.ts"],
+      "@liva/runtime/internal": ["./packages/runtime/src/internal.ts"],
+      "@liva/vue/compiled": ["./packages/vue/src/compiled.ts"],
       "@liva/vue": ["./packages/vue/src/index.ts"],
       "@liva/vite": ["./packages/vite/src/index.ts"]
     }
