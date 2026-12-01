@@ -162,7 +162,13 @@ export function freezeDefinition<T>(value: T): T {
   return value
 }
 
-/** Accepts serialized output from the trusted Rust compiler, not arbitrary user data. */
+/** Loads a compiler-generated bundle that was validated by the Vite plugin. */
+export function loadGeneratedBundle(json: string): DefinitionBundle {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- Vite validates this exact generated JSON before emitting it.
+  return freezeDefinition(JSON.parse(json) as DefinitionBundle)
+}
+
+/** Validates the version and Definition IR of externally supplied JSON. */
 export function decodeBundle(json: string): DefinitionBundle {
   const bundle: unknown = JSON.parse(json)
 

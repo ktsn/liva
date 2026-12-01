@@ -21,7 +21,7 @@ export type { PreviewOperation, RuntimeInspection } from './execution/inspection
 export type { RuntimeDiagnostic } from './execution/execution-contracts.ts'
 
 // Definition IR and validation are shared by compiler, integration and editor.
-export { decodeBundle } from './model/definition.ts'
+export { decodeBundle, loadGeneratedBundle } from './model/definition.ts'
 export type {
   Timing,
   Frame,

@@ -1,5 +1,6 @@
-import type { Definition } from '@liva/runtime'
+import { decodeBundle, type Definition } from '@liva/runtime'
 import { hasLifecycle } from '@liva/runtime/internal'
+import { validateFrameOrder } from './validate-frame-order.ts'
 import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
 import { fileURLToPath } from 'node:url'
 import { emitFeatures } from './features.ts'
@@ -114,6 +115,15 @@ export default function liva(): [Plugin, Plugin] {
     const bundle = JSON.stringify({ schemaVersion: 3, definitions: result.definitions })
       .replace(/\u2028/g, '\\u2028')
       .replace(/\u2029/g, '\\u2029')
+    const loader = server ? 'decodeBundle' : 'loadGeneratedBundle'
+    if (!server) {
+      try {
+        validateFrameOrder(decodeBundle(bundle).definitions)
+      } catch (cause) {
+        throw new Error(`Invalid generated Liva definitions in ${id}`, { cause })
+      }
+    }
+
     const association = editor
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
@@ -121,9 +131,9 @@ export default function liva(): [Plugin, Plugin] {
 
     return {
       code: [
-        "import { decodeBundle } from 'liva:runtime';",
+        `import { ${loader} } from 'liva:runtime';`,
         features.imports,
-        `const bundle = decodeBundle(${JSON.stringify(bundle)});`,
+        `const bundle = ${loader}(${JSON.stringify(bundle)});`,
         `const features = ${features.motions};`,
         `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
       ]

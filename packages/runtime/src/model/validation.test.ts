@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import fixture from '../../../../fixtures/toggle.json'
 import lifecycleFixture from '../../../../fixtures/lifecycle.json'
 import presenceFixture from '../../../../fixtures/presence.json'
-import { decodeBundle, isCssProperty } from './definition.ts'
+import { decodeBundle, isCssProperty, loadGeneratedBundle } from './definition.ts'
 import { isDefinition } from './validation.ts'
 
 const valid = fixture.definitions[0]
@@ -15,6 +15,14 @@ function expectInvalidDefinition(definition: unknown) {
 }
 
 describe('serialized definition validation', () => {
+  it('recursively freezes a generated bundle and its definitions', () => {
+    const bundle = loadGeneratedBundle(JSON.stringify(fixture))
+    expect(bundle).toEqual(fixture)
+    expect(Object.isFrozen(bundle)).toBe(true)
+    expect(Object.isFrozen(bundle.definitions)).toBe(true)
+    expect(Object.isFrozen(bundle.definitions[0].layers[0].targets[0].properties[0])).toBe(true)
+  })
+
   const reference = { kind: 'reference', path: ['distance'] }
   const endpoint = { offset: 1, value: { kind: 'literal', value: '1' } }
 
