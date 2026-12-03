@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import liva from './index.ts'
+import * as compilation from './compiler.ts'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
 import { parseAst, type Plugin } from 'vite-plus'
 import {
@@ -149,10 +150,34 @@ describe('Vite compilation hooks', () => {
 
     const first = await call('transform', block, `${file}?vue&type=liva`)
 
-    expect(first.code).toContain("import { decodeBundle } from 'liva:runtime'")
+    expect(first.code).toContain("import { loadGeneratedBundle } from 'liva:runtime'")
     expect(first.code).toContain('toggle')
     expect(first.code).not.toContain('livaSource')
     expect(await call('transform', block, `${file}?vue&type=liva`)).toEqual(first)
+  })
+
+  it('reports invalid compiler output with its cause during builds', async () => {
+    const { call } = hooks()
+    const result = compilation.compile(block, false)
+    const compile = vi.spyOn(compilation, 'compile').mockReturnValueOnce({
+      ...result,
+      definitions: [{ ...result.definitions[0], name: null! }],
+    })
+    try {
+      await expect(call('transform', block, `${file}?vue&type=liva`)).rejects.toMatchObject({
+        message: expect.stringContaining('Invalid generated Liva definitions'),
+        cause: expect.objectContaining({ message: 'Unsupported Liva Definition IR schema' }),
+      })
+    } finally {
+      compile.mockRestore()
+    }
+  })
+
+  it('retains the validating loader on the dev server', async () => {
+    const { call } = hooks()
+    development(call)
+    const result = await call('transform', block, `${file}?vue&type=liva`)
+    expect(result.code).toContain("import { decodeBundle } from 'liva:runtime'")
   })
 
   it('preprocesses supplied SFC source and compiles supplied blocks without rereading the file', async () => {

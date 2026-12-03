@@ -582,17 +582,10 @@ impl Compiler {
                 }
 
                 let invalid_attachment = self.reject_frame_attachment(&frame);
-                let raw = frame.header().unwrap();
-                let offset = raw.trim_end_matches('%').parse::<f64>().unwrap_or(f64::NAN) / 100.0;
-                if !offset.is_finite() || !(0.0..=1.0).contains(&offset) {
-                    self.error(
-                        "semantic.offset",
-                        "Frame offset must be between 0% and 100%",
-                        &frame,
-                    );
+                let Some(offset) = self.keyframe_offset(&frame, &mut offsets) else {
                     continue;
-                }
-                self.unique(&mut offsets, &offset.to_string(), &frame);
+                };
+
                 let frame_path = format!("{property_path}/frame/{offset}");
                 self.mapping(&frame_path, &frame, "block");
                 self.mapping(
@@ -637,6 +630,34 @@ impl Compiler {
         }
 
         properties
+    }
+
+    /// Returns the offset in 0..=1 and reports invalid or repeated offsets in this track.
+    fn keyframe_offset(
+        &mut self,
+        frame: &syn::Keyframe,
+        seen: &mut BTreeMap<String, Range>,
+    ) -> Option<f64> {
+        let offset = frame
+            .header()
+            .unwrap_or_default()
+            .trim_end_matches('%')
+            .parse::<f64>()
+            .unwrap_or(f64::NAN)
+            / 100.0;
+
+        if !offset.is_finite() || !(0.0..=1.0).contains(&offset) {
+            self.error(
+                "semantic.offset",
+                "Frame offset must be between 0% and 100%",
+                frame,
+            );
+            return None;
+        }
+
+        // Treat both spellings of zero as duplicates while retaining the value used in mapping paths.
+        self.unique(seen, &offset.abs().to_string(), frame);
+        Some(offset)
     }
 
     fn reject_frame_attachment(&mut self, frame: &syn::Keyframe) -> bool {
@@ -817,24 +838,10 @@ impl Compiler {
 
                     for frame in track.keyframes() {
                         let invalid_attachment = self.reject_frame_attachment(&frame);
-                        let offset = frame
-                            .header()
-                            .unwrap_or_default()
-                            .trim_end_matches('%')
-                            .parse::<f64>()
-                            .unwrap_or(f64::NAN)
-                            / 100.0;
-
-                        if !offset.is_finite() || !(0.0..=1.0).contains(&offset) {
-                            self.error(
-                                "semantic.offset",
-                                "Frame offset must be between 0% and 100%",
-                                &frame,
-                            );
+                        let Some(offset) = self.keyframe_offset(&frame, &mut offsets) else {
                             continue;
-                        }
+                        };
 
-                        self.unique(&mut offsets, &offset.to_string(), &frame);
                         let frame_path = format!("{track_path}/frame/{offset}");
                         self.mapping(&frame_path, &frame, "block");
                         self.mapping(

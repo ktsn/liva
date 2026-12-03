@@ -378,12 +378,14 @@ describe('Executor layout paint correction', () => {
       animation,
       effect: animation.effect,
       frames: keyframes(animation),
-      time: animation.currentTime,
+      startTime: Number(animation.startTime),
+      time: Number(animation.currentTime),
     }))
 
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    )
+    // A ready animation can retain the same timeline sample across consecutive frame callbacks.
+    await expect
+      .poll(() => before.every(({ animation, time }) => Number(animation.currentTime) > time))
+      .toBe(true)
     project(actual.assembly, actual.root)
 
     const baseline = Number.parseFloat(getComputedStyle(source.root).borderTopLeftRadius)
@@ -397,7 +399,9 @@ describe('Executor layout paint correction', () => {
     for (const entry of before) {
       expect(entry.animation.effect).toBe(entry.effect)
       expect(keyframes(entry.animation)).toEqual(entry.frames)
-      expect(entry.animation.currentTime).toBeGreaterThan(Number(entry.time))
+      expect(typeof entry.animation.startTime).toBe('number')
+      expect(Number(entry.animation.startTime)).toBeCloseTo(entry.startTime, 2)
+      expect(entry.animation.currentTime).toBeGreaterThan(entry.time)
       expect(entry.animation.playState).toBe('running')
     }
     expect(actual.errors).toEqual([])
