@@ -54,24 +54,32 @@ fn property_style_timing_is_rejected_at_every_scope() {
 }
 
 #[test]
-fn transition_frames_reject_duplicate_and_out_of_range_offsets() {
+fn keyframe_tracks_reject_duplicate_and_out_of_range_offsets() {
     for (frames, code) in [
         ("40%: 2; 40.0%: 3", "semantic.duplicate"),
+        ("-0%: 2; 0%: 3", "semantic.duplicate"),
+        ("-1%: 2", "semantic.offset"),
         ("101%: 2", "semantic.offset"),
     ] {
-        let source = fixture(
-            "@tween(duration: 100)",
-            &format!("t {{ scale ~> {{ {frames} }} }}"),
-        );
-        let result = compile(&source, false);
+        let track = format!("t {{ scale ~> {{ {frames}; 100%: 1 }} }}");
+        let sources = [
+            fixture("@tween(duration: 100)", &track),
+            format!("motion a {{ layer main {{ {track} }} }}"),
+        ];
 
-        assert!(result.definitions.is_empty());
-        assert!(
-            result
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == code)
-        );
+        for source in sources {
+            let result = compile(&source, false);
+
+            assert!(result.definitions.is_empty(), "{source}");
+            assert!(
+                result
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == code),
+                "{source}: {:?}",
+                result.diagnostics
+            );
+        }
     }
 }
 

@@ -1,6 +1,5 @@
 import { decodeBundle, type Definition } from '@liva/runtime'
 import { hasLifecycle } from '@liva/runtime/internal'
-import { validateFrameOrder } from './validate-frame-order.ts'
 import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
 import { fileURLToPath } from 'node:url'
 import { emitFeatures } from './features.ts'
@@ -118,7 +117,7 @@ export default function liva(): [Plugin, Plugin] {
     const loader = server ? 'decodeBundle' : 'loadGeneratedBundle'
     if (!server) {
       try {
-        validateFrameOrder(decodeBundle(bundle).definitions)
+        decodeBundle(bundle)
       } catch (cause) {
         throw new Error(`Invalid generated Liva definitions in ${id}`, { cause })
       }

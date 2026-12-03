@@ -173,51 +173,6 @@ describe('Vite compilation hooks', () => {
     }
   })
 
-  it.each([
-    { offsets: [-0.1, 1] },
-    { offsets: [0, 1.1] },
-    { offsets: [0.5, 0.5, 1] },
-    { offsets: [1, 0.5] },
-  ])('rejects invalid generated frame ordering ($offsets)', async ({ offsets }) => {
-    const { call } = hooks()
-    const result = compilation.compile(block, false)
-    const keyframes = offsets.map((offset) => ({
-      offset,
-      value: { kind: 'literal' as const, value: '1' },
-    }))
-    const compile = vi.spyOn(compilation, 'compile').mockReturnValueOnce({
-      ...result,
-      definitions: [
-        {
-          ...result.definitions[0],
-          leave: { targets: [{ name: 'self', properties: [{ name: 'opacity', keyframes }] }] },
-        },
-      ],
-    })
-    try {
-      await expect(call('transform', block, `${file}?vue&type=liva`)).rejects.toMatchObject({
-        cause: expect.objectContaining({
-          message: 'Invalid or duplicate generated keyframe offset',
-        }),
-      })
-    } finally {
-      compile.mockRestore()
-    }
-  })
-
-  it('checks generated style tracks inside layer states', async () => {
-    const { call } = hooks()
-    const authored = `motion fade(active: boolean) {
-      layer base {
-        state off initial { opacity: 0 }
-        state on { opacity ~> { 50%: 0.5; 100%: 1 } }
-        transition off -> on when active
-      }
-    }`
-    const loader = await call('transform', authored, `${file}?vue&type=liva`)
-    expect(loader.code).toContain("import { loadGeneratedBundle } from 'liva:runtime'")
-  })
-
   it('retains the validating loader on the dev server', async () => {
     const { call } = hooks()
     development(call)
