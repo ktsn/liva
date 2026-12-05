@@ -70,6 +70,36 @@ function development(call: ReturnType<typeof hooks>['call']) {
 }
 
 describe('Vite compilation hooks', () => {
+  it('compiles object literal bindings and imports features used in nested fields', async () => {
+    const { call, warnings } = hooks()
+    const objectBlock = `
+      motion objects {
+        let config = { property: "value", nested: { timing: tween(duration: 100, easing: easeOut) } }
+        let selected = config.property
+        let timing = config.nested.timing
+
+        @timing
+        layer base { content: \${selected} }
+      }
+    `
+    const component = `<template><div /></template><liva>${objectBlock}</liva>`
+
+    expect(await call('transform', component, file)).toMatchObject({ code: component })
+
+    const transformed = await call('transform', objectBlock, `${file}?vue&type=liva`)
+
+    expect(transformed.code).toContain('decodeBundle')
+    expect(transformed.code).toContain('properties')
+    expect(transformed.code).toContain('selected')
+    expect(transformed.code).toContain(
+      'import { tweenFeature } from "liva:runtime/features/tween";',
+    )
+    expect(transformed.code).toContain(
+      'import { easeOutFeature } from "liva:runtime/features/ease-out";',
+    )
+    expect(warnings).toEqual([])
+  })
+
   it('resolves generated runtime and feature imports from the compiled Vue entry', async () => {
     const { call, resolve } = hooks()
     const compiled = '/packages/vue/src/compiled.ts'

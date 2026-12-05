@@ -153,6 +153,8 @@ export class LetBindingGraph {
 
 function collectCalls(expression: Expression): CallExpression[] {
   switch (expression.kind) {
+    case 'object':
+      return expression.properties.flatMap((property) => collectCalls(property.value))
     case 'call':
       return [
         expression,
@@ -169,6 +171,8 @@ function collectCalls(expression: Expression): CallExpression[] {
 
 function dependencies(expression: Expression): string[] {
   switch (expression.kind) {
+    case 'object':
+      return expression.properties.flatMap((property) => dependencies(property.value))
     case 'reference':
       return [expression.path[0]]
     case 'unary':

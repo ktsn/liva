@@ -86,6 +86,10 @@ export function motionFeatures(definition: Definition): Features {
     if (!node) return
 
     switch (node.kind) {
+      case 'object':
+        for (const property of node.properties) expression(property.value)
+
+        break
       case 'reference': {
         const [name] = node.path
 
