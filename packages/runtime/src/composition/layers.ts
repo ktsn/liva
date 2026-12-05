@@ -5,24 +5,25 @@ import {
   cascadeProperty,
   compositionLayerSelection,
   resolveLayerCascade,
-  targetTiming,
   transitionPropertySources,
   type LayerSelection,
 } from './layer-cascade.ts'
-import { timingValue } from '../evaluation/timing-values.ts'
 import { normalizeFrames, type ResolvedTrack } from './resolve.ts'
 import {
   isCssProperty,
   type Definition,
+  type Declaration,
   type GuardedTransition,
+  type Layer,
+  type State,
   type Property,
   type Target,
 } from '../model/definition.ts'
 import {
   evaluate,
   renderProperty,
-  renderFrame,
-  renderTransition,
+  renderTiming,
+  renderTransitionTrack,
   type VariableValues,
 } from '../evaluation/expression.ts'
 
@@ -91,6 +92,7 @@ export interface LayerResolution {
   readonly layout?: readonly ResolvedLayoutConfiguration[]
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
+  readonly selection?: readonly LayerSelection[]
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
   readonly transitions: ReadonlyMap<string, GuardedTransition>
@@ -116,6 +118,29 @@ export type DeriveLayerResolution = (
   input: LayerSelectionInput,
 ) => Partial<Pick<LayerResolution, 'layout'>>
 
+/** Advances an accepted stateful layer under the same guard and event ordering. */
+export function selectStatefulLayer(
+  layer: Layer,
+  current: string | undefined,
+  advance: boolean,
+  values: VariableValues,
+  event?: RuntimeValue,
+): readonly [State, GuardedTransition | undefined] {
+  current ??= layer.initialState
+  const transition = advance
+    ? layer.transitions?.findLast(
+        (item) =>
+          item.from === current &&
+          (!item.event || (event !== undefined && evaluate(item.event, values) === event)) &&
+          evaluate(item.when, values) === true,
+      )
+    : undefined
+  const next = transition?.to ?? current
+  const state = layer.states?.find((candidate) => candidate.name === next)
+  if (!state) throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
+  return [state, transition]
+}
+
 export function resolveLayers(
   definition: Definition,
   values: VariableValues,
@@ -124,120 +149,78 @@ export function resolveLayers(
   event?: RuntimeValue,
   derive?: DeriveLayerResolution,
 ): LayerResolution {
-  return resolveLayerSelection(
-    definition,
-    values,
-    { kind: 'live', previous, advance, event },
-    derive,
-  )
-}
-
-/** Explicit selections carry their validated transient timing into the same resolution pass. */
-type LayerSelectionMode =
-  | {
-      readonly kind: 'live'
-      readonly previous: ReadonlyMap<string, string>
-      readonly advance: boolean
-      readonly event?: RuntimeValue
-    }
-  | {
-      readonly kind: 'composition'
-      readonly composition: Composition
-      readonly transitions: ReadonlyMap<string, GuardedTransition>
-    }
-
-function resolveLayerSelection(
-  definition: Definition,
-  values: VariableValues,
-  mode: LayerSelectionMode,
-  derive?: DeriveLayerResolution,
-): LayerResolution {
   const activeLayers: Record<string, boolean> = Object.create(null)
   const states = new Map<string, string>()
-  const transitions = new Map<string, GuardedTransition>(
-    mode.kind === 'composition' ? mode.transitions : undefined,
-  )
+  const transitions = new Map<string, GuardedTransition>()
+  const selection: LayerSelection[] = []
 
-  function* selectLayers(): Generator<LayerSelection> {
-    if (mode.kind === 'composition') {
-      Object.assign(activeLayers, mode.composition.layers)
+  for (const layer of definition.layers) {
+    const active = !layer.when || evaluate(layer.when, values) === true
 
-      for (const selected of compositionLayerSelection(definition, mode.composition)) {
-        if (selected.state) states.set(selected.layer.name, selected.state.name)
+    const stateful = layer.states?.length
+    if (!stateful) activeLayers[layer.name] = active
 
-        yield selected
-      }
+    if (!active) continue
 
-      return
+    if (!stateful) {
+      selection.push({ layer })
+
+      continue
     }
 
-    for (const layer of definition.layers) {
-      const active = !layer.when || evaluate(layer.when, values) === true
+    const [state, selected] = selectStatefulLayer(
+      layer,
+      previous.get(layer.name),
+      advance,
+      values,
+      event,
+    )
+    states.set(layer.name, state.name)
 
-      if (!layer.states?.length) activeLayers[layer.name] = active
+    if (selected) transitions.set(layer.name, selected)
 
-      if (!active) continue
-
-      if (!layer.states?.length) {
-        yield { layer }
-
-        continue
-      }
-
-      const current = mode.previous.get(layer.name) ?? layer.initialState
-      const selected = mode.advance
-        ? layer.transitions?.findLast(
-            (transition) =>
-              transition.from === current &&
-              (!transition.event ||
-                (mode.event !== undefined && evaluate(transition.event, values) === mode.event)) &&
-              evaluate(transition.when, values) === true,
-          )
-        : undefined
-      const next = selected?.to ?? current
-      const state = layer.states.find((candidate) => candidate.name === next)
-
-      if (!state) throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
-
-      states.set(layer.name, state.name)
-
-      if (selected) transitions.set(layer.name, selected)
-
-      yield { layer, state }
-    }
+    selection.push({ layer, state })
   }
+  return resolveSelection(selection, activeLayers, states, transitions, values, derive)
+}
 
-  const selectedLayers = [...selectLayers()]
-  const evaluated = selectedLayers.map((selected): EvaluatedLayer => ({
-    id: selected.layer.name,
-    targets: resolveLayerCascade(
-      [selected],
-      ({ layer, property }) => ({ ...renderProperty(property, values), owner: layer.name }),
-      // Timing is mapped only when the declaration supplies a timing value or expression.
-      ({ declaration }) =>
-        declaration.timingExpression
-          ? timingValue(evaluate(declaration.timingExpression, values))
-          : declaration.timing!,
-    ).map((target) => ({
-      name: target.name,
-      properties: target.properties.map((property) => ({
-        ...property.value,
-        timing: property.timing,
-      })),
-    })),
-  }))
-
+function resolveSelection(
+  selectedLayers: readonly LayerSelection[],
+  activeLayers: Readonly<Record<string, boolean>>,
+  states: ReadonlyMap<string, string>,
+  transitions: ReadonlyMap<string, GuardedTransition>,
+  values: VariableValues,
+  derive?: DeriveLayerResolution,
+): LayerResolution {
   return {
     layout: undefined,
+    selection: selectedLayers,
     ...derive?.({ selection: selectedLayers, values, transitions }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
     presentation: {
       name: '@layers',
-      targets: composeEvaluatedLayers(evaluated, undefined, false),
+      targets: renderLayerSelection(selectedLayers, values),
     },
   }
+}
+
+/** Renders a selected cascade without advancing states or applying directional transitions. */
+export function renderLayerSelection(
+  selection: readonly LayerSelection[],
+  values: VariableValues,
+  include?: (declaration: Declaration) => boolean,
+): LayerResolution['presentation']['targets'] {
+  return resolveLayerCascade(
+    selection,
+    ({ layer, property }) => ({ ...renderProperty(property, values), owner: layer.name }),
+    ({ declaration }) => renderTiming(declaration, values)!,
+    include,
+  ).map(({ name, properties }) => ({
+    name,
+    properties: properties.map(({ value, timing }) => ({ ...value, timing })),
+  }))
 }
 
 export function resolveComposition(
@@ -254,16 +237,12 @@ export function resolveComposition(
 
   const transitions = compositionTransitions(definition, composition, from, selected)
 
-  return resolveLayerSelection(
-    definition,
-    values,
-    {
-      kind: 'composition',
-      composition,
-      transitions,
-    },
-    derive,
+  const selection = [...compositionLayerSelection(definition, composition)]
+  const states = new Map(
+    selection.flatMap(({ layer, state }) => (state ? [[layer.name, state.name]] : [])),
   )
+  const layers = Object.assign(Object.create(null), composition.layers)
+  return resolveSelection(selection, layers, states, transitions, values, derive)
 }
 
 export function compositionTransitions(
@@ -319,21 +298,38 @@ function validateComposition(definition: Definition, composition: Composition): 
   }
 }
 
-export function layerPropertyChanged(
-  previous: LayerResolution,
-  target: string,
-  property: LayerProperty,
-): boolean {
-  const before = previous.presentation.targets
-    .find((item) => item.name === target)
-    ?.properties.find((item) => item.name === property.name)
-
+function differs(before: LayerProperty | undefined, property: LayerProperty) {
   return (
     before?.value !== property.value ||
     before?.owner !== property.owner ||
     JSON.stringify(before?.timing) !== JSON.stringify(property.timing) ||
     JSON.stringify(before?.keyframes) !== JSON.stringify(property.keyframes)
   )
+}
+
+/**
+ * One authored comparison feeds writes, playback selection and Presence takeovers.
+ * @yields The declarations and transition sources in the next presentation.
+ */
+export function* layerChanges(previous: LayerResolution, next: LayerResolution) {
+  for (const { name: target, properties } of next.presentation.targets) {
+    const before = previous.presentation.targets.find((entry) => entry.name === target)?.properties
+    for (const property of properties) {
+      const transition = next.transitions.get(property.owner)?.transition
+      const sources = transitionPropertySources(transition, target, property.name)
+      yield {
+        target,
+        property,
+        transition,
+        sources,
+        key: layerPropertyKey(target, property.name),
+        changed: differs(
+          before?.find((candidate) => candidate.name === property.name),
+          property,
+        ),
+      }
+    }
+  }
 }
 
 /** Authored target/property declarations absent from the next resolved presentation. */
@@ -364,18 +360,8 @@ export function changedLayerProperties(
 ): Set<string> {
   const changed = new Set<string>()
 
-  for (const target of next.presentation.targets) {
-    for (const property of target.properties) {
-      const transition = next.transitions.get(property.owner)?.transition
-      const sources = transitionPropertySources(transition, target.name, property.name)
-
-      if (
-        layerPropertyChanged(previous, target.name, property) ||
-        sources.property ||
-        sources.timing
-      )
-        changed.add(layerPropertyKey(target.name, property.name))
-    }
+  for (const { changed: propertyChanged, sources, key } of layerChanges(previous, next)) {
+    if (propertyChanged || sources.property || sources.timing) changed.add(key)
   }
 
   for (const key of removedLayerProperties(previous, next)) changed.add(key)
@@ -399,80 +385,62 @@ export function* layerTrackTemplates(
   warn: (message: string) => void,
   retarget: (target: string, property: string) => boolean,
 ): Generator<LayerTrackTemplate> {
-  for (const target of next.presentation.targets) {
-    for (const property of target.properties) {
-      const owner = property.owner
-      const transition = next.transitions.get(owner)?.transition
-      const { target: transitionTarget, property: instruction } = transitionPropertySources(
-        transition,
-        target.name,
-        property.name,
-      )
-      const sharedTiming = targetTiming(transitionTarget, property.name)
+  for (const change of layerChanges(previous, next)) {
+    const template = layerTrackTemplate(change, next.states, values, warn, retarget)
+    if (template) yield template
+  }
+}
 
-      if (
-        !layerPropertyChanged(previous, target.name, property) &&
-        !instruction &&
-        !transition?.timingExpression &&
-        !transition?.timing &&
-        !sharedTiming?.timingExpression &&
-        !sharedTiming?.timing &&
-        !retarget(target.name, property.name) &&
-        !(property.sourceProperty && retarget(target.name, property.sourceProperty))
-      )
-        continue
+export function layerTrackTemplate(
+  {
+    target,
+    property,
+    transition,
+    changed,
+    sources,
+  }: ReturnType<typeof layerChanges> extends Iterable<infer Change> ? Change : never,
+  states: LayerResolution['states'],
+  values: VariableValues,
+  warn: (message: string) => void,
+  retarget: (target: string, property: string) => boolean,
+): LayerTrackTemplate | undefined {
+  const { owner, sourceProperty } = property
+  const { property: instruction, timing: directional } = sources
+  if (
+    !changed &&
+    !instruction &&
+    !directional &&
+    !retarget(target, property.name) &&
+    !(sourceProperty && retarget(target, sourceProperty))
+  )
+    return undefined
 
-      const rendered = transition
-        ? renderTransition(
-            {
-              ...transition,
-              targets: [
-                {
-                  ...transitionTarget,
-                  name: target.name,
-                  properties: [instruction ?? { name: property.name }],
-                },
-              ],
-            },
-            values,
-          )
-        : undefined
-      const override = rendered?.targets[0].properties[0]
-      const timing =
-        transitionPropertySources(rendered, target.name, property.name).timing?.timing ??
-        property.timing
+  const rendered = transition && renderTransitionTrack(sources, transition, values)
+  const timing = rendered?.timing ?? property.timing
 
-      if (!timing || property.binding) continue
+  if (!timing || property.binding) return undefined
 
-      const explicit =
-        override?.keyframes?.map((frame) => renderFrame(frame, values)) ?? property.keyframes
-      const endpoint = explicit?.find((frame) => frame.offset === 1)
+  const explicit = rendered?.keyframes ?? property.keyframes
+  const endpoint = explicit?.find((frame) => frame.offset === 1)
 
-      if (endpoint && endpoint.value !== property.value) {
-        warn(
-          `Transition endpoint differs from resolved style: ${target.name}.${property.name}; completion restores ${property.value}`,
-        )
-      }
+  if (endpoint && endpoint.value !== property.value) {
+    warn(
+      `Transition endpoint differs from resolved style: ${target}.${property.name}; completion restores ${property.value}`,
+    )
+  }
 
-      yield {
-        target: target.name,
-        property: property.name,
-        owner: property.owner,
-        sourceProperty: property.sourceProperty,
-        sourceDestination: property.sourceDestination,
-        timing,
-        destinationValue: property.value,
-        implicitStart: !explicit?.some((frame) => frame.offset === 0),
-        directionalOwner:
-          instruction ||
-          rendered?.timing ||
-          targetTiming(rendered?.targets[0], property.name)?.timing
-            ? owner
-            : undefined,
-        ownerState: next.states.get(owner),
-        keyframes: explicit,
-      }
-    }
+  return {
+    target: target,
+    property: property.name,
+    owner: property.owner,
+    sourceProperty: property.sourceProperty,
+    sourceDestination: property.sourceDestination,
+    timing,
+    destinationValue: property.value,
+    implicitStart: !explicit?.some((frame) => frame.offset === 0),
+    directionalOwner: rendered?.directional ? owner : undefined,
+    ownerState: states.get(owner),
+    keyframes: explicit,
   }
 }
 

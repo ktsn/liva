@@ -1,3 +1,4 @@
+import { getOrAdd } from '../evaluation/map.ts'
 import { isCssProperty } from '../model/definition.ts'
 import type {
   Definition,
@@ -133,8 +134,9 @@ export function resolveLayerCascade<Value, ResolvedTiming>(
   selection: Iterable<LayerSelection>,
   mapValue: (source: PropertySource) => Value,
   mapTiming: (source: TimingSource) => ResolvedTiming,
+  include?: (declaration: Declaration) => boolean,
 ): readonly Target<CascadedProperty<Value, ResolvedTiming>>[] {
-  return resolveDeclarationCascade(isCssProperty, selection, mapValue, mapTiming)
+  return resolveDeclarationCascade(isCssProperty, selection, mapValue, mapTiming, include)
 }
 
 /** Shared precedence engine for CSS and reserved declarations; selection never evaluates values. */
@@ -143,6 +145,7 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
   selection: Iterable<LayerSelection>,
   mapValue: (source: DeclarationSource<D>) => Value,
   mapTiming: (source: TimingSource) => ResolvedTiming,
+  include?: (declaration: Declaration) => boolean,
 ): readonly Target<CascadedProperty<Value, ResolvedTiming, D>>[] {
   const targets = new Map<string, Map<string, CascadedProperty<Value, ResolvedTiming, D>>>()
 
@@ -151,15 +154,10 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
 
     for (const scope of [{ targets: layer.targets }, ...(state ? [state] : [])]) {
       for (const target of scope.targets) {
-        let properties = contributions.get(target.name)
-
-        if (!properties) {
-          properties = new Map()
-          contributions.set(target.name, properties)
-        }
+        const properties = getOrAdd(contributions, target.name, () => new Map())
 
         for (const property of target.properties) {
-          if (!select(property)) continue
+          if (!select(property) || (include && !include(property))) continue
 
           const declarations = properties.get(property.name) ?? []
           declarations.push({ layer, state: scope === state ? state : undefined, target, property })
@@ -169,12 +167,7 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
     }
 
     for (const [targetName, contribution] of contributions) {
-      let properties = targets.get(targetName)
-
-      if (!properties) {
-        properties = new Map()
-        targets.set(targetName, properties)
-      }
+      const properties = getOrAdd(targets, targetName, () => new Map())
 
       const commonTarget = layer.targets.find((target) => target.name === targetName)
       const stateTarget = state?.targets.find((target) => target.name === targetName)
@@ -189,7 +182,9 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
           { state: undefined, target: commonTarget, declaration: layer },
         ]) {
           const { target } = scope
-          const property = target?.properties.find((item) => item.name === name)
+          const property = target?.properties.find(
+            (item) => item.name === name && (!include || include(item)),
+          )
 
           if (property)
             candidates.push({ layer, state: scope.state, target, property, declaration: property })

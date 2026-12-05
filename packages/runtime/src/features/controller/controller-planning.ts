@@ -45,7 +45,7 @@ export function planControllerBindings(
 /** Applies supplied controller CSS values, preserving normal fallback and source order. */
 export function planControllerPresentation(
   resolution: LayerResolution,
-  normal: LayerResolution,
+  normal: LayerResolution['presentation']['targets'],
   outputs: ReadonlyMap<string, string | undefined>,
   definition: Definition,
 ): LayerResolution {
@@ -62,7 +62,7 @@ export function planControllerPresentation(
 
       if (value !== undefined) return [{ ...property, value }]
 
-      const fallback = normal.presentation.targets
+      const fallback = normal
         .find((item) => item.name === target.name)
         ?.properties.find((item) => item.name === property.name)
 

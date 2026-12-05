@@ -2,6 +2,7 @@ import {
   planControllerBindings,
   planControllerPresentation,
 } from '../features/controller/controller-planning.ts'
+import { resolveControllerPresentation } from '../features/controller/controller-presentation.ts'
 import { planPreviewPresentation } from '../features/preview/preview-execution.ts'
 import { springFeature } from '../features/spring/index.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
@@ -98,6 +99,57 @@ function planObservedChange(observations: ReturnType<typeof layerSnapshot>) {
 }
 
 describe('pure presentation planning', () => {
+  it('reconstructs controller fallback from composition when the cached selection is absent', () => {
+    const source: Definition = {
+      name: 'linked',
+      layers: [
+        {
+          name: 'base',
+          targets: [
+            {
+              name: 'self',
+              properties: [{ name: 'translate', value: { kind: 'literal', value: '8px' } }],
+            },
+          ],
+        },
+        {
+          name: 'control',
+          targets: [
+            {
+              name: 'self',
+              properties: [
+                {
+                  name: 'translate',
+                  value: {
+                    kind: 'binding',
+                    expression: { kind: 'call', function: 'link', arguments: [] },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const next = { ...resolveLayers(source, {}), selection: undefined }
+    const layer = resolveControllerPresentation(
+      {
+        observeReceivers: () => [],
+        applyControllers: () => new Map([[layerPropertyKey('self', 'translate'), undefined]]),
+      },
+      source,
+      next,
+      {},
+      0,
+    )
+
+    expect(layer.presentation.targets[0].properties[0]).toMatchObject({
+      name: 'translate',
+      value: '8px',
+      owner: 'base',
+    })
+  })
+
   it('rejects missing displayed start values for implicit tracks', () => {
     const previous = resolution([['opacity', '0']])
     const next = resolution([['opacity', '1']])
@@ -451,7 +503,7 @@ describe('canonical declaration ownership', () => {
       },
     }
 
-    const plan = planControllerPresentation(bound, normal, outputs, definition)
+    const plan = planControllerPresentation(bound, normal.presentation.targets, outputs, definition)
 
     expect(plan.presentation.targets[0].properties.map((property) => property.value)).toEqual(
       expected,

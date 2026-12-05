@@ -14,7 +14,7 @@ import {
 import type { LayoutBoxConstraints } from './layout-constraints.ts'
 import { batchLayoutWrites } from './layout-write-phase.ts'
 import { waapiProperty } from '../../motion/animation.ts'
-import { resolveLayoutConfigurations } from './layout-resolution.ts'
+import { resolveLayoutConfigurations, resolveSelectedLayout } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { declarationTargets } from '../../composition/layers.ts'
@@ -187,7 +187,9 @@ export class LayoutExecution {
     const configurations =
       transactionRevision === undefined || transactionRevision !== this.layoutRevision
         ? (layerResolution.layout ?? [])
-        : resolveLayoutConfigurations(definition, values, layerResolution.composition)
+        : layerResolution.selection
+          ? resolveSelectedLayout(layerResolution.selection, values, new Map())
+          : resolveLayoutConfigurations(definition, values, layerResolution.composition)
     const candidates = new Map<HTMLElement, LayoutCandidate>()
 
     for (const { name: target, properties } of declarationTargets(definition)) {

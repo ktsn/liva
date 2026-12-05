@@ -1,6 +1,7 @@
 import { planControllerBindings, planControllerPresentation } from './controller-planning.ts'
-import { resolveComposition, type LayerResolution } from '../../composition/layers.ts'
+import { renderLayerSelection, type LayerResolution } from '../../composition/layers.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
+import { compositionLayerSelection } from '../../composition/layer-cascade.ts'
 import { isCssProperty, type Definition } from '../../model/definition.ts'
 import type { ControllerBinding } from './controller-planning.ts'
 import type { ReceiverAddresses } from '../../execution/presentation-planner.ts'
@@ -60,30 +61,12 @@ export function resolveControllerPresentation(
     return resolution
   }
 
-  const normal = resolveComposition(
-    {
-      ...definition,
-      layers: definition.layers.map((layer) => ({
-        ...layer,
-        targets: layer.targets.map((target) => ({
-          ...target,
-          properties: target.properties.filter(
-            (property) => !isCssProperty(property) || property.value.kind !== 'binding',
-          ),
-        })),
-        states: layer.states?.map((state) => ({
-          ...state,
-          targets: state.targets.map((target) => ({
-            ...target,
-            properties: target.properties.filter(
-              (property) => !isCssProperty(property) || property.value.kind !== 'binding',
-            ),
-          })),
-        })),
-      })),
-    },
+  const normal = renderLayerSelection(
+    !resolution.selection
+      ? [...compositionLayerSelection(definition, resolution.composition)]
+      : resolution.selection,
     values,
-    resolution.composition,
+    (property) => !isCssProperty(property) || property.value.kind !== 'binding',
   )
   const receivers = execution.observeReceivers(resolution, targets)
   const bindings = planControllerBindings(resolution, receivers)

@@ -48,6 +48,31 @@ it('keeps authored inline styles after a generated write resets the style attrib
   history.dispose()
 })
 
+it('refreshes layout from the committed composition when its internal selection is absent', () => {
+  const axes = { x: true, y: true, width: false, height: false }
+  const { assembly, targets } = setup({
+    name: 'layout',
+    layers: [
+      {
+        name: 'base',
+        targets: [{ name: 'panel', properties: [{ kind: 'layout', name: '$layout', axes }] }],
+      },
+    ],
+  })
+  const resolution = assembly.executor.layerResolution
+  const layout = assembly.layout
+  const initial = layout.layoutCandidates(layout.layoutRevision)
+  assembly.executor.layerResolution = { ...resolution, selection: undefined }
+
+  expect(layout.layoutCandidates(layout.layoutRevision)).toEqual(initial)
+  expect(initial).toContainEqual(
+    expect.objectContaining({
+      element: targets.get('panel'),
+      configuration: expect.objectContaining({ axes }),
+    }),
+  )
+})
+
 function capturedLeaveEffect(assembly: RuntimeAssembly) {
   const previous = new Set(nativeEffects(assembly.executor))
   const operation = new PresenceOperation(capturePresence(assembly, 'leave', ['thumb']), 'leave')
