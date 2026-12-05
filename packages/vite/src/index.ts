@@ -134,7 +134,7 @@ export default function liva(): [Plugin, Plugin] {
         features.imports,
         `const bundle = ${loader}(${JSON.stringify(bundle)});`,
         `const features = ${features.motions};`,
-        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${!server ? `component.livaTargetFeatures = ${features.targets};` : ''} ${association} };`,
+        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
       ]
         .filter(Boolean)
         .join('\n'),

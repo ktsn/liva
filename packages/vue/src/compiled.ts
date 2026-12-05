@@ -34,14 +34,14 @@ import { prepareObservation, type PrepareObservation, type RootObservation } fro
 export { LivaPresenceBoundary, livaEntry } from './presence.ts'
 
 export type CompiledMotionFeatures = readonly Feature[]
+type CompiledComponentFeatures = Readonly<Record<string, CompiledMotionFeatures>>
 
 declare module 'vue' {
   interface ComponentCustomOptions {
     /** Opaque source identity attached by the Vite development plugin. */
     livaSource?: string
     livaDefinitions?: readonly Definition[]
-    livaFeatures?: Readonly<Record<string, CompiledMotionFeatures>>
-    livaTargetFeatures?: CompiledMotionFeatures
+    livaFeatures?: CompiledComponentFeatures
   }
 }
 
@@ -146,11 +146,28 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
 
 /** Production virtual entry uses exactly the dependency order emitted for a component. */
 export function createGeneratedLivaPlugin(): ObjectPlugin {
+  const targetFeatures = new WeakMap<CompiledComponentFeatures, CompiledMotionFeatures>()
+
   return createPlugin(
     {},
     {
       root: (component, name) => component.livaFeatures?.[name] ?? [],
-      targets: (component) => component.livaTargetFeatures ?? [],
+      targets(component) {
+        const motions = component.livaFeatures
+        if (!motions) return []
+
+        const cached = targetFeatures.get(motions)
+        if (cached) return cached
+
+        // Targets can be created before their Motion root. Share the union across
+        // instances of this component until the emitted feature map is replaced.
+        const selected = [...new Set(Object.values(motions).flat())].filter(
+          (feature) => feature.bindTargets,
+        )
+        targetFeatures.set(motions, selected)
+
+        return selected
+      },
       Runtime: ResolvedMotionRuntime,
       installFeatures: installPreparedMotionFeatures,
     },

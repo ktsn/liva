@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { createApp, defineComponent, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
-import type { Definition } from '@liva/runtime'
+import { PresenceEntry, type Definition } from '@liva/runtime'
 import { linearFeature } from '@liva/runtime/features/linear'
+import { presenceFeature } from '@liva/runtime/features/presence'
 import { tweenFeature } from '@liva/runtime/features/tween'
+import { PresenceBindings } from '../../runtime/src/features/presence/presence-bindings.ts'
 import { createCompiledLivaPlugin, createGeneratedLivaPlugin } from './compiled.ts'
 
 it('initializes a generated component that declares no feature hooks', async () => {
@@ -56,6 +58,48 @@ it('initializes a generated component that declares no feature hooks', async () 
   } finally {
     app.unmount()
     host.remove()
+  }
+})
+
+it('registers a shared Presence feature once per target before a Motion mounts', async () => {
+  const entry = new PresenceEntry()
+  const register = vi.spyOn(PresenceBindings.prototype, 'registerTarget')
+  const component = defineComponent({
+    livaDefinitions: [
+      { name: 'fade', layers: [] },
+      { name: 'alternate', layers: [] },
+    ],
+    livaFeatures: { fade: [tweenFeature, presenceFeature], alternate: [presenceFeature] },
+    setup() {
+      const target = resolveDirective('liva-target')!
+      const metadata = { owner: ['root'], entries: [entry] }
+
+      return () =>
+        h(
+          'section',
+          ['first', 'second'].map((name) =>
+            withDirectives(h('span', { key: name }), [
+              [target, metadata, name, { compiled: true }],
+            ]),
+          ),
+        )
+    },
+  })
+  const host = document.createElement('div')
+  const app = createApp(component).use(createGeneratedLivaPlugin())
+
+  document.body.append(host)
+  app.mount(host)
+
+  try {
+    await nextTick()
+
+    expect(entry.targets.size).toBe(2)
+    expect(register.mock.calls.map(([target]) => target.name)).toEqual(['first', 'second'])
+  } finally {
+    app.unmount()
+    host.remove()
+    register.mockRestore()
   }
 })
 
