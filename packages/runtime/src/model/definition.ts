@@ -1,5 +1,11 @@
 import { hasDefinitionFacts } from './targets.ts'
+import { easingCss, timingValue } from '../evaluation/timing-values.ts'
 import { selectStatefulLayer } from '../composition/layers.ts'
+import {
+  interpretExpression,
+  setExternalInterpreter,
+  withBuiltins,
+} from '../evaluation/expression.ts'
 import { editorRuntime } from '../execution/editor-runtime.ts'
 import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
 import { registerLayerProgram } from '../composition/compiled-layers.ts'
@@ -191,7 +197,14 @@ export function decodeBundle(json: string): DefinitionBundle {
 }
 
 function prepareRuntimeDefinitions(bundle: DefinitionBundle) {
-  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions), [], selectStatefulLayer)
+  registerLayerProgram(
+    bundle,
+    ...prepareLayerProgram(bundle.definitions),
+    [],
+    [],
+    selectStatefulLayer,
+  )
+  setExternalInterpreter(interpretExpression, timingValue, easingCss, withBuiltins)
 }
 
 /** Manual integrations can pass an already typed definition without serializing it. */

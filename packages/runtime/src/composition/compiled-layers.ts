@@ -1,5 +1,9 @@
 import type { selectStatefulLayer } from './layers.ts'
-import { registerStaticValue } from '../evaluation/expression.ts'
+import {
+  registerExpression,
+  registerStaticValue,
+  type ExpressionEvaluator,
+} from '../evaluation/expression.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import { retainDefinitionFacts, type DefinitionFacts } from '../model/targets.ts'
 import type { LetBindingNode } from '../evaluation/let-bindings.ts'
@@ -77,11 +81,15 @@ export function registerLayerProgram(
   bindings: readonly LetTable[],
   definitions: readonly DefinitionTable[],
   constants: readonly (readonly [number, RuntimeValue])[] = [],
+  expressions: readonly (readonly [ExpressionEvaluator, readonly number[]])[] = [],
   selectState?: typeof selectStatefulLayer,
 ) {
   const records = definitionRecords(bundle.definitions)
   if (selectState)
     for (const definition of bundle.definitions) statePrograms.set(definition, selectState)
+  for (const [operation, sites] of expressions)
+    // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index selects a known column type from the validated, immutable definition records.
+    for (const site of sites) registerExpression(records[site] as Expression, operation)
   for (const [index, value] of constants)
     registerStaticValue(
       // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index selects a known column type from the validated, immutable definition records.
