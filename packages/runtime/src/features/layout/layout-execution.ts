@@ -117,7 +117,7 @@ export class LayoutExecution {
       ...new Set(
         prepared
           .filter((entry) => isLayoutStyleProperty(entry.track.property))
-          .map((entry) => entry.receiver.element),
+          .map((entry) => entry.element),
       ),
     ]
 
@@ -207,7 +207,7 @@ export class LayoutExecution {
         const scoped =
           this.#host.lifecycleOwns(element, 'transform') ||
           this.#host.active.some(
-            (entry) => entry.receiver.element === element && entry.track.property === 'transform',
+            (entry) => entry.element === element && entry.track.property === 'transform',
           )
         candidates.set(element, {
           element,

@@ -5,10 +5,10 @@
  * a boundary between removal of old effects and registration of their replacements.
  */
 export class CompletionGroup<Result extends string> {
-  private readonly effects = new Set<number>()
-  private sealed = false
-  private ended = false
-  private scheduled = false
+  readonly #effects = new Set<number>()
+  #sealed = false
+  #ended = false
+  #scheduled = false
 
   private readonly completed: Result
   private readonly settle: (result: Result) => void
@@ -18,38 +18,42 @@ export class CompletionGroup<Result extends string> {
     this.settle = settle
   }
 
+  get isFinished() {
+    return this.#ended
+  }
+
   replace(previous: readonly number[], next: readonly number[]) {
-    if (this.ended) return
+    if (this.#ended) return
 
-    for (const id of previous) this.effects.delete(id)
+    for (const id of previous) this.#effects.delete(id)
 
-    for (const id of next) this.effects.add(id)
+    for (const id of next) this.#effects.add(id)
 
-    this.check()
+    this.#check()
   }
 
   seal() {
-    this.sealed = true
-    this.check()
+    this.#sealed = true
+    this.#check()
   }
 
   end(result: Result) {
-    if (this.ended) return
+    if (this.#ended) return
 
-    this.ended = true
-    this.effects.clear()
+    this.#ended = true
+    this.#effects.clear()
     this.settle(result)
   }
 
-  private check() {
-    if (this.scheduled || !this.sealed || this.ended) return
+  #check() {
+    if (this.#scheduled || !this.#sealed || this.#ended) return
 
-    this.scheduled = true
+    this.#scheduled = true
 
     queueMicrotask(() => {
-      this.scheduled = false
+      this.#scheduled = false
 
-      if (!this.ended && this.effects.size === 0) this.end(this.completed)
+      if (!this.#ended && this.#effects.size === 0) this.end(this.completed)
     })
   }
 }

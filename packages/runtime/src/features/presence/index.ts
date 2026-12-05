@@ -13,7 +13,10 @@ function setupPresenceMotion({ browser }: MotionContext) {
   return {
     capture,
     allowsIncompleteBindings: (definition) => execution.supports(definition),
-    retainedBindings: () => [...execution.members()].flatMap(({ receivers }) => receivers),
+    retainedBindings: () =>
+      [...execution.members()].flatMap(({ work }) =>
+        work.map(({ receiver, track }) => ({ receiver, target: track.target })),
+      ),
     hasRetainedPresentation: () => execution.hasOperations,
     ownsStyle: (element, property) => execution.lifecycleOwns(element, property),
     validateUpdate: ({ previous, next, values }) =>
@@ -36,9 +39,7 @@ export const presenceFeature = {
 
     return {
       bindTarget: (target) => bindings.registerTarget(target),
-      resolveRoot(element) {
-        return bindings.hasTarget(element) ? { root: bindings.rootFor(element) } : undefined
-      },
+      resolveRoot: (element) => bindings.resolveRoot(element),
       beforeUnbindTarget: (element) => bindings.snapshotTarget(element),
       setupMotion(motion: MotionContext) {
         const hooks = setupPresenceMotion(motion)
@@ -48,7 +49,7 @@ export const presenceFeature = {
           bindRoot(root: FeatureRoot) {
             if (root.routeKey === undefined) return undefined
 
-            return bindings.registerRoot(root, root.routeKey, hooks.capture)
+            return bindings.registerRoot(root, hooks.capture)
           },
           beforeUnbindRoot(root: FeatureRoot) {
             releaseResources(bindings.departingTargets(root))

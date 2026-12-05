@@ -48,20 +48,19 @@ export function createPresenceCapture(
  * every participant before first paint. play seals startup, including empty work.
  * Unexpected failures are reported and settle as failed; initialize also rethrows.
  */
-export class PresenceOperation {
-  private readonly participants = new Map<PresenceParticipant, PresenceCapture[]>()
-  private ended = false
-  private initialized = false
-  private started = false
-  private resolve!: (result: PresenceResult) => void
+export class PresenceOperation extends CompletionGroup<PresenceResult> {
+  readonly #participants = new Map<PresenceParticipant, PresenceCapture[]>()
+  #initialized = false
+  #started = false
+  #resolve!: (result: PresenceResult) => void
   readonly finished = new Promise<PresenceResult>((resolve) => {
-    this.resolve = resolve
+    this.#resolve = resolve
   })
-  readonly completion = new CompletionGroup<PresenceResult>('completed', (result) =>
-    this.end(result),
-  )
+  get completion() {
+    return this
+  }
 
-  private readonly phase: PresencePhase
+  readonly #phase: PresencePhase
   private readonly report: (error: unknown) => void
 
   constructor(
@@ -69,7 +68,8 @@ export class PresenceOperation {
     phase: PresencePhase,
     report: (error: unknown) => void = console.error,
   ) {
-    this.phase = phase
+    super('completed', (result) => this.complete(result))
+    this.#phase = phase
     this.report = report
 
     const seen = new Set<PresenceCapture>()
@@ -85,29 +85,25 @@ export class PresenceOperation {
         throw new Error('Presence capture phase does not match operation')
 
       const { participant } = registration
-      const owned = this.participants.get(participant) ?? []
+      const owned = this.#participants.get(participant) ?? []
 
       owned.push(capture)
-      this.participants.set(participant, owned)
+      this.#participants.set(participant, owned)
     }
   }
 
-  get isFinished(): boolean {
-    return this.ended
-  }
-
   initialize(previous?: PresenceOperation) {
-    if (this.ended || this.initialized) return
+    if (this.isFinished || this.#initialized) return
 
-    this.initialized = true
+    this.#initialized = true
 
     try {
-      for (const [participant, captures] of this.participants) participant.release(captures)
+      for (const [participant, captures] of this.#participants) participant.release(captures)
 
       previous?.cancel('superseded')
 
-      for (const [participant, captures] of this.participants) {
-        participant.initialize(this, this.phase, captures)
+      for (const [participant, captures] of this.#participants) {
+        participant.initialize(this, this.#phase, captures)
       }
     } catch (error) {
       this.fail(error)
@@ -117,20 +113,20 @@ export class PresenceOperation {
   }
 
   play() {
-    if (this.ended || this.started) return
+    if (this.isFinished || this.#started) return
 
-    this.started = true
+    this.#started = true
 
     try {
       this.initialize()
 
-      if (this.ended) return
+      if (this.isFinished) return
 
-      for (const participant of this.participants.keys()) {
+      for (const participant of this.#participants.keys()) {
         participant.play(this)
       }
 
-      this.completion.seal()
+      this.seal()
     } catch (error) {
       this.fail(error)
     }
@@ -138,20 +134,18 @@ export class PresenceOperation {
 
   /** Reports a browser failure while resolving the operation's failed result. */
   fail(error: unknown) {
-    if (this.ended) return
+    if (this.isFinished) return
 
-    this.completion.end('failed')
+    this.end('failed')
     this.report(error)
   }
 
   cancel(reason: 'superseded' | 'owner-teardown') {
-    this.completion.end(reason)
+    this.end(reason)
   }
 
-  private end(result: PresenceResult) {
-    this.ended = true
-
-    for (const participant of this.participants.keys()) {
+  private complete(result: PresenceResult) {
+    for (const participant of this.#participants.keys()) {
       try {
         participant.end(this, result)
       } catch (error) {
@@ -159,7 +153,7 @@ export class PresenceOperation {
       }
     }
 
-    this.participants.clear()
-    this.resolve(result)
+    this.#participants.clear()
+    this.#resolve(result)
   }
 }

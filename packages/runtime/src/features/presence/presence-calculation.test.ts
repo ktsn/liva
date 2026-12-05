@@ -160,7 +160,12 @@ describe('presence normalization', () => {
     'retains authored ownership while filtering canonical components and implicit starts=%s',
     (implicitStart) => {
       const source = { ...track, property: 'inset', destinationValue: '10px 20px' }
-      const top = { ...track, property: 'top', destinationValue: '10px', implicitStart }
+      const top = {
+        ...track,
+        property: 'top',
+        destinationValue: '10px',
+        implicitStart: implicitStart,
+      }
       const left = { ...track, property: 'left', destinationValue: '20px' }
       const layers = normalizePresenceLayers({
         operation: 5,

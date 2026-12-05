@@ -20,53 +20,38 @@ function sameKey(a: readonly unknown[], b: readonly unknown[]) {
 
 /** Associates compiled routes with their physical root and retains departing target snapshots. */
 export class PresenceBindings {
-  private readonly owners = new Map<
-    HTMLElement,
-    Owner & {
-      readonly capture: PresenceExecution['capturePresence']
-    }
-  >()
+  readonly #captures = new WeakMap<FeatureRoot, PresenceExecution['capturePresence']>()
   private readonly targets = new Map<HTMLElement, Target>()
 
   private readonly roots: FeatureAppContext['roots']
-  private readonly reconcile: () => void
-  private readonly beforeRemoval: () => void
+  readonly #reconcile: () => void
+  readonly #beforeRemoval: () => void
 
   constructor(roots: FeatureAppContext['roots'], reconcile: () => void, beforeRemoval: () => void) {
     this.roots = roots
-    this.reconcile = reconcile
-    this.beforeRemoval = beforeRemoval
+    this.#reconcile = reconcile
+    this.#beforeRemoval = beforeRemoval
   }
 
-  private findRoot(target: Owner) {
-    return [...this.owners].find(
-      ([element, root]) =>
-        this.roots.has(element) && root.owner === target.owner && sameKey(root.key, target.key),
+  #findRoot(target: Owner) {
+    return [...this.roots.values()].find(
+      (root) =>
+        this.#captures.has(root) &&
+        root.owner === target.owner &&
+        root.routeKey !== undefined &&
+        sameKey(root.routeKey, target.key),
     )
   }
 
-  hasTarget(element: HTMLElement) {
-    return this.targets.has(element)
-  }
-
-  rootFor(element: HTMLElement) {
+  resolveRoot(element: HTMLElement) {
     const target = this.targets.get(element)
-
-    const match = target && this.findRoot(target)
-
-    return match && this.roots.get(match[0])
+    return target && { root: this.#findRoot(target) }
   }
 
-  registerRoot(
-    root: FeatureRoot,
-    key: readonly unknown[],
-    capture: PresenceExecution['capturePresence'],
-  ) {
-    const registration = { owner: root.owner, key, capture }
-    this.owners.set(root.root, registration)
-
+  registerRoot(root: FeatureRoot, capture: PresenceExecution['capturePresence']) {
+    this.#captures.set(root, capture)
     return () => {
-      this.owners.delete(root.root)
+      this.#captures.delete(root)
     }
   }
 
@@ -82,9 +67,11 @@ export class PresenceBindings {
       entries,
       registration: {
         capture: (phase, interrupted) => {
-          this.reconcile()
+          this.#reconcile()
 
-          return this.findRoot(target)?.[1].capture(phase, [...new Set(target.names.values())], {
+          const root = this.#findRoot(target)
+          const capture = root && this.#captures.get(root)
+          return capture?.(phase, [...new Set(target.names.values())], {
             element,
             interrupted,
           })
@@ -99,7 +86,7 @@ export class PresenceBindings {
       this.targets.set(element, target)
 
       for (const entry of target.entries) {
-        entry.beforeMutation = this.beforeRemoval
+        entry.beforeMutation = this.#beforeRemoval
         entry.targets.add(target.registration)
       }
     }
@@ -116,7 +103,7 @@ export class PresenceBindings {
 
   departingTargets(root: FeatureRoot) {
     return [...this.targets]
-      .filter(([element]) => this.rootFor(element) === root)
+      .filter(([element]) => this.resolveRoot(element)?.root === root)
       .map(
         ([element]) =>
           () =>
@@ -144,7 +131,7 @@ export class PresenceBindings {
       },
       () => {
         for (const entry of target.entries) {
-          entry.beforeMutation = this.beforeRemoval
+          entry.beforeMutation = this.#beforeRemoval
           entry.targets.delete(target.registration)
           queueMicrotask(() => entry.snapshots.delete(target.registration))
         }

@@ -1,4 +1,5 @@
-import type { Declaration, Definition, Target } from './definition.ts'
+import { isCssProperty } from './definition.ts'
+import type { Declaration, Definition, Property, Expression, Target } from './definition.ts'
 
 /** Serialized name of the built-in motion root target. */
 export const ROOT_TARGET = 'self'
@@ -21,7 +22,41 @@ export function declarationTargets(definition: Definition): readonly Target<Decl
   ])
 }
 
+type ControllerDeclaration = {
+  readonly target: string
+  readonly property: Property & {
+    readonly value: { readonly kind: 'binding'; readonly expression: Expression }
+  }
+}
+
+export interface DefinitionFacts {
+  readonly names: readonly string[]
+  readonly required: readonly string[]
+  readonly projected: readonly string[]
+  readonly controllers: readonly ControllerDeclaration[]
+}
+
+export function collectDefinitionFacts(definition: Definition): DefinitionFacts {
+  const names = new Set([ROOT_TARGET])
+  const required = new Set<string>()
+  const projected: string[] = []
+  const controllers: ControllerDeclaration[] = []
+
+  for (const { name, properties } of declarationTargets(definition)) {
+    names.add(name)
+    if (properties.length) required.add(name)
+    if (properties.some((property) => !isCssProperty(property))) projected.push(name)
+    for (const property of properties) {
+      if (isCssProperty(property) && property.value.kind === 'binding')
+        // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The check above narrows the CSS property and its nested binding value together.
+        controllers.push({ target: name, property: property as ControllerDeclaration['property'] })
+    }
+  }
+
+  return { names: [...names], required: [...required], projected, controllers }
+}
+
 /** Target-valued names in Motion scope, including names declared in inactive states. */
 export function definitionTargetNames(definition: Definition): ReadonlySet<string> {
-  return new Set([ROOT_TARGET, ...declarationTargets(definition).map((target) => target.name)])
+  return new Set(collectDefinitionFacts(definition).names)
 }
