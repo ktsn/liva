@@ -4,11 +4,9 @@ import {
   transitionPropertySources,
   type DeclarationSource,
   type LayerSelection,
-  type TimingSource,
 } from '../../composition/layer-cascade.ts'
 import type { Composition } from '../../composition/layers.ts'
-import { evaluate, type VariableValues } from '../../evaluation/expression.ts'
-import { timingValue } from '../../evaluation/timing-values.ts'
+import { renderTiming, type VariableValues } from '../../evaluation/expression.ts'
 import {
   isCssProperty,
   type Declaration,
@@ -38,14 +36,6 @@ function sourceIdentity(source: DeclarationSource<LayoutDeclaration>): LayoutDec
     target: source.target.name,
     declaration: source.property,
   }
-}
-
-function resolveTiming(source: TimingSource, values: VariableValues) {
-  const { declaration } = source
-
-  return declaration.timingExpression
-    ? timingValue(evaluate(declaration.timingExpression, values))
-    : declaration.timing
 }
 
 /**
@@ -111,7 +101,7 @@ export function resolveSelectedLayout(
     isLayoutDeclaration,
     selection,
     ({ property }) => property.axes,
-    (source) => ({ timing: resolveTiming(source, values), source }),
+    (source) => ({ timing: renderTiming(source.declaration, values), source }),
   )
 
   return layouts.flatMap((target) =>
@@ -119,11 +109,7 @@ export function resolveSelectedLayout(
       const directional = transitions.get(property.source.layer.name)
       const override = transitionPropertySources(directional?.transition, target.name, '$layout')
       const provider = override.timing
-      const timing = provider
-        ? provider.timingExpression
-          ? timingValue(evaluate(provider.timingExpression, values))
-          : provider.timing
-        : property.timing?.timing
+      const timing = provider ? renderTiming(provider, values) : property.timing?.timing
 
       const inherited = property.timing?.source
       const timingSource: LayoutTimingSource | undefined =

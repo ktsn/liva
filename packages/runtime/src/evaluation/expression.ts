@@ -196,17 +196,38 @@ export function renderFrame(frame: Frame, values: VariableValues): RenderedFrame
   }
 }
 
+export function renderTiming(source: TimingDeclaration | undefined, values: VariableValues) {
+  if (!source?.timingExpression) return source?.timing
+  return timingValue(evaluate(source.timingExpression, values))
+}
+
+/** Resolves just the values needed by the playback planner. */
+export function renderTransitionTrack(
+  sources: ReturnType<typeof import('../composition/layer-cascade.ts').transitionPropertySources>,
+  transition: Transition,
+  values: VariableValues,
+) {
+  const transitionTiming = renderTiming(transition, values)
+  // Preserve evaluation of the target default, including excluded and overridden timing.
+  renderTiming(sources.target, values)
+  const timing =
+    sources.timing && sources.timing !== transition
+      ? renderTiming(sources.timing, values)
+      : transitionTiming
+  return {
+    timing,
+    directional: !!sources.property || !!timing,
+    keyframes: sources.property?.keyframes?.map((frame) => renderFrame(frame, values)),
+  }
+}
+
 export function renderTransition(transition: Transition, values: VariableValues): Transition {
   return {
     ...transition,
-    timing: transition.timingExpression
-      ? timingValue(evaluate(transition.timingExpression, values))
-      : transition.timing,
+    timing: renderTiming(transition, values),
     targets: transition.targets.map((target) => ({
       ...target,
-      timing: target.timingExpression
-        ? timingValue(evaluate(target.timingExpression, values))
-        : target.timing,
+      timing: renderTiming(target, values),
       properties: target.properties.map((property) => {
         const provider = timingProvider<TimingDeclaration>(
           property,
@@ -215,9 +236,7 @@ export function renderTransition(transition: Transition, values: VariableValues)
 
         return {
           ...property,
-          timing: provider?.timingExpression
-            ? timingValue(evaluate(provider.timingExpression, values))
-            : provider?.timing,
+          timing: renderTiming(provider, values),
           keyframes: property.keyframes?.map((frame) => {
             const rendered = renderFrame(frame, values)
 

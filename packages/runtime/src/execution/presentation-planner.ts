@@ -2,10 +2,10 @@ import { type SpringObservation, type MotionSample } from '../motion/motion-hist
 import { isCssProperty } from '../model/definition.ts'
 import type { RenderedFrame } from '../model/presentation.ts'
 import {
-  layerPropertyChanged,
   changedLayerProperties,
   removedLayerProperties,
-  layerTrackTemplates,
+  layerChanges,
+  layerTrackTemplate,
   completeLayerTrack,
   type LayerTrackTemplate,
   type LayerResolution,
@@ -172,41 +172,25 @@ export function prepareLayerChange(snapshot: LayerPlanningSnapshot) {
   const forced = new Set(changed)
   const removedProperties = removedLayerProperties(previous, next)
   const diagnostics: string[] = []
-  const templates = [
-    ...layerTrackTemplates(
-      previous,
-      next,
-      snapshot.values,
-      (message) => diagnostics.push(message),
-      (target, property) => changed.has(layerPropertyKey(target, property)),
-    ),
-  ]
+  const templates: LayerTrackTemplate[] = []
+  const unchanged: CanonicalOwner[] = []
+  const retarget = (target: string, property: string) =>
+    forced.has(layerPropertyKey(target, property))
+  const warn = (message: string) => diagnostics.push(message)
 
-  for (const target of next.presentation.targets) {
-    for (const property of target.properties) {
-      if (!layerPropertyChanged(previous, target.name, property)) continue
-
-      changed.add(layerPropertyKey(target.name, property.name))
-    }
-  }
-
-  const selected = new Set(
-    templates.map((template) => layerPropertyKey(template.target, template.property)),
-  )
-  const unchanged = next.presentation.targets.flatMap((target) =>
-    target.properties
-      .filter(
-        (property) =>
-          !changed.has(layerPropertyKey(target.name, property.name)) &&
-          !selected.has(layerPropertyKey(target.name, property.name)),
-      )
-      .map((property) => ({
-        target: target.name,
+  for (const change of layerChanges(previous, next)) {
+    const { target, property, key } = change
+    if (change.changed) changed.add(key)
+    const template = layerTrackTemplate(change, next.states, snapshot.values, warn, retarget)
+    if (template) templates.push(template)
+    else if (!changed.has(key))
+      unchanged.push({
+        target,
         property: property.name,
         sourceProperty: property.sourceProperty ?? property.name,
         owner: property.owner,
-      })),
-  )
+      })
+  }
 
   return { changed, removedProperties, templates, diagnostics, unchanged, forced }
 }
