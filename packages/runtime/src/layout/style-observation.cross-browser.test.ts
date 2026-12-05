@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { trackLayoutAnimation } from './layout-scheduler.ts'
+import { registerLayoutAnimation } from './geometry-animations.ts'
 import {
   observeLayoutStyles,
   ownLayoutStyleSource,
@@ -41,6 +42,26 @@ function sourceEffect(element: HTMLElement) {
 }
 
 describe('paint source observation phases', () => {
+  it('shares a paint registration and releases repeated native cleanup harmlessly', () => {
+    const { child } = fixture()
+    const animation = sourceEffect(child)
+    const revision = layoutStyleSourceRevision(document)
+    const release = registerLayoutAnimation(child, 'border-radius', animation)!
+    const redundant = registerLayoutAnimation(child, 'border-radius', animation)!
+    expect(layoutStyleSourceRevision(document)).toBe(revision + 1)
+    expect(layoutStyleSourceTimes(child)).toEqual([{ animation, time: 250 }])
+
+    release()
+    redundant()
+    expect(layoutStyleSourceTimes(child)).toEqual([])
+    expect(layoutStyleSourceRevision(document)).toBe(revision + 2)
+
+    const releaseGeometry = registerLayoutAnimation(child, 'width', animation)!
+    releaseGeometry()
+    releaseGeometry()
+    expect(layoutStyleSourceTimes(child)).toEqual([])
+  })
+
   it('excludes inherited ancestor output once before all reads and restores it last', () => {
     const { parent, child } = fixture()
     const events: string[] = []

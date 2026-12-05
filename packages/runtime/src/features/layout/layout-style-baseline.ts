@@ -39,12 +39,12 @@ export function correctLayoutStyles(
  * containing block gives the renderer a different local sizing basis.
  */
 export class LayoutStyleBaseline {
-  private times: readonly LayoutStyleSourceTime[] = []
-  private revision: number | undefined
+  #times: readonly LayoutStyleSourceTime[] = []
+  #revision: number | undefined
   private width: number | undefined
   private height: number | undefined
-  private radii: CornerRadii | undefined
-  private shadows: readonly BoxShadow[] | undefined
+  #radii: CornerRadii | undefined
+  #shadows: readonly BoxShadow[] | undefined
 
   matches(
     width: number,
@@ -55,12 +55,12 @@ export class LayoutStyleBaseline {
     return (
       this.width === width &&
       this.height === height &&
-      this.revision === revision &&
-      this.times.length === times.length &&
+      this.#revision === revision &&
+      this.#times.length === times.length &&
       times.every(
         (sample, index) =>
-          sample.animation === this.times[index].animation &&
-          sample.time === this.times[index].time,
+          sample.animation === this.#times[index].animation &&
+          sample.time === this.#times[index].time,
       )
     )
   }
@@ -80,16 +80,16 @@ export class LayoutStyleBaseline {
     )
     const shadows = decodeBoxShadows(style.boxShadow)
 
-    this.times = times
-    this.revision = revision
-    this.radii = radii
-    this.shadows = shadows
+    this.#times = times
+    this.#revision = revision
+    this.#radii = radii
+    this.#shadows = shadows
     this.width = width
     this.height = height
   }
 
   /** Unsupported source syntax/correction drops that visual group, retaining valid box projection. */
   correct(distortion: ProjectionMatrix): ReadonlyMap<string, string> {
-    return correctLayoutStyles({ radii: this.radii, shadows: this.shadows }, distortion)
+    return correctLayoutStyles({ radii: this.#radii, shadows: this.#shadows }, distortion)
   }
 }

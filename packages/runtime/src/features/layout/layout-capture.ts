@@ -1,8 +1,11 @@
 import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import { inverseProjection, multiplyProjection, type ProjectionBox } from './projection.ts'
 import {
-  projectionShape,
-  projectionShapeTransform,
+  projectVector,
+  projectionVectorTransform,
+  projectionVector,
+  vectorShape,
+  type ProjectionVectorState,
   type ProjectionShapeState,
 } from './projection-shape.ts'
 
@@ -18,21 +21,21 @@ type PhysicalFrame = Readonly<{ box: ProjectionBox; frame: ProjectionMatrix }>
  * map, invalid parent sample or undefined neighboring sample returns undefined:
  * callers settle rather than inventing a handoff velocity at a geometry boundary.
  */
-export function captureInheritedProjection(
+export function captureInheritedVector(
   visual: PhysicalFrame,
   parent: Readonly<{
     cumulative: ProjectionMatrix
     frame: PhysicalFrame
-    sample: (timeMs: number) => ProjectionShapeState
+    sample: (timeMs: number) => ProjectionVectorState
   }>,
   timeMs: number,
-): ProjectionShapeState | undefined {
+): ProjectionVectorState | undefined {
   const inverse = inverseProjection(parent.cumulative)
   if (!inverse) return undefined
 
   const base = multiplyProjection(inverse, visual.frame)
   const at = (milliseconds: number) => {
-    const output = projectionShapeTransform(
+    const output = projectionVectorTransform(
       parent.sample(milliseconds).shape,
       parent.frame.box,
       parent.frame.frame,
@@ -40,24 +43,44 @@ export function captureInheritedProjection(
     if (output.kind === 'settle') return undefined
 
     const frame = multiplyProjection(output.cumulative, base)
-    return projectionShape({ ...visual.box, x: frame.e, y: frame.f }, frame)
+    return projectVector({ ...visual.box, x: frame.e, y: frame.f }, frame)
   }
   const shape = at(timeMs)
   const before = at(timeMs - 0.01)
   const after = at(timeMs + 0.01)
   if (!shape || !before || !after) return undefined
 
-  const derivative = (key: 'origin' | 'xEdge' | 'yEdge') => ({
-    x: (after[key].x - before[key].x) / 0.02,
-    y: (after[key].y - before[key].y) / 0.02,
-  })
-
   return {
     shape,
-    velocity: {
-      origin: derivative('origin'),
-      xEdge: derivative('xEdge'),
-      yEdge: derivative('yEdge'),
-    },
+    velocity: after.points.map((value, index) => (value - before.points[index]) / 0.02),
   }
+}
+
+export function captureInheritedProjection(
+  visual: PhysicalFrame,
+  parent: Omit<Parameters<typeof captureInheritedVector>[1], 'sample'> & {
+    sample(timeMs: number): ProjectionShapeState
+  },
+  timeMs: number,
+) {
+  const captured = captureInheritedVector(
+    visual,
+    {
+      ...parent,
+      sample(time) {
+        const state = parent.sample(time)
+        return {
+          shape: projectionVector(state.shape),
+          velocity: projectionVector(state.velocity).points,
+        }
+      },
+    },
+    timeMs,
+  )
+  return (
+    captured && {
+      shape: vectorShape(captured.shape),
+      velocity: vectorShape({ points: captured.velocity }),
+    }
+  )
 }

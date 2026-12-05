@@ -44,38 +44,47 @@ export interface ProjectionShapeState {
   readonly velocity: ProjectionShape
 }
 
-function values(value: ProjectionShape): readonly number[] {
-  return [
-    value.xEdge.x,
-    value.xEdge.y,
-    value.yEdge.x,
-    value.yEdge.y,
-    value.origin.x,
-    value.origin.y,
-  ]
+/** Physical vectors use the same [a,b,c,d,e,f] order as an affine matrix. */
+export type ProjectionVector = {
+  readonly points: readonly number[]
+  readonly invalidSize?: true
+}
+export type ProjectionVectorState = {
+  readonly shape: ProjectionVector
+  readonly velocity: readonly number[]
 }
 
-function shape(components: readonly number[]): ProjectionShape {
+export function projectionVector(value: ProjectionShape): ProjectionVector {
   return {
-    xEdge: { x: components[0], y: components[1] },
-    yEdge: { x: components[2], y: components[3] },
-    origin: { x: components[4], y: components[5] },
+    points: [
+      value.xEdge.x,
+      value.xEdge.y,
+      value.yEdge.x,
+      value.yEdge.y,
+      value.origin.x,
+      value.origin.y,
+    ],
+    invalidSize: value.invalidSize,
   }
 }
 
-function finiteShape(value: ProjectionShape): boolean {
-  return values(value).every(Number.isFinite)
+export function vectorShape({ points, invalidSize }: ProjectionVector): ProjectionShape {
+  const [a, b, c, d, e, f] = points
+  return {
+    xEdge: { x: a, y: b },
+    yEdge: { x: c, y: d },
+    origin: { x: e, y: f },
+    ...(invalidSize && { invalidSize }),
+  }
 }
 
-function usableShape(value: ProjectionShape): boolean {
-  if (value.invalidSize || !finiteShape(value)) return false
+function usableShape(value: ProjectionVector): boolean {
+  if (value.invalidSize || !value.points.every(Number.isFinite)) return false
 
-  const { xEdge, yEdge } = value
+  const [a, b, c, d] = value.points
+  if ((a === 0 && b === 0) || (c === 0 && d === 0)) return true
 
-  if ((xEdge.x === 0 && xEdge.y === 0) || (yEdge.x === 0 && yEdge.y === 0)) return true
-
-  const area = xEdge.x * yEdge.y - xEdge.y * yEdge.x
-
+  const area = a * d - b * c
   return Number.isFinite(area) && area !== 0
 }
 
@@ -86,10 +95,10 @@ function usableShape(value: ProjectionShape): boolean {
  * according to projection ownership. Zero dimensions produce zero edges. Invalid
  * dimensions, singular/nonfinite frames or unrepresentable edges return undefined.
  */
-export function projectionShape(
+export function projectVector(
   box: ProjectionBox,
   frame: ProjectionMatrix,
-): ProjectionShape | undefined {
+): ProjectionVector | undefined {
   if (
     ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
     box.width < 0 ||
@@ -98,30 +107,31 @@ export function projectionShape(
   )
     return undefined
 
-  const result = {
-    xEdge: { x: frame.a * box.width, y: frame.b * box.width },
-    yEdge: { x: frame.c * box.height, y: frame.d * box.height },
-    origin: { x: box.x, y: box.y },
-  }
+  const { width, height, x, y } = box
+  const points = [frame.a * width, frame.b * width, frame.c * height, frame.d * height, x, y]
+  const [a, b, c, d] = points
+  if ((width > 0 && a === 0 && b === 0) || (height > 0 && c === 0 && d === 0)) return undefined
 
-  if (
-    (box.width > 0 && result.xEdge.x === 0 && result.xEdge.y === 0) ||
-    (box.height > 0 && result.yEdge.x === 0 && result.yEdge.y === 0)
-  )
-    return undefined
-
+  const result = { points }
   return usableShape(result) ? result : undefined
 }
 
+export function projectionShape(box: ProjectionBox, frame: ProjectionMatrix) {
+  const result = projectVector(box, frame)
+  return result && vectorShape(result)
+}
+
 /** A retained full-shape trajectory or explicit immediate settlement. */
-export type ProjectionShapeMotionResult =
+export type ProjectionMotionResultFor<Sample> =
   | { readonly kind: 'settle'; readonly reason: 'missing' | 'geometry' | 'inactive' }
   | {
       readonly kind: 'motion'
       readonly durationMs: number
       /** Elapsed performance-clock milliseconds; completion returns exact destination/rest. */
-      sample(elapsedMs: number): ProjectionShapeState
+      sample(elapsedMs: number): Sample
     }
+
+export type ProjectionShapeMotionResult = ProjectionMotionResultFor<ProjectionShapeState>
 
 /** Unchanged zero edges need no scale; moving or changing them requires singular scaling. */
 function usableEdge(
@@ -202,16 +212,20 @@ function fixedEdge(
  * is imposed. Static reflected frames remain supported. Caller owns cancellation,
  * reduced motion, the common clock and intermediate singular-shape settlement.
  */
-export function planProjectionShapeMotion(
-  start: ProjectionShapeState | undefined,
-  destination: ProjectionShape | undefined,
+export function planProjectionVector(
+  start: ProjectionVectorState | undefined,
+  destination: ProjectionVector | undefined,
   selection: LayoutAxes,
   timing: Timing | undefined,
   tween?: ProjectionTweenSampler,
   spring?: Parameters<typeof projectionTrajectory>[5],
-): ProjectionShapeMotionResult {
+): ProjectionMotionResultFor<ProjectionVectorState> {
   if (!start || !destination) return { kind: 'settle', reason: 'missing' }
-  if (!usableShape(start.shape) || !finiteShape(start.velocity) || !usableShape(destination))
+  if (
+    !usableShape(start.shape) ||
+    !start.velocity.every(Number.isFinite) ||
+    !usableShape(destination)
+  )
     return { kind: 'settle', reason: 'geometry' }
 
   const selected = [
@@ -225,9 +239,9 @@ export function planProjectionShapeMotion(
 
   if (!timing || !selected.some(Boolean)) return { kind: 'settle', reason: 'inactive' }
 
-  const end = values(destination)
-  const observed = values(start.shape)
-  const observedVelocity = values(start.velocity)
+  const end = [...destination.points]
+  const observed = start.shape.points
+  const observedVelocity = start.velocity
   const initial = selected.map((active, index) => (active ? observed[index] : end[index]))
   const velocity = selected.map((active, index) => (active ? observedVelocity[index] : 0))
 
@@ -248,12 +262,39 @@ export function planProjectionShapeMotion(
       const invalidSize = fixed.some(
         (edge) => edge !== undefined && Math.sign(current.value[edge.component]) !== edge.sign,
       )
-      const sampled = shape(current.value)
-
       return {
-        shape: invalidSize ? { ...sampled, invalidSize: true } : sampled,
-        velocity: shape(current.velocity),
+        shape: { points: current.value, invalidSize: invalidSize ? true : undefined },
+        velocity: current.velocity,
       }
+    },
+  }
+}
+
+export function planProjectionShapeMotion(
+  start: ProjectionShapeState | undefined,
+  destination: ProjectionShape | undefined,
+  selection: LayoutAxes,
+  timing: Timing | undefined,
+  tween?: ProjectionTweenSampler,
+  spring?: Parameters<typeof projectionTrajectory>[5],
+): ProjectionShapeMotionResult {
+  const result = planProjectionVector(
+    start && {
+      shape: projectionVector(start.shape),
+      velocity: projectionVector(start.velocity).points,
+    },
+    destination && projectionVector(destination),
+    selection,
+    timing,
+    tween,
+    spring,
+  )
+  if (result.kind === 'settle') return result
+  return {
+    ...result,
+    sample(elapsedMs) {
+      const { shape, velocity } = result.sample(elapsedMs)
+      return { shape: vectorShape(shape), velocity: vectorShape({ points: velocity }) }
     },
   }
 }
@@ -272,8 +313,8 @@ export function planProjectionShapeMotion(
  * shapes, invalidSize samples, negative/nonfinite dimensions/origin or unrepresentable output settle
  * explicitly. The caller owns styles, explicit-transform suppression and cleanup.
  */
-export function projectionShapeTransform(
-  displayed: ProjectionShape,
+export function projectionVectorTransform(
+  displayed: ProjectionVector,
   destination: ProjectionBox,
   localToReference: ProjectionMatrix = {
     ...identityProjection,
@@ -285,7 +326,7 @@ export function projectionShapeTransform(
 ): ProjectionTransformResult {
   if (
     displayed.invalidSize ||
-    !finiteShape(displayed) ||
+    !displayed.points.every(Number.isFinite) ||
     ![
       destination.x,
       destination.y,
@@ -298,19 +339,20 @@ export function projectionShapeTransform(
     destination.height < 0
   )
     return { kind: 'settle', reason: 'geometry' }
+  const [a, b, c, d, e, f] = displayed.points
   if (
-    (destination.width === 0 && (displayed.xEdge.x !== 0 || displayed.xEdge.y !== 0)) ||
-    (destination.height === 0 && (displayed.yEdge.x !== 0 || displayed.yEdge.y !== 0))
+    (destination.width === 0 && (a !== 0 || b !== 0)) ||
+    (destination.height === 0 && (c !== 0 || d !== 0))
   )
     return { kind: 'settle', reason: 'geometry' }
 
   const desired = {
-    a: destination.width === 0 ? localToReference.a : displayed.xEdge.x / destination.width,
-    b: destination.width === 0 ? localToReference.b : displayed.xEdge.y / destination.width,
-    c: destination.height === 0 ? localToReference.c : displayed.yEdge.x / destination.height,
-    d: destination.height === 0 ? localToReference.d : displayed.yEdge.y / destination.height,
-    e: displayed.origin.x,
-    f: displayed.origin.y,
+    a: destination.width === 0 ? localToReference.a : a / destination.width,
+    b: destination.width === 0 ? localToReference.b : b / destination.width,
+    c: destination.height === 0 ? localToReference.c : c / destination.height,
+    d: destination.height === 0 ? localToReference.d : d / destination.height,
+    e: e,
+    f: f,
   }
 
   if (desired.a * desired.d - desired.b * desired.c === 0) {
@@ -329,6 +371,15 @@ export function projectionShapeTransform(
   if (!inverseProjection(desired)) return { kind: 'settle', reason: 'geometry' }
 
   return projectionFrameTransform(desired, localToReference, ancestorCorrection, origin)
+}
+
+export function projectionShapeTransform(
+  displayed: ProjectionShape,
+  ...args: Parameters<typeof projectionVectorTransform> extends [ProjectionVector, ...infer Args]
+    ? Args
+    : never
+) {
+  return projectionVectorTransform(projectionVector(displayed), ...args)
 }
 
 export function projectionShapeMotion(

@@ -1,36 +1,40 @@
-/**
- * Ordered stabilization rules for an absolute box whose containing block was
- * changed by generated projection. Freeze differing used padding first, then
- * inline size, then recheck block size after natural text reflow. Values are fixed
- * CSSOM used lengths, never width/height animation values.
- */
-export const layoutConstraintPhases = [
-  [
-    ['padding-inline-start', 'paddingInlineStart'],
-    ['padding-inline-end', 'paddingInlineEnd'],
-    ['padding-block-start', 'paddingBlockStart'],
-    ['padding-block-end', 'paddingBlockEnd'],
-  ],
-  [
-    ['min-inline-size', 'inlineSize'],
-    ['max-inline-size', 'inlineSize'],
-  ],
-  [
-    ['min-block-size', 'blockSize'],
-    ['max-block-size', 'blockSize'],
-  ],
+/** Stabilization length addresses in write phase order. */
+export const layoutConstraintSources = [
+  'padding-inline-start',
+  'padding-inline-end',
+  'padding-block-start',
+  'padding-block-end',
+  'inline-size',
+  'block-size',
 ] as const
 
-export type LayoutConstraintProperty = (typeof layoutConstraintPhases)[number][number][0]
-export type LayoutBoxConstraints = ReadonlyMap<LayoutConstraintProperty, string>
+export type LayoutConstraintProperty =
+  | (typeof layoutConstraintSources)[0 | 1 | 2 | 3]
+  | `${'min' | 'max'}-${'inline' | 'block'}-size`
 
-export const layoutConstraintSources = [
-  ...new Set(layoutConstraintPhases.flatMap((phase) => phase.map(([, source]) => source))),
+/** Padding, inline reflow, and then the otherwise-natural block size. */
+export const layoutConstraintPhases: readonly (readonly (readonly [
+  LayoutConstraintProperty,
+  number,
+])[])[] = [
+  layoutConstraintSources
+    .slice(0, 4)
+    // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The first four entries of the layout source tuple are the padding properties.
+    .map((name, index) => [name as LayoutConstraintProperty, index]),
+  [
+    ['min-inline-size', 4],
+    ['max-inline-size', 4],
+  ],
+  [
+    ['min-block-size', 5],
+    ['max-block-size', 5],
+  ],
 ]
 
-/** Immutable used CSS lengths in the box's current writing mode and box sizing. */
-export type LayoutAbsoluteBox = Readonly<
-  Pick<CSSStyleDeclaration, (typeof layoutConstraintSources)[number]>
-> & {
+export type LayoutBoxConstraints = ReadonlyMap<LayoutConstraintProperty, string>
+
+/** Used CSS lengths in the natural writing mode and box sizing. */
+export type LayoutAbsoluteBox = {
   readonly containingBlock: Element | null
+  readonly lengths: readonly string[]
 }
