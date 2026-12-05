@@ -8,15 +8,31 @@ const media = vi.hoisted(() => {
 
 afterAll(() => vi.unstubAllGlobals())
 
+it('rejects generated definitions missing their registered playback tables', async () => {
+  const { loadGeneratedBundle } = await import('../model/definition.ts')
+  const { definitionFacts } = await import('../model/targets.ts')
+  const { selectedLayerProgram } = await import('../composition/compiled-layers.ts')
+  const {
+    definitions: [definition],
+  } = loadGeneratedBundle(
+    '{"schemaVersion":3,"definitions":[{"name":"live","layers":[{"name":"base","targets":[]}]}]}',
+  )
+
+  expect(() => definitionFacts(definition)).toThrow('Missing compiled Liva definition facts')
+  expect(() => selectedLayerProgram(definition.layers[0])).toThrow(
+    'Missing compiled Liva layer program',
+  )
+})
+
 it('reconciles live playback when reduced motion is enabled', async () => {
   const { BrowserExecutor } = await import('./browser-executor.ts')
   const { ResolvedMotionRuntime } = await import('./motion-runtime.ts')
   const { planReconciliation } = await import('./presentation-planner.ts')
   const { loadGeneratedBundle } = await import('../model/definition.ts')
+  const { registerLayerProgram } = await import('../composition/compiled-layers.ts')
+  const { prepareLayerProgram } = await import('../composition/prepare-layer-program.ts')
   const browser = new BrowserExecutor(() => {})
-  const {
-    definitions: [definition],
-  } = loadGeneratedBundle(
+  const bundle = loadGeneratedBundle(
     JSON.stringify({
       schemaVersion: 3,
       definitions: [
@@ -38,6 +54,9 @@ it('reconciles live playback when reduced motion is enabled', async () => {
       ],
     }),
   )
+  const [definition] = bundle.definitions
+  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions))
+
   expect(Object.isFrozen(definition.layers[0].targets[0].properties[0])).toBe(true)
   const runtime = new ResolvedMotionRuntime(browser, definition, { input: 2 }, () => {})
   browser.attach(runtime.environment)
@@ -104,4 +123,39 @@ it('validates easing, timing and the final frame in external JSON playback', asy
     renderTiming(timing, { timing: { kind: 'tween', durationMs: 20, easing: 'linear' } }),
   ).toEqual({ kind: 'tween', durationMs: 20, easing: 'linear' })
   expect(() => renderTiming(timing, { timing: true })).toThrow('Expected timing value')
+})
+
+it('prepares binding facts and a controller-free fallback for external definitions', async () => {
+  const { decodeBundle, prepareExternalDefinition } = await import('../model/definition.ts')
+  const { definitionFacts } = await import('../model/targets.ts')
+  const { selectedLayerProgram } = await import('../composition/compiled-layers.ts')
+  const property = {
+    name: 'translate',
+    value: {
+      kind: 'binding',
+      expression: {
+        kind: 'call',
+        function: 'link',
+        arguments: [{ name: 'input', value: { kind: 'number', value: 0 } }],
+      },
+    },
+  }
+  const bundle = decodeBundle(
+    JSON.stringify({
+      schemaVersion: 3,
+      definitions: [
+        {
+          name: 'follow',
+          layers: [{ name: 'active', targets: [{ name: 'self', properties: [property] }] }],
+        },
+      ],
+    }),
+  )
+  const [definition] = bundle.definitions
+  const [layer] = definition.layers
+
+  expect(prepareExternalDefinition(definition)).toBe(definition)
+  expect(definitionFacts(definition).controllers).toEqual([{ target: 'self', property }])
+  expect(selectedLayerProgram(layer).normal).toEqual([['self', [[property, undefined, 0]]]])
+  expect(selectedLayerProgram(layer).fallback).toEqual([['self', []]])
 })

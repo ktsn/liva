@@ -60,6 +60,8 @@ export function orderedResolution(
       targets: resolution.presentation.targets.map((target) => ({
         ...target,
         properties: target.properties.toSorted((left, right) => {
+          if (left.order !== undefined && right.order !== undefined) return left.order - right.order
+
           const a = priority(target.name, left)
           const b = priority(target.name, right)
 

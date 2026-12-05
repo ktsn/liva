@@ -14,10 +14,11 @@ import {
 import type { LayoutBoxConstraints } from './layout-constraints.ts'
 import { batchLayoutWrites } from './layout-write-phase.ts'
 import { waapiProperty } from '../../motion/animation.ts'
-import { resolveLayoutConfigurations, resolveSelectedLayout } from './layout-resolution.ts'
+import { compositionLayerSelection } from '../../composition/layer-cascade.ts'
+import { resolveSelectedLayout } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
-import { collectDefinitionFacts } from '../../model/targets.ts'
+import { definitionFacts } from '../../model/targets.ts'
 import { observeLayoutInline, writeLayoutStyle } from '../../layout/layout-scheduler.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
@@ -187,12 +188,17 @@ export class LayoutExecution {
     const configurations =
       transactionRevision === undefined || transactionRevision !== this.layoutRevision
         ? (layerResolution.layout ?? [])
-        : layerResolution.selection
-          ? resolveSelectedLayout(layerResolution.selection, values, new Map())
-          : resolveLayoutConfigurations(definition, values, layerResolution.composition)
+        : resolveSelectedLayout(
+            layerResolution.selection ?? [
+              ...compositionLayerSelection(definition, layerResolution.composition),
+            ],
+            values,
+            new Map(),
+            layerResolution.prepared,
+          )
     const candidates = new Map<HTMLElement, LayoutCandidate>()
 
-    for (const target of collectDefinitionFacts(this.#host.definition).projected) {
+    for (const target of definitionFacts(this.#host.definition).projected) {
       for (const receiver of this.#host.targetReceivers.get(target) ?? []) {
         const element = receiver.element
         const explicit = this.#host.layerResolution.presentation.targets.some(
