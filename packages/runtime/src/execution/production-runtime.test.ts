@@ -13,8 +13,8 @@ afterAll(() => vi.unstubAllGlobals())
 it('rejects generated definitions missing the programs required for playback', async () => {
   const { selectedLayerProgram, selectedLetProgram, registerLayerProgram } =
     await import('../composition/compiled-layers.ts')
-  const { evaluate } = await import('../evaluation/expression.ts')
   const { definitionFacts } = await import('../model/targets.ts')
+  const { evaluate, evaluateLocal } = await import('../evaluation/expression.ts')
   const binding = { name: 'width', initializer: { kind: 'number', value: 1 } } as const
 
   expect(selectedLetProgram([])).toEqual([])
@@ -25,6 +25,7 @@ it('rejects generated definitions missing the programs required for playback', a
   expect(() => definitionFacts({ name: 'base', layers: [] })).toThrow(
     'Missing compiled Liva definition facts',
   )
+  expect(() => evaluate(binding.initializer, {})).toThrow('Missing generated Liva expression')
   registerLayerProgram(
     {
       schemaVersion: 3,
@@ -36,6 +37,9 @@ it('rejects generated definitions missing the programs required for playback', a
     [[2, 1]],
   )
   expect(evaluate(binding.initializer, {})).toBe(1)
+  expect(() => evaluateLocal({ kind: 'reference', path: ['width'] }, {})).toThrow(
+    'Unknown variable reference',
+  )
 })
 
 it('omits candidate hooks while executing live playback and reactive evaluation', async () => {
