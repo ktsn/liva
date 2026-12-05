@@ -1,79 +1,78 @@
-import { LayoutReadBatch, box, layoutAncestors, type Box } from '../../layout/layout-bounds.ts'
+import { LayoutReadBatch, layoutAncestors, type Box } from '../../layout/layout-bounds.ts'
 import { layoutConstraintSources, type LayoutAbsoluteBox } from './layout-constraints.ts'
 import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import type { ProjectionBox } from './projection.ts'
 
-/** Extends one read batch with retained transform replay and projection snapshots. */
+/** Source test access to the same observation used by production layout. */
 export class ProjectionReadBatch extends LayoutReadBatch {
-  /**
-   * Fractional border origin in the document root's scroll-neutral physical plane.
-   * Dimensions are target-local CSS px. The frame includes ordinary ancestor 2D
-   * transforms/origins and excludes the target's own transform. Missing/unsupported
-   * geometry returns undefined with the same support boundaries as measure().
-   */
-  projection(
-    target: HTMLElement,
-    transforms?: ReadonlyMap<HTMLElement, TransformSnapshot>,
-  ): LayoutProjectionSnapshot | undefined {
-    if (!target.isConnected) return undefined
+  projection(target: HTMLElement): LayoutProjectionSnapshot | undefined {
+    return readProjection(this, target)
+  }
+}
 
-    const boxes = this.chain(target)
-    if (!boxes) return undefined
+/** Projects into the document root's scroll-neutral physical coordinate plane. */
+function readProjection(
+  batch: LayoutReadBatch,
+  target: HTMLElement,
+  transforms?: ReadonlyMap<HTMLElement, TransformSnapshot>,
+): LayoutProjectionSnapshot | undefined {
+  if (!target.isConnected) return undefined
 
-    const links = this.links(boxes, 0, target.ownerDocument.scrollingElement).toReversed()
-    const measured = boxes[boxes.length - 1]
-    // Comparison metadata: eight float32 ulps per recovered ancestor center,
-    // amplified by its cumulative affine condition number. Returned coordinates
-    // are never rounded. Callers compare positions with both snapshots' budgets.
-    const positionPrecision = boxes.reduce((precision, entry) => {
-      const { a, b, c, d } = entry.linear
-      const determinant = Math.abs(a * d - b * c)
-      const norm = Math.max(Math.abs(a) + Math.abs(c), Math.abs(b) + Math.abs(d))
-      const inverseNorm =
-        Math.max(Math.abs(d) + Math.abs(c), Math.abs(b) + Math.abs(a)) / determinant
-      const magnitude = Math.max(
-        1,
-        Math.abs(entry.center.x),
-        Math.abs(entry.center.y),
-        entry.width,
-        entry.height,
-      )
+  const boxes = batch.chain(target)
+  if (!boxes) return undefined
 
-      return precision + magnitude * norm * inverseNorm * 2 ** -20
-    }, 0)
-    const absolute =
-      measured.position === 'absolute'
-        ? {
-            containingBlock: measured.offsetParent,
-            lengths: layoutConstraintSources.map((name) => measured.style.getPropertyValue(name)),
-          }
-        : undefined
-    const snapshot = (excluded: ReadonlySet<HTMLElement>): LayoutProjectionSnapshot => {
-      let frame = new DOMMatrix()
+  const links = batch.links(boxes, 0, target.ownerDocument.scrollingElement).toReversed()
+  const measured = boxes[boxes.length - 1]
+  // Comparison metadata: eight float32 ulps per recovered ancestor center,
+  // amplified by its cumulative affine condition number. Returned coordinates
+  // are never rounded. Callers compare positions with both snapshots' budgets.
+  const positionPrecision = boxes.reduce((precision, entry) => {
+    const { a, b, c, d } = entry.linear
+    const determinant = Math.abs(a * d - b * c)
+    const norm = Math.max(Math.abs(a) + Math.abs(c), Math.abs(b) + Math.abs(d))
+    const inverseNorm = Math.max(Math.abs(d) + Math.abs(c), Math.abs(b) + Math.abs(a)) / determinant
+    const magnitude = Math.max(
+      1,
+      Math.abs(entry.center.x),
+      Math.abs(entry.center.y),
+      entry.width,
+      entry.height,
+    )
 
-      for (const link of links) {
-        const element = link.parent.element
-        const { origin, independent, own: transform } = transforms?.get(element) ?? link.parent
-        const own = new DOMMatrix()
-          .translate(origin.x, origin.y)
-          .multiply(excluded.has(element) ? independent : transform)
-          .translate(-origin.x, -origin.y)
-        frame = frame.multiply(own).translate(link.x, link.y)
-      }
+    return precision + magnitude * norm * inverseNorm * 2 ** -20
+  }, 0)
+  const absolute =
+    measured.position === 'absolute'
+      ? {
+          containingBlock: measured.offsetParent,
+          lengths: layoutConstraintSources.map((name) => measured.style.getPropertyValue(name)),
+        }
+      : undefined
+  const snapshot = (excluded: ReadonlySet<HTMLElement>): LayoutProjectionSnapshot => {
+    let frame = new DOMMatrix()
 
-      return {
-        box: { x: frame.e, y: frame.f, width: measured.width, height: measured.height },
-        frame,
-        origin: { x: measured.origin.x, y: measured.origin.y },
-        positionPrecision,
-        cssTransform: measured.cssTransform,
-        absolute,
-        withoutTransforms: snapshot,
-      }
+    for (const link of links) {
+      const element = link.parent.element
+      const { origin, independent, own: transform } = transforms?.get(element) ?? link.parent
+      const own = new DOMMatrix()
+        .translate(origin.x, origin.y)
+        .multiply(excluded.has(element) ? independent : transform)
+        .translate(-origin.x, -origin.y)
+      frame = frame.multiply(own).translate(link.x, link.y)
     }
 
-    return snapshot(new Set())
+    return {
+      box: { x: frame.e, y: frame.f, width: measured.width, height: measured.height },
+      frame,
+      origin: { x: measured.origin.x, y: measured.origin.y },
+      positionPrecision,
+      cssTransform: measured.cssTransform,
+      absolute,
+      withoutTransforms: snapshot,
+    }
   }
+
+  return snapshot(new Set())
 }
 
 export interface LayoutProjectionSnapshot {
@@ -105,78 +104,63 @@ export class ProjectionReadPhase {
     readonly properties: ReadonlyMap<string, string>
   }[] = []
   readonly #transforms = new Map<HTMLElement, TransformSnapshot>()
-  readonly #supported = new Map<HTMLElement, boolean>()
   readonly #viewports = new Map<HTMLElement, { width: number; height: number }>()
 
-  constructor(targets: readonly HTMLElement[]) {
+  readonly #initial: LayoutReadBatch
+
+  constructor(targets: readonly HTMLElement[], initial: LayoutReadBatch) {
+    this.#initial = initial
     let observationSafe = true
+    const ancestors = new Set(targets.flatMap(layoutAncestors))
 
-    for (const target of targets) {
-      let linear = new DOMMatrix()
-      let valid = target.isConnected
+    for (const element of ancestors) {
+      const dimensions = initial.inspect(element).model
+      if (!dimensions) continue
 
-      for (const element of layoutAncestors(target)) {
-        let transform = this.#transforms.get(element)
+      this.#transforms.set(element, dimensions)
+      const style = dimensions.style
+      const properties = new Map<string, string>()
 
-        if (!this.#supported.has(element)) {
-          const dimensions = box(element, () => {})
-          transform = dimensions
-          this.#supported.set(element, dimensions !== undefined)
-
-          if (dimensions) {
-            this.#transforms.set(element, dimensions)
-            const style = dimensions.style
-            const properties = new Map<string, string>()
-
-            if (
-              [style.transform, style.translate, style.rotate, style.scale].some(
-                (value) => value !== 'none',
-              )
-            ) {
-              properties.set('transform', 'matrix(1, 0, 0, 1, 0, 0)')
-              properties.set('translate', 'none')
-              properties.set('rotate', 'none')
-              properties.set('scale', 'none')
-            }
-
-            this.#viewports.set(element, {
-              width: element.clientWidth,
-              height: element.clientHeight,
-            })
-            const scrolling = element.ownerDocument.scrollingElement === element
-            // A temporary generic effect can suppress a CSS transition before
-            // its first presentation. Keep native transition creation/timing in
-            // the read-only path, including idle declarations with a delay.
-            const transformTransition =
-              style.transitionProperty
-                .split(',')
-                .some((property) => ['all', 'transform'].includes(property.trim())) &&
-              [style.transitionDuration, style.transitionDelay].some((times) =>
-                times.split(',').some((time) => parseFloat(time) !== 0),
-              )
-            if (transformTransition) observationSafe = false
-            if (
-              [style.overflowX, style.overflowY].some((value) =>
-                ['auto', 'scroll', 'hidden'].includes(value),
-              ) ||
-              (scrolling &&
-                (dimensions.scrollX !== 0 ||
-                  dimensions.scrollY !== 0 ||
-                  element.clientWidth !== element.ownerDocument.defaultView?.innerWidth ||
-                  element.clientHeight !== element.ownerDocument.defaultView?.innerHeight))
-            )
-              observationSafe = false
-
-            if (properties.size > 0) this.suspensions.push({ element, properties })
-          }
-        }
-
-        if (!transform || !this.#supported.get(element)) valid = false
-        if (transform) linear = linear.multiply(transform.own)
-        if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) valid = false
+      if (
+        [style.transform, style.translate, style.rotate, style.scale].some(
+          (value) => value !== 'none',
+        )
+      ) {
+        properties.set('transform', 'matrix(1, 0, 0, 1, 0, 0)')
+        properties.set('translate', 'none')
+        properties.set('rotate', 'none')
+        properties.set('scale', 'none')
       }
 
-      this.#supported.set(target, valid)
+      this.#viewports.set(element, {
+        width: element.clientWidth,
+        height: element.clientHeight,
+      })
+      const scrolling = element.ownerDocument.scrollingElement === element
+      // A temporary generic effect can suppress a CSS transition before
+      // its first presentation. Keep native transition creation/timing in
+      // the read-only path, including idle declarations with a delay.
+      const transformTransition =
+        style.transitionProperty
+          .split(',')
+          .some((property) => ['all', 'transform'].includes(property.trim())) &&
+        [style.transitionDuration, style.transitionDelay].some((times) =>
+          times.split(',').some((time) => parseFloat(time) !== 0),
+        )
+      if (transformTransition) observationSafe = false
+      if (
+        [style.overflowX, style.overflowY].some((value) =>
+          ['auto', 'scroll', 'hidden'].includes(value),
+        ) ||
+        (scrolling &&
+          (dimensions.scrollX !== 0 ||
+            dimensions.scrollY !== 0 ||
+            element.clientWidth !== element.ownerDocument.defaultView?.innerWidth ||
+            element.clientHeight !== element.ownerDocument.defaultView?.innerHeight))
+      )
+        observationSafe = false
+
+      if (properties.size > 0) this.suspensions.push({ element, properties })
     }
 
     // An identity effect can shrink visual overflow and clamp scroll positions.
@@ -205,7 +189,9 @@ export class ProjectionReadPhase {
     )
   }
 
-  read(target: HTMLElement, batch: ProjectionReadBatch): LayoutProjectionSnapshot | undefined {
-    return this.#supported.get(target) ? batch.projection(target, this.#transforms) : undefined
+  read(target: HTMLElement, batch: LayoutReadBatch): LayoutProjectionSnapshot | undefined {
+    return this.#initial.inspect(target).linear
+      ? readProjection(batch, target, this.#transforms)
+      : undefined
   }
 }
