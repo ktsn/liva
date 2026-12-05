@@ -102,7 +102,7 @@ export interface MotionEvaluation {
   unbind(): void
   /** Releases the binding and accepted evaluation resources. */
   dispose(): void
-  readonly evaluateCandidate: EvaluateCandidate
+  readonly evaluateCandidate?: EvaluateCandidate
 }
 
 export interface MotionFeature extends MotionHooks {

@@ -302,8 +302,16 @@ describe('pure presentation planning', () => {
 
     const replaced = replacedEffects(
       [
-        { id: 1, target: 'box', sourceProperty: 'inset-inline', property: 'left', owner: 'base' },
-        { id: 2, target: 'box', sourceProperty: 'right', property: 'right', owner: 'base' },
+        {
+          id: 1,
+          sourceProperty: 'inset-inline',
+          track: { target: 'box', property: 'left', owner: 'base' },
+        },
+        {
+          id: 2,
+          sourceProperty: 'right',
+          track: { target: 'box', property: 'right', owner: 'base' },
+        },
       ],
       change.changed,
       change.removedProperties,
@@ -315,18 +323,32 @@ describe('pure presentation planning', () => {
 
   it('preserves only the unchanged canonical owner, independently of lower writes and other targets', () => {
     const active = [
-      { id: 1, target: 'box', sourceProperty: 'inset-inline', property: 'left', owner: 'presence' },
-      { id: 2, target: 'box', sourceProperty: 'inset-inline', property: 'right', owner: 'base' },
+      {
+        id: 1,
+        sourceProperty: 'inset-inline',
+        track: { target: 'box', property: 'left', owner: 'presence' },
+      },
+      {
+        id: 2,
+        sourceProperty: 'inset-inline',
+        track: { target: 'box', property: 'right', owner: 'base' },
+      },
       {
         id: 3,
-        target: 'other',
         sourceProperty: 'inset-inline',
-        property: 'left',
-        owner: 'presence',
+        track: { target: 'other', property: 'left', owner: 'presence' },
       },
-      { id: 4, target: 'box', sourceProperty: 'color', property: 'color', owner: 'base' },
-      { id: 5, target: 'box', sourceProperty: 'left', property: 'left', owner: 'new' },
-      { id: 6, target: 'box', sourceProperty: 'left', property: 'left', owner: 'presence' },
+      {
+        id: 4,
+        sourceProperty: 'color',
+        track: { target: 'box', property: 'color', owner: 'base' },
+      },
+      { id: 5, sourceProperty: 'left', track: { target: 'box', property: 'left', owner: 'new' } },
+      {
+        id: 6,
+        sourceProperty: 'left',
+        track: { target: 'box', property: 'left', owner: 'presence' },
+      },
     ]
 
     const replaced = replacedEffects(
@@ -344,11 +366,15 @@ describe('pure presentation planning', () => {
 
   it('selects replacement effects by authored/canonical properties and removed declarations', () => {
     const active = [
-      { id: 1, target: 'box', sourceProperty: 'margin', property: 'margin-left' },
-      { id: 2, target: 'box', sourceProperty: 'margin-inline', property: 'margin-right' },
-      { id: 3, target: 'box', sourceProperty: 'color', property: 'color' },
-      { id: 4, target: 'other', sourceProperty: 'margin', property: 'margin-left' },
-      { id: 5, target: 'box', sourceProperty: 'opacity', property: 'opacity' },
+      { id: 1, sourceProperty: 'margin', track: { target: 'box', property: 'margin-left' } },
+      {
+        id: 2,
+        sourceProperty: 'margin-inline',
+        track: { target: 'box', property: 'margin-right' },
+      },
+      { id: 3, sourceProperty: 'color', track: { target: 'box', property: 'color' } },
+      { id: 4, sourceProperty: 'margin', track: { target: 'other', property: 'margin-left' } },
+      { id: 5, sourceProperty: 'opacity', track: { target: 'box', property: 'opacity' } },
     ]
 
     const replaced = replacedEffects(
@@ -811,8 +837,6 @@ function executionFacts(): PresentationFacts {
         id: 9,
         preview: false,
         receiver: 1,
-        target: 'box',
-        property: 'opacity',
         sourceProperty: 'opacity',
         sourceDestination: '1',
         track,
@@ -821,8 +845,6 @@ function executionFacts(): PresentationFacts {
         id: 10,
         preview: false,
         receiver: 2,
-        target: 'box',
-        property: 'color',
         sourceProperty: 'color',
         sourceDestination: 'blue',
         track: { ...track, property: 'color' },
@@ -939,6 +961,20 @@ describe('complete presentation planning', () => {
       { receiver: 2, property: 'opacity', value: '1' },
       { receiver: 1, property: 'color', value: 'red' },
       { receiver: 2, property: 'color', value: 'red' },
+    ])
+  })
+
+  it('writes only changed declarations when existing ownership is retained', () => {
+    const next = resolution([
+      ['opacity', '1'],
+      ['color', 'blue'],
+    ])
+    const plan = planPresentation(next, executionFacts(), new Set(['box\0opacity']), new Set(), [])
+
+    expect(plan.restore).toBe(false)
+    expect(plan.writes).toEqual([
+      { receiver: 1, property: 'opacity', value: '1' },
+      { receiver: 2, property: 'opacity', value: '1' },
     ])
   })
 

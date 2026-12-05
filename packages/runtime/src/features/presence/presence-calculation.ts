@@ -1,3 +1,4 @@
+import { getOrAdd } from '../../evaluation/map.ts'
 import type { LayerResolution, EvaluatedLayer } from '../../composition/layers.ts'
 import type { ResolvedTrack } from '../../composition/resolve.ts'
 import type { Definition } from '../../model/definition.ts'
@@ -63,12 +64,9 @@ export function planPresenceExclusions(
       if (operation.phase === 'enter' && operation.playing) {
         for (const receiver of operation.receivers) {
           const key = layerPropertyKey(String(receiver.id), receiver.target)
-          let changed = takeovers.get(key)
-
-          if (!changed) {
-            changed = planDeclarationTakeovers(previous, next, receiver.target, receiver.addresses)
-            takeovers.set(key, changed)
-          }
+          const changed = getOrAdd(takeovers, key, () =>
+            planDeclarationTakeovers(previous, next, receiver.target, receiver.addresses),
+          )
 
           for (const address of changed)
             excluded.add(presencePropertyKey(receiver.id, receiver.target, address))

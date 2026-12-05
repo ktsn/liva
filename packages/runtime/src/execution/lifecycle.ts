@@ -1,8 +1,18 @@
-import type { Definition, Transition } from '../model/definition.ts'
-import type { RenderedState } from '../model/presentation.ts'
-import { renderFrame, renderTransition, type VariableValues } from '../evaluation/expression.ts'
+import type { Definition, Timing, Transition } from '../model/definition.ts'
+import type { RenderedState, RenderedFrame } from '../model/presentation.ts'
+import {
+  renderFrame,
+  renderTransition,
+  renderTransitionTrack,
+  renderTiming,
+  type VariableValues,
+} from '../evaluation/expression.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
-import { transitionPropertySources } from '../composition/layer-cascade.ts'
+import {
+  targetTiming,
+  timingProvider,
+  transitionPropertySources,
+} from '../composition/layer-cascade.ts'
 import { normalizeFrames } from '../composition/resolve.ts'
 
 export function lifecycleTransitions(
@@ -15,10 +25,7 @@ export function lifecycleTransitions(
 }
 
 export function hasLifecycle(definition: Definition): boolean {
-  return (
-    lifecycleTransitions(definition, 'enter').length > 0 ||
-    lifecycleTransitions(definition, 'leave').length > 0
-  )
+  return !!(definition.enter || definition.leave)
 }
 
 /** Select and render only the lifecycle that is starting, leaving inactive expressions unevaluated. */
@@ -54,32 +61,85 @@ export function resolveLifecycleTracks(
       const timing = transitionPropertySources(transition, target.name, property.name).timing
         ?.timing
 
-      if (!timing) throw new Error(`Missing lifecycle timing: ${target.name}.${property.name}`)
-
-      const stateValue = state.targets
-        .find((item) => item.name === target.name)
-        ?.properties.find((item) => item.name === property.name)?.value
-      const baseline = stateValue ?? displayed
-      const explicit = property.keyframes?.map((frame) => renderFrame(frame, {}))
-      const frames = normalizeFrames(
-        phase === 'leave' ? displayed || baseline : baseline,
-        baseline,
-        explicit,
-        timing,
+      tracks.push(
+        lifecycleTrack(
+          phase,
+          target.name,
+          property.name,
+          timing,
+          displayed,
+          state,
+          property.keyframes?.map((frame) => renderFrame(frame, {})),
+        ),
       )
-
-      tracks.push({
-        target: target.name,
-        property: property.name,
-        timing,
-        keyframes: frames,
-        implicitStart: phase === 'leave' && !explicit?.some((frame) => frame.offset === 0),
-        destinationValue: phase === 'enter' ? baseline : frames.at(-1)!.value,
-      })
     }
   }
 
   return tracks
+}
+
+/** Captures rendered frames once and defers receiving-element observation until validation. */
+export function captureLifecycleTracks(
+  phase: 'enter' | 'leave',
+  transition: Transition | undefined,
+  state: RenderedState,
+  values: VariableValues,
+  displayed: (target: string, property: string) => string | undefined,
+): ResolvedTrack[] {
+  if (!transition) return []
+
+  const defaultTiming = renderTiming(transition, values)
+  const prepared = transition.targets.flatMap((target) => {
+    const targetDefault = renderTiming(target, values)
+    return target.properties.map((property) => {
+      const shared = targetTiming(target, property.name)
+      const timing = renderTiming(timingProvider(property, shared), values)
+      return {
+        target: target.name,
+        property: property.name,
+        timing: timing ?? (shared ? targetDefault : undefined) ?? defaultTiming,
+        frames: property.keyframes?.map((frame) => renderFrame(frame, values)),
+      }
+    })
+  })
+
+  return prepared.flatMap(({ target, property, timing, frames }) => {
+    const start = displayed(target, property)
+    return start === undefined
+      ? []
+      : [lifecycleTrack(phase, target, property, timing, start, state, frames)]
+  })
+}
+
+function lifecycleTrack(
+  phase: 'enter' | 'leave',
+  target: string,
+  property: string,
+  timing: Timing | undefined,
+  displayed: string,
+  state: RenderedState,
+  explicit?: readonly RenderedFrame[],
+): ResolvedTrack {
+  if (!timing) throw new Error(`Missing lifecycle timing: ${target}.${property}`)
+
+  const baseline =
+    state.targets
+      .find((item) => item.name === target)
+      ?.properties.find((item) => item.name === property)?.value ?? displayed
+  const frames = normalizeFrames(
+    phase === 'leave' ? displayed || baseline : baseline,
+    baseline,
+    explicit,
+    timing,
+  )
+  return {
+    target,
+    property,
+    timing,
+    keyframes: frames,
+    implicitStart: phase === 'leave' && !explicit?.some((frame) => frame.offset === 0),
+    destinationValue: phase === 'enter' ? baseline : frames.at(-1)!.value,
+  }
 }
 
 /**
@@ -95,21 +155,19 @@ export function evaluateLifecycleTrack(
   captured: ResolvedTrack,
   rebased = false,
 ): ResolvedTrack {
-  const target = source?.targets.find((candidate) => candidate.name === captured.target)
-  const property = target?.properties.find((candidate) => candidate.name === captured.property)
+  const sources = transitionPropertySources(source, captured.target, captured.property)
+  if (!source || !sources.target || !sources.property) return captured
 
-  if (!source || !target || !property) return captured
-
-  const transition = renderTransition(
-    { ...source, targets: [{ ...target, properties: [property] }] },
-    values,
-  )
-  const rendered = resolveLifecycleTracks(
+  const evaluated = renderTransitionTrack(sources, source, values)
+  const rendered = lifecycleTrack(
     phase,
-    transition,
+    sources.target.name,
+    sources.property.name,
+    evaluated.timing,
+    captured.keyframes[0].value,
     state,
-    () => captured.keyframes[0].value,
-  )[0]
+    evaluated.keyframes,
+  )
 
   return rebased
     ? {

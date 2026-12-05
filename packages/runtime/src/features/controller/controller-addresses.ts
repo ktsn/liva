@@ -1,3 +1,4 @@
+import { getOrAdd } from '../../evaluation/map.ts'
 import type { Property, Target } from '../../model/definition.ts'
 import type { LetBindingNode } from '../../evaluation/let-bindings.ts'
 
@@ -9,12 +10,7 @@ export function controllerAddresses(
   const addresses = new Map<string, Set<string>>()
 
   const add = (name: string, address: string) => {
-    let entries = addresses.get(name)
-
-    if (!entries) {
-      entries = new Set()
-      addresses.set(name, entries)
-    }
+    const entries = getOrAdd(addresses, name, () => new Set())
 
     entries.add(address)
   }

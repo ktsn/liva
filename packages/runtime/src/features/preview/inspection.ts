@@ -47,12 +47,12 @@ interface PreviewCapabilities {
  * Inspection never accepts live inputs, advances state history, or emits events.
  */
 export class PreviewInspection implements RuntimeInspection {
-  private readonly runtime: MotionRuntime
-  private readonly execution: InspectionExecutionPort
+  readonly #runtime: MotionRuntime
+  readonly #execution: InspectionExecutionPort
   private readonly preview: PreviewPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
-  private readonly capabilities: PreviewCapabilities
+  readonly #capabilities: PreviewCapabilities
 
   constructor(
     runtime: MotionRuntime,
@@ -61,26 +61,26 @@ export class PreviewInspection implements RuntimeInspection {
     capabilities: PreviewCapabilities,
     preview: PreviewPort,
   ) {
-    this.runtime = runtime
-    this.execution = execution
+    this.#runtime = runtime
+    this.#execution = execution
     this.report = report
-    this.capabilities = capabilities
+    this.#capabilities = capabilities
     this.preview = preview
   }
 
   private evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
-    return this.runtime.evaluateCandidate(definition, transform, this.capabilities.features)
+    return this.#runtime.evaluateCandidate(definition, transform, this.#capabilities.features)
   }
 
-  private resolveComposition(
+  #resolveComposition(
     definition: Definition,
     values: VariableValues,
     composition: Composition,
     from?: Composition,
     transitions?: readonly CompositionTransition[],
   ) {
-    return this.capabilities.resolvePresentation({
-      observeReceivers: (resolution, targets) => this.observeReceivers(resolution, targets),
+    return this.#capabilities.resolvePresentation({
+      observeReceivers: (resolution, targets) => this.#observeReceivers(resolution, targets),
       definition,
       resolution: resolveComposition(
         definition,
@@ -88,19 +88,19 @@ export class PreviewInspection implements RuntimeInspection {
         composition,
         from,
         transitions,
-        this.capabilities.derive,
+        this.#capabilities.derive,
       ),
       values,
       time: performance.now(),
     })
   }
 
-  private observeReceivers(resolution: LayerResolution, targets: ReadonlySet<string>) {
-    return observeReceiverDeclarations(this.execution, resolution, targets)
+  #observeReceivers(resolution: LayerResolution, targets: ReadonlySet<string>) {
+    return observeReceiverDeclarations(this.#execution, resolution, targets)
   }
 
   /** Numeric/displayed observations are requested only after canonical ownership is known. */
-  private planTracks(
+  #planTracks(
     sources: readonly {
       readonly receiver: number
       readonly source: ResolvedTrack
@@ -109,11 +109,11 @@ export class PreviewInspection implements RuntimeInspection {
     facts: PresentationFacts,
     fill: TrackPlan['fill'],
   ) {
-    const { playback } = this.capabilities
+    const { playback } = this.#capabilities
     const timings = new Map(sources.map(({ source }) => [source, trackTiming(source, playback)]))
-    const candidates = this.execution.expandTracks(sources)
+    const candidates = this.#execution.expandTracks(sources)
     const observations = planTrackObservations(candidates, facts.active, false)
-    const snapshots = this.execution.observeTracks(observations.requests)
+    const snapshots = this.#execution.observeTracks(observations.requests)
     const start: TrackPlan[] = []
 
     for (const snapshot of snapshots) {
@@ -129,10 +129,10 @@ export class PreviewInspection implements RuntimeInspection {
   inspectLifecycle(
     phase: 'enter' | 'leave',
     composition: Composition,
-    definition = this.runtime.definition,
+    definition = this.#runtime.definition,
   ) {
     return this.evaluateCandidate(definition, (values) => ({
-      presentation: this.resolveComposition(definition, values, composition).presentation,
+      presentation: this.#resolveComposition(definition, values, composition).presentation,
       transition: captureLifecycleDefinition(definition, phase, values),
     }))
   }
@@ -142,11 +142,11 @@ export class PreviewInspection implements RuntimeInspection {
     composition: Composition,
     from?: Composition,
     transitions: readonly CompositionTransition[] = [],
-    definition = this.runtime.definition,
+    definition = this.#runtime.definition,
   ): LayerResolution {
     try {
       return this.evaluateCandidate(definition, (values) => {
-        const resolution = this.resolveComposition(
+        const resolution = this.#resolveComposition(
           definition,
           values,
           composition,
@@ -228,10 +228,10 @@ export class PreviewInspection implements RuntimeInspection {
     from: Composition,
     to: Composition,
     transitions: readonly CompositionTransition[] = [],
-    definition = this.runtime.definition,
+    definition = this.#runtime.definition,
     phase?: 'enter' | 'leave',
   ): PreviewOperation {
-    if (this.runtime.isDisposed || this.execution.bindingFacts.suspended) {
+    if (this.#runtime.isDisposed || this.#execution.bindingFacts.suspended) {
       throw new Error('Composition preview requires a mounted layer instance')
     }
 
@@ -239,14 +239,14 @@ export class PreviewInspection implements RuntimeInspection {
 
     try {
       const candidate = this.evaluateCandidate(definition, (values) => {
-        const previous = this.resolveComposition(definition, values, from)
-        const next = this.resolveComposition(definition, values, to, from, transitions)
+        const previous = this.#resolveComposition(definition, values, from)
+        const next = this.#resolveComposition(definition, values, to, from, transitions)
         const lifecycle = phase ? captureLifecycleDefinition(definition, phase, values) : undefined
 
         return { values, previous, next, lifecycle }
       })
       const { values, previous, next, lifecycle } = candidate
-      const facts = this.execution.presentationFacts()
+      const facts = this.#execution.presentationFacts()
       preview.beginPreview(presentationWrites(previous, facts.receivers))
 
       const templates = new Map(
@@ -289,7 +289,7 @@ export class PreviewInspection implements RuntimeInspection {
         return properties.map((property) => ({ receiver: receiver.id, property }))
       })
       const displayed = new Map(
-        this.execution
+        this.#execution
           .observeDisplayed(requests)
           .map((value) => [layerPropertyKey(String(value.receiver), value.property), value.value]),
       )
@@ -318,8 +318,8 @@ export class PreviewInspection implements RuntimeInspection {
       // Lifecycle declarations have their own ownership. Ordinary previews share the application cascade.
       const addresses = phase
         ? []
-        : this.observeReceivers(next, new Set(sources.map(({ source }) => source.target)))
-      const tracks = this.planTracks(
+        : this.#observeReceivers(next, new Set(sources.map(({ source }) => source.target)))
+      const tracks = this.#planTracks(
         sources.map((source) => ({
           ...source,
           declarations: addresses.find(
@@ -330,7 +330,7 @@ export class PreviewInspection implements RuntimeInspection {
         facts,
         phase === 'leave' ? 'both' : 'backwards',
       )
-      this.execution.applyPlan(planPreviewPresentation(next, facts.receivers, tracks.start))
+      this.#execution.applyPlan(planPreviewPresentation(next, facts.receivers, tracks.start))
 
       return preview.completePreview()
     } catch (cause) {
@@ -349,8 +349,8 @@ export class PreviewInspection implements RuntimeInspection {
   /** Previews enter/leave against an ordinary baseline without joining Vue presence completion or changing live state. */
   previewLifecycle(
     phase: 'enter' | 'leave',
-    composition = this.runtime.composition,
-    definition = this.runtime.definition,
+    composition = this.#runtime.composition,
+    definition = this.#runtime.definition,
   ): PreviewOperation {
     return this.previewComposition(composition, composition, [], definition, phase)
   }

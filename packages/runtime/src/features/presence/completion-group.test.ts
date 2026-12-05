@@ -11,6 +11,7 @@ describe('current effect completion', () => {
     await Promise.resolve()
 
     expect(results).toEqual([])
+    expect(group.isFinished).toBe(false)
 
     group.seal()
     group.seal()
@@ -18,6 +19,7 @@ describe('current effect completion', () => {
     await Promise.resolve()
 
     expect(results).toEqual(['completed'])
+    expect(group.isFinished).toBe(true)
   })
 
   it('waits for replacement effects and ignores stale settlement of removed IDs', async () => {

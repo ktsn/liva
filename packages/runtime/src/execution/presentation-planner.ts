@@ -263,11 +263,9 @@ export function planLayerChange(
 }
 
 export interface ActiveEffectMetadata {
-  readonly owner?: string
   readonly id: number
-  readonly target: string
   readonly sourceProperty: string
-  readonly property: string
+  readonly track: Pick<ResolvedTrack, 'owner' | 'target' | 'property'>
 }
 
 /** Receiver identities; no browser objects cross this boundary. */
@@ -330,7 +328,9 @@ export function planTrackObservations(
 
     const interrupted =
       live &&
-      active.some((effect) => effect.receiver === receiver && effect.property === track.property)
+      active.some(
+        (effect) => effect.receiver === receiver && effect.track.property === track.property,
+      )
 
     requests.push({
       ...candidate,
@@ -498,15 +498,15 @@ export function replacedEffects(
       (effect) =>
         !preserved.some(
           (owner) =>
-            owner.target === effect.target &&
-            owner.property === effect.property &&
-            owner.owner === effect.owner &&
+            owner.target === effect.track.target &&
+            owner.property === effect.track.property &&
+            owner.owner === effect.track.owner &&
             owner.sourceProperty === effect.sourceProperty,
         ) &&
-        (removed.has(layerPropertyKey(effect.target, effect.sourceProperty)) ||
-          removed.has(layerPropertyKey(effect.target, effect.property)) ||
-          changed.has(layerPropertyKey(effect.target, effect.sourceProperty)) ||
-          changed.has(layerPropertyKey(effect.target, effect.property))),
+        (removed.has(layerPropertyKey(effect.track.target, effect.sourceProperty)) ||
+          removed.has(layerPropertyKey(effect.track.target, effect.track.property)) ||
+          changed.has(layerPropertyKey(effect.track.target, effect.sourceProperty)) ||
+          changed.has(layerPropertyKey(effect.track.target, effect.track.property))),
     )
     .map((effect) => effect.id)
 }
