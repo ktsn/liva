@@ -1,4 +1,3 @@
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { planControllerBindings, planControllerPresentation } from './controller-planning.ts'
 import { renderLayerSelection, type LayerResolution } from '../../composition/layers.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
@@ -6,8 +5,6 @@ import { compositionLayerSelection } from '../../composition/layer-cascade.ts'
 import { isCssProperty, type Definition } from '../../model/definition.ts'
 import type { ControllerBinding } from './controller-planning.ts'
 import type { ReceiverAddresses } from '../../execution/presentation-planner.ts'
-import { evaluate } from '../../evaluation/expression.ts'
-import { propertyController } from '../../motion/controllers.ts'
 
 export interface ControllerPresentationPort {
   /** Live owners release when no selected declaration requests a controller. */
@@ -23,23 +20,6 @@ export interface ControllerPresentationPort {
   ): ReadonlyMap<string, string | undefined>
 }
 
-export function renderControllerBindings(
-  bindings: readonly ControllerBinding[],
-  values: VariableValues,
-): ReadonlyMap<string, string | undefined> {
-  const outputs = new Map<string, string | undefined>()
-
-  for (const binding of bindings) {
-    const snapshot = evaluate(binding.expression, values)
-    const controller = propertyController(snapshot)
-    outputs.set(
-      layerPropertyKey(binding.target, binding.property),
-      controller.render(binding.property, snapshot),
-    )
-  }
-
-  return outputs
-}
 import { layerPropertyKey } from '../../execution/presentation-planner.ts'
 
 /** Resolves controller ownership and values through shared live/isolated browser phases. Times use performance-clock milliseconds. */
@@ -63,11 +43,10 @@ export function resolveControllerPresentation(
   }
 
   const normal = renderLayerSelection(
-    editorRuntime && !resolution.selection
-      ? [...compositionLayerSelection(definition, resolution.composition)]
-      : resolution.selection!,
+    resolution.selection ?? [...compositionLayerSelection(definition, resolution.composition)],
     values,
     (property) => !isCssProperty(property) || property.value.kind !== 'binding',
+    resolution.prepared,
   )
   const receivers = execution.observeReceivers(resolution, targets)
   const bindings = planControllerBindings(resolution, receivers)

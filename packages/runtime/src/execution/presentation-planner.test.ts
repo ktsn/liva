@@ -3,13 +3,16 @@ import {
   planControllerPresentation,
 } from '../features/controller/controller-planning.ts'
 import { resolveControllerPresentation } from '../features/controller/controller-presentation.ts'
-import { planPreviewPresentation } from '../features/preview/preview-execution.ts'
+import {
+  planPreviewMotionChange,
+  planPreviewPresentation,
+} from '../features/preview/preview-execution.ts'
 import { springFeature } from '../features/spring/index.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { type LayerResolution } from '../composition/layers.ts'
 import { resolveLayers } from '../full-resolution.ts'
-import type { Definition } from '../model/definition.ts'
+import { decodeBundle, type Definition } from '../model/definition.ts'
 import {
   planTrack,
   planTrackObservations,
@@ -439,6 +442,67 @@ describe('canonical declaration ownership', () => {
       'margin-left',
     ])
   })
+
+  it.each([false, true])(
+    'orders a state controller fallback by its common declaration (tables: %s)',
+    (prepared) => {
+      const authored: Definition = {
+        name: 'motion',
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'box',
+                properties: [
+                  { name: 'margin-left', value: { kind: 'literal', value: '1px' } },
+                  { name: 'margin', value: { kind: 'literal', value: '2px' } },
+                ],
+              },
+            ],
+            initialState: 'open',
+            states: [
+              {
+                name: 'open',
+                targets: [
+                  {
+                    name: 'box',
+                    properties: [
+                      {
+                        name: 'margin-left',
+                        value: {
+                          kind: 'binding',
+                          expression: { kind: 'reference', path: ['link'] },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      const definition = prepared
+        ? decodeBundle(JSON.stringify({ schemaVersion: 3, definitions: [authored] })).definitions[0]
+        : authored
+      const current = resolveLayers(definition, {})
+      const controller = {
+        observeReceivers: () => [],
+        applyControllers: () => new Map([[layerPropertyKey('box', 'margin-left'), undefined]]),
+      }
+
+      const plan = resolveControllerPresentation(controller, definition, current, {}, 0)
+
+      expect(
+        plan.presentation.targets[0].properties.map(({ name, value }) => [name, value]),
+      ).toEqual([
+        ['margin-left', '1px'],
+        ['margin', '2px'],
+      ])
+    },
+  )
+
   it('suppresses a target-wide controller if any receiver has an overlapping winning declaration', () => {
     const current = resolution([
       ['margin-inline', '0px'],
@@ -824,7 +888,6 @@ function executionFacts(): PresentationFacts {
   const track = receiverSnapshot().track
 
   return {
-    mode: 'live',
     suspended: false,
     reduced: false,
     preserveLifecycle: true,
@@ -854,20 +917,21 @@ function executionFacts(): PresentationFacts {
 }
 
 describe('complete presentation planning', () => {
-  it.each([
-    { reduced: false, mode: 'live' as const },
-    { reduced: true, mode: 'preview' as const },
-  ])('preserves effects for reduced=$reduced and mode=$mode', ({ reduced, mode }) => {
+  it('preserves live effects with ordinary motion preferences', () => {
     const next = resolution([['opacity', '1']])
 
+    expect(planMotionChange(next, { ...executionFacts(), reduced: false })).toBeUndefined()
+  })
+
+  it('preserves preview effects when there are no live effects to settle', () => {
+    const next = resolution([['opacity', '1']])
     const facts: PresentationFacts = {
       ...executionFacts(),
-      reduced,
-      mode,
-      active: executionFacts().active.map((effect) => ({ ...effect, preview: mode === 'preview' })),
+      reduced: true,
+      active: executionFacts().active.map((effect) => ({ ...effect, preview: true })),
     }
 
-    expect(planMotionChange(next, facts)).toBeUndefined()
+    expect(planPreviewMotionChange(next, facts)).toBeUndefined()
   })
 
   it('settles all live effects and restores ordinary ownership under reduced motion', () => {
@@ -898,31 +962,27 @@ describe('complete presentation planning', () => {
     ])
   })
 
-  it.each(['preparing-preview', 'preview'] as const)(
-    'settles only live effects without changing frozen %s presentation',
-    (mode) => {
-      const next = resolution([['opacity', '1']])
-      const facts: PresentationFacts = {
-        ...executionFacts(),
-        reduced: true,
-        mode,
-        active: executionFacts().active.map((effect) => ({
-          ...effect,
-          preview: effect.id === 10,
-        })),
-      }
+  it('settles live effects without changing frozen preview presentation', () => {
+    const next = resolution([['opacity', '1']])
+    const facts: PresentationFacts = {
+      ...executionFacts(),
+      reduced: true,
+      active: executionFacts().active.map((effect) => ({
+        ...effect,
+        preview: effect.id === 10,
+      })),
+    }
 
-      const plan = planMotionChange(next, facts)
+    const plan = planPreviewMotionChange(next, facts)
 
-      expect(plan?.mode).toBe('maintenance')
-      expect(plan?.cancel).toEqual([9])
-      expect(plan?.restore).toBe(false)
-      expect(plan?.preserveLifecycle).toBe(true)
-      expect(plan?.resetMotion).toBe(false)
-      expect(plan?.writes).toEqual([])
-      expect(plan?.start).toEqual([])
-    },
-  )
+    expect(plan?.mode).toBe('maintenance')
+    expect(plan?.cancel).toEqual([9])
+    expect(plan?.restore).toBe(false)
+    expect(plan?.preserveLifecycle).toBe(true)
+    expect(plan?.resetMotion).toBe(false)
+    expect(plan?.writes).toEqual([])
+    expect(plan?.start).toEqual([])
+  })
 
   it('restores suspended playback without writing unavailable targets', () => {
     const next = resolution([['opacity', '1']])

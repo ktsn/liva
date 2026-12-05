@@ -1,5 +1,4 @@
 import { getOrAdd } from '../evaluation/map.ts'
-import { editorRuntime } from '../execution/editor-runtime.ts'
 import { isCssProperty } from '../model/definition.ts'
 import type {
   Definition,
@@ -208,7 +207,7 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
             name,
             source,
             value: mapValue(source),
-            declarations: editorRuntime ? [...(previous?.declarations ?? []), ...declarations] : [],
+            declarations: [...(previous?.declarations ?? []), ...declarations],
           },
           timing,
         )

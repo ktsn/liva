@@ -2,10 +2,10 @@ import type { EvaluatedLayer, LayerResolution, LayerSelectionInput } from '../co
 import type { Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
-import type { LetBindingGraph, LetBindingNode } from '../evaluation/let-bindings.ts'
+import type { LetBindingGraph } from '../evaluation/let-bindings.ts'
 import type { EvaluationBuiltins, ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
-import type { MotionRuntime } from './motion-runtime.ts'
+import type { ResolvedMotionRuntime } from './motion-runtime.ts'
 import type { RuntimeInspection } from './inspection-contracts.ts'
 import type { PresenceBindingEntry } from './presence-contracts.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
@@ -24,7 +24,7 @@ export type MotionInputs = Record<string, unknown> | undefined
 export interface FeatureRoot {
   readonly root: HTMLElement
   readonly owner: object
-  readonly runtime: MotionRuntime
+  readonly runtime: ResolvedMotionRuntime
   readonly routeKey?: readonly unknown[]
 }
 
@@ -81,13 +81,6 @@ export interface EvaluationProgram {
   readonly scope: FeatureScope
 }
 
-/** Reads an edited program synchronously without committing its inputs or subscriptions. */
-export type EvaluateCandidate = <T>(
-  program: EvaluationProgram,
-  inputs: VariableValues,
-  read: (values: VariableValues) => T,
-) => T
-
 /** Owns evaluation resources for one mounted Motion. */
 export interface MotionEvaluation {
   /** Accepts a complete evaluation after validate returns. A thrown validation rejects it. */
@@ -102,13 +95,12 @@ export interface MotionEvaluation {
   unbind(): void
   /** Releases the binding and accepted evaluation resources. */
   dispose(): void
-  readonly evaluateCandidate?: EvaluateCandidate
 }
 
 export interface MotionFeature extends MotionHooks {
   bindRoot?(root: FeatureRoot): Cleanup | void
   beforeUnbindRoot?(root: FeatureRoot): void
-  inspect?(runtime: MotionRuntime): RuntimeInspection
+  inspect?(runtime: ResolvedMotionRuntime): RuntimeInspection
   readonly resolvePresentation?: (input: LivePresentationInput) => LayerResolution
   createEvaluation?(program: EvaluationProgram): MotionEvaluation
 }
@@ -155,8 +147,6 @@ export interface MotionHooks {
   /** Releases live ownership while the current receivers and source samples are still available. */
   releaseBindings?(time?: number): void
   optionalTargets?(definition: Definition): ReadonlySet<string>
-  endTransientPresentation?(): void
-  onPreviewChanged?(enabled: boolean): void
   /** Rechecks presentation ownership after receiver, playback-policy or lifetime changes. */
   onPresentationContextChanged?(): void
   dispose?(): void
@@ -192,22 +182,7 @@ export interface Feature {
   /** Contributes lexical constants and callable names to this Motion's evaluation scope. */
   scope?(): Partial<FeatureScope>
 
-  /** Evaluates a candidate when this capability is first introduced by an edit. */
-  readonly evaluateCandidate?: EvaluateCandidate
-
-  /** Identifies receiving addresses after dependency sorting, before any call instance is reused. */
-  readonly bindingAddresses?: (
-    definition: Definition,
-    nodes: readonly LetBindingNode[],
-  ) => ReadonlyMap<string, string>
-
-  /** Resolves an edited definition without acquiring live ownership. */
-  readonly resolveCandidatePresentation?: (input: CandidatePresentationInput) => LayerResolution
   readonly derive?: (input: LayerSelectionInput) => Partial<Pick<LayerResolution, 'layout'>>
-  derivePersistent?(
-    snapshot: AcceptedSnapshot & Pick<LayerResolution, 'composition'>,
-  ): Partial<Pick<LayerResolution, 'layout'>>
-
   /** Creates state for one app using the host's root registry and DOM-update hooks. */
   setupApp?(context: FeatureAppContext): AppFeature
 }

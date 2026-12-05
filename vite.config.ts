@@ -2,7 +2,6 @@ import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
 import { defineConfig as defineViteConfig } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
 import { sourceAliases } from './scripts/source-aliases.ts'
-import { generatedFixture } from './packages/vite/src/__test__/generated-fixture.ts'
 
 const config = defineViteConfig({
   optimizeDeps: {
@@ -65,7 +64,6 @@ const config = defineViteConfig({
       {
         extends: true,
         plugins: [
-          generatedFixture(),
           {
             name: 'liva-test-editor-events',
             configureServer(server) {

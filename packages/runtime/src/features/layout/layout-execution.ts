@@ -1,5 +1,4 @@
 import { getOrAdd } from '../../evaluation/map.ts'
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { isLayoutStyleProperty } from '../../layout/style-properties.ts'
 import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
@@ -15,7 +14,8 @@ import {
 import type { LayoutBoxConstraints } from './layout-constraints.ts'
 import { batchLayoutWrites } from './layout-write-phase.ts'
 import { waapiProperty } from '../../motion/animation.ts'
-import { resolveLayoutConfigurations, resolveSelectedLayout } from './layout-resolution.ts'
+import { compositionLayerSelection } from '../../composition/layer-cascade.ts'
+import { resolveSelectedLayout } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { definitionFacts } from '../../model/targets.ts'
@@ -188,9 +188,14 @@ export class LayoutExecution {
     const configurations =
       transactionRevision === undefined || transactionRevision !== this.layoutRevision
         ? (layerResolution.layout ?? [])
-        : editorRuntime && !layerResolution.selection
-          ? resolveLayoutConfigurations(definition, values, layerResolution.composition)
-          : resolveSelectedLayout(layerResolution.selection!, values, new Map())
+        : resolveSelectedLayout(
+            layerResolution.selection ?? [
+              ...compositionLayerSelection(definition, layerResolution.composition),
+            ],
+            values,
+            new Map(),
+            layerResolution.prepared,
+          )
     const candidates = new Map<HTMLElement, LayoutCandidate>()
 
     for (const target of definitionFacts(this.#host.definition).projected) {
@@ -216,7 +221,7 @@ export class LayoutExecution {
             candidates.get(element)?.configuration,
           blocked:
             this.#host.suspended ||
-            (editorRuntime && this.#host.presentationMode !== 'live') ||
+            this.#host.presentationMode !== 'live' ||
             this.#host.motion.matches ||
             explicit ||
             scoped,

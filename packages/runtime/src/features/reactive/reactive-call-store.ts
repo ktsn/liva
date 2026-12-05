@@ -1,8 +1,6 @@
 import type { CallExpression } from '../../model/definition.ts'
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
-import { layerPropertyKey } from '../../model/presentation.ts'
 import type { CallEvaluation } from '../../evaluation/let-bindings.ts'
 import {
   isReactiveSubscription,
@@ -25,7 +23,7 @@ type CallSite = {
   readonly result: FunctionResult
 }
 
-type CallSites = Map<string | CallExpression, CallSite>
+type CallSites = Map<CallExpression, CallSite>
 
 /** Delivery invalidation is independent of potentially throwing backend release. */
 type SubscriptionConnection = {
@@ -60,7 +58,7 @@ export class ReactiveCallStore {
   }
 
   #calls: CallSites = new Map()
-  #initializing = true
+  #borrowed = false
   #evaluating = false
   private disposed = false
   #notificationPending = false
@@ -124,25 +122,28 @@ export class ReactiveCallStore {
 
   readonly #builtins: ReactiveBuiltins | ReactiveDispatcher
 
-  /**
-   * Borrows caches for retainedBindings from previous. The caller must establish
-   * that these names have structurally identical initializers. Borrowing does not
-   * transfer ownership or activate subscriptions.
-   */
-  constructor(
-    builtins: ReactiveBuiltins | ReactiveDispatcher,
-    previous?: ReactiveCallStore,
-    retainedBindings: readonly string[] = [],
-  ) {
+  constructor(builtins: ReactiveBuiltins | ReactiveDispatcher) {
     this.#builtins = builtins
+  }
 
-    if (editorRuntime && previous && retainedBindings.length)
-      for (const [key, site] of previous.#calls)
-        if (
-          typeof key === 'string' &&
-          retainedBindings.some((binding) => key.startsWith(layerPropertyKey(binding, '')))
-        )
-          this.#calls.set(key, site)
+  /**
+   * Seeds a separate store with calls from this store. The map pairs a new call site
+   * with its compatible old site. The recipient must preserve the donor on disposal.
+   */
+  fork(
+    builtins: ReactiveBuiltins | ReactiveDispatcher,
+    sites: ReadonlyMap<CallExpression, CallExpression>,
+  ): ReactiveCallStore {
+    const next = new ReactiveCallStore(builtins)
+
+    for (const [candidate, previous] of sites) {
+      const site = this.#calls.get(previous)
+      if (site) next.#calls.set(candidate, site)
+    }
+
+    next.#borrowed = next.#calls.size > 0
+
+    return next
   }
 
   /**
@@ -163,7 +164,7 @@ export class ReactiveCallStore {
     const pendingNotification = this.#notificationPending
     const evaluation = new PreparedCalls(
       this.#calls,
-      editorRuntime && this.#initializing,
+      this.#borrowed,
       (name, args) => this.#builtin(name, args),
       notification,
     )
@@ -186,8 +187,8 @@ export class ReactiveCallStore {
 
       // Initial caches belong to a live graph until its caller accepts the candidate.
       // Never update or dispose these borrowed instances during initial evaluation.
-      if (!editorRuntime || !this.#initializing) disposeCalls(removed, active)
-      if (editorRuntime) this.#initializing = false
+      if (!this.#borrowed) disposeCalls(removed, active)
+      this.#borrowed = false
 
       return value
     } catch (error) {
@@ -237,7 +238,7 @@ export class ReactiveCallStore {
 
     releaseResources([
       ...invalidateConnections(cleanups),
-      ...callDisposals(owned, editorRuntime && retained ? callResults(retained.#calls) : new Set()),
+      ...callDisposals(owned, retained ? callResults(retained.#calls) : new Set()),
     ])
   }
 
@@ -420,15 +421,11 @@ class PreparedCalls implements CallEvaluation {
     this.#context = { time: notification?.time ?? performance.now() }
   }
 
-  invoke(binding: string, id: number, name: string, args: FunctionArguments): RuntimeValue {
-    return this.#sample(layerPropertyKey(binding, String(id)), name, args)
-  }
-
   invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue {
     return this.#sample(call, call.function, args)
   }
 
-  #sample(key: string | CallExpression, name: string, args: FunctionArguments): RuntimeValue {
+  #sample(key: CallExpression, name: string, args: FunctionArguments): RuntimeValue {
     const retained = this.#previous.get(key)
     const sameFunction = retained?.name === name
     const matches =
@@ -441,11 +438,7 @@ class PreparedCalls implements CallEvaluation {
 
     if (matches) {
       site = retained
-    } else if (
-      sameFunction &&
-      (!editorRuntime || !this.#initializing) &&
-      isReactiveCall(retained.result)
-    ) {
+    } else if (sameFunction && !this.#initializing && isReactiveCall(retained.result)) {
       // Dependent expressions need the updated value before validation, but the live
       // instance must stay unchanged until the entire evaluation is accepted.
       const update = retained.result.prepareUpdate(args, this.#context)

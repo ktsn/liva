@@ -1,11 +1,20 @@
+import { renderControllerSnapshot } from '../preview/controller-preview.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { link } from './link.ts'
-import { propertyController } from '../../motion/controllers.ts'
+import { propertyController, type PropertyController } from '../../motion/controllers.ts'
 import { PropertyMotion } from '../spring/property-motion.ts'
 import { decodeProperty } from '../../motion/property-codec.ts'
 import type { FunctionArguments, RuntimeValue } from '../../evaluation/reactive-value.ts'
 
 const cleanups: (() => void)[] = []
+
+function holdSnapshot(controller: PropertyController) {
+  const release = controller.holdSnapshot(performance.now())
+
+  cleanups.push(release)
+
+  return release
+}
 
 function setup(property: string, input: RuntimeValue = 0, extra: FunctionArguments = {}) {
   const parent = document.createElement('div')
@@ -95,13 +104,20 @@ describe('link property adapters', () => {
     const input = property === 'translate' ? { x: 0, y: 0 } : 0
     const binding = setup(property, input)
 
-    binding.controller.setPreview(true)
-    binding.controller.setPreview(true)
+    const release = holdSnapshot(binding.controller)
+    const releaseSecond = holdSnapshot(binding.controller)
+    releaseSecond()
     binding.element.remove()
 
-    expect(binding.controller.render(property, binding.call.value)).toBe(expected)
+    expect(renderControllerSnapshot(property, binding.call.value)).toBe(expected)
 
-    binding.controller.setPreview(false)
+    release()
+  })
+
+  it('omits CSS for an attached observation without a compatible value shape', () => {
+    expect(
+      renderControllerSnapshot('translate', { attached: true, value: { x: 10 } }),
+    ).toBeUndefined()
   })
 
   it('reads mapped fallback while bound to a missing receiving target', () => {
@@ -109,12 +125,11 @@ describe('link property adapters', () => {
     const controller = propertyController(call.value)
     cleanups.push(call.bind(new Map(), () => {}))
 
-    controller.setPreview(true)
-    controller.setPreview(false)
+    holdSnapshot(controller)()
 
     expect(call.value).toMatchObject({ value: { x: 10, y: 0, z: 0 }, attached: false })
-    expect(controller.render('translate', call.value)).toBeUndefined()
-    expect(controller.render('translate', 1)).toBeUndefined()
+    expect(renderControllerSnapshot('translate', call.value)).toBeUndefined()
+    expect(renderControllerSnapshot('translate', 1)).toBeUndefined()
   })
 
   it.each([
@@ -297,10 +312,10 @@ describe('link property adapters', () => {
 
     binding.element.style.display = 'none'
     clock.mockReturnValue(125)
-    binding.controller.setPreview(true)
+    const release = holdSnapshot(binding.controller)
     binding.update(30, 30)
     clock.mockReturnValue(140)
-    binding.controller.setPreview(false)
+    release()
 
     binding.element.style.display = 'block'
     binding.controller.acquire(150)
@@ -333,8 +348,7 @@ describe('link property adapters', () => {
         binding.element.style.display = 'block'
         binding.call.readSnapshot?.({ time: binding.time })
       } else {
-        binding.controller.setPreview(true)
-        binding.controller.setPreview(false)
+        holdSnapshot(binding.controller)()
       }
 
       expect(binding.controller.control()).toBeUndefined()
@@ -381,15 +395,15 @@ describe('link property adapters', () => {
   it('freezes observations during manual preview and resumes on-demand reads afterwards', () => {
     const binding = setup('translate', 0, { component: 'x' })
 
-    binding.controller.setPreview(true)
+    const release = holdSnapshot(binding.controller)
     binding.element.style.translate = '200px 50px 7px'
 
     expect(binding.call.readSnapshot?.({ time: performance.now() })).toMatchObject({
       value: { x: 100, y: 50, z: 7 },
     })
-    expect(binding.controller.render('translate', binding.call.value)).toBe('100px 50px 7px')
+    expect(renderControllerSnapshot('translate', binding.call.value)).toBe('100px 50px 7px')
 
-    binding.controller.setPreview(false)
+    release()
 
     expect(binding.call.readSnapshot?.({ time: binding.time })).toMatchObject({
       value: { x: 200, y: 50, z: 7 },

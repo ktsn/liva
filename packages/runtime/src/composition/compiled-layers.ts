@@ -31,10 +31,13 @@ type PreparedLayer = {
   readonly layout: readonly PreparedTarget[]
 }
 
-const statePrograms = new WeakMap<Definition, typeof selectStatefulLayer>()
+const definitionPrograms = new WeakMap<
+  Definition,
+  { readonly selectState: typeof selectStatefulLayer | undefined }
+>()
 
-export function compiledStateSelector(definition: Definition) {
-  return statePrograms.get(definition)
+export function compiledDefinitionProgram(definition: Definition) {
+  return definitionPrograms.get(definition)
 }
 
 const layerPrograms = new WeakMap<Layer | State, PreparedLayer>()
@@ -76,8 +79,7 @@ export function registerLayerProgram(
   selectState?: typeof selectStatefulLayer,
 ) {
   const records = definitionRecords(bundle.definitions)
-  if (selectState)
-    for (const definition of bundle.definitions) statePrograms.set(definition, selectState)
+  for (const definition of bundle.definitions) definitionPrograms.set(definition, { selectState })
   for (const [id, names, required, projected, controllers] of definitions)
     // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index selects a known column type from the validated, immutable definition records.
     retainDefinitionFacts(records[id] as Definition, {
@@ -127,9 +129,6 @@ export function selectedLayerProgram(layer: Layer, state?: State) {
   return program
 }
 
-export function selectedLetProgram(bindings: readonly LetBinding[]) {
-  if (bindings.length === 0) return []
-  const program = letPrograms.get(bindings)
-  if (!program) throw new Error('Missing compiled Liva let program')
-  return program
+export function compiledLetProgram(bindings: readonly LetBinding[]) {
+  return letPrograms.get(bindings)
 }

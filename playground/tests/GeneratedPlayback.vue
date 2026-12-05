@@ -1,3 +1,36 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+
+const active = ref(false)
+const duration = ref(40)
+const offset = ref(0)
+
+function togglePlayback() {
+  active.value = !active.value
+  duration.value = 75
+}
+</script>
+
+<template>
+  <div>
+    <button type="button" @click="togglePlayback">Toggle playback</button>
+    <button type="button" @click="offset = 10">Move target</button>
+  </div>
+  <button
+    v-liva:playback="{ active, duration, offset }"
+    v-liva-target:button
+    type="button"
+    :style="{
+      width: active ? '88px' : '68px',
+      marginLeft: active ? '40px' : '',
+      transform: active ? 'translateX(20px)' : '',
+    }"
+  >
+    Replay
+  </button>
+</template>
+
+<liva lang="liva">
 motion playback(active: boolean, duration: number, offset: number) {
   let bounds = measure(target: button)
   let pointer = drag(target: button)
@@ -48,16 +81,4 @@ motion playback(active: boolean, duration: number, offset: number) {
   @tween(duration: 20)
   leave { button { opacity: 0 } }
 }
-
-motion plain { layer base { opacity: 0.6 } }
-
-motion alternate { layer base { opacity: 0.7 } }
-
-motion custom(active: boolean) {
-  layer base {
-    opacity: 0.3
-    optional { opacity: 0.5 }
-  }
-  @tween(duration: 40, easing: linear)
-  layer active when active { opacity: 1 }
-}
+</liva>

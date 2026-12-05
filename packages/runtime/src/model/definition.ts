@@ -1,6 +1,5 @@
-import { hasDefinitionFacts } from './targets.ts'
+import { expectDefinitionFacts, hasDefinitionFacts } from './targets.ts'
 import { selectStatefulLayer } from '../composition/layers.ts'
-import { editorRuntime } from '../execution/editor-runtime.ts'
 import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
 import { registerLayerProgram } from '../composition/compiled-layers.ts'
 import type { LayoutDeclaration } from './layout.ts'
@@ -170,7 +169,11 @@ export function freezeDefinition<T>(value: T): T {
 /** Loads a compiler-generated bundle that was validated by the Vite plugin. */
 export function loadGeneratedBundle(json: string): DefinitionBundle {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite plugin validated the exact generated JSON before emitting it.
-  return freezeDefinition(JSON.parse(json) as DefinitionBundle)
+  const bundle = freezeDefinition(JSON.parse(json) as DefinitionBundle)
+
+  for (const definition of bundle.definitions) expectDefinitionFacts(definition)
+
+  return bundle
 }
 
 /** Validates the version and Definition IR of externally supplied JSON. */
@@ -186,18 +189,25 @@ export function decodeBundle(json: string): DefinitionBundle {
   }
 
   const decoded = freezeDefinition({ schemaVersion: 3 as const, definitions: bundle.definitions })
-  if (!editorRuntime) prepareRuntimeDefinitions(decoded)
+
+  prepareRuntimeDefinitions(decoded, true)
+
   return decoded
 }
 
-function prepareRuntimeDefinitions(bundle: DefinitionBundle) {
-  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions), selectStatefulLayer)
+function prepareRuntimeDefinitions(bundle: DefinitionBundle, serialized: boolean) {
+  registerLayerProgram(
+    bundle,
+    ...prepareLayerProgram(bundle.definitions, serialized),
+    selectStatefulLayer,
+  )
 }
 
 /** Manual integrations can pass an already typed definition without serializing it. */
 export function prepareExternalDefinition(definition: Definition): Definition {
-  if (!editorRuntime && (!Object.isFrozen(definition) || !hasDefinitionFacts(definition))) {
-    prepareRuntimeDefinitions({ schemaVersion: 3, definitions: [definition] })
+  if (!Object.isFrozen(definition) || !hasDefinitionFacts(definition)) {
+    prepareRuntimeDefinitions({ schemaVersion: 3, definitions: [definition] }, false)
   }
+
   return definition
 }

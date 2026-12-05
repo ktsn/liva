@@ -1,4 +1,3 @@
-import { editorRuntime } from '../execution/editor-runtime.ts'
 import { isCssProperty } from './definition.ts'
 import type { Declaration, Definition, Property, Expression, Target } from './definition.ts'
 
@@ -37,7 +36,7 @@ export interface DefinitionFacts {
   readonly controllers: readonly ControllerDeclaration[]
 }
 
-const compiledFacts = new WeakMap<Definition, DefinitionFacts>()
+const compiledFacts = new WeakMap<Definition, DefinitionFacts | null>()
 
 export function collectDefinitionFacts(definition: Definition): DefinitionFacts {
   const names = new Set([ROOT_TARGET])
@@ -60,7 +59,11 @@ export function collectDefinitionFacts(definition: Definition): DefinitionFacts 
 }
 
 export function hasDefinitionFacts(definition: Definition) {
-  return compiledFacts.has(definition)
+  return !!compiledFacts.get(definition)
+}
+
+export function expectDefinitionFacts(definition: Definition) {
+  compiledFacts.set(definition, null)
 }
 
 export function retainDefinitionFacts(definition: Definition, facts: DefinitionFacts) {
@@ -68,10 +71,11 @@ export function retainDefinitionFacts(definition: Definition, facts: DefinitionF
 }
 
 export function definitionFacts(definition: Definition): DefinitionFacts {
-  if (editorRuntime) return collectDefinitionFacts(definition)
   const facts = compiledFacts.get(definition)
-  if (!facts) throw new Error('Missing compiled Liva definition facts')
-  return facts
+
+  if (facts === null) throw new Error('Missing compiled Liva definition facts')
+
+  return facts ?? collectDefinitionFacts(definition)
 }
 
 /** Target-valued names in Motion scope, including names declared in inactive states. */

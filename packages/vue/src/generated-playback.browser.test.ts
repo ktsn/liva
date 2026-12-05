@@ -1,118 +1,58 @@
-import { afterAll, expect, it, vi } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { createApp, defineComponent, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
-
-vi.hoisted(() => vi.stubGlobal('LIVA_EDITOR_RUNTIME', false))
-afterAll(() => vi.unstubAllGlobals())
-
-it.each(['generated', 'custom'] as const)(
-  'plays generated definitions through the %s Vue integration',
-  async (entry) => {
-    const [
-      { createCompiledLivaPlugin, createGeneratedLivaPlugin },
-      { default: attachDefinitions },
-    ] = await Promise.all([
-      import('./compiled.ts'),
-      import('./__test__/generated-playback.liv?generated-playback'),
-    ])
-    const active = ref(false)
-    const duration = ref(40)
-    const offset = ref(0)
-    const component = defineComponent({
-      setup() {
-        const motion = resolveDirective('liva')!
-        const target = resolveDirective('liva-target')!
-        return () =>
-          withDirectives(
-            h(
-              'button',
-              {
-                style: {
-                  width: active.value ? '88px' : '68px',
-                  marginLeft: active.value ? '40px' : '',
-                  transform: active.value ? 'translateX(20px)' : '',
-                },
-              },
-              'Replay',
-            ),
-            [
-              [
-                motion,
-                { active: active.value, duration: duration.value, offset: offset.value },
-                'playback',
-              ],
-              [target, undefined, 'button'],
-            ],
-          )
-      },
-    })
-    const host = document.createElement('div')
-    document.body.append(host)
-    attachDefinitions(component)
-    const diagnostics = vi.fn<(value: unknown) => void>()
-    const app = createApp(component)
-    app.use(
-      entry === 'generated'
-        ? createGeneratedLivaPlugin()
-        : createCompiledLivaPlugin({ onDiagnostic: diagnostics }),
-    )
-    app.mount(host)
-    try {
-      const button = host.querySelector('button')!
-      await expect.poll(() => button.style.getPropertyValue('--observed-width')).toBe('68px')
-      expect(button.style.getPropertyValue('--state')).toBe('off')
-      active.value = true
-      duration.value = 75
-      await nextTick()
-      await expect.poll(() => button.style.getPropertyValue('--state')).toBe('on')
-      await expect.poll(() => getComputedStyle(button).opacity).toBe('1')
-      await expect.poll(() => getComputedStyle(button).borderRadius).toBe('6px')
-      expect(button.style.transform).toBe('translateX(20px)')
-      offset.value = 10
-      await expect.poll(() => Number.parseFloat(getComputedStyle(button).translate)).toBe(10)
-      active.value = false
-      await nextTick()
-      await expect.poll(() => button.style.getPropertyValue('--state')).toBe('off')
-      await expect.poll(() => getComputedStyle(button).translate).toBe('0px')
-      await expect.poll(() => getComputedStyle(button).borderRadius).toBe('2px')
-      expect(button.style.transform).toBe('')
-      expect(diagnostics).not.toHaveBeenCalled()
-    } finally {
-      app.unmount()
-      expect(host.children).toHaveLength(0)
-      host.remove()
-    }
-  },
-)
+import { PresenceEntry, type Definition } from '@liva/runtime'
+import { linearFeature } from '@liva/runtime/features/linear'
+import { presenceFeature } from '@liva/runtime/features/presence'
+import { tweenFeature } from '@liva/runtime/features/tween'
+import { PresenceBindings } from '../../runtime/src/features/presence/presence-bindings.ts'
+import { createCompiledLivaPlugin, createGeneratedLivaPlugin } from './compiled.ts'
 
 it('initializes a generated component that declares no feature hooks', async () => {
-  const { createGeneratedLivaPlugin } = await import('./compiled.ts')
-  const { default: attachDefinitions } =
-    await import('./__test__/generated-playback.liv?generated-playback')
-  const name = ref('plain')
+  const motionName = ref('plain')
   const component = defineComponent({
+    livaDefinitions: [
+      { name: 'plain', opacity: '0.6' },
+      { name: 'alternate', opacity: '0.7' },
+    ].map(({ name, opacity }): Definition => ({
+      name,
+      layers: [
+        {
+          name: 'base',
+          targets: [
+            {
+              name: 'self',
+              properties: [{ name: 'opacity', value: { kind: 'literal', value: opacity } }],
+            },
+          ],
+        },
+      ],
+    })),
     setup() {
       const motion = resolveDirective('liva')!
       const target = resolveDirective('liva-target')!
+
       return () =>
         withDirectives(h('div', [withDirectives(h('span'), [[target, undefined, 'other']])]), [
-          [motion, undefined, name.value],
+          [motion, undefined, motionName.value],
         ])
     },
   })
-  attachDefinitions(component)
-  delete component.livaFeatures
-  delete component.livaTargetFeatures
   const host = document.createElement('div')
   const app = createApp(component).use(createGeneratedLivaPlugin())
   const error = vi.fn<() => void>()
+
   app.config.errorHandler = error
   document.body.append(host)
   app.mount(host)
+
   try {
     await nextTick()
+
     expect(host.querySelector('span')).toBeInstanceOf(HTMLSpanElement)
     expect(host.querySelector('div')?.style.opacity).toBe('0.6')
-    name.value = 'alternate'
+
+    motionName.value = 'alternate'
+
     await expect.poll(() => host.querySelector('div')?.style.opacity).toBe('0.7')
     expect(error).not.toHaveBeenCalled()
   } finally {
@@ -121,10 +61,49 @@ it('initializes a generated component that declares no feature hooks', async () 
   }
 })
 
+it('registers a shared Presence feature once per target before a Motion mounts', async () => {
+  const entry = new PresenceEntry()
+  const register = vi.spyOn(PresenceBindings.prototype, 'registerTarget')
+  const component = defineComponent({
+    livaDefinitions: [
+      { name: 'fade', layers: [] },
+      { name: 'alternate', layers: [] },
+    ],
+    livaFeatures: { fade: [tweenFeature, presenceFeature], alternate: [presenceFeature] },
+    setup() {
+      const target = resolveDirective('liva-target')!
+      const metadata = { owner: ['root'], entries: [entry] }
+
+      return () =>
+        h(
+          'section',
+          ['first', 'second'].map((name) =>
+            withDirectives(h('span', { key: name }), [
+              [target, metadata, name, { compiled: true }],
+            ]),
+          ),
+        )
+    },
+  })
+  const host = document.createElement('div')
+  const app = createApp(component).use(createGeneratedLivaPlugin())
+
+  document.body.append(host)
+  app.mount(host)
+
+  try {
+    await nextTick()
+
+    expect(entry.targets.size).toBe(2)
+    expect(register.mock.calls.map(([target]) => target.name)).toEqual(['first', 'second'])
+  } finally {
+    app.unmount()
+    host.remove()
+    register.mockRestore()
+  }
+})
+
 it('honors optional targets and completes playback owned by a manually installed feature', async () => {
-  const { createCompiledLivaPlugin } = await import('./compiled.ts')
-  const { default: attachDefinitions } =
-    await import('./__test__/generated-playback.liv?generated-playback')
   const active = ref(false)
   const optionalTargets = vi.fn<() => ReadonlySet<string>>(() => new Set(['optional']))
   const finish = vi.fn<(effect: number) => void>()
@@ -132,14 +111,56 @@ it('honors optional targets and completes playback owned by a manually installed
   const replaceEffects = vi.fn<(removed: readonly number[], added: readonly number[]) => void>()
   const owner = { retainOnDispose: false, isFinished: false, finish, fail, replaceEffects }
   const component = defineComponent({
+    livaDefinitions: [
+      {
+        name: 'custom',
+        parameters: [{ name: 'active', type: 'boolean' }],
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'self',
+                properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.3' } }],
+              },
+              {
+                name: 'optional',
+                properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.5' } }],
+              },
+            ],
+          },
+          {
+            name: 'active',
+            when: { kind: 'reference', path: ['active'] },
+            timingExpression: {
+              kind: 'call',
+              function: 'tween',
+              arguments: [
+                { name: 'duration', value: { kind: 'number', value: 40 } },
+                { name: 'easing', value: { kind: 'reference', path: ['linear'] } },
+              ],
+            },
+            targets: [
+              {
+                name: 'self',
+                properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    livaFeatures: { custom: [linearFeature, tweenFeature] },
     setup() {
       const motion = resolveDirective('liva')!
+
       return () => withDirectives(h('div'), [[motion, { active: active.value }, 'custom']])
     },
   })
-  attachDefinitions(component)
   const host = document.createElement('div')
+
   document.body.append(host)
+
   const app = createApp(component).use(
     createCompiledLivaPlugin({
       features: [
@@ -153,14 +174,20 @@ it('honors optional targets and completes playback owned by a manually installed
       ],
     }),
   )
+
   app.mount(host)
+
   try {
     const element = host.querySelector('div')!
+
     await expect.poll(() => element.style.opacity).toBe('0.3')
     expect(optionalTargets).toHaveBeenCalled()
+
     active.value = true
+
     await expect.poll(() => element.style.opacity).toBe('1')
     await expect.poll(() => finish.mock.calls.length).toBe(1)
+
     expect(fail).not.toHaveBeenCalled()
     expect(replaceEffects).toHaveBeenCalledWith([], [finish.mock.calls[0][0]])
   } finally {

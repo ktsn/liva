@@ -27,10 +27,6 @@ export class ControllersExecution {
     this.#controllers.clear()
   }
 
-  setPreview(enabled: boolean) {
-    for (const controller of this.#controllers.keys()) controller.setPreview(enabled)
-  }
-
   terminalControls() {
     const controlled = [...this.#controllers]
       .filter(([, state]) => state.active)

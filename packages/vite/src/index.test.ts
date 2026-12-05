@@ -78,10 +78,8 @@ describe('Vite compilation hooks', () => {
     }))
 
     expect(call('config', {}, { command: 'build' })).toEqual({
-      define: { LIVA_EDITOR_RUNTIME: 'false' },
       optimizeDeps: { exclude: ['@liva/vue', '@liva/vue/compiled'] },
     })
-    expect(call('config', {}, { command: 'serve' }).define).toEqual({ LIVA_EDITOR_RUNTIME: 'true' })
     expect(await call('resolveId', '@liva/vue')).toBe('\0liva:vue-plugin')
     expect(await call('resolveId', '@liva/vue/compiled')).toEqual({ id: compiled })
 

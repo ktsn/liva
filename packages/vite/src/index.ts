@@ -138,7 +138,7 @@ export default function liva(): [Plugin, Plugin] {
         `const bundle = ${loader}(${JSON.stringify(bundle)});`,
         layers?.register,
         `const features = ${features.motions};`,
-        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${!server ? `component.livaTargetFeatures = ${features.targets};` : ''} ${association} };`,
+        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -149,9 +149,8 @@ export default function liva(): [Plugin, Plugin] {
   const compiler: Plugin = {
     name: 'liva',
     enforce: 'pre',
-    config(_config, { command }) {
+    config() {
       return {
-        define: { LIVA_EDITOR_RUNTIME: command === 'serve' ? 'true' : 'false' },
         optimizeDeps: { exclude: ['@liva/vue', compiledVue] },
       }
     },

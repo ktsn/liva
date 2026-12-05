@@ -30,11 +30,8 @@ export interface PropertyController {
   /** Ends direct ownership and hands fresh input velocity to motion history at time in ms. */
   release(time?: number): void
 
-  /** Toggles on-demand snapshot freezing for manual preview. */
-  setPreview(active: boolean): void
-
-  /** Formats an attached compatible preview snapshot, or undefined for fallback observations. */
-  render(property: string, snapshot: RuntimeValue): string | undefined
+  /** Holds a published observation. The caller releases it before ordinary reads resume. */
+  holdSnapshot(time: number): () => void
 
   /** Proposes a write while control is active/readable; the host owns applying and recording it. */
   control():

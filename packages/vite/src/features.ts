@@ -47,7 +47,6 @@ function selectedFeatureIds(facts: Features) {
 /** Emits the block's union of static imports and the selected features for each Motion. */
 export function emitFeatures(definitions: readonly Definition[], prepared = false) {
   const imports = new Map<string, string>()
-  const targetFeatures = new Set<string>()
   const featureById = new Map(standardFeatures.map((feature) => [feature.id, feature]))
 
   const motions = definitions.map((definition) => {
@@ -62,7 +61,6 @@ export function emitFeatures(definitions: readonly Definition[], prepared = fals
       const name = `${id}Feature`
       imports.set(name, `liva:runtime/features/${file}`)
       selected.set(id, name)
-      if (feature?.bindTargets) targetFeatures.add(name)
     }
     for (const id of selectedFeatureIds(facts)) register(id)
     const names = [...selected.values()]
@@ -75,7 +73,6 @@ export function emitFeatures(definitions: readonly Definition[], prepared = fals
       .map(([name, path]) => `import { ${name} } from ${JSON.stringify(path)};`)
       .join('\n'),
     motions: `{ ${motions.join(', ')} }`,
-    targets: `[${[...targetFeatures].join(', ')}]`,
   }
 }
 

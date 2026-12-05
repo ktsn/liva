@@ -1,5 +1,4 @@
-import { editorRuntime } from '../execution/editor-runtime.ts'
-import { selectedLayerProgram, compiledStateSelector } from './compiled-layers.ts'
+import { compiledDefinitionProgram, selectedLayerProgram } from './compiled-layers.ts'
 import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
@@ -96,6 +95,8 @@ export interface LayerResolution {
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
   readonly selection?: readonly LayerSelection[]
+  /** Reuse the playback tables when rebuilding this resolution from its selection. */
+  readonly prepared?: boolean
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
   readonly transitions: ReadonlyMap<string, GuardedTransition>
@@ -115,6 +116,7 @@ export interface LayerSelectionInput {
   readonly selection: readonly LayerSelection[]
   readonly values: VariableValues
   readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly prepared: boolean
 }
 
 export type DeriveLayerResolution = (
@@ -156,7 +158,8 @@ export function resolveLayers(
   const states = new Map<string, string>()
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
-  const selectState = editorRuntime ? selectStatefulLayer : compiledStateSelector(definition)
+  const program = compiledDefinitionProgram(definition)
+  const selectState = program ? program.selectState : selectStatefulLayer
 
   for (const layer of definition.layers) {
     const active = !layer.when || evaluate(layer.when, values) === true
@@ -179,7 +182,8 @@ export function resolveLayers(
 
     selection.push({ layer, state })
   }
-  return resolveSelection(selection, activeLayers, states, transitions, values, derive)
+
+  return resolveSelection(selection, activeLayers, states, transitions, values, derive, !!program)
 }
 
 function resolveSelection(
@@ -189,17 +193,19 @@ function resolveSelection(
   transitions: ReadonlyMap<string, GuardedTransition>,
   values: VariableValues,
   derive?: DeriveLayerResolution,
+  prepared = false,
 ): LayerResolution {
   return {
     layout: undefined,
     selection: selectedLayers,
-    ...derive?.({ selection: selectedLayers, values, transitions }),
+    prepared,
+    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
     presentation: {
       name: '@layers',
-      targets: renderLayerSelection(selectedLayers, values),
+      targets: renderLayerSelection(selectedLayers, values, undefined, prepared),
     },
   }
 }
@@ -209,8 +215,9 @@ export function renderLayerSelection(
   selection: readonly LayerSelection[],
   values: VariableValues,
   include?: (declaration: Declaration) => boolean,
+  prepared = false,
 ): LayerResolution['presentation']['targets'] {
-  if (!editorRuntime) {
+  if (prepared) {
     const targets = new Map<string, Map<string, LayerProperty>>()
 
     for (const { layer, state } of selection) {

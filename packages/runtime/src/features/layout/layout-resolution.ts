@@ -1,5 +1,4 @@
 import { selectedLayerProgram } from '../../composition/compiled-layers.ts'
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import {
   compositionLayerSelection,
   resolveDeclarationCascade,
@@ -63,22 +62,23 @@ export function resolveLayoutConfigurations(
   )
 }
 
-/** Shared internal entry when live resolution already selected layers and states. */
 /** Adapts resolved layout settings to the layer selection hook. */
 export const deriveLayout: import('../../composition/layers.ts').DeriveLayerResolution = ({
   selection,
   values,
   transitions,
+  prepared,
 }) => ({
-  layout: resolveSelectedLayout(selection, values, transitions),
+  layout: resolveSelectedLayout(selection, values, transitions, prepared),
 })
 
 export function resolveSelectedLayout(
   selection: readonly LayerSelection[],
   values: VariableValues,
   transitions: ReadonlyMap<string, GuardedTransition>,
+  prepared = false,
 ): readonly ResolvedLayoutConfiguration[] {
-  if (!editorRuntime) {
+  if (prepared) {
     const bindings = new Map<string, ResolvedLayoutConfiguration>()
 
     for (const { layer, state } of selection) {
