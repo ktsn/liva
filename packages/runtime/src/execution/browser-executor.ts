@@ -1,5 +1,5 @@
 import { getOrAdd } from '../evaluation/map.ts'
-import { collectDefinitionFacts } from '../model/targets.ts'
+import { definitionFacts } from '../model/targets.ts'
 import { editorRuntime } from './editor-runtime.ts'
 import type { EffectOwner, Feature, MotionHooks, PresentationInput } from './feature.ts'
 import { writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
@@ -373,7 +373,7 @@ export class BrowserExecutor {
     const optional = !editorRuntime
       ? this.#liveHooks.optionalTargets?.(definition)
       : new Set(this.#hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])]))
-    const missing = collectDefinitionFacts(definition).required.some(
+    const missing = definitionFacts(definition).required.some(
       (name) => !optional?.has(name) && !targets.has(name),
     )
 

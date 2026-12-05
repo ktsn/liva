@@ -1,3 +1,4 @@
+import { selectedLetProgram } from '../composition/compiled-layers.ts'
 import { editorRuntime } from '../execution/editor-runtime.ts'
 import { definitionTargetNames } from '../model/targets.ts'
 import type {
@@ -36,7 +37,7 @@ export interface CallEvaluation {
  * graphs to determine if they describe compatible call sites.
  */
 export class LetBindingGraph {
-  readonly #nodes: readonly LetBindingNode[]
+  readonly #nodes: readonly (Pick<LetBindingNode, 'definition'> & Partial<LetBindingNode>)[]
   /** Sorted authored [target, property] receiving addresses by binding, including aliases and inactive states. */
   readonly addresses: ReadonlyMap<string, string>
 
@@ -53,11 +54,12 @@ export class LetBindingGraph {
   ) {
     this.#builtins = builtins
 
-    this.#nodes = prepareLetBindingNodes(letBindings)
+    const prepared = editorRuntime ? prepareLetBindingNodes(letBindings) : undefined
+    this.#nodes = prepared ?? selectedLetProgram(letBindings)
 
     // Resolve property references only after dependency sorting has rejected cycles.
     // Address changes must replace the call even when its authored arguments match.
-    this.addresses = (editorRuntime ? addresses?.(this.#nodes) : undefined) ?? new Map()
+    this.addresses = (prepared && addresses?.(prepared)) || new Map()
   }
 
   /** Names whose initializer and complete receiving-address set match a previous graph. */
@@ -114,7 +116,7 @@ export class LetBindingGraph {
             // Generated expressions are stable, unique frozen call addresses.
             if (!editorRuntime) return operations.invokeAt!(call, args)
 
-            const id = node.callIds.get(call)!
+            const id = node.callIds!.get(call)!
 
             return operations.invoke(node.definition.name, id, call.function, args)
           }

@@ -17,7 +17,7 @@ import type {
   MotionFeature,
 } from './feature.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
-import type { Definition } from '../model/definition.ts'
+import { prepareExternalDefinition, type Definition } from '../model/definition.ts'
 import {
   compositionSnapshot,
   type ExecutionPort,
@@ -447,6 +447,13 @@ export class MotionRuntime extends ResolvedMotionRuntime {
     features: MotionFeatures = [],
     hooks: readonly MotionFeature[] = [],
   ) {
-    super(execution, definition, inputs, report, resolveFeatures(features), hooks)
+    super(
+      execution,
+      prepareExternalDefinition(definition),
+      inputs,
+      report,
+      resolveFeatures(features),
+      hooks,
+    )
   }
 }
