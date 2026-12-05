@@ -1,3 +1,4 @@
+import { getOrAdd } from '../evaluation/map.ts'
 import {
   decodeDestination,
   decodeProperty,
@@ -5,8 +6,13 @@ import {
   type NumericProperty,
 } from './property-codec.ts'
 
-/** Freshness window for direct-write handoff velocity, in milliseconds. */
-export const DIRECT_SAMPLE_WINDOW_MS = 80
+import {
+  acceptedSample,
+  DIRECT_SAMPLE_WINDOW_MS,
+  recentVelocity,
+  type Sample,
+} from './sample-history.ts'
+export { DIRECT_SAMPLE_WINDOW_MS } from './sample-history.ts'
 
 /** Canonical component values and matching velocities in component units per millisecond. */
 export type MotionSample = {
@@ -15,7 +21,7 @@ export type MotionSample = {
 }
 
 /** Direct observation on the millisecond clock, optionally carrying released input velocity in units/ms. */
-type Sample = { time: number; value: number; velocity?: { value: number; time: number } }
+type DirectSample = Sample & { readonly velocity?: Sample }
 
 /**
  * Observations for one target/component address. A registered animation takes
@@ -23,7 +29,8 @@ type Sample = { time: number; value: number; velocity?: { value: number; time: n
  * at effect-local milliseconds. The animation's creator owns cancellation.
  */
 type PropertyHistory = {
-  samples: Sample[]
+  last?: DirectSample
+  previous?: DirectSample
   animation?: Animation
   trajectory?: (milliseconds: number) => number
 }
@@ -58,19 +65,9 @@ export class MotionHistory {
 
   /** Returns this instance's component history, creating an empty entry on first access. */
   private history(element: HTMLElement, address: string): PropertyHistory {
-    let properties = this.histories.get(element)
+    const properties = getOrAdd(this.histories, element, () => new Map())
 
-    if (!properties) {
-      properties = new Map()
-      this.histories.set(element, properties)
-    }
-
-    let history = properties.get(address)
-
-    if (!history) {
-      history = { samples: [] }
-      properties.set(address, history)
-    }
+    const history = getOrAdd(properties, address, () => ({}))
 
     return history
   }
@@ -80,15 +77,7 @@ export class MotionHistory {
    * Replaces prior velocity history and effect references; unreadable values are ignored.
    */
   beginControl(element: HTMLElement, property: string, time: number) {
-    const decoded = decodeProperty(element, property)
-    if (!decoded) return
-
-    for (const [index, address] of decoded.addresses.entries()) {
-      const history = this.history(element, address)
-      history.samples = [{ time, value: decoded.values[index] }]
-      history.animation = undefined
-      history.trajectory = undefined
-    }
+    this.controlledSample(element, property, time)
   }
 
   /**
@@ -106,19 +95,28 @@ export class MotionHistory {
     time: number,
     velocityTimes?: readonly number[],
   ) {
+    this.controlledSample(element, property, time, velocity, velocityTimes)
+  }
+
+  private controlledSample(
+    element: HTMLElement,
+    property: string,
+    time: number,
+    velocity?: readonly number[],
+    velocityTimes?: readonly number[],
+  ) {
     const decoded = decodeProperty(element, property)
     if (!decoded) return
 
     for (const [index, address] of decoded.addresses.entries()) {
       const history = this.history(element, address)
 
-      history.samples = [
-        {
-          time,
-          value: decoded.values[index],
-          velocity: { value: velocity[index] ?? 0, time: velocityTimes?.[index] ?? time },
-        },
-      ]
+      history.last = {
+        time,
+        value: decoded.values[index],
+        velocity: velocity && { value: velocity[index] ?? 0, time: velocityTimes?.[index] ?? time },
+      }
+      history.previous = undefined
       history.animation = undefined
       history.trajectory = undefined
     }
@@ -157,20 +155,8 @@ export class MotionHistory {
       const history = this.history(element, address)
       history.animation = undefined
       history.trajectory = undefined
-      const samples = history.samples
-      const last = samples.at(-1)
-      const value = values[index]
-
-      // A hold expires movement history; subsequent motion starts from a recent rest sample.
-      if (last?.value === value) {
-        if (time - last.time >= DIRECT_SAMPLE_WINDOW_MS) history.samples = [{ time, value }]
-        continue
-      }
-
-      if (last && time - last.time >= DIRECT_SAMPLE_WINDOW_MS) samples.length = 0
-      if (last?.time === time) samples.pop()
-      samples.push({ time, value })
-      while (samples.length > 2 && samples[1].time < time - DIRECT_SAMPLE_WINDOW_MS) samples.shift()
+      const accepted = acceptedSample(history, values[index], time, false, true)
+      if (accepted) Object.assign(history, accepted)
     }
   }
 
@@ -184,7 +170,8 @@ export class MotionHistory {
     const decoded = decodeProperty(element, property)
     if (!decoded) return undefined
 
-    const velocity = decoded.addresses.map((address) => {
+    const native = new Map<Animation, readonly number[]>()
+    const velocity = decoded.addresses.map((address, index) => {
       const history = this.history(element, address)
       const animation = history.animation
 
@@ -195,13 +182,13 @@ export class MotionHistory {
         const at = Number(animation.currentTime)
         if (history.trajectory) return history.trajectory(at) * animation.playbackRate
 
-        return this.nativeVelocity(element, property, decoded, animation)[
-          decoded.addresses.indexOf(address)
-        ]
+        const measured = getOrAdd(native, animation, () =>
+          this.nativeVelocity(element, property, decoded, animation),
+        )
+        return measured[index]
       }
 
-      const last = history.samples.at(-1)
-      const before = history.samples.at(-2)
+      const { last, previous } = history
 
       if (last?.velocity) {
         const sampled = last.velocity.time
@@ -209,15 +196,7 @@ export class MotionHistory {
         return time >= sampled && time - sampled < DIRECT_SAMPLE_WINDOW_MS ? last.velocity.value : 0
       }
 
-      if (
-        !last ||
-        !before ||
-        time - last.time >= DIRECT_SAMPLE_WINDOW_MS ||
-        last.time <= before.time
-      )
-        return 0
-
-      return (last.value - before.value) / (last.time - before.time)
+      return recentVelocity(previous, last, time)
     })
 
     return { value: decoded.values, velocity }
