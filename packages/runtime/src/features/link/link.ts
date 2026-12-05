@@ -10,7 +10,12 @@ import {
   type PropertyController,
 } from '../../motion/controllers.ts'
 import { decodeProperty, encodeProperty } from '../../motion/property-codec.ts'
-import { DIRECT_SAMPLE_WINDOW_MS } from '../../motion/motion-history.ts'
+import {
+  DIRECT_SAMPLE_WINDOW_MS,
+  acceptedSample,
+  recentVelocity,
+  type Sample,
+} from '../../motion/sample-history.ts'
 
 /** Validated input mapping; scalar/vector shape and selected component stay fixed per call. */
 type Configuration = {
@@ -22,9 +27,6 @@ type Configuration = {
 
 /** Displayed origin and raw input captured when relative control starts or sensitivity rebases. */
 type Session = { readonly origin: readonly number[]; readonly input: readonly number[] }
-
-/** One mapped input component sampled on the performance.now() millisecond clock. */
-type Sample = { readonly value: number; readonly time: number }
 
 /** Bounded per-component movement history; unchanged axes retain their own sampling times. */
 type History = { readonly last: Sample; readonly previous?: Sample }
@@ -191,14 +193,13 @@ class Link implements ReactiveCall, PropertyController {
     return value.map((entry, index) => {
       const { last, previous } = this.history[index]
 
-      if (entry !== last.value)
-        return time - last.time < DIRECT_SAMPLE_WINDOW_MS && time > last.time
-          ? (entry - last.value) / (time - last.time)
+      if (entry !== last.value) {
+        return time - last.time < DIRECT_SAMPLE_WINDOW_MS
+          ? recentVelocity(last, { value: entry, time }, time)
           : 0
-      if (!previous || time - last.time >= DIRECT_SAMPLE_WINDOW_MS || last.time <= previous.time)
-        return 0
+      }
 
-      return (entry - previous.value) / (last.time - previous.time)
+      return recentVelocity(previous, last, time)
     })
   }
 
@@ -275,16 +276,8 @@ class Link implements ReactiveCall, PropertyController {
         // to produce the same mapped value; that equality must not retain old motion.
         this.history = nextMapped.map((entry, index) => {
           const history = this.history[index]
-          const expired = context.time - history.last.time >= DIRECT_SAMPLE_WINDOW_MS
 
-          if (!sensitivityChanged && entry === history.last.value && !expired) return history
-
-          // Like direct DOM observations, an expired committed hold establishes
-          // a recent rest baseline so the first resumed movement can carry velocity.
-          return {
-            last: { value: entry, time: context.time },
-            previous: sensitivityChanged || expired ? undefined : history.last,
-          }
+          return acceptedSample(history, entry, context.time, sensitivityChanged) ?? history
         })
 
         this.current = next
