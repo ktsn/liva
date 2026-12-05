@@ -1,74 +1,13 @@
-import { observeLayoutInline } from '../layout/layout-scheduler.ts'
-
-import type { InlineValue } from './style-ownership.ts'
-
-/** Splits browser-serialized declaration text, leaving CSS values opaque. */
-function split(value: string, delimiter: string): string[] {
-  const result: string[] = []
-  let start = 0
-  let depth = 0
-  let quote = ''
-  let comment = false
-  let escaped = false
-
-  for (let index = 0; index < value.length; index++) {
-    const character = value[index]
-
-    if (comment) {
-      if (character === '*' && value[index + 1] === '/') {
-        comment = false
-        index++
-      }
-
-      continue
-    }
-
-    if (escaped) {
-      escaped = false
-      continue
-    }
-
-    if (character === '\\') {
-      escaped = true
-      continue
-    }
-
-    if (quote) {
-      if (character === quote) quote = ''
-      continue
-    }
-
-    if (character === '"' || character === "'") {
-      quote = character
-      continue
-    }
-
-    if (character === '/' && value[index + 1] === '*') {
-      comment = true
-      index++
-      continue
-    }
-
-    if ('([{'.includes(character)) depth++
-    if (')]}'.includes(character)) depth--
-
-    if (depth === 0 && character === delimiter) {
-      result.push(value.slice(start, index))
-      start = index + 1
-    }
-  }
-
-  result.push(value.slice(start))
-  return result
-}
+import { splitCss } from '../motion/css-parts.ts'
+import type { InlineValues } from './style-ownership.ts'
 
 function declarations(style: CSSStyleDeclaration, document: Document) {
-  return split(style.cssText, ';')
+  return splitCss(style.cssText, ';')
     .filter((value) => value.trim())
     .map((css) => {
       const parsed = document.createElement('div').style
       parsed.cssText = css
-      const spelling = split(css, ':')[0].trim()
+      const spelling = splitCss(css, ':')[0].trim()
       // CSSOM serializes escaped custom identifiers; item() supplies their actual
       // property name, while ordinary shorthand names must remain shorthands.
       const name = spelling.startsWith('--') ? parsed.item(0) : spelling
@@ -117,58 +56,67 @@ function stableNames(before: readonly string[], after: readonly string[]): Reado
  * block; the browser retains shorthand/var/priority semantics. No CSS values are
  * interpreted, no layout is read, and no source DOM API is intercepted.
  */
+export type ObserveInline = (
+  element: HTMLElement,
+  listen: (change: { before: string; after: string; generated: boolean }) => void,
+) => { flush(): void; dispose(): void }
+
 export class InlineStyleHistory {
-  private source: CSSStyleDeclaration
-  private readonly subscription: ReturnType<typeof observeLayoutInline>
-  private last: string
-  private readonly pending: {
+  #source: CSSStyleDeclaration
+  readonly #subscription?: ReturnType<ObserveInline>
+  #last: string
+  readonly #pending: {
     before: string
     after: string
-    written: ReadonlyMap<string, InlineValue>
+    written: InlineValues
   }[] = []
 
-  private readonly element: HTMLElement
-  private readonly written: ReadonlyMap<string, InlineValue>
+  readonly #element: HTMLElement
+  readonly #written: InlineValues
 
-  constructor(element: HTMLElement, written: ReadonlyMap<string, InlineValue>) {
-    this.element = element
-    this.written = written
-    this.source = this.parse(element.style.cssText)
-    this.last = element.getAttribute('style') ?? ''
-    this.subscription = observeLayoutInline(element, ({ before, after, generated }) => {
+  constructor(element: HTMLElement, written: InlineValues, observe?: ObserveInline) {
+    this.#element = element
+    this.#written = written
+    this.#source = this.#parse(element.style.cssText)
+    this.#last = element.getAttribute('style') ?? ''
+    this.#subscription = observe?.(element, ({ before, after, generated }) => {
       if (!generated && before !== after)
-        this.pending.push({ before, after, written: new Map(this.written) })
-      this.last = after
+        this.#pending.push({ before, after, written: new Map(this.#written) })
+      this.#last = after
     })
   }
 
-  private parse(css: string) {
-    const style = this.element.ownerDocument.createElement('div').style
+  #parse(css: string) {
+    const style = this.#element.ownerDocument.createElement('div').style
     style.cssText = css
 
     return style
   }
 
-  private exposed(css: string, written: ReadonlyMap<string, InlineValue>) {
-    const style = this.parse(css)
-
-    for (const [name, value] of written) {
+  #exposed(css: string, written: InlineValues) {
+    const style = this.#parse(css)
+    const matches: string[] = []
+    for (const [name, entry] of written) {
+      const writtenName = entry.pending?.name ?? name
+      const { value, priority } = entry.pending ?? entry
       if (
-        style.getPropertyValue(name) === value.value &&
-        style.getPropertyPriority(name) === value.priority
+        style.getPropertyValue(writtenName) === value &&
+        style.getPropertyPriority(writtenName) === priority
       )
-        style.removeProperty(name)
+        matches.push(name)
     }
+
+    for (const name of matches) style.removeProperty(name)
 
     return style
   }
 
-  private change(beforeCss: string, afterCss: string, written: ReadonlyMap<string, InlineValue>) {
+  private change(beforeCss: string, afterCss: string, written: InlineValues) {
     // Commit only after every native CSSOM operation succeeds. A failed replay
     // retains the ordered event for recovery rather than a partial/stale baseline.
-    const source = this.parse(this.source.cssText)
-    const before = this.parse(beforeCss)
-    const after = this.parse(afterCss)
+    const source = this.#parse(this.#source.cssText)
+    const before = this.#parse(beforeCss)
+    const after = this.#parse(afterCss)
     const beforeNames = Array.from(before)
     const afterNames = Array.from(after)
     const beforeSet = new Set(beforeNames)
@@ -179,12 +127,12 @@ export class InlineStyleHistory {
     for (const name of beforeNames) if (!afterSet.has(name)) source.removeProperty(name)
 
     const previous = new Map(
-      declarations(this.exposed(beforeCss, written), this.element.ownerDocument).map((entry) => [
+      declarations(this.#exposed(beforeCss, written), this.#element.ownerDocument).map((entry) => [
         entry.name,
         entry,
       ]),
     )
-    const next = declarations(this.exposed(afterCss, written), this.element.ownerDocument)
+    const next = declarations(this.#exposed(afterCss, written), this.#element.ownerDocument)
 
     for (const entry of next) {
       const old = previous.get(entry.name)
@@ -210,7 +158,7 @@ export class InlineStyleHistory {
       })
 
     if (inserted || oldCommon.some((name, index) => name !== newCommon[index])) {
-      const parts = declarations(source, this.element.ownerDocument)
+      const parts = declarations(source, this.#element.ownerDocument)
       const stable = stableNames(
         [...previous.keys()],
         next.map((entry) => entry.name),
@@ -249,29 +197,34 @@ export class InlineStyleHistory {
       source.cssText = retained.map((entry) => entry.css).join(';')
     }
 
-    this.source = source
+    this.#source = source
   }
 
   current(): CSSStyleDeclaration {
-    this.subscription.flush()
-    const current = this.element.getAttribute('style') ?? ''
+    this.#subscription?.flush()
+    const current = this.#element.getAttribute('style') ?? ''
     // Detached retained elements no longer belong to the document observer.
-    if (current !== this.last) {
-      this.pending.push({ before: this.last, after: current, written: new Map(this.written) })
-      this.last = current
+    if (current !== this.#last) {
+      this.#pending.push({ before: this.#last, after: current, written: new Map(this.#written) })
+      this.#last = current
     }
 
-    while (this.pending.length > 0) {
-      const entry = this.pending[0]
+    while (this.#pending.length > 0) {
+      const entry = this.#pending[0]
       this.change(entry.before, entry.after, entry.written)
-      this.pending.shift()
+      this.#pending.shift()
     }
 
-    return this.source
+    return this.#source
+  }
+
+  didWrite() {
+    if (!this.#subscription) this.#last = this.#element.getAttribute('style') ?? ''
   }
 
   dispose() {
+    if (!this.#subscription) return
     this.current()
-    this.subscription.dispose()
+    this.#subscription.dispose()
   }
 }

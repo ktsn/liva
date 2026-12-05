@@ -1,3 +1,4 @@
+import { getOrAdd } from '../../evaluation/map.ts'
 import { resolvePropertyComponents } from '../../motion/property-rules.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 
@@ -39,12 +40,7 @@ export function batchLayoutWrites(write: (finish: Completion) => void) {
     { properties: Set<string>; callbacks: Set<(addresses: ReadonlySet<string>) => void> }
   >()
   const finish: Completion = (element, properties, completed) => {
-    let entry = phase.get(element)
-
-    if (!entry) {
-      entry = { properties: new Set(), callbacks: new Set() }
-      phase.set(element, entry)
-    }
+    const entry = getOrAdd(phase, element, () => ({ properties: new Set(), callbacks: new Set() }))
 
     for (const property of properties) entry.properties.add(property)
     if (completed) entry.callbacks.add(completed)

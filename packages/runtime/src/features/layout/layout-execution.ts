@@ -1,10 +1,11 @@
-import { InlineStyleHistory } from '../../execution/inline-style-history.ts'
+import { getOrAdd } from '../../evaluation/map.ts'
 import { isLayoutStyleProperty } from '../../layout/style-properties.ts'
 import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
 import { LayoutStyleBaseline } from './layout-style-baseline.ts'
 import {
   ownLayoutStyleSource,
+  readLayoutStyleObservations,
   layoutStyleSourceTimes,
   layoutStyleSourceRevision,
   type LayoutStyleObservation,
@@ -17,18 +18,14 @@ import { resolveLayoutConfigurations } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { declarationTargets } from '../../composition/layers.ts'
-import { writeLayoutStyle } from '../../layout/layout-scheduler.ts'
+import { observeLayoutInline, writeLayoutStyle } from '../../layout/layout-scheduler.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
-import {
-  restoredStyle,
-  writeOwnedStyle,
-  type OwnedElement,
-} from '../../execution/style-ownership.ts'
+import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
 
 export class LayoutExecution {
   onLayoutChange?: () => void
 
-  private readonly host: Pick<
+  readonly #host: Pick<
     BrowserExecutor,
     | 'disposed'
     | 'definition'
@@ -59,11 +56,11 @@ export class LayoutExecution {
       | 'playback'
     >,
   ) {
-    this.host = host
+    this.#host = host
   }
 
   advanceRevision() {
-    this.layoutGeneration++
+    this.#layoutGeneration++
   }
 
   acceptedPresentation() {
@@ -81,20 +78,20 @@ export class LayoutExecution {
   }
 
   private write(element: HTMLElement, property: string, value: string) {
-    writeOwnedStyle(this.layoutOwned, element, property, value, 'important', {
-      history: (owner) => new InlineStyleHistory(element, owner.written),
+    writeOwnedStyle(this.#layoutOwned, element, property, value, 'important', {
+      observe: observeLayoutInline,
       mutate: (action) => writeLayoutStyle(element, action),
       reorder: property !== 'transform',
     })
   }
 
   writeOrdinary(element: HTMLElement, property: string, write: () => void) {
-    const projection = this.layoutEffects.get(element)?.styles
+    const projection = this.#layoutEffects.get(element)?.styles
 
     if (projection && isLayoutStyleProperty(property)) {
       observeLayoutStyles([element], () => {
         write()
-        this.readPaintSource(element, projection)
+        this.#readPaintSource(element, projection)
       })
 
       return
@@ -103,8 +100,8 @@ export class LayoutExecution {
     write()
   }
 
-  private readPaintSource(element: HTMLElement, projection: LayoutStyleProjection) {
-    this.layoutStyleSources
+  #readPaintSource(element: HTMLElement, projection: LayoutStyleProjection) {
+    this.#layoutStyleSources
       .get(element)
       ?.read(
         element,
@@ -126,38 +123,28 @@ export class LayoutExecution {
 
     observeLayoutStyles(elements, () => {
       for (const element of elements) {
-        const projection = this.layoutEffects.get(element)?.styles
+        const projection = this.#layoutEffects.get(element)?.styles
 
-        if (projection) this.readPaintSource(element, projection)
+        if (projection) this.#readPaintSource(element, projection)
       }
     })
   }
 
   suspendForRestore(elements?: ReadonlySet<HTMLElement>) {
-    const projections = (this.host.disposed ? [] : [...this.layoutTransforms])
-      .filter(([element]) => !elements || elements.has(element))
-      .map(([element, transform]) => ({
-        element,
-        transform,
-        constraints: this.layoutEffects.get(element)?.constraints,
-        styles: this.layoutEffects.get(element)?.styles,
-      }))
+    const projections = (this.#host.disposed ? [] : [...this.#layoutEffects]).flatMap(
+      ([element, { transform, constraints, styles }]) =>
+        transform !== undefined && (!elements || elements.has(element))
+          ? [{ element, transform, constraints, styles }]
+          : [],
+    )
 
     for (const { element } of projections) this.layoutTransform(element, undefined)
 
     return () => {
-      const observations = projections.flatMap(({ element, styles }) => {
-        const observation =
-          styles && this.layoutStyleObservation(element, styles.width, styles.height)
-
-        return observation ? [observation] : []
-      })
-
-      observeLayoutStyles(
-        observations.map((observation) => observation.element),
-        () => {
-          for (const observation of observations) observation.read()
-        },
+      readLayoutStyleObservations(
+        projections,
+        ({ element, styles }) =>
+          styles && this.layoutStyleObservation(element, styles.width, styles.height),
       )
       batchLayoutWrites(() => {
         for (const { element, transform, constraints, styles } of projections)
@@ -166,19 +153,18 @@ export class LayoutExecution {
     }
   }
 
-  private layoutGeneration = 0
+  #layoutGeneration = 0
 
-  private layoutOwned: OwnedElement[] = []
+  #layoutOwned: OwnedElement[] = []
 
-  private readonly layoutStyleSources = new Map<HTMLElement, LayoutStyleBaseline>()
+  readonly #layoutStyleSources = new Map<HTMLElement, LayoutStyleBaseline>()
 
-  private readonly layoutTransforms = new Map<HTMLElement, string>()
-
-  private readonly layoutEffects = new Map<
+  readonly #layoutEffects = new Map<
     HTMLElement,
     {
       animation: Animation
       effect: KeyframeEffect
+      transform?: string
       constraints?: LayoutBoxConstraints
       styles?: LayoutStyleProjection
       correction: ReadonlyMap<string, string>
@@ -187,53 +173,50 @@ export class LayoutExecution {
     }
   >()
 
-  private readonly layoutMeasurements = new Map<Animation, 'active' | 'releasing'>()
+  readonly #layoutMeasurements = new Map<Animation, 'active' | 'releasing'>()
 
   get layoutRevision() {
-    return this.layoutGeneration
+    return this.#layoutGeneration
   }
 
   /** Potential targets include inactive declarations, so enablement captures a fresh shape. */
   layoutCandidates(transactionRevision?: number): readonly LayoutCandidate[] {
-    if (this.host.disposed) return []
+    if (this.#host.disposed) return []
 
+    const { definition, values, layerResolution } = this.#host
     const configurations =
-      transactionRevision !== undefined && transactionRevision === this.layoutRevision
-        ? resolveLayoutConfigurations(
-            this.host.definition,
-            this.host.values,
-            this.host.layerResolution.composition,
-          )
-        : (this.host.layerResolution.layout ?? [])
+      transactionRevision === undefined || transactionRevision !== this.layoutRevision
+        ? (layerResolution.layout ?? [])
+        : resolveLayoutConfigurations(definition, values, layerResolution.composition)
     const candidates = new Map<HTMLElement, LayoutCandidate>()
 
-    for (const target of declarationTargets(this.host.definition)) {
-      if (!target.properties.some((property) => 'kind' in property)) continue
+    for (const { name: target, properties } of declarationTargets(definition)) {
+      if (!properties.some((property) => 'kind' in property)) continue
 
-      for (const receiver of this.host.targetReceivers.get(target.name) ?? []) {
+      for (const receiver of this.#host.targetReceivers.get(target) ?? []) {
         const element = receiver.element
-        const explicit = this.host.layerResolution.presentation.targets.some(
+        const explicit = this.#host.layerResolution.presentation.targets.some(
           (selected) =>
-            this.host.targetReceivers
+            this.#host.targetReceivers
               .get(selected.name)
               ?.some((binding) => binding.element === element) &&
             selected.properties.some((property) => property.name === 'transform'),
         )
         const scoped =
-          this.host.lifecycleOwns(element, 'transform') ||
-          this.host.active.some(
+          this.#host.lifecycleOwns(element, 'transform') ||
+          this.#host.active.some(
             (entry) => entry.receiver.element === element && entry.track.property === 'transform',
           )
         candidates.set(element, {
           element,
-          spring: this.host.playback?.trajectory,
+          spring: this.#host.playback?.trajectory,
           configuration:
-            configurations.find((configuration) => configuration.target === target.name) ??
+            configurations.find((configuration) => configuration.target === target) ??
             candidates.get(element)?.configuration,
           blocked:
-            this.host.suspended ||
-            this.host.presentationMode !== 'live' ||
-            this.host.motion.matches ||
+            this.#host.suspended ||
+            this.#host.presentationMode !== 'live' ||
+            this.#host.motion.matches ||
             explicit ||
             scoped,
         })
@@ -259,11 +242,11 @@ export class LayoutExecution {
   ) {
     batchLayoutWrites((finishLayoutWrites) => {
       if (transform === undefined) {
-        const output = this.layoutEffects.get(element)
-        const owned = this.layoutOwned.find((entry) => entry.element === element)
+        const output = this.#layoutEffects.get(element)
+        const owned = this.#layoutOwned.find((entry) => entry.element === element)
         if (owned)
           writeLayoutStyle(element, () => {
-            element.style.cssText = restoredStyle(owned, element.style.cssText).cssText
+            element.style.cssText = owned.history.current().cssText
           })
 
         if (output) {
@@ -277,16 +260,13 @@ export class LayoutExecution {
             [...output.addresses, ...(output.constraints?.keys() ?? [])],
             () => {
               // A later write in the same phase may have reacquired this output.
-              if (
-                this.layoutEffects.get(element) === output &&
-                !this.layoutTransforms.has(element)
-              ) {
-                const current = this.layoutOwned.find((entry) => entry.element === element)
+              if (this.#layoutEffects.get(element) === output && output.transform === undefined) {
+                const current = this.#layoutOwned.find((entry) => entry.element === element)
                 current?.history?.dispose()
                 output.releaseStyleSource()
-                this.layoutEffects.delete(element)
-                this.layoutStyleSources.delete(element)
-                this.layoutOwned = this.layoutOwned.filter((entry) => entry !== current)
+                this.#layoutEffects.delete(element)
+                this.#layoutStyleSources.delete(element)
+                this.#layoutOwned = this.#layoutOwned.filter((entry) => entry !== current)
               }
             },
           )
@@ -294,16 +274,16 @@ export class LayoutExecution {
 
         // Retain ownership until restoration succeeds, so failed cleanup remains
         // retryable by the executor's later teardown rather than becoming orphaned.
-        this.layoutTransforms.delete(element)
-        if (!output) this.layoutStyleSources.delete(element)
+        if (output) output.transform = undefined
+        else this.#layoutStyleSources.delete(element)
         return
       }
 
-      let output = this.layoutEffects.get(element)
+      let output = this.#layoutEffects.get(element)
       const created = output === undefined
       const projection = styles ?? output?.styles
       const correction = projection
-        ? this.layoutStyleSource(element).correct(projection.distortion)
+        ? this.#layoutStyleSource(element).correct(projection.distortion)
         : new Map<string, string>()
       const previousCorrection = output?.correction
       const correctionChanged =
@@ -317,13 +297,13 @@ export class LayoutExecution {
           ([property, value]) => output?.constraints?.get(property) !== value,
         )
       if (sizingChanged) {
-        const owned = this.layoutOwned.find((entry) => entry.element === element)
+        const owned = this.#layoutOwned.find((entry) => entry.element === element)
         if (owned) {
           writeLayoutStyle(element, () => {
-            element.style.cssText = restoredStyle(owned, element.style.cssText).cssText
+            element.style.cssText = owned.history.current().cssText
           })
           owned.history?.dispose()
-          this.layoutOwned = this.layoutOwned.filter((entry) => entry !== owned)
+          this.#layoutOwned = this.#layoutOwned.filter((entry) => entry !== owned)
         }
         finishLayoutWrites(element, [
           'transform',
@@ -338,11 +318,7 @@ export class LayoutExecution {
           ...(constraints?.keys() ?? []),
           ...correction.keys(),
         ])
-        const effect = new KeyframeEffect(element, [{ transform }, { transform }], {
-          duration: 1,
-          fill: 'both',
-        })
-        const animation = new Animation(effect, element.ownerDocument.timeline)
+        const { effect, animation } = layoutAnimation(element, undefined, transform)
         output = {
           animation,
           effect,
@@ -350,11 +326,11 @@ export class LayoutExecution {
           addresses: new Set(['transform']),
           releaseStyleSource: ownLayoutStyleSource(
             element,
-            () => this.prepareStyleSource(element),
+            () => this.#prepareStyleSource(element),
             batchLayoutWrites,
           ),
         }
-        this.layoutEffects.set(element, output)
+        this.#layoutEffects.set(element, output)
       }
 
       if (sizingChanged || created) {
@@ -377,16 +353,7 @@ export class LayoutExecution {
       // generic effect gives this same owned value later animation composite order;
       // the inline path still overrides author-important declarations. Both paths
       // carry the identical numeric output and have one Executor-owned lifetime.
-      const frame = {
-        transform,
-        ...Object.fromEntries(
-          [...(constraints ?? []), ...correction].map(([property, value]) => [
-            waapiProperty(property),
-            value,
-          ]),
-        ),
-      }
-      output.effect.setKeyframes([frame, frame])
+      output.effect.setKeyframes(projectionFrames(transform, constraints, correction))
       this.write(element, 'transform', transform)
       if (sizingChanged)
         for (const [property, value] of constraints ?? []) this.write(element, property, value)
@@ -394,7 +361,7 @@ export class LayoutExecution {
       if (sizingChanged) output.constraints = constraints ? new Map(constraints) : undefined
       output.correction = correction
       output.styles = projection
-      this.layoutTransforms.set(element, transform)
+      output.transform = transform
     })
   }
 
@@ -404,7 +371,7 @@ export class LayoutExecution {
     width: number,
     height: number,
   ): LayoutStyleObservation | undefined {
-    const baseline = this.layoutStyleSource(element)
+    const baseline = this.#layoutStyleSource(element)
     const times = layoutStyleSourceTimes(element)
     if (baseline.matches(width, height, layoutStyleSourceRevision(element.ownerDocument), times))
       return undefined
@@ -422,50 +389,31 @@ export class LayoutExecution {
     }
   }
 
-  private layoutStyleSource(element: HTMLElement): LayoutStyleBaseline {
-    let baseline = this.layoutStyleSources.get(element)
-
-    if (!baseline) {
-      baseline = new LayoutStyleBaseline()
-      this.layoutStyleSources.set(element, baseline)
-    }
+  #layoutStyleSource(element: HTMLElement): LayoutStyleBaseline {
+    const baseline = getOrAdd(this.#layoutStyleSources, element, () => new LayoutStyleBaseline())
 
     return baseline
   }
 
   /** Only paint output is excluded; transform and fixed layout stabilization remain installed. */
-  private prepareStyleSource(element: HTMLElement): () => void {
-    const output = this.layoutEffects.get(element)
-    const owned = this.layoutOwned.find((entry) => entry.element === element)
-    const transform = this.layoutTransforms.get(element)
+  #prepareStyleSource(element: HTMLElement): () => void {
+    const output = this.#layoutEffects.get(element)
+    const owned = this.#layoutOwned.find((entry) => entry.element === element)
+    const transform = output?.transform
     if (!output || !owned || output.correction.size === 0 || transform === undefined)
       return () => {}
     const restore = () => {
       if (
-        !this.host.disposed &&
-        this.layoutEffects.get(element) === output &&
-        this.layoutTransforms.has(element)
+        !this.#host.disposed &&
+        this.#layoutEffects.get(element) === output &&
+        output.transform !== undefined
       )
-        this.layoutTransform(
-          element,
-          this.layoutTransforms.get(element),
-          output.constraints,
-          output.styles,
-        )
+        this.layoutTransform(element, output.transform, output.constraints, output.styles)
     }
 
     try {
-      const source = restoredStyle(owned, element.style.cssText)
-      const frame = {
-        transform,
-        ...Object.fromEntries(
-          [...(output.constraints ?? [])].map(([property, value]) => [
-            waapiProperty(property),
-            value,
-          ]),
-        ),
-      }
-      output.effect.setKeyframes([frame, frame])
+      const source = owned.history.current()
+      output.effect.setKeyframes(projectionFrames(transform, output.constraints))
       writeLayoutStyle(element, () => {
         element.style.cssText = source.cssText
       })
@@ -491,17 +439,10 @@ export class LayoutExecution {
    * effectiveness; author important declarations may still defeat this overlay.
    */
   layoutMeasure(element: HTMLElement, properties: ReadonlyMap<string, string>): () => void {
-    this.retryLayoutMeasurements()
-    const frame = Object.fromEntries(
-      [...properties].map(([property, value]) => [waapiProperty(property), value]),
-    )
-    const animation = new Animation(
-      new KeyframeEffect(element, [frame, frame], { duration: 1, fill: 'both' }),
-      element.ownerDocument.timeline,
-    )
-    this.layoutMeasurements.set(animation, 'active')
-    const projection = this.layoutTransforms.get(element)
-    const constraints = this.layoutEffects.get(element)?.constraints
+    this.#retryLayoutMeasurements()
+    const animation = layoutAnimation(element, properties).animation
+    this.#layoutMeasurements.set(animation, 'active')
+    const { transform: projection, constraints } = this.#layoutEffects.get(element) ?? {}
 
     try {
       animation.pause()
@@ -517,21 +458,21 @@ export class LayoutExecution {
         () => {
           throw error
         },
-        () => this.cancelLayoutMeasurement(animation),
+        () => this.#cancelLayoutMeasurement(animation),
       ])
     }
 
     return () => {
-      if (this.layoutMeasurements.get(animation) !== 'active') {
-        this.cancelLayoutMeasurement(animation)
+      if (this.#layoutMeasurements.get(animation) !== 'active') {
+        this.#cancelLayoutMeasurement(animation)
         return
       }
 
       try {
-        if (projection !== undefined && !this.host.disposed)
+        if (projection !== undefined && !this.#host.disposed)
           this.layoutTransform(element, projection, constraints)
       } finally {
-        this.cancelLayoutMeasurement(animation)
+        this.#cancelLayoutMeasurement(animation)
       }
     }
   }
@@ -541,22 +482,22 @@ export class LayoutExecution {
     this.releaseLayout()
   }
 
-  private cancelLayoutMeasurement(animation: Animation) {
-    if (!this.layoutMeasurements.has(animation)) return
+  #cancelLayoutMeasurement(animation: Animation) {
+    if (!this.#layoutMeasurements.has(animation)) return
 
-    this.layoutMeasurements.set(animation, 'releasing')
+    this.#layoutMeasurements.set(animation, 'releasing')
     animation.cancel()
-    this.layoutMeasurements.delete(animation)
+    this.#layoutMeasurements.delete(animation)
   }
 
-  private retryLayoutMeasurements() {
+  #retryLayoutMeasurements() {
     releaseResources(
-      [...this.layoutMeasurements]
+      [...this.#layoutMeasurements]
         .filter(([, state]) => state === 'releasing')
         .map(
           ([animation]) =>
             () =>
-              this.cancelLayoutMeasurement(animation),
+              this.#cancelLayoutMeasurement(animation),
         ),
     )
   }
@@ -564,17 +505,43 @@ export class LayoutExecution {
   releaseLayout() {
     batchLayoutWrites(() =>
       releaseResources([
-        ...[
-          ...new Set([
-            ...this.layoutTransforms.keys(),
-            ...this.layoutEffects.keys(),
-            ...this.layoutStyleSources.keys(),
-          ]),
-        ].map((element) => () => this.layoutTransform(element, undefined)),
-        ...[...this.layoutMeasurements.keys()].map(
-          (animation) => () => this.cancelLayoutMeasurement(animation),
+        ...[...new Set([...this.#layoutEffects.keys(), ...this.#layoutStyleSources.keys()])].map(
+          (element) => () => this.layoutTransform(element, undefined),
+        ),
+        ...[...this.#layoutMeasurements.keys()].map(
+          (animation) => () => this.#cancelLayoutMeasurement(animation),
         ),
       ]),
     )
   }
+}
+
+/** The same native frame and effect clock serve projection and observation ownership. */
+function projectionFrames(
+  transform?: string,
+  constraints?: ReadonlyMap<string, string>,
+  correction?: ReadonlyMap<string, string>,
+): Keyframe[] {
+  const frame = Object.fromEntries(
+    [...(constraints ?? []), ...(correction ?? [])].map(([property, value]) => [
+      waapiProperty(property),
+      value,
+    ]),
+  )
+  if (transform !== undefined) frame.transform = transform
+
+  return [frame, frame]
+}
+
+function layoutAnimation(
+  element: HTMLElement,
+  properties?: ReadonlyMap<string, string>,
+  transform?: string,
+) {
+  const effect = new KeyframeEffect(element, projectionFrames(transform, properties), {
+    duration: 1,
+    fill: 'both',
+  })
+
+  return { effect, animation: new Animation(effect, element.ownerDocument.timeline) }
 }

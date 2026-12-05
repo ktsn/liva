@@ -1,3 +1,4 @@
+import { boxSize } from './box-size.ts'
 import { components, numeric } from './computed-value.ts'
 import { waapiProperty } from './animation.ts'
 import { propertyRule, resolvePropertyComponents, type PropertyRule } from './property-rules.ts'
@@ -58,28 +59,6 @@ export function propertyEncoder(property: string) {
 }
 
 /**
- * Returns an untransformed border-box dimension in px from computed numeric sizing.
- * Content-box dimensions include padding and borders in the returned percentage basis.
- * Returns NaN if the computed sizing is not numeric.
- */
-function borderSize(style: CSSStyleDeclaration, axis: 'width' | 'height'): number {
-  const value = Number.parseFloat(style[axis])
-  if (style.boxSizing === 'border-box') return value
-
-  const sides = axis === 'width' ? ['Left', 'Right'] : ['Top', 'Bottom']
-  return (
-    value +
-    sides.reduce(
-      (total, side) =>
-        total +
-        Number.parseFloat(style.getPropertyValue(`padding-${side.toLowerCase()}`)) +
-        Number.parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)),
-      0,
-    )
-  )
-}
-
-/**
  * Reads the currently displayed value of a supported numeric property, including
  * active animation effects. Logical properties resolve to physical addresses in
  * the target's writing context. Transform identities expand to complete components.
@@ -107,8 +86,8 @@ export function decodeProperty(
     // Individual translate can retain percentages in computed CSS. X/Y use the
     // target's own box, rather than its parent's size; Z has no percentage basis.
     values = [
-      numeric(parts[0] ?? '0', borderSize(style, 'width')),
-      numeric(parts[1] ?? '0', borderSize(style, 'height')),
+      numeric(parts[0] ?? '0', boxSize(style, 'width')),
+      numeric(parts[1] ?? '0', boxSize(style, 'height')),
       numeric(parts[2] ?? '0', 0),
     ]
   } else if (rule.kind === 'scale') {
@@ -200,9 +179,9 @@ export function propertyReference(
   // on every frame merely because the displayed dimension changed.
   const percentage =
     rule.kind === 'translate'
-      ? [borderSize(style, 'width'), borderSize(style, 'height')]
+      ? [boxSize(style, 'width'), boxSize(style, 'height')]
       : parent
-        ? [borderSize(parent, 'width'), borderSize(parent, 'height')]
+        ? [boxSize(parent, 'width'), boxSize(parent, 'height')]
         : [0, 0]
   const variables = [...destination.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) =>
     style.getPropertyValue(match[1]),

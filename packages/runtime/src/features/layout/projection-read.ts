@@ -1,5 +1,5 @@
-import { LayoutReadBatch, box, effectiveScrollLinks, type Box } from '../../layout/layout-bounds.ts'
-import type { LayoutAbsoluteBox } from './layout-constraints.ts'
+import { LayoutReadBatch, box, layoutAncestors, type Box } from '../../layout/layout-bounds.ts'
+import { layoutConstraintSources, type LayoutAbsoluteBox } from './layout-constraints.ts'
 import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import type { ProjectionBox } from './projection.ts'
 
@@ -20,30 +20,7 @@ export class ProjectionReadBatch extends LayoutReadBatch {
     const boxes = this.chain(target)
     if (!boxes) return undefined
 
-    const scrolling = effectiveScrollLinks(boxes)
-    const links = boxes.slice(1).map((child, offset) => {
-      const index = offset + 1
-      const parent = boxes[index - 1]
-      const transform = transforms?.get(parent.element) ?? parent
-      const displacement = this.offset(child, parent)
-      // This global frame starts at the document border origin. Page scrolling
-      // already moves both centers equally and cancels in relativeOffset();
-      // adding it again would shift retained trajectories on an unrelated update.
-      // Nested scrolling still displaces only the child and must be restored.
-      const scroll =
-        parent.element !== target.ownerDocument.scrollingElement && scrolling.has(child)
-          ? { x: parent.scrollX, y: parent.scrollY }
-          : { x: 0, y: 0 }
-
-      return {
-        element: parent.element,
-        x: displacement.x + scroll.x,
-        y: displacement.y + scroll.y,
-        origin: { x: transform.origin.x, y: transform.origin.y },
-        own: transform.own,
-        independent: transform.independent,
-      }
-    })
+    const links = this.links(boxes, 0, target.ownerDocument.scrollingElement).toReversed()
     const measured = boxes[boxes.length - 1]
     // Comparison metadata: eight float32 ulps per recovered ancestor center,
     // amplified by its cumulative affine condition number. Returned coordinates
@@ -68,22 +45,19 @@ export class ProjectionReadBatch extends LayoutReadBatch {
       measured.position === 'absolute'
         ? {
             containingBlock: measured.offsetParent,
-            inlineSize: measured.style.inlineSize,
-            blockSize: measured.style.blockSize,
-            paddingInlineStart: measured.style.paddingInlineStart,
-            paddingInlineEnd: measured.style.paddingInlineEnd,
-            paddingBlockStart: measured.style.paddingBlockStart,
-            paddingBlockEnd: measured.style.paddingBlockEnd,
+            lengths: layoutConstraintSources.map((name) => measured.style.getPropertyValue(name)),
           }
         : undefined
     const snapshot = (excluded: ReadonlySet<HTMLElement>): LayoutProjectionSnapshot => {
       let frame = new DOMMatrix()
 
       for (const link of links) {
+        const element = link.parent.element
+        const { origin, independent, own: transform } = transforms?.get(element) ?? link.parent
         const own = new DOMMatrix()
-          .translate(link.origin.x, link.origin.y)
-          .multiply(excluded.has(link.element) ? link.independent : link.own)
-          .translate(-link.origin.x, -link.origin.y)
+          .translate(origin.x, origin.y)
+          .multiply(excluded.has(element) ? independent : transform)
+          .translate(-origin.x, -origin.y)
         frame = frame.multiply(own).translate(link.x, link.y)
       }
 
@@ -130,34 +104,27 @@ export class ProjectionReadPhase {
     readonly element: HTMLElement
     readonly properties: ReadonlyMap<string, string>
   }[] = []
-  private readonly transforms = new Map<HTMLElement, TransformSnapshot>()
-  private readonly supported = new Map<HTMLElement, boolean>()
-  private readonly viewports = new Map<HTMLElement, { width: number; height: number }>()
+  readonly #transforms = new Map<HTMLElement, TransformSnapshot>()
+  readonly #supported = new Map<HTMLElement, boolean>()
+  readonly #viewports = new Map<HTMLElement, { width: number; height: number }>()
 
   constructor(targets: readonly HTMLElement[]) {
     let observationSafe = true
 
     for (const target of targets) {
-      const chain: HTMLElement[] = []
-      let current: HTMLElement | null = target
-      while (current) {
-        chain.unshift(current)
-        current = current.parentElement
-      }
-
       let linear = new DOMMatrix()
       let valid = target.isConnected
 
-      for (const element of chain) {
-        let transform = this.transforms.get(element)
+      for (const element of layoutAncestors(target)) {
+        let transform = this.#transforms.get(element)
 
-        if (!this.supported.has(element)) {
+        if (!this.#supported.has(element)) {
           const dimensions = box(element, () => {})
           transform = dimensions
-          this.supported.set(element, dimensions !== undefined)
+          this.#supported.set(element, dimensions !== undefined)
 
           if (dimensions) {
-            this.transforms.set(element, dimensions)
+            this.#transforms.set(element, dimensions)
             const style = dimensions.style
             const properties = new Map<string, string>()
 
@@ -172,7 +139,7 @@ export class ProjectionReadPhase {
               properties.set('scale', 'none')
             }
 
-            this.viewports.set(element, {
+            this.#viewports.set(element, {
               width: element.clientWidth,
               height: element.clientHeight,
             })
@@ -204,12 +171,12 @@ export class ProjectionReadPhase {
           }
         }
 
-        if (!transform || !this.supported.get(element)) valid = false
+        if (!transform || !this.#supported.get(element)) valid = false
         if (transform) linear = linear.multiply(transform.own)
         if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) valid = false
       }
 
-      this.supported.set(target, valid)
+      this.#supported.set(target, valid)
     }
 
     // An identity effect can shrink visual overflow and clamp scroll positions.
@@ -220,7 +187,7 @@ export class ProjectionReadPhase {
 
   /** The observation must retain every ancestor's layout viewport, including scrollbar reservations. */
   preservesViewports(): boolean {
-    return [...this.viewports].every(
+    return [...this.#viewports].every(
       ([element, viewport]) =>
         element.clientWidth === viewport.width && element.clientHeight === viewport.height,
     )
@@ -239,6 +206,6 @@ export class ProjectionReadPhase {
   }
 
   read(target: HTMLElement, batch: ProjectionReadBatch): LayoutProjectionSnapshot | undefined {
-    return this.supported.get(target) ? batch.projection(target, this.transforms) : undefined
+    return this.#supported.get(target) ? batch.projection(target, this.#transforms) : undefined
   }
 }

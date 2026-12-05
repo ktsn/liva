@@ -1,3 +1,6 @@
+import { getOrAdd } from '../evaluation/map.ts'
+import { boxSize } from '../motion/box-size.ts'
+
 export type LayoutBounds = Readonly<{
   x: number
   y: number
@@ -31,23 +34,16 @@ export type Box = {
   center: DOMPoint
 }
 
-/** Child links whose parent's scrolling displaces this target's layout box. */
-export function effectiveScrollLinks(boxes: readonly Box[]): ReadonlySet<Box> {
-  const links = new Set<Box>()
-  let containing: Element | null = null
+export function layoutAncestors(target: HTMLElement): HTMLElement[] {
+  const chain: HTMLElement[] = []
+  let current: HTMLElement | null = target
 
-  // Absolute descendants can skip intermediate DOM scrollers until their real
-  // containing block. Both local bounds and global projection use this same rule.
-  for (let index = boxes.length - 1; index > 0; index--) {
-    const child = boxes[index]
-    const parent = boxes[index - 1]
-
-    if (child.position === 'absolute') containing = child.offsetParent
-    if (containing === null || containing === parent.element) links.add(child)
-    if (containing === parent.element) containing = null
+  while (current) {
+    chain.unshift(current)
+    current = current.parentElement
   }
 
-  return links
+  return chain
 }
 
 function length(value: string, reference: number): number {
@@ -80,21 +76,8 @@ export function box(
     return undefined
   }
 
-  let width = parseFloat(style.width)
-  let height = parseFloat(style.height)
-
-  if (style.boxSizing !== 'border-box') {
-    width +=
-      parseFloat(style.paddingLeft) +
-      parseFloat(style.paddingRight) +
-      parseFloat(style.borderLeftWidth) +
-      parseFloat(style.borderRightWidth)
-    height +=
-      parseFloat(style.paddingTop) +
-      parseFloat(style.paddingBottom) +
-      parseFloat(style.borderTopWidth) +
-      parseFloat(style.borderBottomWidth)
-  }
+  const width = boxSize(style, 'width')
+  const height = boxSize(style, 'height')
 
   if (!Number.isFinite(width) || !Number.isFinite(height)) {
     unsupported('measure cannot resolve numeric border-box dimensions')
@@ -112,14 +95,8 @@ export function box(
   // border box. Percentage translations resolve against this reference box.
   // https://www.w3.org/TR/css-transforms-1/#transform-box
   const contentBox = style.transformBox === 'content-box' || style.transformBox === 'fill-box'
-  const insetX = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)
-  const insetY = parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)
-  const referenceWidth = contentBox
-    ? width - insetX - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
-    : width
-  const referenceHeight = contentBox
-    ? height - insetY - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)
-    : height
+  const referenceWidth = contentBox ? boxSize(style, 'width', 'content-box') : width
+  const referenceHeight = contentBox ? boxSize(style, 'height', 'content-box') : height
   const own = new DOMMatrix()
 
   if (style.translate !== 'none') {
@@ -252,43 +229,27 @@ export function readLayoutBounds(
 
 /** One read-only phase. Discard this cache before any DOM/style mutation. */
 export class LayoutReadBatch {
-  private readonly boxes = new Map<
-    HTMLElement,
-    { value: Box | undefined; reasons: readonly string[] }
-  >()
-  private readonly offsets = new Map<HTMLElement, { x: number; y: number }>()
+  readonly #boxes = new Map<HTMLElement, { value: Box | undefined; reasons: readonly string[] }>()
+  readonly #offsets = new Map<HTMLElement, { x: number; y: number }>()
 
-  private readonly unsupported: (reason: string) => void
+  readonly #unsupported: (reason: string) => void
 
   constructor(unsupported: (reason: string) => void = () => {}) {
-    this.unsupported = unsupported
+    this.#unsupported = unsupported
   }
 
-  protected offset(child: Box, parent: Box) {
-    let offset = this.offsets.get(child.element)
-
-    if (!offset) {
-      offset = relativeOffset(child, parent)
-      this.offsets.set(child.element, offset)
-    }
+  private offset(child: Box, parent: Box) {
+    const offset = getOrAdd(this.#offsets, child.element, () => relativeOffset(child, parent))
 
     return offset
   }
 
-  protected chain(target: HTMLElement, unsupported = this.unsupported): Box[] | undefined {
-    const chain: HTMLElement[] = []
-    let current: HTMLElement | null = target
-
-    while (current) {
-      chain.unshift(current)
-      current = current.parentElement
-    }
-
+  protected chain(target: HTMLElement, unsupported = this.#unsupported): Box[] | undefined {
     const boxes: Box[] = []
     let linear = new DOMMatrix()
 
-    for (const element of chain) {
-      let cached = this.boxes.get(element)
+    for (const element of layoutAncestors(target)) {
+      let cached = this.#boxes.get(element)
 
       if (!cached) {
         const reasons: string[] = []
@@ -308,7 +269,7 @@ export class LayoutReadBatch {
         }
 
         cached = { value, reasons }
-        this.boxes.set(element, cached)
+        this.#boxes.set(element, cached)
       }
 
       const measured = cached.value
@@ -325,10 +286,38 @@ export class LayoutReadBatch {
     return boxes
   }
 
+  /** Scroll-neutral border-origin links, in target-to-root order. */
+  protected links(boxes: readonly Box[], referenceIndex: number, scrollingRoot?: Element | null) {
+    const links: { parent: Box; x: number; y: number }[] = []
+    let containing: Element | null = null
+
+    for (let index = boxes.length - 1; index > referenceIndex; index--) {
+      const child = boxes[index]
+      const parent = boxes[index - 1]
+      const offset = this.offset(child, parent)
+      if (child.position === 'absolute') containing = child.offsetParent
+
+      // Absolute descendants can skip scrollers before their containing block.
+      // A document projection excludes root scroll, which already cancels in
+      // the viewport-center difference used to recover the local displacement.
+      const scroll =
+        (containing === null || containing === parent.element) && parent.element !== scrollingRoot
+      if (containing === parent.element) containing = null
+
+      links.push({
+        parent,
+        x: offset.x + (scroll ? parent.scrollX : 0),
+        y: offset.y + (scroll ? parent.scrollY : 0),
+      })
+    }
+
+    return links
+  }
+
   bounds(
     target: HTMLElement,
     reference: HTMLElement,
-    unsupported = this.unsupported,
+    unsupported = this.#unsupported,
   ): LayoutBounds {
     if (!target.isConnected || !reference.isConnected) return missingBounds
 
@@ -346,22 +335,9 @@ export class LayoutReadBatch {
     const referenceIndex = boxes.findIndex((entry) => entry.element === reference)
     let x = 0
     let y = 0
-    const scrolling = effectiveScrollLinks(boxes)
-
-    for (let index = boxes.length - 1; index > referenceIndex; index--) {
-      const child = boxes[index]
-      const parent = boxes[index - 1]
-
-      const offset = this.offset(child, parent)
-      x += offset.x
-      y += offset.y
-
-      // Scrolling displaced the viewport geometry but not the layout position.
-      // Restore only the scroll offsets selected by the containing-block check above.
-      if (scrolling.has(child)) {
-        x += parent.scrollX
-        y += parent.scrollY
-      }
+    for (const link of this.links(boxes, referenceIndex)) {
+      x += link.x
+      y += link.y
     }
 
     // The accumulated offsets use border origins. Shift into the reference's padding

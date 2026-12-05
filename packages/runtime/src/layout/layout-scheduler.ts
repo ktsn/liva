@@ -1,3 +1,4 @@
+import { getOrAdd } from '../evaluation/map.ts'
 import {
   managedAnimations,
   observeGeometryAnimations,
@@ -45,29 +46,29 @@ function layoutStyle(css: string, document: Document): string {
 }
 
 class LayoutScheduler {
-  private readonly generated = new Map<Element, { before: string; after: string }[]>()
-  private readonly registrations = new Set<Registration>()
-  private readonly inlineObservers = new Map<Element, Set<InlineObserver>>()
-  private readonly observed = new Map<HTMLElement, number>()
+  readonly #generated = new Map<Element, { before: string; after: string }[]>()
+  readonly #registrations = new Set<Registration>()
+  readonly #inlineObservers = new Map<Element, Set<InlineObserver>>()
+  readonly #observed = new Map<HTMLElement, number>()
   private readonly resize: ResizeObserver
-  private readonly mutations: MutationObserver
-  private frame: number | undefined
-  private readonly view: Window
+  readonly #mutations: MutationObserver
+  #frame: number | undefined
+  readonly #view: Window
   private disposed = false
-  private inlineNotification = false
+  #inlineNotification = false
 
-  private readonly document: Document
-  private readonly releaseAnimations: () => void
+  readonly #document: Document
+  readonly #releaseAnimations: () => void
 
   constructor(document: Document) {
-    this.document = document
+    this.#document = document
     const view = document.defaultView
     if (!view) throw new Error('Layout measurement requires a browsing context')
 
-    this.view = view
+    this.#view = view
     this.resize = new ResizeObserver(this.invalidate)
-    this.mutations = new MutationObserver((records) => this.changed(records, false))
-    this.mutations.observe(document.documentElement, {
+    this.#mutations = new MutationObserver((records) => this.#changed(records, false))
+    this.#mutations.observe(document.documentElement, {
       subtree: true,
       childList: true,
       characterData: true,
@@ -78,10 +79,10 @@ class LayoutScheduler {
     document.addEventListener('load', this.invalidate, true)
     document.fonts.addEventListener('loadingdone', this.invalidate)
     document.fonts.addEventListener('loadingerror', this.invalidate)
-    this.releaseAnimations = observeGeometryAnimations(document, this.invalidate)
+    this.#releaseAnimations = observeGeometryAnimations(document, this.invalidate)
   }
 
-  private changed = (records: MutationRecord[], synchronous: boolean) => {
+  #changed = (records: MutationRecord[], synchronous: boolean) => {
     // Recover each exact new value from its following old-value record, so an
     // external edit between two generated writes is never suppressed with them.
     const following = new Map<Element, string>()
@@ -99,7 +100,7 @@ class LayoutScheduler {
       following.set(element, before)
     }
 
-    const visual = [...this.registrations].some((registration) => registration.options.visual)
+    const visual = [...this.#registrations].some((registration) => registration.options.visual)
     let changed = false
     for (const record of records) {
       const style = styles.get(record)
@@ -108,7 +109,7 @@ class LayoutScheduler {
         continue
       }
 
-      const writes = this.generated.get(style.element)
+      const writes = this.#generated.get(style.element)
       const index =
         writes?.findIndex(
           (write) => write.before === style.before && write.after === style.after,
@@ -116,24 +117,24 @@ class LayoutScheduler {
       const generated = writes !== undefined && index >= 0
       if (generated) writes.splice(index, 1)
 
-      for (const observe of this.inlineObservers.get(style.element) ?? [])
+      for (const observe of this.#inlineObservers.get(style.element) ?? [])
         observe({ ...style, generated })
       if (
         !generated &&
         (visual
           ? style.before !== style.after
-          : layoutStyle(style.before, this.document) !== layoutStyle(style.after, this.document))
+          : layoutStyle(style.before, this.#document) !== layoutStyle(style.after, this.#document))
       )
         changed = true
     }
-    this.generated.clear()
+    this.#generated.clear()
     if (changed && synchronous) {
       // takeRecords supplies source order immediately, but must not advance
       // geometry notifications into the middle of an ongoing write transaction.
-      if (!this.inlineNotification) {
-        this.inlineNotification = true
+      if (!this.#inlineNotification) {
+        this.#inlineNotification = true
         queueMicrotask(() => {
-          this.inlineNotification = false
+          this.#inlineNotification = false
           this.invalidate()
         })
       }
@@ -141,46 +142,42 @@ class LayoutScheduler {
   }
 
   observeInline(element: HTMLElement, observe: InlineObserver) {
-    this.flushInline()
-    let observers = this.inlineObservers.get(element)
-    if (!observers) {
-      observers = new Set()
-      this.inlineObservers.set(element, observers)
-    }
+    this.#flushInline()
+    const observers = getOrAdd(this.#inlineObservers, element, () => new Set())
     observers.add(observe)
     let active = true
 
     return {
-      flush: () => this.flushInline(),
+      flush: () => this.#flushInline(),
       dispose: () => {
         if (!active) return
-        this.flushInline()
+        this.#flushInline()
         active = false
         observers.delete(observe)
-        if (observers.size === 0) this.inlineObservers.delete(element)
-        if (this.registrations.size === 0 && this.inlineObservers.size === 0) this.dispose()
+        if (observers.size === 0) this.#inlineObservers.delete(element)
+        if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()
       },
     }
   }
 
-  private flushInline() {
-    this.changed(this.mutations.takeRecords(), true)
+  #flushInline() {
+    this.#changed(this.#mutations.takeRecords(), true)
   }
 
   invalidate = () => {
-    if (this.disposed || this.registrations.size === 0 || this.frame !== undefined) return
+    if (this.disposed || this.#registrations.size === 0 || this.#frame !== undefined) return
 
-    this.frame = this.view.requestAnimationFrame(this.flush)
+    this.#frame = this.#view.requestAnimationFrame(this.#flush)
   }
 
-  private flush = () => {
-    this.frame = undefined
+  #flush = () => {
+    this.#frame = undefined
     if (this.disposed) return
 
-    this.batch([...this.registrations])
+    this.batch([...this.#registrations])
 
     if (
-      [...(managedAnimations.get(this.document) ?? [])].some(
+      [...(managedAnimations.get(this.#document) ?? [])].some(
         (animation) => animation.playState === 'running',
       )
     )
@@ -217,7 +214,7 @@ class LayoutScheduler {
       }
     }
 
-    for (const registration of this.registrations) {
+    for (const registration of this.#registrations) {
       const restore = run(registration, () => registration.options.prepare?.())
       if (restore) restorations.push({ registration, restore })
     }
@@ -254,20 +251,20 @@ class LayoutScheduler {
     options: LayoutReadOptions,
   ): () => void {
     const registration = { read, options, active: true }
-    this.registrations.add(registration)
+    this.#registrations.add(registration)
 
     // Initial binding is synchronous so the owning Motion settles before first paint.
     try {
       this.batch([registration], registration)
     } catch (error) {
-      this.registrations.delete(registration)
-      if (this.registrations.size === 0 && this.inlineObservers.size === 0) this.dispose()
+      this.#registrations.delete(registration)
+      if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()
 
       throw new Error('Initial layout measurement failed', { cause: error })
     }
 
     for (const element of elements) {
-      this.observed.set(element, (this.observed.get(element) ?? 0) + 1)
+      this.#observed.set(element, (this.#observed.get(element) ?? 0) + 1)
       this.resize.observe(element)
     }
 
@@ -275,21 +272,21 @@ class LayoutScheduler {
       if (!registration.active) return
 
       registration.active = false
-      this.registrations.delete(registration)
+      this.#registrations.delete(registration)
 
       for (const element of elements) {
         // Each registration increments these counts before exposing its cleanup.
-        const count = this.observed.get(element)! - 1
+        const count = this.#observed.get(element)! - 1
 
         if (count === 0) {
-          this.observed.delete(element)
+          this.#observed.delete(element)
           this.resize.unobserve(element)
         } else {
-          this.observed.set(element, count)
+          this.#observed.set(element, count)
         }
       }
 
-      if (this.registrations.size === 0 && this.inlineObservers.size === 0) this.dispose()
+      if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()
     }
   }
 
@@ -299,27 +296,27 @@ class LayoutScheduler {
       action,
       () => {
         const after = element.getAttribute('style') ?? ''
-        if (before === after || !this.document.documentElement.contains(element)) return
+        if (before === after || !this.#document.documentElement.contains(element)) return
 
-        const writes = this.generated.get(element) ?? []
+        const writes = this.#generated.get(element) ?? []
         writes.push({ before, after })
-        this.generated.set(element, writes)
+        this.#generated.set(element, writes)
       },
     ])
   }
 
   private dispose() {
     this.disposed = true
-    if (this.frame !== undefined) this.view.cancelAnimationFrame(this.frame)
+    if (this.#frame !== undefined) this.#view.cancelAnimationFrame(this.#frame)
     this.resize.disconnect()
-    this.mutations.disconnect()
-    this.generated.clear()
-    this.view.removeEventListener('resize', this.invalidate)
-    this.document.removeEventListener('load', this.invalidate, true)
-    this.document.fonts.removeEventListener('loadingdone', this.invalidate)
-    this.document.fonts.removeEventListener('loadingerror', this.invalidate)
-    this.releaseAnimations()
-    schedulers.delete(this.document)
+    this.#mutations.disconnect()
+    this.#generated.clear()
+    this.#view.removeEventListener('resize', this.invalidate)
+    this.#document.removeEventListener('load', this.invalidate, true)
+    this.#document.fonts.removeEventListener('loadingdone', this.invalidate)
+    this.#document.fonts.removeEventListener('loadingerror', this.invalidate)
+    this.#releaseAnimations()
+    schedulers.delete(this.#document)
   }
 }
 
@@ -330,11 +327,7 @@ class LayoutScheduler {
  */
 export function observeLayoutInline(element: HTMLElement, observe: InlineObserver) {
   const document = element.ownerDocument
-  let scheduler = schedulers.get(document)
-  if (!scheduler) {
-    scheduler = new LayoutScheduler(document)
-    schedulers.set(document, scheduler)
-  }
+  const scheduler = getOrAdd(schedulers, document, () => new LayoutScheduler(document))
 
   return scheduler.observeInline(element, observe)
 }
@@ -345,12 +338,7 @@ export function registerLayoutRead(
   elements: readonly HTMLElement[],
   options: LayoutReadOptions = {},
 ): () => void {
-  let scheduler = schedulers.get(document)
-
-  if (!scheduler) {
-    scheduler = new LayoutScheduler(document)
-    schedulers.set(document, scheduler)
-  }
+  const scheduler = getOrAdd(schedulers, document, () => new LayoutScheduler(document))
 
   const cleanup = scheduler.register(read, elements, options)
 

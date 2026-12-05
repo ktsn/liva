@@ -1,3 +1,4 @@
+import { getOrAdd } from '../evaluation/map.ts'
 import type { ProjectionMatrix } from './projection-matrix.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 
@@ -52,22 +53,26 @@ export function ownLayoutStyleSource(
   }
 }
 
-/** Known Liva paint effects need source sampling, including through inherited properties. */
-export function trackLayoutStyleSource(element: HTMLElement, animation: Animation) {
-  let active = animations.get(element)
+/** Registers live paint without a second completion listener on the browser effect. */
+export function registerPaintAnimation(element: HTMLElement, animation: Animation) {
+  const active = getOrAdd(animations, element, () => new Set())
 
-  if (!active) {
-    active = new Set()
-    animations.set(element, active)
-  }
-
-  if (active.has(animation)) return
-
-  active.add(animation)
-  changeLayoutStyleSource(element)
-  const remove = () => {
-    active.delete(animation)
+  const existed = active.has(animation)
+  if (!existed) {
+    active.add(animation)
     changeLayoutStyleSource(element)
+  }
+  return () => {
+    if (active.delete(animation)) changeLayoutStyleSource(element)
+  }
+}
+
+/** Native observation also supports independent paint effects with no playback owner. */
+export function trackLayoutStyleSource(element: HTMLElement, animation: Animation) {
+  if (animations.get(element)?.has(animation)) return
+  const release = registerPaintAnimation(element, animation)
+  const remove = () => {
+    release()
     releaseResources([
       () => animation.removeEventListener('finish', remove),
       () => animation.removeEventListener('cancel', remove),
@@ -151,6 +156,20 @@ export function observeLayoutStyles<T>(elements: readonly HTMLElement[], read: (
 
   // A failed read propagates above; a successful callback assigns result once.
   return result!
+}
+
+/** Prepare one set of paint owners and sample every requested correction baseline. */
+export function readLayoutStyleObservations<T>(
+  entries: readonly T[],
+  select: (entry: T) => LayoutStyleObservation | undefined,
+) {
+  const observations = entries.flatMap((entry) => select(entry) ?? [])
+  observeLayoutStyles(
+    observations.map((observation) => observation.element),
+    () => {
+      for (const observation of observations) observation.read()
+    },
+  )
 }
 
 function run(action: () => void) {

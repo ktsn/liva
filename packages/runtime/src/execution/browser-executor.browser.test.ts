@@ -10,6 +10,7 @@ import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import { decodeBundle, type Definition as PropertyIRDefinition } from '../model/definition.ts'
 import fixture from '../../../../fixtures/toggle.json'
 import selfFixture from '../../../../fixtures/self-target.json'
+import { InlineStyleHistory } from './inline-style-history.ts'
 
 const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
 const harness = createBrowserRuntimeHarness()
@@ -32,6 +33,20 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
 }
 
 afterEach(() => harness.dispose())
+
+it('keeps authored inline styles after a generated write resets the style attribute', () => {
+  const element = document.createElement('div')
+  element.style.opacity = '0.3'
+  const history = new InlineStyleHistory(element, new Map())
+
+  element.removeAttribute('style')
+  history.didWrite()
+  expect(history.current().opacity).toBe('0.3')
+
+  element.style.opacity = '0.7'
+  expect(history.current().opacity).toBe('0.7')
+  history.dispose()
+})
 
 function capturedLeaveEffect(assembly: RuntimeAssembly) {
   const previous = new Set(nativeEffects(assembly.executor))
