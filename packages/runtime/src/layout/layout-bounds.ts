@@ -17,7 +17,9 @@ export const missingBounds: LayoutBounds = Object.freeze({
   attached: false,
 })
 
-export type Box = {
+export type Box = BoxModel & { linear: DOMMatrix; center: DOMPoint }
+
+type BoxModel = {
   element: HTMLElement
   style: CSSStyleDeclaration
   width: number
@@ -30,8 +32,6 @@ export type Box = {
   scrollX: number
   scrollY: number
   origin: DOMPoint
-  linear: DOMMatrix
-  center: DOMPoint
 }
 
 export function layoutAncestors(target: HTMLElement): HTMLElement[] {
@@ -52,10 +52,7 @@ function length(value: string, reference: number): number {
   return parseFloat(value)
 }
 
-export function box(
-  element: HTMLElement,
-  unsupported: (reason: string) => void,
-): Omit<Box, 'linear' | 'center'> | undefined {
+function box(element: HTMLElement, unsupported: (reason: string) => void): BoxModel | undefined {
   const style = getComputedStyle(element)
 
   const boxes = element.getClientRects().length
@@ -229,7 +226,15 @@ export function readLayoutBounds(
 
 /** One read-only phase. Discard this cache before any DOM/style mutation. */
 export class LayoutReadBatch {
-  readonly #boxes = new Map<HTMLElement, { value: Box | undefined; reasons: readonly string[] }>()
+  readonly #boxes = new Map<
+    HTMLElement,
+    {
+      model?: BoxModel
+      linear?: DOMMatrix
+      value?: Box
+      reason?: string
+    }
+  >()
   readonly #offsets = new Map<HTMLElement, { x: number; y: number }>()
 
   readonly #unsupported: (reason: string) => void
@@ -238,56 +243,60 @@ export class LayoutReadBatch {
     this.#unsupported = unsupported
   }
 
+  /** Later readers must start fresh after an observation-owned DOM/style write. */
+  invalidate() {
+    this.#boxes.clear()
+    this.#offsets.clear()
+  }
+
   private offset(child: Box, parent: Box) {
     const offset = getOrAdd(this.#offsets, child.element, () => relativeOffset(child, parent))
 
     return offset
   }
 
-  protected chain(target: HTMLElement, unsupported = this.#unsupported): Box[] | undefined {
+  /** Caches the model and cumulative transform before rects are required. */
+  inspect(element: HTMLElement) {
+    return getOrAdd(this.#boxes, element, () => {
+      let reason: string | undefined
+      const model = box(element, (diagnostic) => {
+        reason = diagnostic
+      })
+      if (!model) return { reason }
+
+      const parent = element.parentElement
+      const parentLinear = parent ? this.#boxes.get(parent)?.linear : new DOMMatrix()
+      const linear = parentLinear?.multiply(model.own)
+      if (!linear) return { model }
+      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10)
+        return { model, reason: 'measure cannot resolve a singular transform' }
+      return { model, linear }
+    })
+  }
+
+  chain(target: HTMLElement, unsupported = this.#unsupported): Box[] | undefined {
     const boxes: Box[] = []
-    let linear = new DOMMatrix()
-
     for (const element of layoutAncestors(target)) {
-      let cached = this.#boxes.get(element)
-
-      if (!cached) {
-        const reasons: string[] = []
-        const dimensions = box(element, (reason) => reasons.push(reason))
-        let value: Box | undefined
-
-        if (dimensions) {
-          const cumulative = linear.multiply(dimensions.own)
-
-          if (Math.abs(cumulative.a * cumulative.d - cumulative.b * cumulative.c) < 1e-10) {
-            reasons.push('measure cannot resolve a singular transform')
-          } else {
-            const rect = element.getBoundingClientRect()
-            const center = new DOMPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-            value = { ...dimensions, linear: cumulative, center }
-          }
-        }
-
-        cached = { value, reasons }
-        this.#boxes.set(element, cached)
-      }
-
-      const measured = cached.value
-
-      if (!measured) {
-        for (const reason of cached.reasons) unsupported(reason)
+      const entry = this.inspect(element)
+      if (!entry.linear) {
+        if (entry.reason) unsupported(entry.reason)
         return undefined
       }
-
-      boxes.push(measured)
-      linear = measured.linear
+      if (!entry.value) {
+        const rect = element.getBoundingClientRect()
+        entry.value = {
+          ...entry.model!,
+          linear: entry.linear,
+          center: new DOMPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+        }
+      }
+      boxes.push(entry.value)
     }
-
     return boxes
   }
 
   /** Scroll-neutral border-origin links, in target-to-root order. */
-  protected links(boxes: readonly Box[], referenceIndex: number, scrollingRoot?: Element | null) {
+  links(boxes: readonly Box[], referenceIndex: number, scrollingRoot?: Element | null) {
     const links: { parent: Box; x: number; y: number }[] = []
     let containing: Element | null = null
 
