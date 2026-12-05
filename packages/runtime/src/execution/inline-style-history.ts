@@ -1,74 +1,15 @@
+import { splitCss } from '../motion/css-parts.ts'
 import { observeLayoutInline } from '../layout/layout-scheduler.ts'
 
 import type { InlineValue } from './style-ownership.ts'
 
-/** Splits browser-serialized declaration text, leaving CSS values opaque. */
-function split(value: string, delimiter: string): string[] {
-  const result: string[] = []
-  let start = 0
-  let depth = 0
-  let quote = ''
-  let comment = false
-  let escaped = false
-
-  for (let index = 0; index < value.length; index++) {
-    const character = value[index]
-
-    if (comment) {
-      if (character === '*' && value[index + 1] === '/') {
-        comment = false
-        index++
-      }
-
-      continue
-    }
-
-    if (escaped) {
-      escaped = false
-      continue
-    }
-
-    if (character === '\\') {
-      escaped = true
-      continue
-    }
-
-    if (quote) {
-      if (character === quote) quote = ''
-      continue
-    }
-
-    if (character === '"' || character === "'") {
-      quote = character
-      continue
-    }
-
-    if (character === '/' && value[index + 1] === '*') {
-      comment = true
-      index++
-      continue
-    }
-
-    if ('([{'.includes(character)) depth++
-    if (')]}'.includes(character)) depth--
-
-    if (depth === 0 && character === delimiter) {
-      result.push(value.slice(start, index))
-      start = index + 1
-    }
-  }
-
-  result.push(value.slice(start))
-  return result
-}
-
 function declarations(style: CSSStyleDeclaration, document: Document) {
-  return split(style.cssText, ';')
+  return splitCss(style.cssText, ';')
     .filter((value) => value.trim())
     .map((css) => {
       const parsed = document.createElement('div').style
       parsed.cssText = css
-      const spelling = split(css, ':')[0].trim()
+      const spelling = splitCss(css, ':')[0].trim()
       // CSSOM serializes escaped custom identifiers; item() supplies their actual
       // property name, while ordinary shorthand names must remain shorthands.
       const name = spelling.startsWith('--') ? parsed.item(0) : spelling

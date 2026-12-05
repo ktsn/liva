@@ -1,22 +1,8 @@
+import { splitCss } from './css-parts.ts'
+
 /** Splits space-separated computed components while keeping CSS math expressions intact. */
 export function components(value: string): string[] {
-  const result: string[] = []
-  let depth = 0
-  let start = 0
-
-  for (let index = 0; index <= value.length; index++) {
-    const character = value[index]
-    if (character === '(') depth++
-    if (character === ')') depth--
-
-    if (index === value.length || (depth === 0 && /\s/.test(character))) {
-      // Ignore edge/repeated whitespace while retaining nested CSS functions intact.
-      if (index > start) result.push(value.slice(start, index))
-      start = index + 1
-    }
-  }
-
-  return result
+  return splitCss(value, /\s/).filter(Boolean)
 }
 
 /**
@@ -42,18 +28,18 @@ export function numeric(value: string, reference: number): number | undefined {
     if (token === '-') return -atom()
 
     if (token === '(') {
-      const result = sum()
+      const result = parse()
       cursor++ // Computed CSSOM math is syntactically balanced.
       return result
     }
 
     if (['calc', 'min', 'max', 'clamp'].includes(token)) {
       cursor++ // CSSOM validates the function delimiter and arity.
-      const args = [sum()]
+      const args = [parse()]
 
       while (tokens[cursor] === ',') {
         cursor++
-        args.push(sum())
+        args.push(parse())
       }
 
       cursor++ // Computed CSSOM math is syntactically balanced.
@@ -63,43 +49,23 @@ export function numeric(value: string, reference: number): number | undefined {
       return Math.max(args[0], Math.min(args[1], args[2]))
     }
 
-    const match = token?.match(/^((?:\d*\.)?\d+(?:e[+-]?\d+)?)(px|%|deg)?$/)
-    if (!match) return NaN
-    const number = Number(match[1])
-    const unit = match[2]
-    // reference supplies the value of 100% in the output's units:
-    // 50% of a 200px translate axis becomes 100px before arithmetic is evaluated.
-    if (unit === '%') return (number * reference) / 100
-    // Computed rotation is serialized in degrees, including authored rad/grad/turn.
-    return number
+    const number = token && /^[.0-9]/.test(token) ? parseFloat(token) : NaN
+    return token?.endsWith('%') ? (number * reference) / 100 : number
   }
 
-  /** Reads multiplication before addition, using CSSOM's normalized numeric factors. */
-  const product = (): number => {
+  /** Browser CSSOM normalizes numeric division to a multiplicative coefficient. */
+  const parse = (minimum = 1): number => {
     let result = atom()
-
-    // Computed CSS normalizes numeric division to a multiplicative coefficient.
-    while (tokens[cursor] === '*') {
+    for (;;) {
+      const token = tokens[cursor]
+      const precedence = token === '*' ? 2 : token === '+' || token === '-' ? 1 : 0
+      if (precedence < minimum) return result
       cursor++
-      result *= atom()
+      const right = parse(precedence + 1)
+      result = token === '*' ? result * right : token === '+' ? result + right : result - right
     }
-
-    return result
   }
 
-  /** Reads an additive expression up to a comma, closing delimiter, or the end of input. */
-  const sum = (): number => {
-    let result = product()
-
-    while (tokens[cursor] === '+' || tokens[cursor] === '-') {
-      const operator = tokens[cursor++]
-      const right = product()
-      result = operator === '+' ? result + right : result - right
-    }
-
-    return result
-  }
-
-  const result = sum()
+  const result = parse()
   return cursor === tokens.length && Number.isFinite(result) ? result : undefined
 }
