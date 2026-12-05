@@ -37,11 +37,20 @@ export function withDefaultBuiltins(
 
 type InvokeCall = (call: CallExpression, values: VariableValues) => RuntimeValue
 
+const staticValues = new WeakMap<Expression, RuntimeValue>()
+
+export function registerStaticValue(expression: Expression, value: RuntimeValue) {
+  staticValues.set(expression, value)
+}
+
 export function evaluate(
   expression: Expression,
   values: VariableValues,
   invoke?: InvokeCall,
 ): RuntimeValue {
+  const known = staticValues.get(expression)
+  if (known !== undefined) return known
+
   switch (expression.kind) {
     case 'number':
     case 'boolean':

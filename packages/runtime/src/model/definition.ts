@@ -191,7 +191,7 @@ export function decodeBundle(json: string): DefinitionBundle {
 }
 
 function prepareRuntimeDefinitions(bundle: DefinitionBundle) {
-  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions), selectStatefulLayer)
+  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions), [], selectStatefulLayer)
 }
 
 /** Manual integrations can pass an already typed definition without serializing it. */

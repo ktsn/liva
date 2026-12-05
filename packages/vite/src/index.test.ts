@@ -312,7 +312,11 @@ it('registers Presence assets in the component emitted for a lifecycle block', a
     'motion fade { layer base { opacity: 1 } @tween() enter { opacity: 0 } }',
     `${file}?vue&type=liva`,
   )
-  expect(loader.code).toContain('["fade"]: [tweenFeature, presenceFeature]')
+
+  expect(loader.code).toContain('["fade"]: [presenceFeature]')
+  expect(loader.code).toContain('"kind":"tween"')
+  expect(loader.code).not.toContain('tweenFeature')
+  expect(loader.code).not.toMatch(/component\.(components|directives)/)
 })
 
 it('links Presence independently of escaped setup bindings and authored custom-block attributes', async () => {
