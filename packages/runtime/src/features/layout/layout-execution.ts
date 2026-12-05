@@ -1,4 +1,3 @@
-import { InlineStyleHistory } from '../../execution/inline-style-history.ts'
 import { isLayoutStyleProperty } from '../../layout/style-properties.ts'
 import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
@@ -17,13 +16,9 @@ import { resolveLayoutConfigurations } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { declarationTargets } from '../../composition/layers.ts'
-import { writeLayoutStyle } from '../../layout/layout-scheduler.ts'
+import { observeLayoutInline, writeLayoutStyle } from '../../layout/layout-scheduler.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
-import {
-  restoredStyle,
-  writeOwnedStyle,
-  type OwnedElement,
-} from '../../execution/style-ownership.ts'
+import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
 
 export class LayoutExecution {
   onLayoutChange?: () => void
@@ -82,7 +77,7 @@ export class LayoutExecution {
 
   private write(element: HTMLElement, property: string, value: string) {
     writeOwnedStyle(this.layoutOwned, element, property, value, 'important', {
-      history: (owner) => new InlineStyleHistory(element, owner.written),
+      observe: observeLayoutInline,
       mutate: (action) => writeLayoutStyle(element, action),
       reorder: property !== 'transform',
     })
@@ -263,7 +258,7 @@ export class LayoutExecution {
         const owned = this.layoutOwned.find((entry) => entry.element === element)
         if (owned)
           writeLayoutStyle(element, () => {
-            element.style.cssText = restoredStyle(owned, element.style.cssText).cssText
+            element.style.cssText = owned.history.current().cssText
           })
 
         if (output) {
@@ -320,7 +315,7 @@ export class LayoutExecution {
         const owned = this.layoutOwned.find((entry) => entry.element === element)
         if (owned) {
           writeLayoutStyle(element, () => {
-            element.style.cssText = restoredStyle(owned, element.style.cssText).cssText
+            element.style.cssText = owned.history.current().cssText
           })
           owned.history?.dispose()
           this.layoutOwned = this.layoutOwned.filter((entry) => entry !== owned)
@@ -455,7 +450,7 @@ export class LayoutExecution {
     }
 
     try {
-      const source = restoredStyle(owned, element.style.cssText)
+      const source = owned.history.current()
       const frame = {
         transform,
         ...Object.fromEntries(
