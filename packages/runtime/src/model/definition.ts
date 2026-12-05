@@ -1,4 +1,5 @@
 import { expectDefinitionFacts, hasDefinitionFacts } from './targets.ts'
+import { enableExternalInterpreter } from '../evaluation/expression.ts'
 import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
 import { registerLayerProgram } from '../composition/compiled-layers.ts'
 import type { LayoutDeclaration } from './layout.ts'
@@ -196,6 +197,7 @@ export function decodeBundle(json: string): DefinitionBundle {
 
 function prepareRuntimeDefinitions(bundle: DefinitionBundle, serialized: boolean) {
   registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions, serialized))
+  enableExternalInterpreter()
 }
 
 /** Manual integrations can pass an already typed definition without serializing it. */

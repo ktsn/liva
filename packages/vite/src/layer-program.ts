@@ -1,3 +1,4 @@
+import { expressionTable } from './generated-expressions.ts'
 import type { RuntimeValue } from '@liva/runtime/internal'
 import {
   definitionRecords,
@@ -15,7 +16,7 @@ export function emitLayerProgram(
   const constants = [...folded].map(([node, value]) => [records.indexOf(node), value])
   const tables = [...prepareLayerProgram(definitions), constants]
   return {
-    imports: `import { registerLayerProgram } from 'liva:runtime';`,
-    register: `registerLayerProgram(bundle,${tables.map((table) => JSON.stringify(table)).join(',')});`,
+    imports: `import { registerLayerProgram, evaluateLocal, evaluateBuiltinReference, evaluatedArguments, evaluateReactive, evaluateScalar, finite } from 'liva:runtime';`,
+    register: `registerLayerProgram(bundle,${tables.map((table) => JSON.stringify(table)).join(',')},${expressionTable(definitions, folded)});`,
   }
 }

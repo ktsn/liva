@@ -74,3 +74,14 @@ export { isCssProperty } from './model/definition.ts'
 export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
 
 export { prepareLayerProgram } from './composition/prepare-layer-program.ts'
+
+export {
+  evaluateReference,
+  evaluateCall,
+  evaluateScalar,
+  finite,
+  evaluateLocal,
+  evaluateBuiltinReference,
+  evaluatedArguments,
+  evaluateReactive,
+} from './evaluation/expression.ts'

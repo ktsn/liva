@@ -1,3 +1,4 @@
+import { needsExpressionValidation } from '../evaluation/expression.ts'
 import type { Timing } from '../model/definition.ts'
 import type { RenderedFrame } from '../model/presentation.ts'
 
@@ -23,11 +24,12 @@ export function normalizeFrames(
   explicitFrames: readonly RenderedFrame[] | undefined,
   timing: Timing,
 ): RenderedFrame[] {
-  const frames = (explicitFrames ?? [])
-    .map((frame) => ({ ...frame }))
-    .toSorted((a, b) => a.offset - b.offset)
+  const validate = needsExpressionValidation()
+  const frames = [...(explicitFrames ?? [])]
+  if (validate) frames.sort((a, b) => a.offset - b.offset)
 
   if (
+    validate &&
     frames.some(
       (frame, i) =>
         !Number.isFinite(frame.offset) ||
