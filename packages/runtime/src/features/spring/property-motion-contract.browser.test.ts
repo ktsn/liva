@@ -79,7 +79,7 @@ describe('property motion ownership contracts', () => {
       const track = {
         target: 'self',
         property,
-        destinationValue,
+        destinationValue: destinationValue,
         timing: physics,
         keyframes: [{ offset: 0, value }],
       }

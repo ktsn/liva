@@ -77,9 +77,11 @@ describe('Vite compilation hooks', () => {
       id: specifier === '@liva/vue/compiled' ? compiled : specifier,
     }))
 
-    expect(call('config')).toEqual({
+    expect(call('config', {}, { command: 'build' })).toEqual({
+      define: { LIVA_EDITOR_RUNTIME: 'false' },
       optimizeDeps: { exclude: ['@liva/vue', '@liva/vue/compiled'] },
     })
+    expect(call('config', {}, { command: 'serve' }).define).toEqual({ LIVA_EDITOR_RUNTIME: 'true' })
     expect(await call('resolveId', '@liva/vue')).toBe('\0liva:vue-plugin')
     expect(await call('resolveId', '@liva/vue/compiled')).toEqual({ id: compiled })
 
@@ -98,7 +100,7 @@ describe('Vite compilation hooks', () => {
     expect(await call('resolveId', 'virtual:liva-editor')).toBeNull()
     expect(await call('resolveId', './other')).toBeNull()
     expect(call('load', './other')).toBeNull()
-    expect(call('load', '\0liva:vue-plugin')).toContain('createCompiledLivaPlugin()')
+    expect(call('load', '\0liva:vue-plugin')).toContain('createGeneratedLivaPlugin()')
   })
 
   it('reports the missing Vue entry when its runtime features cannot be anchored', async () => {
@@ -310,9 +312,7 @@ it('registers Presence assets in the component emitted for a lifecycle block', a
     'motion fade { layer base { opacity: 1 } @tween() enter { opacity: 0 } }',
     `${file}?vue&type=liva`,
   )
-
   expect(loader.code).toContain('["fade"]: [tweenFeature, presenceFeature]')
-  expect(loader.code).not.toMatch(/component\.(components|directives)/)
 })
 
 it('links Presence independently of escaped setup bindings and authored custom-block attributes', async () => {

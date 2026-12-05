@@ -13,6 +13,21 @@ function definitions(source: string): Compilation['definitions'] {
 }
 
 describe('compiled feature imports', () => {
+  it('shares a reactive dependency across built-in calls in one production motion', () => {
+    const motions = definitions(`
+      motion track(active: boolean) {
+        let bounds = measure(target: self)
+        let elapsed = timeout(when: active, duration: 20)
+        layer base { --width: \${bounds.width}px }
+        layer ready when elapsed { opacity: 1 }
+      }
+    `)
+    const generated = emitFeatures(motions, true)
+
+    expect(generated.motions).toContain('[reactiveFeature, measureFeature, timeoutFeature]')
+    expect(generated.imports.match(/import \{ reactiveFeature \}/g)).toHaveLength(1)
+  })
+
   it('deduplicates shared imports and attaches each implementation only to its Motion', () => {
     const generated = emitFeatures(
       definitions(`

@@ -709,7 +709,7 @@ describe('compiled and full Vue integration', () => {
     hosts.push(host)
     const app = createApp(component).use(
       createCompiledLivaPlugin({
-        onDiagnostic,
+        onDiagnostic: onDiagnostic,
         features: [
           {
             id: 'failure',
@@ -759,7 +759,7 @@ describe('compiled and full Vue integration', () => {
       const app = createApp(component).use(
         createCompiledLivaPlugin({
           observe,
-          onDiagnostic,
+          onDiagnostic: onDiagnostic,
           features: [
             {
               id: 'acquired',

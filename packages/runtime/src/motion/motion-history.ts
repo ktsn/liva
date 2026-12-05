@@ -56,16 +56,16 @@ export interface SpringObservation {
  * Animation creation/cancellation remains the caller's responsibility.
  */
 export class MotionHistory {
-  private histories = new WeakMap<HTMLElement, Map<string, PropertyHistory>>()
+  #histories = new WeakMap<HTMLElement, Map<string, PropertyHistory>>()
 
   /** Forgets all target histories and animation references without cancelling their effects. */
   reset() {
-    this.histories = new WeakMap()
+    this.#histories = new WeakMap()
   }
 
   /** Returns this instance's component history, creating an empty entry on first access. */
-  private history(element: HTMLElement, address: string): PropertyHistory {
-    const properties = getOrAdd(this.histories, element, () => new Map())
+  #history(element: HTMLElement, address: string): PropertyHistory {
+    const properties = getOrAdd(this.#histories, element, () => new Map())
 
     const history = getOrAdd(properties, address, () => ({}))
 
@@ -109,7 +109,7 @@ export class MotionHistory {
     if (!decoded) return
 
     for (const [index, address] of decoded.addresses.entries()) {
-      const history = this.history(element, address)
+      const history = this.#history(element, address)
 
       history.last = {
         time,
@@ -152,7 +152,7 @@ export class MotionHistory {
   ) {
     for (const [index, address] of decoded.addresses.entries()) {
       if (protectedAddresses.has(address)) continue
-      const history = this.history(element, address)
+      const history = this.#history(element, address)
       history.animation = undefined
       history.trajectory = undefined
       const accepted = acceptedSample(history, values[index], time, false, true)
@@ -172,7 +172,7 @@ export class MotionHistory {
 
     const native = new Map<Animation, readonly number[]>()
     const velocity = decoded.addresses.map((address, index) => {
-      const history = this.history(element, address)
+      const history = this.#history(element, address)
       const animation = history.animation
 
       if (animation && (animation.playState === 'idle' || animation.playState === 'finished'))
@@ -183,7 +183,7 @@ export class MotionHistory {
         if (history.trajectory) return history.trajectory(at) * animation.playbackRate
 
         const measured = getOrAdd(native, animation, () =>
-          this.nativeVelocity(element, property, decoded, animation),
+          this.#nativeVelocity(element, property, decoded, animation),
         )
         return measured[index]
       }
@@ -207,7 +207,7 @@ export class MotionHistory {
    * current time, including playbackRate. Restores its time and running state before
    * returning; a time range with no sampling interval contributes zero velocity.
    */
-  private nativeVelocity(
+  #nativeVelocity(
     element: HTMLElement,
     property: string,
     decoded: NumericProperty,
@@ -255,7 +255,7 @@ export class MotionHistory {
     if (!decoded) return
 
     for (const [component, address] of decoded.addresses.entries()) {
-      const history = this.history(element, address)
+      const history = this.#history(element, address)
       history.animation = animation
       history.trajectory =
         trajectory && ((milliseconds) => trajectory(milliseconds).velocity[component])
