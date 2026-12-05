@@ -1,4 +1,4 @@
-import { CompletionGroup } from './completion-group.ts'
+import type { EffectOwner } from '../../execution/feature.ts'
 import {
   presenceCaptureIdentity,
   type PresenceCapture,
@@ -48,7 +48,11 @@ export function createPresenceCapture(
  * every participant before first paint. play seals startup, including empty work.
  * Unexpected failures are reported and settle as failed; initialize also rethrows.
  */
-export class PresenceOperation extends CompletionGroup<PresenceResult> {
+export class PresenceOperation implements EffectOwner {
+  readonly #effects = new Set<number>()
+  #sealed = false
+  #ended = false
+  #scheduled = false
   readonly #participants = new Map<PresenceParticipant, PresenceCapture[]>()
   #initialized = false
   #started = false
@@ -68,7 +72,6 @@ export class PresenceOperation extends CompletionGroup<PresenceResult> {
     phase: PresencePhase,
     report: (error: unknown) => void = console.error,
   ) {
-    super('completed', (result) => this.complete(result))
     this.#phase = phase
     this.report = report
 
@@ -90,6 +93,50 @@ export class PresenceOperation extends CompletionGroup<PresenceResult> {
       owned.push(capture)
       this.#participants.set(participant, owned)
     }
+  }
+
+  get retainOnDispose() {
+    return this.#phase === 'leave'
+  }
+
+  get isFinished() {
+    return this.#ended
+  }
+
+  replaceEffects(previous: readonly number[], next: readonly number[]) {
+    this.replace(previous, next)
+  }
+
+  replace(previous: readonly number[], next: readonly number[]) {
+    if (this.#ended) return
+    for (const id of previous) this.#effects.delete(id)
+    for (const id of next) this.#effects.add(id)
+    this.#check()
+  }
+
+  finish(effect: number) {
+    this.replace([effect], [])
+  }
+
+  seal() {
+    this.#sealed = true
+    this.#check()
+  }
+
+  end(result: PresenceResult) {
+    if (this.#ended) return
+    this.#ended = true
+    this.#effects.clear()
+    this.complete(result)
+  }
+
+  #check() {
+    if (this.#scheduled || !this.#sealed || this.#ended) return
+    this.#scheduled = true
+    queueMicrotask(() => {
+      this.#scheduled = false
+      if (!this.#ended && this.#effects.size === 0) this.end('completed')
+    })
   }
 
   initialize(previous?: PresenceOperation) {
