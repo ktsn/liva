@@ -126,7 +126,7 @@ export default function liva(): [Plugin, Plugin] {
     const association = editor
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
-    const features = emitFeatures(result.definitions)
+    const features = emitFeatures(result.definitions, !server)
 
     return {
       code: [
@@ -134,7 +134,7 @@ export default function liva(): [Plugin, Plugin] {
         features.imports,
         `const bundle = ${loader}(${JSON.stringify(bundle)});`,
         `const features = ${features.motions};`,
-        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
+        `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${!server ? `component.livaTargetFeatures = ${features.targets};` : ''} ${association} };`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -145,8 +145,11 @@ export default function liva(): [Plugin, Plugin] {
   const compiler: Plugin = {
     name: 'liva',
     enforce: 'pre',
-    config() {
-      return { optimizeDeps: { exclude: ['@liva/vue', compiledVue] } }
+    config(_config, { command }) {
+      return {
+        define: { LIVA_EDITOR_RUNTIME: command === 'serve' ? 'true' : 'false' },
+        optimizeDeps: { exclude: ['@liva/vue', compiledVue] },
+      }
     },
     configureServer(devServer) {
       server = devServer
@@ -181,7 +184,7 @@ export default function liva(): [Plugin, Plugin] {
         return `import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
       }
       if (id === '\0liva:vue-plugin')
-        return `import { createCompiledLivaPlugin } from '${compiledVue}'; export default createCompiledLivaPlugin();`
+        return `import { createGeneratedLivaPlugin } from '${compiledVue}'; export default createGeneratedLivaPlugin();`
       return null
     },
     async transform(code, id) {

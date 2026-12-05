@@ -1,4 +1,5 @@
 import { getOrAdd } from '../../evaluation/map.ts'
+import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { isLayoutStyleProperty } from '../../layout/style-properties.ts'
 import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
@@ -17,7 +18,7 @@ import { waapiProperty } from '../../motion/animation.ts'
 import { resolveLayoutConfigurations, resolveSelectedLayout } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
-import { declarationTargets } from '../../composition/layers.ts'
+import { collectDefinitionFacts } from '../../model/targets.ts'
 import { observeLayoutInline, writeLayoutStyle } from '../../layout/layout-scheduler.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
@@ -192,9 +193,7 @@ export class LayoutExecution {
           : resolveLayoutConfigurations(definition, values, layerResolution.composition)
     const candidates = new Map<HTMLElement, LayoutCandidate>()
 
-    for (const { name: target, properties } of declarationTargets(definition)) {
-      if (!properties.some((property) => 'kind' in property)) continue
-
+    for (const target of collectDefinitionFacts(this.#host.definition).projected) {
       for (const receiver of this.#host.targetReceivers.get(target) ?? []) {
         const element = receiver.element
         const explicit = this.#host.layerResolution.presentation.targets.some(
@@ -217,7 +216,7 @@ export class LayoutExecution {
             candidates.get(element)?.configuration,
           blocked:
             this.#host.suspended ||
-            this.#host.presentationMode !== 'live' ||
+            (editorRuntime && this.#host.presentationMode !== 'live') ||
             this.#host.motion.matches ||
             explicit ||
             scoped,

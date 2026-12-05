@@ -1,3 +1,4 @@
+import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { ReactiveCallStore } from './reactive-call-store.ts'
 import { SourcesExecution } from './sources-execution.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
@@ -34,7 +35,14 @@ function evaluateCandidate<T>(
 /** Shared transactional call evaluation and receiver-local subscriptions. */
 export const reactiveFeature = {
   id: 'reactive',
-  evaluateCandidate: (program, inputs, read) => evaluateCandidate(program, inputs, read),
+  ...(editorRuntime
+    ? {
+        evaluateCandidate: ((program, inputs, read) =>
+          evaluateCandidate(program, inputs, read)) satisfies NonNullable<
+          Feature['evaluateCandidate']
+        >,
+      }
+    : {}),
   setupApp(_context: FeatureAppContext) {
     return {
       setupMotion({ browser }: MotionContext) {
@@ -61,8 +69,15 @@ export const reactiveFeature = {
 
                 releaseResources([() => calls.dispose(), () => sources.disconnectBindings()])
               },
-              evaluateCandidate: (program, inputs, read) =>
-                evaluateCandidate(program, inputs, read, { graph, calls }),
+              ...(editorRuntime
+                ? {
+                    evaluateCandidate: ((program, inputs, read) =>
+                      evaluateCandidate(program, inputs, read, {
+                        graph,
+                        calls,
+                      })) satisfies NonNullable<Feature['evaluateCandidate']>,
+                  }
+                : {}),
             }
           },
         }

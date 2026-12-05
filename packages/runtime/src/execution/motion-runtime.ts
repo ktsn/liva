@@ -1,3 +1,4 @@
+import { editorRuntime } from './editor-runtime.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution } from '../composition/layers.ts'
 import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
@@ -36,28 +37,28 @@ import {
  * Candidate evaluation commits calls before events; event callbacks still observe
  * the previous composition, and may invalidate the binding before presentation.
  */
-export class MotionRuntime {
+export class ResolvedMotionRuntime {
   readonly definition: Definition
   onUpdate?: () => void
   onEvent?: (name: string) => void
   private values: VariableValues
   private readonly graph: LetBindingGraph
-  private readonly evaluation?: MotionEvaluation
-  private resolution: LayerResolution
-  private readonly events = new Map<string, boolean>()
-  private revision = 0
-  private applying = false
-  private scheduled = false
+  readonly #evaluation?: MotionEvaluation
+  #resolution: LayerResolution
+  readonly #events = new Map<string, boolean>()
+  #revision = 0
+  #applying = false
+  #scheduled = false
   private disposed = false
-  private readonly queue: { values: VariableValues; notification?: ReactiveNotification }[] = []
+  readonly #queue: { values: VariableValues; notification?: ReactiveNotification }[] = []
 
-  private readonly execution: ExecutionPort
+  readonly #execution: ExecutionPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
-  private readonly features: MotionFeatures
-  private readonly scope: FeatureScope
-  private readonly derive: ReturnType<typeof deriveLayers>
-  private readonly resolveFeaturePresentation: (input: LivePresentationInput) => LayerResolution
+  readonly #features: MotionFeatures
+  readonly #scope: FeatureScope
+  readonly #derive: ReturnType<typeof deriveLayers>
+  readonly #resolveFeaturePresentation: (input: LivePresentationInput) => LayerResolution
 
   constructor(
     execution: ExecutionPort,
@@ -67,34 +68,34 @@ export class MotionRuntime {
     features: MotionFeatures = [],
     hooks: readonly MotionFeature[] = [],
   ) {
-    this.features = resolveFeatures(features)
-    this.scope = featureScope(this.features)
-    this.derive = deriveLayers(this.features)
-    this.resolveFeaturePresentation = presentationResolver(
+    this.#features = features
+    this.#scope = featureScope(this.#features)
+    this.#derive = deriveLayers(this.#features)
+    this.#resolveFeaturePresentation = presentationResolver(
       hooks.flatMap((hook) => hook.resolvePresentation ?? []),
     )
-    this.execution = execution
+    this.#execution = execution
     this.report = report
 
     const variables = parameterValues(definition.parameters ?? [], targetValues(definition), inputs)
-    this.graph = this.createGraph(definition)
+    this.graph = this.#createGraph(definition)
     const evaluation = hooks.find((hook) => typeof hook.createEvaluation === 'function')
-    this.evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope: this.scope })
+    this.#evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope: this.#scope })
 
     try {
-      this.values = this.evaluateValues(variables, (values) => {
-        this.resolveLayers(definition, values)
+      this.values = this.#evaluateValues(variables, (values) => {
+        this.#resolveLayers(definition, values)
 
         for (const event of definition.events ?? []) evaluate(event.when, values)
       })
       this.definition = definition
       execution.configureFeatures(definition, this.values)
-      this.evaluateEvents(false)
-      this.resolution = this.resolveLayers(definition, this.values)
-      execution.initialize(this.resolution)
+      this.#evaluateEvents(false)
+      this.#resolution = this.#resolveLayers(definition, this.values)
+      execution.initialize(this.#resolution)
     } catch (error) {
       try {
-        this.evaluation?.dispose()
+        this.#evaluation?.dispose()
       } catch (cleanupError) {
         this.report({
           code: 'runtime.initialization-cleanup',
@@ -112,7 +113,7 @@ export class MotionRuntime {
   }
 
   get composition() {
-    return compositionSnapshot(this.resolution.composition)
+    return compositionSnapshot(this.#resolution.composition)
   }
 
   /**
@@ -121,37 +122,41 @@ export class MotionRuntime {
    * supplied separately through ExecutionPort.present's next.layout configuration.
    */
   get layout() {
+    if (!editorRuntime) return []
+
     const snapshot = {
       definition: this.definition,
       values: this.values,
-      composition: this.resolution.composition,
-      presentation: this.resolution.presentation,
+      composition: this.#resolution.composition,
+      presentation: this.#resolution.presentation,
     }
 
-    return this.features.flatMap((feature) => feature.derivePersistent?.(snapshot).layout ?? [])
+    return this.#features.flatMap((feature) => feature.derivePersistent?.(snapshot).layout ?? [])
   }
 
   readonly environment = {
     definition: () => this.definition,
     values: () => this.values,
-    invalidateBinding: () => this.invalidateBinding(),
-    clearBindings: () => this.clearBindings(),
-    rebound: (advance: boolean) => this.rebound(advance),
+    invalidateBinding: () => this.#invalidateBinding(),
+    clearBindings: () => this.#clearBindings(),
+    rebound: (advance: boolean) => this.#rebound(advance),
     acceptPresentation: (resolution: LayerResolution) => {
-      this.resolution = resolution
+      this.#resolution = resolution
     },
-    reconcile: () => this.reconcilePresentation(),
-    motionChanged: () => this.applyObservedPlan(planMotionChange),
-    refreshOwnership: () => this.refreshOwnership(),
+    reconcile: () => this.#reconcilePresentation(),
+    motionChanged: () => this.#applyObservedPlan(planMotionChange),
+    refreshOwnership: () => this.#refreshOwnership(),
   }
 
-  private invalidateBinding() {
-    this.revision++
-    this.queue.length = 0
+  #invalidateBinding() {
+    this.#revision++
+    this.#queue.length = 0
   }
 
-  private createGraph(definition: Definition, features = this.features, scope = this.scope) {
-    const resolver = features.find((feature) => feature.bindingAddresses)?.bindingAddresses
+  #createGraph(definition: Definition, features = this.#features, scope = this.#scope) {
+    const resolver = editorRuntime
+      ? features.find((feature) => feature.bindingAddresses)?.bindingAddresses
+      : undefined
 
     return new LetBindingGraph(
       definition.letBindings ?? [],
@@ -160,14 +165,14 @@ export class MotionRuntime {
     )
   }
 
-  private resolveLayers(...args: Parameters<typeof resolveLayers>) {
+  #resolveLayers(...args: Parameters<typeof resolveLayers>) {
     const [definition, values, previous, advance, event] = args
 
-    return resolveLayers(definition, values, previous, advance, event, this.derive)
+    return resolveLayers(definition, values, previous, advance, event, this.#derive)
   }
 
-  private resolvePresentation(resolution: LayerResolution, time: number) {
-    return this.resolveFeaturePresentation({
+  #resolvePresentation(resolution: LayerResolution, time: number) {
+    return this.#resolveFeaturePresentation({
       definition: this.definition,
       resolution,
       values: this.values,
@@ -175,7 +180,7 @@ export class MotionRuntime {
     })
   }
 
-  private evaluateValues(
+  #evaluateValues(
     variables: VariableValues,
     afterEvaluate: (values: VariableValues) => void = () => {},
     notification?: ReactiveNotification,
@@ -186,8 +191,8 @@ export class MotionRuntime {
       return values
     }
 
-    return this.evaluation
-      ? this.evaluation.evaluate(variables, validate, notification)
+    return this.#evaluation
+      ? this.#evaluation.evaluate(variables, validate, notification)
       : this.graph.evaluate(variables, undefined, validate)
   }
 
@@ -202,155 +207,158 @@ export class MotionRuntime {
     transform: (values: VariableValues) => T,
     features?: MotionFeatures,
   ): T {
-    const selected = features ? resolveFeatures(features) : this.features
-    const scope = features ? featureScope(selected) : this.scope
-    const graph = this.createGraph(definition, selected, scope)
+    if (!editorRuntime) return transform(this.values)
+
+    const selected = features ? resolveFeatures(features) : this.#features
+    const scope = features ? featureScope(selected) : this.#scope
+    const graph = this.#createGraph(definition, selected, scope)
     const candidateHook = selected.find((feature) => feature.evaluateCandidate)?.evaluateCandidate
     if (!candidateHook) return graph.evaluate(this.values, undefined, transform)
 
     // The installed evaluator can share compatible resources with the candidate.
     // A candidate introducing the capability uses the feature's unbound evaluator.
-    const evaluateCandidate = this.evaluation?.evaluateCandidate ?? candidateHook
+    const evaluateCandidate = this.#evaluation?.evaluateCandidate ?? candidateHook
 
     return evaluateCandidate({ graph, scope }, this.values, transform)
   }
 
-  private clearBindings() {
-    this.evaluation?.unbind()
+  #clearBindings() {
+    this.#evaluation?.unbind()
 
     try {
-      this.values = this.evaluateValues(this.values)
+      this.values = this.#evaluateValues(this.values)
     } catch (error) {
       this.report({ code: 'runtime.expression', message: String(error), error })
     }
   }
 
-  private rebound(advance: boolean) {
-    this.resolution = this.resolveLayers(
+  #rebound(advance: boolean) {
+    this.#resolution = this.#resolveLayers(
       this.definition,
       this.values,
-      this.resolution.states,
+      this.#resolution.states,
       advance,
     )
-    this.execution.initialize(this.resolution)
+    this.#execution.initialize(this.#resolution)
 
-    if (!this.execution.bindingFacts.suspended) this.connectBindings()
+    if (!this.#execution.bindingFacts.suspended) this.#connectBindings()
   }
 
-  private connectBindings() {
-    if (!this.evaluation) {
-      this.resolution = this.resolvePresentation(this.resolution, performance.now())
-      this.execution.initialize(this.resolution)
+  #connectBindings() {
+    if (!this.#evaluation) {
+      this.#resolution = this.#resolvePresentation(this.#resolution, performance.now())
+      this.#execution.initialize(this.#resolution)
 
       return
     }
 
-    this.evaluation.bind((notification) => this.applyValues(this.values, notification))
-    this.values = this.evaluateValues(this.values)
-    this.evaluateEvents(false)
-    this.resolution = this.resolveLayers(
+    this.#evaluation.bind((notification) => this.#applyValues(this.values, notification))
+    this.values = this.#evaluateValues(this.values)
+    this.#evaluateEvents(false)
+    this.#resolution = this.#resolveLayers(
       this.definition,
       this.values,
-      this.resolution.states,
+      this.#resolution.states,
       false,
     )
-    this.resolution = this.resolvePresentation(this.resolution, performance.now())
-    this.execution.initialize(this.resolution)
+    this.#resolution = this.#resolvePresentation(this.#resolution, performance.now())
+    this.#execution.initialize(this.#resolution)
   }
 
   updateParameters(inputs: Readonly<Record<string, unknown>>) {
     if (this.disposed) return
 
     try {
-      this.applyValues(parameterValues(this.definition.parameters ?? [], this.values, inputs))
+      this.#applyValues(parameterValues(this.definition.parameters ?? [], this.values, inputs))
     } catch (error) {
       this.report({ code: 'runtime.parameter', message: String(error), error })
     }
   }
 
-  private evaluateEvents(emit = true) {
+  #evaluateEvents(emit = true) {
     const pending: string[] = []
 
     for (const event of this.definition.events ?? []) {
       const next = evaluate(event.when, this.values) === true
 
-      if (emit && next && this.events.get(event.name) === false) pending.push(event.name)
+      if (emit && next && this.#events.get(event.name) === false) pending.push(event.name)
 
-      this.events.set(event.name, next)
+      this.#events.set(event.name, next)
     }
 
     for (const name of pending) this.onEvent?.(name)
   }
 
-  private applyValues(values: VariableValues, notification?: ReactiveNotification) {
+  #applyValues(values: VariableValues, notification?: ReactiveNotification) {
     /* v8 ignore if -- @preserve: Public updates guard disposal; graph subscriptions and queued updates are cleared before disposal completes. */
     if (this.disposed) return
 
-    if (this.applying || this.scheduled) {
-      this.queue.push({ values, notification })
+    if (this.#applying || this.#scheduled) {
+      this.#queue.push({ values, notification })
 
       return
     }
 
-    this.runUpdate(values, notification)
+    this.#runUpdate(values, notification)
   }
 
-  private runUpdate(values: VariableValues, notification?: ReactiveNotification) {
-    this.applying = true
+  #runUpdate(values: VariableValues, notification?: ReactiveNotification) {
+    this.#applying = true
 
     try {
-      this.applyTransaction(values, notification)
+      this.#applyTransaction(values, notification)
     } finally {
-      this.applying = false
+      this.#applying = false
 
-      if (this.queue.length > 0 && !this.scheduled) {
-        this.scheduled = true
+      if (this.#queue.length > 0 && !this.#scheduled) {
+        this.#scheduled = true
 
         queueMicrotask(() => {
-          this.scheduled = false
-          const next = this.queue.shift()
+          this.#scheduled = false
+          const next = this.#queue.shift()
 
-          if (next) this.runUpdate(next.notification ? this.values : next.values, next.notification)
+          if (next)
+            this.#runUpdate(next.notification ? this.values : next.values, next.notification)
         })
       }
     }
   }
 
-  private applyTransaction(values: VariableValues, notification?: ReactiveNotification) {
+  #applyTransaction(values: VariableValues, notification?: ReactiveNotification) {
     const previous = this.values
-    const revision = this.revision
+    const revision = this.#revision
 
     try {
-      this.execution.endTransientPresentation()
+      if (editorRuntime) this.#execution.endTransientPresentation()
 
       let resolution: LayerResolution | undefined
-      values = this.evaluateValues(
+      values = this.#evaluateValues(
         values,
         (snapshot) => {
-          resolution = this.resolveLayers(
+          resolution = this.#resolveLayers(
             this.definition,
             snapshot,
-            this.resolution.states,
+            this.#resolution.states,
             true,
             notification?.event,
           )
 
-          this.execution.validateUpdate(this.resolution, resolution, snapshot, this.definition)
+          this.#execution.validateUpdate(this.#resolution, resolution, snapshot, this.definition)
 
           for (const event of this.definition.events ?? []) evaluate(event.when, snapshot)
         },
         notification,
       )
       this.values = values
-      this.evaluateEvents()
+      this.#evaluateEvents()
 
-      if (this.disposed || revision !== this.revision) return
+      if (this.disposed || revision !== this.#revision) return
 
       const time = notification?.time ?? performance.now()
-      this.execution.preparePresentation(time)
+      this.#execution.preparePresentation(time)
       // Validation resolves presentation synchronously before accepting reactive calls.
-      const next = this.resolvePresentation(resolution!, time)
-      this.applyPresentation(this.resolution, next)
+      const next = this.#resolvePresentation(resolution!, time)
+      this.#applyPresentation(this.#resolution, next)
       this.onUpdate?.()
     } catch (error) {
       this.values = previous
@@ -358,45 +366,45 @@ export class MotionRuntime {
     }
   }
 
-  private applyPresentation(previous: LayerResolution, next: LayerResolution) {
-    this.execution.present(previous, next, this.values)
+  #applyPresentation(previous: LayerResolution, next: LayerResolution) {
+    this.#execution.present(previous, next, this.values)
   }
 
   /** Presence ownership changes can reacquire a controller without waiting for another input. */
-  private refreshOwnership() {
+  #refreshOwnership() {
     const time = performance.now()
 
-    this.execution.preparePresentation(time)
+    this.#execution.preparePresentation(time)
 
-    const resolution = this.resolveLayers(
+    const resolution = this.#resolveLayers(
       this.definition,
       this.values,
-      this.resolution.states,
+      this.#resolution.states,
       false,
     )
-    this.resolution = this.resolvePresentation(resolution, time)
+    this.#resolution = this.#resolvePresentation(resolution, time)
     // Reacquisition uses accepted call capabilities and their committed input baseline.
     // Sampling the graph here could consume a pending source notification before its
     // candidate validation and event callbacks in applyTransaction.
-    this.execution.initialize(this.resolution)
+    this.#execution.initialize(this.#resolution)
   }
 
-  private reconcilePresentation() {
-    const facts = this.execution.presentationFacts()
-    this.execution.applyPlan(planReconciliation(this.resolution, facts.receivers))
+  #reconcilePresentation() {
+    const facts = this.#execution.presentationFacts()
+    this.#execution.applyPlan(planReconciliation(this.#resolution, facts.receivers))
   }
 
   /** Browser notifications do not advance expressions, guards, or application events. */
-  private applyObservedPlan(
+  #applyObservedPlan(
     planner: (
       resolution: LayerResolution,
       facts: PresentationFacts,
     ) => PresentationPlan | undefined,
   ) {
-    const facts = this.execution.presentationFacts()
-    const plan = planner(this.resolution, facts)
+    const facts = this.#execution.presentationFacts()
+    const plan = planner(this.#resolution, facts)
 
-    if (plan) this.execution.applyPlan(plan)
+    if (plan) this.#execution.applyPlan(plan)
   }
 
   /**
@@ -409,22 +417,36 @@ export class MotionRuntime {
     if (this.disposed) return
 
     this.disposed = true
-    this.queue.length = 0
+    this.#queue.length = 0
 
     try {
       // Keep normal phase order while allowing independent teardown to finish
       // after a disposer fails. Freeze detached leave before disconnecting inputs.
       releaseResources([
-        () => this.execution.freezeEnvironment(),
-        () => this.execution.releaseBindings(),
-        () => this.clearBindings(),
-        () => this.evaluation?.dispose(),
-        () => this.execution.dispose(),
+        () => this.#execution.freezeEnvironment(),
+        () => this.#execution.releaseBindings(),
+        () => this.#clearBindings(),
+        () => this.#evaluation?.dispose(),
+        () => this.#execution.dispose(),
       ])
     } finally {
-      this.events.clear()
+      this.#events.clear()
       this.onEvent = undefined
       this.onUpdate = undefined
     }
+  }
+}
+
+/** Dynamic integrations may supply independent features with their own dependencies. */
+export class MotionRuntime extends ResolvedMotionRuntime {
+  constructor(
+    execution: ExecutionPort,
+    definition: Definition,
+    inputs: Readonly<Record<string, unknown>>,
+    report: (diagnostic: RuntimeDiagnostic) => void,
+    features: MotionFeatures = [],
+    hooks: readonly MotionFeature[] = [],
+  ) {
+    super(execution, definition, inputs, report, resolveFeatures(features), hooks)
   }
 }

@@ -1,3 +1,6 @@
+import { releaseResources } from '../evaluation/resource-cleanup.ts'
+import type { MotionHooks } from './feature.ts'
+import { editorRuntime } from './editor-runtime.ts'
 import type { LayerResolution, LayerSelectionInput } from '../composition/layers.ts'
 import type {
   AppFeature,
@@ -70,21 +73,100 @@ export function presentationResolver<T extends LivePresentationInput>(
   }
 }
 
+/** Preserves ordered overlapping hooks for manually assembled integrations. */
+function combineExternalHooks(hooks: readonly MotionHooks[]): MotionHooks {
+  const release = (action: (hook: MotionHooks) => void) =>
+    releaseResources(hooks.map((hook) => () => action(hook)))
+
+  return {
+    configure: (definition, values) =>
+      hooks.forEach((hook) => hook.configure?.(definition, values)),
+    validateUpdate: (input) => hooks.forEach((hook) => hook.validateUpdate?.(input)),
+    preparePresentation: (time) => hooks.forEach((hook) => hook.preparePresentation?.(time)),
+    releaseBindings: (time) => release((hook) => hook.releaseBindings?.(time)),
+    onPresentationContextChanged: () => release((hook) => hook.onPresentationContextChanged?.()),
+    dispose: () => release((hook) => hook.dispose?.()),
+    releaseGeometry: () => release((hook) => hook.releaseGeometry?.()),
+    optionalTargets: (definition) =>
+      new Set(hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])])),
+    allowsIncompleteBindings: (definition) =>
+      hooks.some((hook) => hook.allowsIncompleteBindings?.(definition)),
+    retainedBindings: () => hooks.flatMap((hook) => hook.retainedBindings?.() ?? []),
+    hasRetainedPresentation: () => hooks.some((hook) => hook.hasRetainedPresentation?.()),
+    ownsStyle: (element, property) => hooks.some((hook) => hook.ownsStyle?.(element, property)),
+    planPresentation: (input) => {
+      const contributions = hooks.flatMap((hook) => hook.planPresentation?.(input) ?? [])
+      return {
+        layers: contributions.flatMap(({ layers }) => layers),
+        accept: () => {
+          for (const contribution of contributions) contribution.accept?.()
+        },
+      }
+    },
+    effectOwner: (receiver, property) => {
+      for (const hook of hooks) {
+        const owner = hook.effectOwner?.(receiver, property)
+        if (owner) return owner
+      }
+      return undefined
+    },
+    cancelTransientEffects: (reason) => release((hook) => hook.cancelTransientEffects?.(reason)),
+    onInitialize: () => hooks.forEach((hook) => hook.onInitialize?.()),
+    onResolutionAccepted: () => hooks.forEach((hook) => hook.onResolutionAccepted?.()),
+    beforeStyleCommit: () => hooks.forEach((hook) => hook.beforeStyleCommit?.()),
+    afterEffectsStarted: (effects) => hooks.forEach((hook) => hook.afterEffectsStarted?.(effects)),
+    beforeStyleWrite: (element, property) =>
+      hooks.forEach((hook) => hook.beforeStyleWrite?.(element, property)),
+    aroundStyleWrite: (element, property, write) => {
+      let action = write
+      for (const hook of hooks.toReversed()) {
+        const around = hook.aroundStyleWrite
+        if (!around) continue
+        const next = action
+        action = () => around(element, property, next)
+      }
+      action()
+    },
+    beforeStyleRestore: (elements) => {
+      const restorations = hooks.flatMap((hook) => hook.beforeStyleRestore?.(elements) ?? [])
+      return () => releaseResources(restorations.toReversed())
+    },
+  }
+}
+
 /** Builds per-Motion feature state and hands only browser hooks to the executor. */
 export function installMotionFeatures(
   browser: import('./browser-executor.ts').BrowserExecutor,
   features: MotionFeatures,
   setupApp: (feature: Feature) => AppFeature | undefined,
 ) {
-  const selected = resolveFeatures(features)
+  return installPreparedMotionFeatures(
+    browser,
+    resolveFeatures(features),
+    setupApp,
+    combineExternalHooks,
+  )
+}
+
+export function installPreparedMotionFeatures(
+  browser: import('./browser-executor.ts').BrowserExecutor,
+  selected: MotionFeatures,
+  setupApp: (feature: Feature) => AppFeature | undefined,
+  combine?: typeof combineExternalHooks,
+) {
   const hooks: MotionFeature[] = []
   browser.installHooks(hooks, selected.find((feature) => feature.playback)?.playback)
+
+  if (!editorRuntime && combine) browser.addLiveHooks(combine(hooks))
 
   // The executor can release acquired hooks if a later setup fails.
   for (const feature of selected) {
     const hook = setupApp(feature)?.setupMotion?.({ browser })
 
-    if (hook) hooks.push(hook)
+    if (hook) {
+      hooks.push(hook)
+      if (!editorRuntime && !combine) browser.addLiveHooks(hook)
+    }
   }
 
   return hooks

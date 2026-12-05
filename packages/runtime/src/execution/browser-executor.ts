@@ -1,5 +1,6 @@
 import { getOrAdd } from '../evaluation/map.ts'
 import { collectDefinitionFacts } from '../model/targets.ts'
+import { editorRuntime } from './editor-runtime.ts'
 import type { EffectOwner, Feature, MotionHooks, PresentationInput } from './feature.ts'
 import { writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
 import { isLayoutStyleProperty } from '../layout/style-properties.ts'
@@ -46,7 +47,7 @@ import {
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
-import { trackLayoutAnimation } from '../layout/geometry-animations.ts'
+import { registerLayoutAnimation, trackLayoutAnimation } from '../layout/geometry-animations.ts'
 import { MotionHistory } from '../motion/motion-history.ts'
 
 let nextEffectId = 0
@@ -128,7 +129,8 @@ export class BrowserExecutor {
 
   initialize(resolution: LayerResolution) {
     this.layerResolution = resolution
-    for (const hooks of this.#hooks) hooks.onInitialize?.()
+    if (!editorRuntime) this.#liveHooks.onInitialize?.()
+    else for (const hooks of this.#hooks) hooks.onInitialize?.()
   }
 
   get bindingFacts(): BindingFacts {
@@ -190,7 +192,7 @@ export class BrowserExecutor {
       // Preview restoration still owns its saved inline baseline until preview
       // teardown. Final disposal also retains failed restoration for an explicit
       // Executor retry; other live terminal failures have no later owner.
-      if (this.presentationMode === 'live' && !this.disposed) {
+      if ((!editorRuntime || this.presentationMode === 'live') && !this.disposed) {
         this.owned = this.owned.filter((entry) => entry.element !== receiver.element)
         this.dirtyProperties.delete(receiver.element)
       }
@@ -205,8 +207,9 @@ export class BrowserExecutor {
       ...plan,
       element: receiver.element,
       animation,
-      effectOwner: preview ? undefined : this.#effectOwner(receiver.id, plan.track.property),
-      preview,
+      effectOwner:
+        editorRuntime && preview ? undefined : this.#effectOwner(receiver.id, plan.track.property),
+      ...(editorRuntime ? { preview } : { preview: false }),
     }
   }
 
@@ -227,6 +230,7 @@ export class BrowserExecutor {
   readonly report: (diagnostic: RuntimeDiagnostic) => void
 
   #hooks: readonly MotionHooks[] = []
+  readonly #liveHooks: MotionHooks = {}
   #timingPlayback?: Feature['playback']
 
   get playback() {
@@ -243,12 +247,19 @@ export class BrowserExecutor {
     this.#timingPlayback = playback
   }
 
+  /** Compiled built-ins own disjoint motion hook slots. */
+  addLiveHooks(hooks: MotionHooks) {
+    Object.assign(this.#liveHooks, hooks)
+  }
+
   presentationContextChanged() {
-    releaseResources(this.#hooks.map((hook) => () => hook.onPresentationContextChanged?.()))
+    if (!editorRuntime) this.#liveHooks.onPresentationContextChanged?.()
+    else releaseResources(this.#hooks.map((hook) => () => hook.onPresentationContextChanged?.()))
   }
 
   releaseGeometry() {
-    releaseResources(this.#hooks.map((hooks) => () => hooks.releaseGeometry?.()))
+    if (!editorRuntime) this.#liveHooks.releaseGeometry?.()
+    else releaseResources(this.#hooks.map((hooks) => () => hooks.releaseGeometry?.()))
   }
 
   withStyleSources<T>(elements: readonly HTMLElement[], read: () => T): T {
@@ -256,18 +267,25 @@ export class BrowserExecutor {
   }
 
   #retainedBindings() {
+    if (!editorRuntime) return this.#liveHooks.retainedBindings?.() ?? []
     return this.#hooks.flatMap((hooks) => hooks.retainedBindings?.() ?? [])
   }
 
   #hasRetainedPresentation() {
+    if (!editorRuntime) return !!this.#liveHooks.hasRetainedPresentation?.()
     return this.#hooks.some((hooks) => hooks.hasRetainedPresentation?.())
   }
 
   #allowsIncompleteBindings(definition: Definition) {
+    if (!editorRuntime) return !!this.#liveHooks.allowsIncompleteBindings?.(definition)
     return this.#hooks.some((hooks) => hooks.allowsIncompleteBindings?.(definition))
   }
 
   #presentationContributions(input: PresentationInput) {
+    if (!editorRuntime) {
+      const contribution = this.#liveHooks.planPresentation?.(input)
+      return contribution ? [contribution] : []
+    }
     return this.#hooks.flatMap((hooks) => hooks.planPresentation?.(input) ?? [])
   }
 
@@ -279,10 +297,13 @@ export class BrowserExecutor {
   }
 
   validateUpdate(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
-    for (const hooks of this.#hooks) hooks.validateUpdate?.({ previous, next, values })
+    if (!editorRuntime) this.#liveHooks.validateUpdate?.({ previous, next, values })
+    else for (const hooks of this.#hooks) hooks.validateUpdate?.({ previous, next, values })
   }
 
   #effectOwner(receiver: number, property: string) {
+    if (!editorRuntime) return this.#liveHooks.effectOwner?.(receiver, property)
+
     for (const hooks of this.#hooks) {
       const owner = hooks.effectOwner?.(receiver, property)
       if (owner) return owner
@@ -292,33 +313,38 @@ export class BrowserExecutor {
   }
 
   #cancelTransientEffects(reason: 'superseded' | 'owner-teardown') {
-    releaseResources(this.#hooks.map((hooks) => () => hooks.cancelTransientEffects?.(reason)))
+    if (!editorRuntime) this.#liveHooks.cancelTransientEffects?.(reason)
+    else releaseResources(this.#hooks.map((hooks) => () => hooks.cancelTransientEffects?.(reason)))
   }
 
   lifecycleOwns(element: HTMLElement, property: string): boolean {
+    if (!editorRuntime) return !!this.#liveHooks.ownsStyle?.(element, property)
     return this.#hooks.some((hooks) => hooks.ownsStyle?.(element, property))
   }
 
   configureFeatures(definition: Definition, values: VariableValues) {
-    for (const hook of this.#hooks) hook.configure?.(definition, values)
+    if (!editorRuntime) this.#liveHooks.configure?.(definition, values)
+    else for (const hook of this.#hooks) hook.configure?.(definition, values)
   }
 
   releaseBindings(time?: number) {
-    releaseResources(this.#hooks.map((hook) => () => hook.releaseBindings?.(time)))
+    if (!editorRuntime) this.#liveHooks.releaseBindings?.(time)
+    else releaseResources(this.#hooks.map((hook) => () => hook.releaseBindings?.(time)))
   }
 
   setPreviewMode(enabled: boolean) {
-    for (const hook of this.#hooks) hook.onPreviewChanged?.(enabled)
+    if (editorRuntime) for (const hook of this.#hooks) hook.onPreviewChanged?.(enabled)
   }
 
   preparePresentation(time: number) {
-    for (const hook of this.#hooks) hook.preparePresentation?.(time)
+    if (!editorRuntime) this.#liveHooks.preparePresentation?.(time)
+    else for (const hook of this.#hooks) hook.preparePresentation?.(time)
 
     this.flushMotionSamples(time)
   }
 
   endTransientPresentation() {
-    for (const hook of this.#hooks) hook.endTransientPresentation?.()
+    if (editorRuntime) for (const hook of this.#hooks) hook.endTransientPresentation?.()
   }
 
   get suspended() {
@@ -344,9 +370,9 @@ export class BrowserExecutor {
     if (this.#allowsIncompleteBindings(definition)) return 'ready'
     if (repeated) return 'duplicate'
 
-    const optional = new Set(
-      this.#hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])]),
-    )
+    const optional = !editorRuntime
+      ? this.#liveHooks.optionalTargets?.(definition)
+      : new Set(this.#hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])]))
     const missing = collectDefinitionFacts(definition).required.some(
       (name) => !optional?.has(name) && !targets.has(name),
     )
@@ -640,7 +666,11 @@ export class BrowserExecutor {
     const retargets = new Set<string>()
 
     for (const entry of this.active) {
-      if (entry.preview || entry.reference === undefined || entry.animation.playState === 'paused')
+      if (
+        (editorRuntime && entry.preview) ||
+        entry.reference === undefined ||
+        entry.animation.playState === 'paused'
+      )
         continue
 
       const next = propertyReference(
@@ -657,7 +687,7 @@ export class BrowserExecutor {
 
     if (retargets.size > 0) {
       try {
-        if (this.presentationMode === 'live') {
+        if (!editorRuntime || this.presentationMode === 'live') {
           this.present(this.layerResolution, this.layerResolution, this.values, retargets)
         } else {
           // Retained live effects keep observing their relative references. Rebuild
@@ -722,7 +752,9 @@ export class BrowserExecutor {
   #scheduleReferences() {
     if (
       this.referenceFrame !== undefined ||
-      !this.active.some((entry) => !entry.preview && entry.reference !== undefined)
+      !this.active.some(
+        (entry) => (!editorRuntime || !entry.preview) && entry.reference !== undefined,
+      )
     )
       return
     this.referenceFrame = requestAnimationFrame(this.#refreshReferences)
@@ -751,7 +783,7 @@ export class BrowserExecutor {
   #clearMotionHistory(preserveControllerSnapshot = false) {
     this.clearReferenceFrame()
 
-    if (!preserveControllerSnapshot) {
+    if (editorRuntime && !preserveControllerSnapshot) {
       this.setPreviewMode(false)
     }
 
@@ -783,20 +815,28 @@ export class BrowserExecutor {
         entry.trajectory,
       )
 
-    this.presentationMode = 'live'
+    if (editorRuntime) this.presentationMode = 'live'
     this.#scheduleReferences()
   }
 
   write(element: HTMLElement, property: string, value: string, priority = '') {
     const write = () => {
       if (isLayoutStyleProperty(property)) changeLayoutStyleSource(element)
-      for (const hooks of this.#hooks) hooks.beforeStyleWrite?.(element, property)
+      if (!editorRuntime) this.#liveHooks.beforeStyleWrite?.(element, property)
+      else for (const hooks of this.#hooks) hooks.beforeStyleWrite?.(element, property)
 
       writeOwnedStyle(this.owned, element, property, value, priority)
 
       const dirty = this.dirtyProperties.get(element) ?? new Set<string>()
       dirty.add(property)
       this.dirtyProperties.set(element, dirty)
+    }
+
+    if (!editorRuntime) {
+      const around = this.#liveHooks.aroundStyleWrite
+      if (around) around(element, property, write)
+      else write()
+      return
     }
 
     let next = write
@@ -834,7 +874,10 @@ export class BrowserExecutor {
   }
 
   restore(preserveLifecycle = false, elements?: ReadonlySet<HTMLElement>) {
-    const restorations = this.#hooks.flatMap((hooks) => hooks.beforeStyleRestore?.(elements) ?? [])
+    const restoreLive = !editorRuntime ? this.#liveHooks.beforeStyleRestore?.(elements) : undefined
+    const restorations = editorRuntime
+      ? this.#hooks.flatMap((hooks) => hooks.beforeStyleRestore?.(elements) ?? [])
+      : undefined
 
     const owned = this.owned.filter((entry) => !elements || elements.has(entry.element))
     const protectedValues = preserveLifecycle
@@ -869,7 +912,8 @@ export class BrowserExecutor {
       this.write(element, property, value, priority)
     }
 
-    releaseResources(restorations.toReversed())
+    if (editorRuntime) releaseResources(restorations!.toReversed())
+    else restoreLive?.()
   }
 
   bind(entries: readonly (readonly [string, HTMLElement])[]) {
@@ -943,7 +987,11 @@ export class BrowserExecutor {
     try {
       for (const track of plan.start)
         prepared.push(
-          this.#prepareEffect(track, this.receiver(track.receiver), plan.mode === 'preview'),
+          this.#prepareEffect(
+            track,
+            this.receiver(track.receiver),
+            editorRuntime && plan.mode === 'preview',
+          ),
         )
     } catch (error) {
       for (const entry of prepared) entry.animation.cancel()
@@ -955,7 +1003,7 @@ export class BrowserExecutor {
 
     if (plan.resetMotion) {
       this.#clearMotionHistory()
-      this.presentationMode = 'live'
+      if (editorRuntime) this.presentationMode = 'live'
     }
 
     const cancelled = new Set(plan.cancel)
@@ -963,12 +1011,14 @@ export class BrowserExecutor {
 
     if (plan.mode === 'live') {
       this.layerResolution = plan.resolution
-      for (const hooks of this.#hooks) hooks.onResolutionAccepted?.()
+      if (!editorRuntime) this.#liveHooks.onResolutionAccepted?.()
+      else for (const hooks of this.#hooks) hooks.onResolutionAccepted?.()
 
       if (!this.disposed) this.environment?.acceptPresentation(plan.resolution)
     }
 
-    for (const hooks of this.#hooks) hooks.beforeStyleCommit?.()
+    if (!editorRuntime) this.#liveHooks.beforeStyleCommit?.()
+    else for (const hooks of this.#hooks) hooks.beforeStyleCommit?.()
 
     const groups = new Set(
       [...replaced, ...prepared].flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),
@@ -983,21 +1033,22 @@ export class BrowserExecutor {
 
     for (const entry of replaced) entry.animation.cancel()
 
-    for (const entry of prepared) {
-      const retained = retainedAnimations?.get(entry.id)
+    if (editorRuntime)
+      for (const entry of prepared) {
+        const retained = retainedAnimations?.get(entry.id)
 
-      if (!retained) continue
+        if (!retained) continue
 
-      // Animation creation order controls native compositing. Keep the retained
-      // live handle below the existing paused preview, while replacing its effect
-      // and completion ID through the same prepared plan as ordinary retargeting.
-      const preparedAnimation = entry.animation
+        // Animation creation order controls native compositing. Keep the retained
+        // live handle below the existing paused preview, while replacing its effect
+        // and completion ID through the same prepared plan as ordinary retargeting.
+        const preparedAnimation = entry.animation
 
-      retained.effect = preparedAnimation.effect
-      retained.playbackRate = preparedAnimation.playbackRate
-      preparedAnimation.cancel()
-      entry.animation = retained
-    }
+        retained.effect = preparedAnimation.effect
+        retained.playbackRate = preparedAnimation.playbackRate
+        preparedAnimation.cancel()
+        entry.animation = retained
+      }
 
     if (plan.restore) this.restore(plan.preserveLifecycle)
 
@@ -1005,7 +1056,7 @@ export class BrowserExecutor {
 
     if (plan.mode === 'maintenance') return
 
-    if (plan.mode === 'preview') {
+    if (editorRuntime && plan.mode === 'preview') {
       this.active.push(...prepared)
       this.presentationMode = 'preview'
 
@@ -1028,7 +1079,9 @@ export class BrowserExecutor {
 
     for (const entry of prepared) {
       entry.animation.play()
-      trackLayoutAnimation(entry.element, entry.track.property, entry.animation)
+      const untrack = editorRuntime
+        ? trackLayoutAnimation(entry.element, entry.track.property, entry.animation)
+        : registerLayoutAnimation(entry.element, entry.track.property, entry.animation)
       this.propertyMotion.register(
         entry.element,
         entry.track.property,
@@ -1038,6 +1091,7 @@ export class BrowserExecutor {
       void entry.animation.finished
         .then(
           () => {
+            untrack?.()
             if (!this.active.includes(entry)) return undefined
 
             if (
@@ -1086,6 +1140,7 @@ export class BrowserExecutor {
             return undefined
           },
           (error) => {
+            untrack?.()
             if (!this.active.includes(entry)) return undefined
 
             if (entry.effectOwner) {
@@ -1107,7 +1162,8 @@ export class BrowserExecutor {
           else this.report({ code: 'runtime.animation', message: String(error), error })
         })
     }
-    for (const hooks of this.#hooks) hooks.afterEffectsStarted?.(prepared)
+    if (!editorRuntime) this.#liveHooks.afterEffectsStarted?.(prepared)
+    else for (const hooks of this.#hooks) hooks.afterEffectsStarted?.(prepared)
     this.#scheduleReferences()
   }
 
@@ -1139,7 +1195,7 @@ export class BrowserExecutor {
         ])
       },
       () => {
-        this.presentationMode = 'live'
+        if (editorRuntime) this.presentationMode = 'live'
         // Final restoration must not replay a projection whose release failed.
         // Each inline owner is independent, so one CSSOM failure cannot skip the
         // remaining receivers. Failed entries stay retained for an Executor retry.
@@ -1151,7 +1207,9 @@ export class BrowserExecutor {
           ),
         )
       },
-      ...this.#hooks.map((hook) => () => hook.dispose?.()),
+      ...(editorRuntime
+        ? this.#hooks.map((hook) => () => hook.dispose?.())
+        : [() => this.#liveHooks.dispose?.()]),
       () => {
         this.dirtyProperties.clear()
         this.targetReceivers.clear()

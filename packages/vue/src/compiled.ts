@@ -8,10 +8,13 @@ import {
 } from 'vue'
 import {
   MotionRuntime,
+  ResolvedMotionRuntime,
+  editorRuntime,
   BrowserExecutor,
   ROOT_TARGET,
   rootTargetBindings,
   releaseResources,
+  installPreparedMotionFeatures,
   installMotionFeatures,
   resolveFeatures,
   type AppFeature,
@@ -37,6 +40,7 @@ declare module 'vue' {
     livaSource?: string
     livaDefinitions?: readonly Definition[]
     livaFeatures?: Readonly<Record<string, CompiledMotionFeatures>>
+    livaTargetFeatures?: CompiledMotionFeatures
   }
 }
 
@@ -115,10 +119,40 @@ interface PluginOptions extends LivaOptions {
   readonly features?: CompiledMotionFeatures
 }
 
-/** Vue integration for compiled definitions, with optional development instruments. */
+interface ResolveComponentFeatures {
+  root(component: ComponentCustomOptions, name: string): CompiledMotionFeatures
+  targets(component: ComponentCustomOptions): CompiledMotionFeatures
+  Runtime: typeof ResolvedMotionRuntime
+  installFeatures: typeof installPreparedMotionFeatures
+}
+
+/** Vue integration for compiled or manually assembled Motion components. */
 export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
   const appFeatures = options.features ?? []
+  return createPlugin(options, {
+    root: (component, name) =>
+      resolveFeatures([...(component.livaFeatures?.[name] ?? []), ...appFeatures]),
+    targets: (component) =>
+      resolveFeatures([...Object.values(component.livaFeatures ?? {}).flat(), ...appFeatures]),
+    Runtime: MotionRuntime,
+    installFeatures: installMotionFeatures,
+  })
+}
 
+/** Production virtual entry uses exactly the dependency order emitted for a component. */
+export function createGeneratedLivaPlugin(): ObjectPlugin {
+  return createPlugin(
+    {},
+    {
+      root: (component, name) => component.livaFeatures?.[name] ?? [],
+      targets: (component) => component.livaTargetFeatures ?? [],
+      Runtime: ResolvedMotionRuntime,
+      installFeatures: installPreparedMotionFeatures,
+    },
+  )
+}
+
+function createPlugin(options: LivaOptions, features: ResolveComponentFeatures): ObjectPlugin {
   return {
     install(app: App) {
       let disposed = false
@@ -272,8 +306,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
         target: string,
       ) => {
         const component: ComponentCustomOptions = owner.$options
-        const features = Object.values(component.livaFeatures ?? {}).flat()
-        const selected = resolveFeatures([...features, ...appFeatures])
+        const selected = features.targets(component)
         const compiled = compiledBinding(binding)
         const registered: AppFeature[] = []
         const cleanups: Cleanup[] = []
@@ -337,41 +370,48 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
         let runtime: MotionRuntime | undefined
 
         try {
-          const source = options.source?.(component)
-          const selected = component.livaFeatures?.[definition.name] ?? []
-          const features = [...selected, ...appFeatures]
+          const source = editorRuntime ? options.source?.(component) : undefined
+          const selected = features.root(component, definition.name)
           const value = motionInputs(binding)
-          const hooks = installMotionFeatures(executor, features, installFeature)
+          const hooks = features.installFeatures(executor, selected, installFeature)
           const inputs = value === undefined ? {} : value
-          const instance = new MotionRuntime(executor, definition, inputs, report, features, hooks)
+          const instance = new features.Runtime(
+            executor,
+            definition,
+            inputs,
+            report,
+            selected,
+            hooks,
+          )
           runtime = instance
           executor.attach(instance.environment)
 
           instance.onEvent = whileActive((name: string) =>
             element.dispatchEvent(new CustomEvent(`liva-${name}`, { bubbles: true })),
           )
-          const inspection = hooks
-            .find((hook) => typeof hook.inspect === 'function')
-            ?.inspect?.(instance)
-          const observed = options.observe
-            ? {
-                label: definition.name,
-                source,
-                runtime: instance,
-                ...(inspection && { inspection }),
-                get definition() {
-                  return instance.definition
-                },
-                bounds() {
-                  if (roots.get(element) !== record) return undefined
-
-                  const { top, bottom, left, right, width, height } =
-                    element.getBoundingClientRect()
-
-                  return { top, bottom, left, right, width, height }
-                },
-              }
+          const inspection = editorRuntime
+            ? hooks.find((hook) => typeof hook.inspect === 'function')?.inspect?.(instance)
             : undefined
+          const observed =
+            editorRuntime && options.observe
+              ? {
+                  label: definition.name,
+                  source,
+                  runtime: instance,
+                  ...(inspection && { inspection }),
+                  get definition() {
+                    return instance.definition
+                  },
+                  bounds() {
+                    if (roots.get(element) !== record) return undefined
+
+                    const { top, bottom, left, right, width, height } =
+                      element.getBoundingClientRect()
+
+                    return { top, bottom, left, right, width, height }
+                  },
+                }
+              : undefined
           const record: RootBinding = {
             root: element,
             owner,
@@ -390,7 +430,8 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
             if (cleanup) cleanups.push(cleanup)
           }
 
-          if (observed) instance.onUpdate = whileActive(() => options.observe?.('update', observed))
+          if (editorRuntime && observed)
+            instance.onUpdate = whileActive(() => options.observe?.('update', observed))
           roots.set(element, record)
 
           reconcile()
@@ -422,9 +463,13 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
               report({ code: 'vue.disposal', message: String(error), error })
             }
           },
-          () => {
-            if (record.observed) options.observe?.('unmount', record.observed)
-          },
+          ...(editorRuntime
+            ? [
+                () => {
+                  if (record.observed) options.observe?.('unmount', record.observed)
+                },
+              ]
+            : []),
           reconcile,
         ])
       }
@@ -458,7 +503,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
           bindRootTarget(element, binding)
           mount(element, binding)
         }),
-        mounted: whileActive(observeMount),
+        ...(editorRuntime ? { mounted: whileActive(observeMount) } : {}),
         updated: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
           const record = roots.get(element)
 
@@ -466,7 +511,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
             unmount(element)
             bindRootTarget(element, binding)
             mount(element, binding)
-            observeMount(element)
+            if (editorRuntime) observeMount(element)
             return
           }
 
