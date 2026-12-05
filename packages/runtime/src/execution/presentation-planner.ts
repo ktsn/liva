@@ -1,4 +1,3 @@
-import { editorRuntime } from './editor-runtime.ts'
 import { type SpringObservation, type MotionSample } from '../motion/motion-history.ts'
 import { isCssProperty } from '../model/definition.ts'
 import type { RenderedFrame } from '../model/presentation.ts'
@@ -284,7 +283,6 @@ export interface ReceiverAddresses extends ReceiverFacts {
 }
 
 export interface PresentationFacts {
-  readonly mode: 'live' | 'preparing-preview' | 'preview'
   readonly suspended: boolean
   readonly reduced: boolean
   readonly preserveLifecycle: boolean
@@ -470,22 +468,15 @@ export function planMotionChange(
 ): PresentationPlan | undefined {
   if (!facts.reduced) return undefined
 
-  const preview = editorRuntime && facts.mode !== 'live'
-  const cancel = facts.active
-    .filter((effect) => !editorRuntime || !effect.preview)
-    .map((effect) => effect.id)
-
-  if (preview && cancel.length === 0) return undefined
-
   return {
     resolution,
-    mode: preview ? 'maintenance' : 'live',
-    cancel,
-    restore: !preview,
-    preserveLifecycle: preview,
-    writes: preview || facts.suspended ? [] : presentationWrites(resolution, facts.receivers),
+    mode: 'live',
+    cancel: facts.active.map((effect) => effect.id),
+    restore: true,
+    preserveLifecycle: false,
+    writes: facts.suspended ? [] : presentationWrites(resolution, facts.receivers),
     start: [],
-    resetMotion: !preview,
+    resetMotion: true,
   }
 }
 

@@ -1,5 +1,4 @@
-import { editorRuntime } from '../../execution/editor-runtime.ts'
-import { resolveLayoutConfigurations, deriveLayout } from './layout-resolution.ts'
+import { deriveLayout } from './layout-resolution.ts'
 import { LayoutExecution } from './layout-execution.ts'
 import { LayoutCoordinator } from './layout-coordinator.ts'
 import type {
@@ -32,13 +31,6 @@ function setupLayoutMotion({ browser }: MotionContext) {
 export const layoutFeature = {
   id: 'layout',
   derive: deriveLayout,
-  ...(editorRuntime
-    ? {
-        derivePersistent: (({ definition, values, composition }) => ({
-          layout: resolveLayoutConfigurations(definition, values, composition),
-        })) satisfies NonNullable<Feature['derivePersistent']>,
-      }
-    : {}),
   setupApp(context: FeatureAppContext) {
     const report = (error: unknown) =>
       context.report({ code: 'vue.layout', message: String(error), error })

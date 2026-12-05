@@ -1,4 +1,3 @@
-import { editorRuntime } from './editor-runtime.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution } from '../composition/layers.ts'
 import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
@@ -10,12 +9,7 @@ import {
   presentationResolver,
   type MotionFeatures,
 } from './motion-features.ts'
-import type {
-  FeatureScope,
-  LivePresentationInput,
-  MotionEvaluation,
-  MotionFeature,
-} from './feature.ts'
+import type { LivePresentationInput, MotionEvaluation, MotionFeature } from './feature.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import {
@@ -55,8 +49,6 @@ export class ResolvedMotionRuntime {
   readonly #execution: ExecutionPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
-  readonly #features: MotionFeatures
-  readonly #scope: FeatureScope
   readonly #derive: ReturnType<typeof deriveLayers>
   readonly #resolveFeaturePresentation: (input: LivePresentationInput) => LayerResolution
 
@@ -68,9 +60,8 @@ export class ResolvedMotionRuntime {
     features: MotionFeatures = [],
     hooks: readonly MotionFeature[] = [],
   ) {
-    this.#features = features
-    this.#scope = featureScope(this.#features)
-    this.#derive = deriveLayers(this.#features)
+    const scope = featureScope(features)
+    this.#derive = deriveLayers(features)
     this.#resolveFeaturePresentation = presentationResolver(
       hooks.flatMap((hook) => hook.resolvePresentation ?? []),
     )
@@ -78,9 +69,9 @@ export class ResolvedMotionRuntime {
     this.report = report
 
     const variables = parameterValues(definition.parameters ?? [], targetValues(definition), inputs)
-    this.graph = this.#createGraph(definition)
+    this.graph = new LetBindingGraph(definition.letBindings ?? [], scope)
     const evaluation = hooks.find((hook) => typeof hook.createEvaluation === 'function')
-    this.#evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope: this.#scope })
+    this.#evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope })
 
     try {
       this.values = this.#evaluateValues(variables, (values) => {
@@ -116,22 +107,8 @@ export class ResolvedMotionRuntime {
     return compositionSnapshot(this.#resolution.composition)
   }
 
-  /**
-   * Persistent settings for a fresh geometry transaction, without advancing state/events.
-   * Excludes past directional overrides; an input/state update's transient selection is
-   * supplied separately through ExecutionPort.present's next.layout configuration.
-   */
-  get layout() {
-    if (!editorRuntime) return []
-
-    const snapshot = {
-      definition: this.definition,
-      values: this.values,
-      composition: this.#resolution.composition,
-      presentation: this.#resolution.presentation,
-    }
-
-    return this.#features.flatMap((feature) => feature.derivePersistent?.(snapshot).layout ?? [])
+  get evaluation(): MotionEvaluation | undefined {
+    return this.#evaluation
   }
 
   readonly environment = {
@@ -151,18 +128,6 @@ export class ResolvedMotionRuntime {
   #invalidateBinding() {
     this.#revision++
     this.#queue.length = 0
-  }
-
-  #createGraph(definition: Definition, features = this.#features, scope = this.#scope) {
-    const resolver = editorRuntime
-      ? features.find((feature) => feature.bindingAddresses)?.bindingAddresses
-      : undefined
-
-    return new LetBindingGraph(
-      definition.letBindings ?? [],
-      resolver && ((nodes) => resolver(definition, nodes)),
-      scope,
-    )
   }
 
   #resolveLayers(...args: Parameters<typeof resolveLayers>) {
@@ -194,32 +159,6 @@ export class ResolvedMotionRuntime {
     return this.#evaluation
       ? this.#evaluation.evaluate(variables, validate, notification)
       : this.graph.evaluate(variables, undefined, validate)
-  }
-
-  /**
-   * Evaluates a candidate with compatible borrowed calls and accepted parameters.
-   * The synchronous transform runs before candidate subscription/call acceptance;
-   * it must not publish events or presentation. All candidate-only calls are disposed,
-   * including when evaluation/validation throws; borrowed live calls remain owned.
-   */
-  evaluateCandidate<T>(
-    definition: Definition,
-    transform: (values: VariableValues) => T,
-    features?: MotionFeatures,
-  ): T {
-    if (!editorRuntime) return transform(this.values)
-
-    const selected = features ? resolveFeatures(features) : this.#features
-    const scope = features ? featureScope(selected) : this.#scope
-    const graph = this.#createGraph(definition, selected, scope)
-    const candidateHook = selected.find((feature) => feature.evaluateCandidate)?.evaluateCandidate
-    if (!candidateHook) return graph.evaluate(this.values, undefined, transform)
-
-    // The installed evaluator can share compatible resources with the candidate.
-    // A candidate introducing the capability uses the feature's unbound evaluator.
-    const evaluateCandidate = this.#evaluation?.evaluateCandidate ?? candidateHook
-
-    return evaluateCandidate({ graph, scope }, this.values, transform)
   }
 
   #clearBindings() {
@@ -329,7 +268,7 @@ export class ResolvedMotionRuntime {
     const revision = this.#revision
 
     try {
-      if (editorRuntime) this.#execution.endTransientPresentation()
+      this.#execution.endTransientPresentation()
 
       let resolution: LayerResolution | undefined
       values = this.#evaluateValues(

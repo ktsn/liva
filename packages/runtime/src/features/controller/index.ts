@@ -1,11 +1,5 @@
-import { editorRuntime } from '../../execution/editor-runtime.ts'
-import { controllerAddresses } from './controller-addresses.ts'
-import { layerTargets } from '../../composition/layers.ts'
 import { ControllersExecution } from './controllers-execution.ts'
-import {
-  renderControllerBindings,
-  resolveControllerPresentation,
-} from './controller-presentation.ts'
+import { resolveControllerPresentation } from './controller-presentation.ts'
 import { observeReceiverDeclarations } from '../../execution/receiver-declarations.ts'
 import type {
   Feature,
@@ -16,29 +10,6 @@ import type {
 
 export const controllerFeature = {
   id: 'controller',
-  ...(editorRuntime
-    ? {
-        bindingAddresses: ((definition, nodes) =>
-          controllerAddresses(nodes, layerTargets(definition))) satisfies NonNullable<
-          Feature['bindingAddresses']
-        >,
-        resolveCandidatePresentation({
-          observeReceivers,
-          definition,
-          resolution,
-          values,
-          time,
-        }: Parameters<NonNullable<Feature['resolveCandidatePresentation']>>[0]) {
-          return resolveControllerPresentation(
-            { observeReceivers, applyControllers: renderControllerBindings },
-            definition,
-            resolution,
-            values,
-            time,
-          )
-        },
-      }
-    : {}),
   setupApp(_context: FeatureAppContext) {
     return {
       setupMotion({ browser }: MotionContext) {
@@ -49,9 +20,6 @@ export const controllerFeature = {
           optionalTargets: (definition) => execution.optionalControllerTargets(definition),
           preparePresentation: () => execution.terminalControls(),
           releaseBindings: (time) => execution.releaseControllers(time),
-          ...(editorRuntime
-            ? { onPreviewChanged: (enabled: boolean) => execution.setPreview(enabled) }
-            : {}),
           dispose: () => execution.clear(),
           resolvePresentation({ definition, resolution, values, time }: LivePresentationInput) {
             return resolveControllerPresentation(

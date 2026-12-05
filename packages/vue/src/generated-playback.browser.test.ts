@@ -1,8 +1,5 @@
-import { afterAll, expect, it, vi } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { createApp, defineComponent, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
-
-vi.hoisted(() => vi.stubGlobal('LIVA_EDITOR_RUNTIME', false))
-afterAll(() => vi.unstubAllGlobals())
 
 it.each(['generated', 'custom'] as const)(
   'plays generated definitions through the %s Vue integration',

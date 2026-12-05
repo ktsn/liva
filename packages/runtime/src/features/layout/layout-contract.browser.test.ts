@@ -52,7 +52,9 @@ describe('layout configuration execution boundary', () => {
     expect(frames.every((frame) => !('$layout' in frame))).toBe(true)
     expect(writes.mock.calls.every(([name]) => name !== '$layout')).toBe(true)
     expect(reads.mock.calls.every(([name]) => name !== '$layout')).toBe(true)
-    expect(assembly.runtime.layout.find((entry) => entry.target === 'self')?.axes).toEqual({
+    expect(
+      assembly.executor.layerResolution.layout?.find((entry) => entry.target === 'self')?.axes,
+    ).toEqual({
       x: true,
       y: true,
       width: false,

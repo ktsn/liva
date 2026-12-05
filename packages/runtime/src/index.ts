@@ -1,6 +1,5 @@
 export { MotionRuntime, ResolvedMotionRuntime } from './execution/motion-runtime.ts'
 export { BrowserExecutor } from './execution/browser-executor.ts'
-export { editorRuntime } from './execution/editor-runtime.ts'
 export {
   installMotionFeatures,
   installPreparedMotionFeatures,

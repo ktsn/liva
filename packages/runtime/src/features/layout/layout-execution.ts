@@ -1,5 +1,4 @@
 import { getOrAdd } from '../../evaluation/map.ts'
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { isLayoutStyleProperty } from '../../layout/style-properties.ts'
 import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
@@ -216,7 +215,7 @@ export class LayoutExecution {
             candidates.get(element)?.configuration,
           blocked:
             this.#host.suspended ||
-            (editorRuntime && this.#host.presentationMode !== 'live') ||
+            this.#host.presentationMode !== 'live' ||
             this.#host.motion.matches ||
             explicit ||
             scoped,

@@ -1,4 +1,3 @@
-import { editorRuntime } from '../execution/editor-runtime.ts'
 import { definitionTargetNames } from '../model/targets.ts'
 import type {
   Definition,
@@ -18,64 +17,27 @@ export function targetValues(definition: Definition): VariableValues {
 
 export type LetBindingNode = {
   readonly definition: LetBinding
-  readonly callIds: ReadonlyMap<CallExpression, number>
+  readonly callSites: ReadonlyMap<CallExpression, CallExpression>
 }
 
 /** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
 export interface CallEvaluation {
-  invoke(binding: string, id: number, name: string, args: FunctionArguments): RuntimeValue
-  invokeAt?(call: CallExpression, args: FunctionArguments): RuntimeValue
+  invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
 }
 
 /**
- * Evaluates motion-local let bindings and validates their candidate environment.
- * Owns expression dependencies and call-site identities.
- *
- * Construction only analyzes dependencies and throws on cycles. Evaluation uses
- * operations supplied for that synchronous evaluation. The caller can compare
- * graphs to determine if they describe compatible call sites.
+ * Owns motion-local dependencies and call-site identities. Construction rejects
+ * cycles before evaluation creates call instances. Evaluation uses the supplied
+ * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  readonly #nodes: readonly LetBindingNode[]
-  /** Sorted authored [target, property] receiving addresses by binding, including aliases and inactive states. */
-  readonly addresses: ReadonlyMap<string, string>
+  readonly nodes: readonly LetBindingNode[]
 
   readonly #builtins: EvaluationBuiltins
 
-  /**
-   * The optional address resolver runs after dependency ordering and describes
-   * controller call ownership, including attachments in inactive states.
-   */
-  constructor(
-    letBindings: readonly LetBinding[],
-    addresses?: (nodes: readonly LetBindingNode[]) => ReadonlyMap<string, string>,
-    builtins: EvaluationBuiltins = {},
-  ) {
+  constructor(letBindings: readonly LetBinding[], builtins: EvaluationBuiltins = {}) {
     this.#builtins = builtins
-
-    this.#nodes = prepareLetBindingNodes(letBindings)
-
-    // Resolve property references only after dependency sorting has rejected cycles.
-    // Address changes must replace the call even when its authored arguments match.
-    this.addresses = (editorRuntime ? addresses?.(this.#nodes) : undefined) ?? new Map()
-  }
-
-  /** Names whose initializer and complete receiving-address set match a previous graph. */
-  compatibleBindings(previous: LetBindingGraph): readonly string[] {
-    if (!editorRuntime) return []
-
-    return this.#nodes
-      .filter((node) =>
-        previous.#nodes.some(
-          (candidate) =>
-            candidate.definition.name === node.definition.name &&
-            JSON.stringify(candidate.definition.initializer) ===
-              JSON.stringify(node.definition.initializer) &&
-            previous.addresses.get(node.definition.name) ===
-              this.addresses.get(node.definition.name),
-        ),
-      )
-      .map((node) => node.definition.name)
+    this.nodes = prepareLetBindingNodes(letBindings)
   }
 
   /**
@@ -100,7 +62,7 @@ export class LetBindingGraph {
     // environment. Dependency order makes each completed value available below.
     const values = withBuiltins({ ...variables }, this.#builtins)
 
-    for (const node of this.#nodes) {
+    for (const node of this.nodes) {
       // The graph resolves argument expressions, including nested calls; the store
       // decides whether to reuse a result, prepare an update, or create an instance.
       const invoke = operations
@@ -111,12 +73,9 @@ export class LetBindingGraph {
                 evaluate(argument.value, scope, invoke),
               ]),
             )
-            // Generated expressions are stable, unique frozen call addresses.
-            if (!editorRuntime) return operations.invokeAt!(call, args)
 
-            const id = node.callIds.get(call)!
-
-            return operations.invoke(node.definition.name, id, call.function, args)
+            // Dependency preparation assigned an identity to every call in this binding.
+            return operations.invokeAt(node.callSites.get(call)!, args)
           }
         : undefined
 
@@ -141,6 +100,7 @@ export function prepareLetBindingNodes(
   const nodes: LetBindingNode[] = []
   const pending = new Map(letBindings.map((binding) => [binding.name, binding]))
   const visiting = new Set<string>()
+  const seenCalls = new Set<CallExpression>()
 
   // Resolve forward references before their consumers. The visiting set detects
   // cycles before any call instances are created or borrowed.
@@ -150,15 +110,17 @@ export function prepareLetBindingNodes(
     if (visiting.has(name)) throw new Error(`Cyclic let binding dependency: ${name}`)
     visiting.add(name)
 
-    const callIds = new Map<CallExpression, number>()
-    let nextCallId = 0
+    const callSites = new Map<CallExpression, CallExpression>()
+
     visitDependencies(definition.initializer, visit, (call) => {
-      callIds.set(call, nextCallId++)
+      // A manually assembled definition can reuse one object across bindings.
+      callSites.set(call, seenCalls.has(call) ? { ...call } : call)
+      seenCalls.add(call)
     })
 
     visiting.delete(name)
     pending.delete(name)
-    nodes.push({ definition, callIds })
+    nodes.push({ definition, callSites })
   }
 
   for (const binding of letBindings) visit(binding.name)

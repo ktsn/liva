@@ -1,4 +1,3 @@
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import type {
   FunctionArguments,
   PreparedUpdate,
@@ -10,7 +9,7 @@ import {
   type ControllerAddress,
   type PropertyController,
 } from '../../motion/controllers.ts'
-import { decodeProperty, encodeProperty } from '../../motion/property-codec.ts'
+import { decodeProperty } from '../../motion/property-codec.ts'
 import {
   DIRECT_SAMPLE_WINDOW_MS,
   acceptedSample,
@@ -90,7 +89,7 @@ class Link implements ReactiveCall, PropertyController {
   #address?: ControllerAddress
   #element?: HTMLElement
   #session?: Session
-  private preview = editorRuntime ? false : undefined
+  #snapshotHolds = 0
   #published: RuntimeValue
   #history: readonly History[]
   #cleanup?: () => void
@@ -222,11 +221,9 @@ class Link implements ReactiveCall, PropertyController {
     )
   }
 
-  /** Reads at the supplied millisecond timestamp, or returns the published record during preview. */
+  /** Reads at the supplied millisecond timestamp, or returns the held observation. */
   readSnapshot(context: { readonly time: number }): RuntimeValue {
-    return editorRuntime && this.preview
-      ? this.#published
-      : this.#capture(this.#current, context.time)
+    return this.#snapshotHolds > 0 ? this.#published : this.#capture(this.#current, context.time)
   }
 
   /**
@@ -306,39 +303,19 @@ class Link implements ReactiveCall, PropertyController {
     this.#session = undefined
   }
 
-  /** Freezes on-demand snapshots during manual preview without advancing input history. */
-  setPreview(active: boolean) {
-    if (!editorRuntime) return
-    if (active === this.preview) return
+  /** Holds the published observation at the supplied time until the returned owner releases it. */
+  holdSnapshot(time: number) {
+    if (this.#snapshotHolds === 0) this.#published = this.#capture(this.#current, time)
 
-    const time = performance.now()
+    this.#snapshotHolds++
+    let held = true
 
-    if (active) this.#published = this.#capture(this.#current, time)
+    return () => {
+      if (!held) return
 
-    this.preview = active
-  }
-
-  /**
-   * Serializes an attached preview snapshot for a validated compatible scalar
-   * length/rotate or translate-vector property. Fallback/non-record snapshots
-   * return undefined, leaving ordinary presentation to the receiving owner.
-   */
-  render(property: string, snapshot: RuntimeValue): string | undefined {
-    if (!editorRuntime) return undefined
-    if (typeof snapshot !== 'object' || snapshot.attached !== true) return undefined
-
-    const value = snapshot.value
-
-    if (typeof value === 'number') return encodeProperty(property, [value])
-    /* v8 ignore else -- @preserve: readable() publishes only numeric scalars or X/Y/Z records; scalar case returned above. */
-    if (
-      typeof value === 'object' &&
-      typeof value.x === 'number' &&
-      typeof value.y === 'number' &&
-      typeof value.z === 'number'
-    ) {
-      return encodeProperty(property, [value.x, value.y, value.z])
-    } else return undefined
+      held = false
+      this.#snapshotHolds--
+    }
   }
 
   /** Proposes a CSS write for the active readable session; the caller applies and records it. */

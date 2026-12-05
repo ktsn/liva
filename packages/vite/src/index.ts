@@ -145,9 +145,8 @@ export default function liva(): [Plugin, Plugin] {
   const compiler: Plugin = {
     name: 'liva',
     enforce: 'pre',
-    config(_config, { command }) {
+    config() {
       return {
-        define: { LIVA_EDITOR_RUNTIME: command === 'serve' ? 'true' : 'false' },
         optimizeDeps: { exclude: ['@liva/vue', compiledVue] },
       }
     },

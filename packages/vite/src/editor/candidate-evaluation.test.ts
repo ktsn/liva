@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { BrowserExecutor, MotionRuntime } from '@liva/runtime'
+import { evaluateCandidate } from '@liva/runtime/features/preview'
 import { standardFeatures } from '@liva/runtime/internal'
 import { compile } from '../compiler.ts'
 
@@ -15,7 +16,7 @@ function evaluate(source: string) {
     console.warn,
   )
 
-  return runtime.evaluateCandidate(definition, (values) => values, standardFeatures)
+  return evaluateCandidate(runtime, standardFeatures, definition, (values) => values)
 }
 
 describe('editor candidate evaluation', () => {

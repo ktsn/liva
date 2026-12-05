@@ -1,6 +1,5 @@
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import type { MotionHooks } from './feature.ts'
-import { editorRuntime } from './editor-runtime.ts'
 import type { LayerResolution, LayerSelectionInput } from '../composition/layers.ts'
 import type {
   AppFeature,
@@ -155,9 +154,10 @@ export function installPreparedMotionFeatures(
   combine?: typeof combineExternalHooks,
 ) {
   const hooks: MotionFeature[] = []
-  browser.installHooks(hooks, selected.find((feature) => feature.playback)?.playback)
-
-  if (!editorRuntime && combine) browser.addLiveHooks(combine(hooks))
+  browser.installHooks(
+    combine?.(hooks) ?? {},
+    selected.find((feature) => feature.playback)?.playback,
+  )
 
   // The executor can release acquired hooks if a later setup fails.
   for (const feature of selected) {
@@ -165,7 +165,7 @@ export function installPreparedMotionFeatures(
 
     if (hook) {
       hooks.push(hook)
-      if (!editorRuntime && !combine) browser.addLiveHooks(hook)
+      if (!combine) browser.addLiveHooks(hook)
     }
   }
 

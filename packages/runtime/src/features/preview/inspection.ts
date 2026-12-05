@@ -15,7 +15,8 @@ import type {
   InspectionExecutionPort,
   RuntimeDiagnostic,
 } from '../../execution/execution-contracts.ts'
-import type { MotionRuntime } from '../../execution/motion-runtime.ts'
+import { evaluateCandidate } from './candidate-evaluation.ts'
+import type { ResolvedMotionRuntime } from '../../execution/motion-runtime.ts'
 import type { MotionFeatures } from '../../execution/motion-features.ts'
 import type { CandidatePresentationInput, Feature } from '../../execution/feature.ts'
 import { planPreviewPresentation, PreviewExecution } from './preview-execution.ts'
@@ -32,7 +33,10 @@ import {
   type TrackPlan,
 } from '../../execution/presentation-planner.ts'
 
-type PreviewPort = Pick<PreviewExecution, 'beginPreview' | 'abortPreview' | 'completePreview'>
+type PreviewPort = Pick<
+  PreviewExecution,
+  'beginPreview' | 'abortPreview' | 'apply' | 'completePreview'
+>
 
 interface PreviewCapabilities {
   readonly features: MotionFeatures
@@ -43,11 +47,11 @@ interface PreviewCapabilities {
 
 /**
  * Evaluates isolated candidate definitions and coordinates inspection/paused previews.
- * Runtime owns candidate calls; Executor owns all observations, styles and effects.
+ * The preview feature manages candidate calls and the temporary presentation session.
  * Inspection never accepts live inputs, advances state history, or emits events.
  */
 export class PreviewInspection implements RuntimeInspection {
-  readonly #runtime: MotionRuntime
+  readonly #runtime: ResolvedMotionRuntime
   readonly #execution: InspectionExecutionPort
   private readonly preview: PreviewPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
@@ -55,7 +59,7 @@ export class PreviewInspection implements RuntimeInspection {
   readonly #capabilities: PreviewCapabilities
 
   constructor(
-    runtime: MotionRuntime,
+    runtime: ResolvedMotionRuntime,
     execution: InspectionExecutionPort,
     report: (diagnostic: RuntimeDiagnostic) => void,
     capabilities: PreviewCapabilities,
@@ -69,7 +73,7 @@ export class PreviewInspection implements RuntimeInspection {
   }
 
   private evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
-    return this.#runtime.evaluateCandidate(definition, transform, this.#capabilities.features)
+    return evaluateCandidate(this.#runtime, this.#capabilities.features, definition, transform)
   }
 
   #resolveComposition(
@@ -330,7 +334,7 @@ export class PreviewInspection implements RuntimeInspection {
         facts,
         phase === 'leave' ? 'both' : 'backwards',
       )
-      this.#execution.applyPlan(planPreviewPresentation(next, facts.receivers, tracks.start))
+      preview.apply(planPreviewPresentation(next, facts.receivers, tracks.start))
 
       return preview.completePreview()
     } catch (cause) {

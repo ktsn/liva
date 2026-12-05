@@ -1,5 +1,4 @@
 import { getOrAdd } from '../../evaluation/map.ts'
-import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { layerPropertyKey, layerPropertyMatchesTarget } from '../../model/presentation.ts'
 import { presentationWrites } from '../../execution/presentation-planner.ts'
 import type { ReceiverAddresses } from '../../execution/presentation-planner.ts'
@@ -435,12 +434,12 @@ export class PresenceExecution {
       const previous = this.#host.layerResolution
       const elements = new Set(operation.work.map(({ element }) => element))
 
-      if (!this.#host.disposed && (!editorRuntime || this.#host.presentationMode === 'live'))
+      if (!this.#host.disposed && this.#host.presentationMode === 'live')
         this.#host.environment?.refreshOwnership()
 
       this.#host.retireEffects((entry) => entry.effectOwner === operation.effectOwner)
 
-      if (editorRuntime && this.#host.presentationMode !== 'live') return
+      if (this.#host.presentationMode !== 'live') return
 
       this.#host.restore(this.#operations.size > 0, elements)
 

@@ -6,6 +6,8 @@ import { planReconciliation } from './presentation-planner.ts'
 import * as functions from '../__test__/helpers/builtins.ts'
 import { MotionRuntime } from './motion-runtime.ts'
 import { BrowserExecutor } from './browser-executor.ts'
+import { evaluateCandidate } from '../features/preview/candidate-evaluation.ts'
+import { resolveLayoutConfigurations } from '../features/layout/layout-resolution.ts'
 import { reactiveFeature } from '../features/reactive/index.ts'
 import { testAppContext } from '../__test__/helpers/assembly.ts'
 
@@ -40,20 +42,21 @@ const definition: Definition = {
   ],
 }
 
+const runtimeFeatures = functions.testMotionFeatures(
+  (...args) => functions.callBuiltin(...args),
+  ['createResource', 'resource', 'source'],
+)
+
 function createRuntime(
   execution: ExecutionPort,
   source: Definition,
   inputs: Record<string, unknown>,
   report: (diagnostic: RuntimeDiagnostic) => void,
 ) {
-  const features = functions.testMotionFeatures(
-    (...args) => functions.callBuiltin(...args),
-    ['createResource', 'resource', 'source'],
-  )
   const browser = new BrowserExecutor(report)
   const reactive = reactiveFeature.setupApp(testAppContext(report)).setupMotion({ browser })
 
-  return new MotionRuntime(execution, source, inputs, report, features, [reactive])
+  return new MotionRuntime(execution, source, inputs, report, runtimeFeatures, [reactive])
 }
 
 /** A browser-free execution port whose terminal write and release change later observations. */
@@ -87,7 +90,6 @@ function setup(
     },
     releaseBindings() {},
     presentationFacts: () => ({
-      mode: 'live',
       suspended: false,
       reduced: false,
       preserveLifecycle: false,
@@ -173,10 +175,16 @@ describe('Runtime presentation coordination', () => {
 
     runtime.updateParameters({ enabled: true })
 
+    const [persistent] = resolveLayoutConfigurations(
+      runtime.definition,
+      runtime.environment.values(),
+      runtime.composition,
+    )
+
     expect(plans[0].resolution.layout?.[0].timing).toEqual(instant)
-    expect(runtime.layout[0].timing).toEqual(spring)
+    expect(persistent.timing).toEqual(spring)
     expect(runtime.composition.states.phase).toBe('on')
-    expect(runtime.layout[0].timingSource?.transition).toBeUndefined()
+    expect(persistent.timingSource?.transition).toBeUndefined()
     expect(errors).toEqual([])
   })
 
@@ -242,7 +250,7 @@ describe('Runtime presentation coordination', () => {
 
       try {
         const evaluate = () =>
-          runtime.evaluateCandidate(candidate, (values) => {
+          evaluateCandidate(runtime, runtimeFeatures, candidate, (values) => {
             expect(dispose).not.toHaveBeenCalled()
 
             if (reject) throw failure
@@ -298,7 +306,7 @@ describe('Runtime presentation coordination', () => {
 
       try {
         const evaluate = () =>
-          runtime.evaluateCandidate(candidate, () => {
+          evaluateCandidate(runtime, runtimeFeatures, candidate, () => {
             if (reject) throw failure
 
             return 1
@@ -349,7 +357,7 @@ describe('Runtime presentation coordination', () => {
 
     try {
       expect(() =>
-        runtime.evaluateCandidate(source, () => {
+        evaluateCandidate(runtime, runtimeFeatures, source, () => {
           throw failure
         }),
       ).toThrow(failure)
