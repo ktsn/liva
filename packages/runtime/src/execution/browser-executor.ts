@@ -1,5 +1,5 @@
 import type { EffectOwner, Feature, MotionHooks, PresentationInput } from './feature.ts'
-import { restoredStyle, writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
+import { writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
 import { isLayoutStyleProperty } from '../layout/style-properties.ts'
 import {
   observeLayoutStyles,
@@ -875,7 +875,7 @@ export class BrowserExecutor {
 
       this.dirtyProperties.set(element, dirty)
       if ([...written.keys()].some(isLayoutStyleProperty)) changeLayoutStyleSource(element)
-      element.style.cssText = restoredStyle(entry, element.style.cssText).cssText
+      element.style.cssText = entry.history.current().cssText
     }
 
     // Rebase retained ownership on the restored baseline. Retired declarations no
