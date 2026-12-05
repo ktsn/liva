@@ -56,7 +56,7 @@ const physicalSides = ['top', 'right', 'bottom', 'left'] as const
 
 // Keep property relationships in one table. Consumers dispatch on numeric kind,
 // rather than repeating lists of property names for each operation.
-const rules: ReadonlyMap<string, PropertyRule> = new Map([
+const rules = new Map<string, PropertyRule>([
   [
     'translate',
     { kind: 'translate', components: ['translate.x', 'translate.y', 'translate.z'], unit: 'px' },
@@ -72,71 +72,23 @@ const rules: ReadonlyMap<string, PropertyRule> = new Map([
       clamp: { minimum: 0, maximum: 1, boundedOnly: false },
     },
   ],
-  ['width', { ...dimension, components: ['width'] }],
-  ['height', { ...dimension, components: ['height'] }],
-  ['inline-size', { ...dimension, components: ['inlineSize'] }],
-  ['block-size', { ...dimension, components: ['blockSize'] }],
-  ['top', { ...length, components: ['top'] }],
-  ['right', { ...length, components: ['right'] }],
-  ['bottom', { ...length, components: ['bottom'] }],
-  ['left', { ...length, components: ['left'] }],
   ['inset', { ...length, components: physicalSides, longhands: physicalSides }],
-  [
-    'inset-inline',
-    {
-      ...length,
-      components: ['inlineStart', 'inlineEnd'],
-      longhands: ['inset-inline-start', 'inset-inline-end'],
-    },
-  ],
-  [
-    'inset-block',
-    {
-      ...length,
-      components: ['blockStart', 'blockEnd'],
-      longhands: ['inset-block-start', 'inset-block-end'],
-    },
-  ],
-  ['inset-inline-start', { ...length, components: ['inlineStart'] }],
-  ['inset-inline-end', { ...length, components: ['inlineEnd'] }],
-  ['inset-block-start', { ...length, components: ['blockStart'] }],
-  ['inset-block-end', { ...length, components: ['blockEnd'] }],
 ])
 
-/**
- * Physical axes and ordered [start, end] sides for a writing mode under LTR.
- * Direction can reverse the inline pair; the block pair is independent of direction.
- */
-type Flow = {
-  readonly inlineSize: 'width' | 'height'
-  readonly blockSize: 'width' | 'height'
-  readonly inline: readonly [PhysicalLength, PhysicalLength]
-  readonly block: readonly [PhysicalLength, PhysicalLength]
-}
+for (const name of ['width', 'height'] as const)
+  rules.set(name, { ...dimension, components: [name] })
 
-const horizontal: Flow = {
-  inlineSize: 'width',
-  blockSize: 'height',
-  inline: ['left', 'right'],
-  block: ['top', 'bottom'],
-}
-const verticalRight: Flow = {
-  inlineSize: 'height',
-  blockSize: 'width',
-  inline: ['top', 'bottom'],
-  block: ['right', 'left'],
-}
-const verticalLeft: Flow = { ...verticalRight, block: ['left', 'right'] }
+for (const side of physicalSides) rules.set(side, { ...length, components: [side] })
 
-// Inline pairs are written for LTR. RTL reverses only that pair, including the
-// bottom-to-top inline progression of sideways-lr.
-const flows: ReadonlyMap<string, Flow> = new Map([
-  ['horizontal-tb', horizontal],
-  ['vertical-rl', verticalRight],
-  ['vertical-lr', verticalLeft],
-  ['sideways-rl', verticalRight],
-  ['sideways-lr', { ...verticalLeft, inline: ['bottom', 'top'] }],
-])
+for (const axis of ['inline', 'block'] as const) {
+  rules.set(`${axis}-size`, { ...dimension, components: [`${axis}Size`] })
+  const shorthand = 'inset-' + axis
+  const names = [shorthand + '-start', shorthand + '-end']
+  const components = [`${axis}Start`, `${axis}End`] as const
+  rules.set(shorthand, { ...length, longhands: names, components })
+  for (const [index, name] of names.entries())
+    rules.set(name, { ...length, components: [components[index]] })
+}
 
 /**
  * Returns shared, read-only numeric semantics for an exact CSS property name.
@@ -159,18 +111,19 @@ export function resolvePropertyComponents(
 ): readonly string[] {
   if (rule.kind !== 'length') return rule.components
 
-  const flow =
-    flows.get(context.writingMode) ??
-    (context.writingMode.endsWith('rl') ? verticalRight : verticalLeft)
-  const [inlineStart, inlineEnd] =
-    context.direction === 'rtl' ? [flow.inline[1], flow.inline[0]] : flow.inline
+  const mode = context.writingMode
+  const horizontal = mode === 'horizontal-tb'
+  const rightToLeftBlock = mode.endsWith('rl')
+  const reversedInline = (context.direction === 'rtl') !== (mode === 'sideways-lr')
+  const inlineStarts = horizontal ? ['left', 'right'] : ['top', 'bottom']
+  const [inlineStart, inlineEnd] = reversedInline ? inlineStarts.toReversed() : inlineStarts
   const logical: Readonly<Partial<Record<Component, string>>> = {
-    inlineSize: flow.inlineSize,
-    blockSize: flow.blockSize,
+    inlineSize: horizontal ? 'width' : 'height',
+    blockSize: horizontal ? 'height' : 'width',
     inlineStart,
     inlineEnd,
-    blockStart: flow.block[0],
-    blockEnd: flow.block[1],
+    blockStart: horizontal ? 'top' : rightToLeftBlock ? 'right' : 'left',
+    blockEnd: horizontal ? 'bottom' : rightToLeftBlock ? 'left' : 'right',
   }
 
   return rule.components.map((component) => logical[component] ?? component)

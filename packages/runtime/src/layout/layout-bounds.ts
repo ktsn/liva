@@ -1,3 +1,5 @@
+import { boxSize } from '../motion/box-size.ts'
+
 export type LayoutBounds = Readonly<{
   x: number
   y: number
@@ -80,21 +82,8 @@ export function box(
     return undefined
   }
 
-  let width = parseFloat(style.width)
-  let height = parseFloat(style.height)
-
-  if (style.boxSizing !== 'border-box') {
-    width +=
-      parseFloat(style.paddingLeft) +
-      parseFloat(style.paddingRight) +
-      parseFloat(style.borderLeftWidth) +
-      parseFloat(style.borderRightWidth)
-    height +=
-      parseFloat(style.paddingTop) +
-      parseFloat(style.paddingBottom) +
-      parseFloat(style.borderTopWidth) +
-      parseFloat(style.borderBottomWidth)
-  }
+  const width = boxSize(style, 'width')
+  const height = boxSize(style, 'height')
 
   if (!Number.isFinite(width) || !Number.isFinite(height)) {
     unsupported('measure cannot resolve numeric border-box dimensions')
@@ -112,14 +101,8 @@ export function box(
   // border box. Percentage translations resolve against this reference box.
   // https://www.w3.org/TR/css-transforms-1/#transform-box
   const contentBox = style.transformBox === 'content-box' || style.transformBox === 'fill-box'
-  const insetX = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)
-  const insetY = parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)
-  const referenceWidth = contentBox
-    ? width - insetX - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
-    : width
-  const referenceHeight = contentBox
-    ? height - insetY - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)
-    : height
+  const referenceWidth = contentBox ? boxSize(style, 'width', 'content-box') : width
+  const referenceHeight = contentBox ? boxSize(style, 'height', 'content-box') : height
   const own = new DOMMatrix()
 
   if (style.translate !== 'none') {
