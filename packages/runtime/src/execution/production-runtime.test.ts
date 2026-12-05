@@ -12,11 +12,11 @@ it('reconciles live playback when reduced motion is enabled', async () => {
   const { BrowserExecutor } = await import('./browser-executor.ts')
   const { ResolvedMotionRuntime } = await import('./motion-runtime.ts')
   const { planReconciliation } = await import('./presentation-planner.ts')
-  const { decodeBundle } = await import('../model/definition.ts')
+  const { loadGeneratedBundle } = await import('../model/definition.ts')
   const browser = new BrowserExecutor(() => {})
   const {
     definitions: [definition],
-  } = decodeBundle(
+  } = loadGeneratedBundle(
     JSON.stringify({
       schemaVersion: 3,
       definitions: [
