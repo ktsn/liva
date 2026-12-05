@@ -1,3 +1,4 @@
+import { splitCss } from '../../motion/css-parts.ts'
 import { components, numeric } from '../../motion/computed-value.ts'
 import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import { inverseProjection } from './projection.ts'
@@ -79,27 +80,6 @@ export function decodeCornerRadii(
   return [corrected[0], corrected[1], corrected[2], corrected[3]]
 }
 
-/** Separates shadow layers without splitting nested color-function commas. */
-function shadowLayers(value: string): string[] {
-  const result: string[] = []
-  let depth = 0
-  let start = 0
-
-  for (let index = 0; index <= value.length; index++) {
-    const character = value[index]
-
-    if (character === '(') depth++
-    if (character === ')') depth--
-
-    if (index === value.length || (depth === 0 && character === ',')) {
-      result.push(value.slice(start, index).trim())
-      start = index + 1
-    }
-  }
-
-  return result
-}
-
 /**
  * Decodes browser-validated computed box-shadow, including multiple/inset layers and
  * nested colors. Accepts two to four resolved px length components (or unitless zero),
@@ -112,7 +92,7 @@ export function decodeBoxShadows(value: string): readonly BoxShadow[] | undefine
 
   const shadows: BoxShadow[] = []
 
-  for (const layer of shadowLayers(value)) {
+  for (const layer of splitCss(value, ',')) {
     const lengths: number[] = []
     const colors: string[] = []
     let inset = false
