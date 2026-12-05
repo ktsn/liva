@@ -447,28 +447,17 @@ export class BrowserExecutor {
         active,
         retargets,
       })
-      const element = this.receiver(receiver.id).element
-      const displayed = this.withStyleSources(
-        preparation.templates.some(
-          ({ implicitStart, property }) => implicitStart && isLayoutStyleProperty(property),
-        )
-          ? [element]
-          : [],
-        () => {
-          const style = preparation.templates.some(({ implicitStart }) => implicitStart)
-            ? getComputedStyle(element)
-            : undefined
-          return preparation.templates.map((template) =>
-            completeLayerTrack(
-              template,
-              template.implicitStart ? style!.getPropertyValue(template.property) : '',
-            ),
-          )
-        },
+      const displayed = new Map(
+        this.observeDisplayed(
+          preparation.templates.flatMap(({ implicitStart, property }) =>
+            implicitStart ? [{ receiver: receiver.id, property }] : [],
+          ),
+        ).map(({ property, value }) => [property, value]),
       )
+      const element = this.receiver(receiver.id).element
       const changed = new Set(preparation.changed)
       const declarations: DeclarationAddresses =
-        changed.size || displayed.length
+        changed.size || preparation.templates.length
           ? to.presentation.targets.flatMap(({ properties }) =>
               properties.map(({ name }) => ({ name, addresses: propertyAddresses(element, name) })),
             )
@@ -477,14 +466,20 @@ export class BrowserExecutor {
         if (preparation.changed.has(layerPropertyKey(receiver.target, name)))
           for (const address of addresses) changed.add(layerPropertyKey(receiver.target, address))
       }
+      const sources = preparation.templates.map((template) => {
+        const source = template.implicitStart ? displayed.get(template.property) : ''
+        if (source === undefined)
+          throw new Error(`Missing displayed snapshot: ${template.target}.${template.property}`)
+        return completeLayerTrack(template, source)
+      })
       for (const message of preparation.diagnostics)
         this.report({ code: 'runtime.endpoint', message })
 
-      const timings = displayed.map((source) => trackTiming(source, this.playback))
+      const timings = sources.map((source) => trackTiming(source, this.playback))
       const requests: TrackObservationRequest[] = []
       const requestedTimings: ReturnType<typeof trackTiming>[] = []
       if (!facts.suspended && !facts.reduced) {
-        for (const [index, source] of displayed.entries()) {
+        for (const [index, source] of sources.entries()) {
           const timing = timings[index]
           if (timing.durationMs === 0) continue
           for (const track of canonicalTracks(element, source)) {
