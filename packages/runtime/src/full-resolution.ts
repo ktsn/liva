@@ -35,7 +35,9 @@ export function resolveComposition(
 export function resolveLayers(
   ...[definition, values, previous, advance, event]: Parameters<typeof layers>
 ) {
-  return layers(definition, builtinValues(values), previous, advance, event, deriveLayout)
+  return layers(definition, builtinValues(values), previous, advance, event, (input) =>
+    deriveLayout({ ...input, prepared: false }),
+  )
 }
 
 /** Resolves directional tracks for a standalone composition. */

@@ -1,3 +1,4 @@
+import { compiledDefinitionProgram, selectedLayerProgram } from './compiled-layers.ts'
 import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
@@ -38,6 +39,7 @@ export { declarationTargets } from '../model/targets.ts'
 
 export interface LayerProperty extends RenderedProperty {
   readonly owner: string
+  readonly order?: number
   readonly sourceProperty?: string
   readonly sourceDestination?: string
 }
@@ -93,6 +95,8 @@ export interface LayerResolution {
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
   readonly selection?: readonly LayerSelection[]
+  /** Reuse the playback tables when rebuilding this resolution from its selection. */
+  readonly prepared?: boolean
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
   readonly transitions: ReadonlyMap<string, GuardedTransition>
@@ -112,6 +116,7 @@ export interface LayerSelectionInput {
   readonly selection: readonly LayerSelection[]
   readonly values: VariableValues
   readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly prepared: boolean
 }
 
 export type DeriveLayerResolution = (
@@ -153,11 +158,13 @@ export function resolveLayers(
   const states = new Map<string, string>()
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
+  const program = compiledDefinitionProgram(definition)
+  const selectState = program ? program.selectState : selectStatefulLayer
 
   for (const layer of definition.layers) {
     const active = !layer.when || evaluate(layer.when, values) === true
 
-    const stateful = layer.states?.length
+    const stateful = selectState && layer.states?.length
     if (!stateful) activeLayers[layer.name] = active
 
     if (!active) continue
@@ -168,20 +175,15 @@ export function resolveLayers(
       continue
     }
 
-    const [state, selected] = selectStatefulLayer(
-      layer,
-      previous.get(layer.name),
-      advance,
-      values,
-      event,
-    )
+    const [state, selected] = selectState(layer, previous.get(layer.name), advance, values, event)
     states.set(layer.name, state.name)
 
     if (selected) transitions.set(layer.name, selected)
 
     selection.push({ layer, state })
   }
-  return resolveSelection(selection, activeLayers, states, transitions, values, derive)
+
+  return resolveSelection(selection, activeLayers, states, transitions, values, derive, !!program)
 }
 
 function resolveSelection(
@@ -191,17 +193,19 @@ function resolveSelection(
   transitions: ReadonlyMap<string, GuardedTransition>,
   values: VariableValues,
   derive?: DeriveLayerResolution,
+  prepared = false,
 ): LayerResolution {
   return {
     layout: undefined,
     selection: selectedLayers,
-    ...derive?.({ selection: selectedLayers, values, transitions }),
+    prepared,
+    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
     presentation: {
       name: '@layers',
-      targets: renderLayerSelection(selectedLayers, values),
+      targets: renderLayerSelection(selectedLayers, values, undefined, prepared),
     },
   }
 }
@@ -211,7 +215,35 @@ export function renderLayerSelection(
   selection: readonly LayerSelection[],
   values: VariableValues,
   include?: (declaration: Declaration) => boolean,
+  prepared = false,
 ): LayerResolution['presentation']['targets'] {
+  if (prepared) {
+    const targets = new Map<string, Map<string, LayerProperty>>()
+
+    for (const { layer, state } of selection) {
+      const program = selectedLayerProgram(layer, state)
+      for (const [name, entries] of include ? program.fallback : program.normal) {
+        const properties = targets.get(name) ?? new Map<string, LayerProperty>()
+        targets.set(name, properties)
+        for (const [property, provider, order] of entries) {
+          const timing = renderTiming(provider, values)
+          const value: LayerProperty = {
+            // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The ordinary and controller-fallback columns contain only CSS properties.
+            ...renderProperty(property as Property, values),
+            owner: layer.name,
+            order,
+          }
+          cascadeProperty(properties, value.name, value, timing)
+        }
+      }
+    }
+
+    return [...targets].map(([name, properties]) => ({
+      name,
+      properties: [...properties.values()],
+    }))
+  }
+
   return resolveLayerCascade(
     selection,
     ({ layer, property }) => ({ ...renderProperty(property, values), owner: layer.name }),
