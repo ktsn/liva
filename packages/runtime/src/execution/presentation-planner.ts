@@ -1,3 +1,4 @@
+import { editorRuntime } from './editor-runtime.ts'
 import { type SpringObservation, type MotionSample } from '../motion/motion-history.ts'
 import { isCssProperty } from '../model/definition.ts'
 import type { RenderedFrame } from '../model/presentation.ts'
@@ -469,8 +470,10 @@ export function planMotionChange(
 ): PresentationPlan | undefined {
   if (!facts.reduced) return undefined
 
-  const preview = facts.mode !== 'live'
-  const cancel = facts.active.filter((effect) => !effect.preview).map((effect) => effect.id)
+  const preview = editorRuntime && facts.mode !== 'live'
+  const cancel = facts.active
+    .filter((effect) => !editorRuntime || !effect.preview)
+    .map((effect) => effect.id)
 
   if (preview && cancel.length === 0) return undefined
 
