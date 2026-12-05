@@ -53,6 +53,33 @@ it('reconciles live playback when reduced motion is enabled', async () => {
   media.matches = false
 })
 
+it('disposes a prepared feature when a later feature fails during installation', async () => {
+  const { BrowserExecutor } = await import('./browser-executor.ts')
+  const { installPreparedMotionFeatures } = await import('./motion-features.ts')
+  const browser = new BrowserExecutor(() => {})
+  const failure = new Error('Motion setup failed')
+  const dispose = vi.fn<() => void>()
+  const first = { id: 'first' }
+  const second = { id: 'second' }
+
+  try {
+    expect(() =>
+      installPreparedMotionFeatures(browser, [first, second], (feature) => ({
+        setupMotion() {
+          if (feature === second) throw failure
+
+          return { dispose }
+        },
+      })),
+    ).toThrow(failure)
+    expect(dispose).not.toHaveBeenCalled()
+  } finally {
+    browser.dispose()
+  }
+
+  expect(dispose).toHaveBeenCalledTimes(1)
+})
+
 it('validates easing, timing and the final frame in external JSON playback', async () => {
   const { decodeBundle } = await import('../model/definition.ts')
   const { renderProperty, renderTiming } = await import('../evaluation/expression.ts')
