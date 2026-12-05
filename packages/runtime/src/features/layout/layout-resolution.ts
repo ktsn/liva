@@ -1,3 +1,5 @@
+import { selectedLayerProgram } from '../../composition/compiled-layers.ts'
+import { editorRuntime } from '../../execution/editor-runtime.ts'
 import {
   compositionLayerSelection,
   resolveDeclarationCascade,
@@ -76,6 +78,37 @@ export function resolveSelectedLayout(
   values: VariableValues,
   transitions: ReadonlyMap<string, GuardedTransition>,
 ): readonly ResolvedLayoutConfiguration[] {
+  if (!editorRuntime) {
+    const bindings = new Map<string, ResolvedLayoutConfiguration>()
+
+    for (const { layer, state } of selection) {
+      for (const [name, entries] of selectedLayerProgram(layer, state).layout) {
+        for (const [property, provider] of entries) {
+          // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The layout column of the generated program contains only layout declarations.
+          const declaration = property as LayoutDeclaration
+          const timing = renderTiming(provider, values)
+          bindings.set(name, {
+            target: name,
+            axes: declaration.axes,
+            timing: timing ?? bindings.get(name)?.timing,
+            source: { layer: layer.name, state: state?.name, target: name, declaration },
+            declarations: [],
+            explicitTransform: false,
+          })
+        }
+      }
+    }
+
+    for (const binding of bindings.values()) {
+      const directional = transitions.get(binding.source.layer)?.transition
+      const provider = transitionPropertySources(directional, binding.target, '$layout').timing
+      if (provider)
+        bindings.set(binding.target, { ...binding, timing: renderTiming(provider, values) })
+    }
+
+    return [...bindings.values()]
+  }
+
   // Ordinary CSS-only updates need no layout ownership/provenance calculation.
   // Test declarations rather than enabled axes: an explicit none still has provenance.
   if (

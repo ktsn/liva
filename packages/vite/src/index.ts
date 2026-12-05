@@ -1,3 +1,4 @@
+import { emitLayerProgram } from './layer-program.ts'
 import { decodeBundle, type Definition } from '@liva/runtime'
 import { hasLifecycle } from '@liva/runtime/internal'
 import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
@@ -127,12 +128,15 @@ export default function liva(): [Plugin, Plugin] {
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
     const features = emitFeatures(result.definitions, !server)
+    const layers = !server ? emitLayerProgram(result.definitions) : undefined
 
     return {
       code: [
         `import { ${loader} } from 'liva:runtime';`,
         features.imports,
+        layers?.imports,
         `const bundle = ${loader}(${JSON.stringify(bundle)});`,
+        layers?.register,
         `const features = ${features.motions};`,
         `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${!server ? `component.livaTargetFeatures = ${features.targets};` : ''} ${association} };`,
       ]

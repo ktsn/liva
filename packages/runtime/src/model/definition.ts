@@ -1,3 +1,8 @@
+import { hasDefinitionFacts } from './targets.ts'
+import { selectStatefulLayer } from '../composition/layers.ts'
+import { editorRuntime } from '../execution/editor-runtime.ts'
+import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
+import { registerLayerProgram } from '../composition/compiled-layers.ts'
 import type { LayoutDeclaration } from './layout.ts'
 import { isArrayOf, isDefinition, isRecord } from './validation.ts'
 
@@ -164,7 +169,7 @@ export function freezeDefinition<T>(value: T): T {
 
 /** Loads a compiler-generated bundle that was validated by the Vite plugin. */
 export function loadGeneratedBundle(json: string): DefinitionBundle {
-  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- Vite validates this exact generated JSON before emitting it.
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite plugin validated the exact generated JSON before emitting it.
   return freezeDefinition(JSON.parse(json) as DefinitionBundle)
 }
 
@@ -180,5 +185,19 @@ export function decodeBundle(json: string): DefinitionBundle {
     throw new Error('Unsupported Liva Definition IR schema')
   }
 
-  return freezeDefinition({ schemaVersion: 3 as const, definitions: bundle.definitions })
+  const decoded = freezeDefinition({ schemaVersion: 3 as const, definitions: bundle.definitions })
+  if (!editorRuntime) prepareRuntimeDefinitions(decoded)
+  return decoded
+}
+
+function prepareRuntimeDefinitions(bundle: DefinitionBundle) {
+  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions), selectStatefulLayer)
+}
+
+/** Manual integrations can pass an already typed definition without serializing it. */
+export function prepareExternalDefinition(definition: Definition): Definition {
+  if (!editorRuntime && (!Object.isFrozen(definition) || !hasDefinitionFacts(definition))) {
+    prepareRuntimeDefinitions({ schemaVersion: 3, definitions: [definition] })
+  }
+  return definition
 }

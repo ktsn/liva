@@ -10,6 +10,22 @@ const media = vi.hoisted(() => {
 
 afterAll(() => vi.unstubAllGlobals())
 
+it('rejects generated definitions missing the programs required for playback', async () => {
+  const { selectedLayerProgram, selectedLetProgram } =
+    await import('../composition/compiled-layers.ts')
+  const { definitionFacts } = await import('../model/targets.ts')
+  const binding = { name: 'width', initializer: { kind: 'number', value: 1 } } as const
+
+  expect(selectedLetProgram([])).toEqual([])
+  expect(() => selectedLetProgram([binding])).toThrow('Missing compiled Liva let program')
+  expect(() => selectedLayerProgram({ name: 'base', targets: [] })).toThrow(
+    'Missing compiled Liva layer program',
+  )
+  expect(() => definitionFacts({ name: 'base', layers: [] })).toThrow(
+    'Missing compiled Liva definition facts',
+  )
+})
+
 it('omits candidate hooks while executing live playback and reactive evaluation', async () => {
   const { BrowserExecutor } = await import('./browser-executor.ts')
   const { MotionRuntime } = await import('./motion-runtime.ts')
@@ -18,7 +34,8 @@ it('omits candidate hooks while executing live playback and reactive evaluation'
   const { LetBindingGraph } = await import('../evaluation/let-bindings.ts')
   const { featureScope } = await import('./motion-features.ts')
   const { planReconciliation } = await import('./presentation-planner.ts')
-  const { decodeBundle } = await import('../model/definition.ts')
+  const { decodeBundle, prepareExternalDefinition } = await import('../model/definition.ts')
+  const { resolveLayers } = await import('../composition/layers.ts')
   const browser = new BrowserExecutor(() => {})
   const context = testAppContext()
   const controllers = controllerFeature.setupApp(context).setupMotion({ browser })
@@ -63,6 +80,12 @@ it('omits candidate hooks while executing live playback and reactive evaluation'
     }),
   )
   expect(Object.isFrozen(definition.layers[0].targets[0].properties[0])).toBe(true)
+  expect(prepareExternalDefinition(definition)).toBe(definition)
+  expect(resolveLayers(definition, { input: 2 }).presentation.targets[0].properties[0].value).toBe(
+    '0.5',
+  )
+  const manual = { name: 'manual', layers: [] }
+  expect(prepareExternalDefinition(manual)).toBe(manual)
   const runtime = new MotionRuntime(
     browser,
     definition,
@@ -116,6 +139,39 @@ it('validates easing, timing and the final frame in external JSON playback', asy
     renderTiming(timing, { timing: { kind: 'tween', durationMs: 20, easing: 'linear' } }),
   ).toEqual({ kind: 'tween', durationMs: 20, easing: 'linear' })
   expect(() => renderTiming(timing, { timing: true })).toThrow('Expected timing value')
+})
+
+it('prepares binding facts and a controller-free fallback for external definitions', async () => {
+  const { decodeBundle } = await import('../model/definition.ts')
+  const { definitionFacts } = await import('../model/targets.ts')
+  const { selectedLayerProgram } = await import('../composition/compiled-layers.ts')
+  const property = {
+    name: 'translate',
+    value: {
+      kind: 'binding',
+      expression: {
+        kind: 'call',
+        function: 'link',
+        arguments: [{ name: 'input', value: { kind: 'number', value: 0 } }],
+      },
+    },
+  }
+  const bundle = decodeBundle(
+    JSON.stringify({
+      schemaVersion: 3,
+      definitions: [
+        {
+          name: 'follow',
+          layers: [{ name: 'active', targets: [{ name: 'self', properties: [property] }] }],
+        },
+      ],
+    }),
+  )
+  const [definition] = bundle.definitions
+  const [layer] = definition.layers
+  expect(definitionFacts(definition).controllers).toEqual([{ target: 'self', property }])
+  expect(selectedLayerProgram(layer).normal).toEqual([['self', [[property, undefined, 0]]]])
+  expect(selectedLayerProgram(layer).fallback).toEqual([['self', []]])
 })
 
 it('keeps link input live when preview is requested in the production runtime', async () => {

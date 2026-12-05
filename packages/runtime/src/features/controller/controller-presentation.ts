@@ -1,3 +1,4 @@
+import { editorRuntime } from '../../execution/editor-runtime.ts'
 import { planControllerBindings, planControllerPresentation } from './controller-planning.ts'
 import { renderLayerSelection, type LayerResolution } from '../../composition/layers.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
@@ -62,9 +63,9 @@ export function resolveControllerPresentation(
   }
 
   const normal = renderLayerSelection(
-    !resolution.selection
+    editorRuntime && !resolution.selection
       ? [...compositionLayerSelection(definition, resolution.composition)]
-      : resolution.selection,
+      : resolution.selection!,
     values,
     (property) => !isCssProperty(property) || property.value.kind !== 'binding',
   )

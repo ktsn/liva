@@ -1,7 +1,7 @@
 import type { ControllerBinding } from './controller-planning.ts'
 import { layerPropertyKey } from '../../model/presentation.ts'
 import { propertyController, type PropertyController } from '../../motion/controllers.ts'
-import { collectDefinitionFacts } from '../../model/targets.ts'
+import { definitionFacts } from '../../model/targets.ts'
 import { evaluate, type VariableValues } from '../../evaluation/expression.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
@@ -44,7 +44,7 @@ export class ControllersExecution {
   configureControllers(definition: Definition, values: VariableValues) {
     this.#controllers.clear()
 
-    for (const { target, property } of collectDefinitionFacts(definition).controllers) {
+    for (const { target, property } of definitionFacts(definition).controllers) {
       const controller = propertyController(evaluate(property.value.expression, values))
       this.#controllers.set(controller, {
         key: layerPropertyKey(target, property.name),
@@ -60,7 +60,7 @@ export class ControllersExecution {
   }
 
   optionalControllerTargets(definition: Definition): ReadonlySet<string> {
-    return new Set(collectDefinitionFacts(definition).controllers.map(({ target }) => target))
+    return new Set(definitionFacts(definition).controllers.map(({ target }) => target))
   }
 
   releaseControllers(time = performance.now()) {
