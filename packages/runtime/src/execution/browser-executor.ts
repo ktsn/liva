@@ -14,15 +14,16 @@ import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import {
   prepareLayerChange,
-  planLayerChange,
+  ownsCanonicalProperty,
+  trackObservationNeeds,
   planTrackObservations,
   planTrack,
   trackTiming,
-  replacedEffects,
   presentationWrites,
 } from './presentation-planner.ts'
 import type {
   TrackPlan,
+  DeclarationAddresses,
   PresentationPlan,
   PresentationFacts,
   ReceiverAddresses,
@@ -40,6 +41,7 @@ import type {
 } from './execution-contracts.ts'
 import { propertyReference, propertyAddresses, canonicalTracks } from '../motion/property-codec.ts'
 import {
+  completeLayerTrack,
   composeEvaluatedLayers,
   type EvaluatedLayer,
   type LayerResolution,
@@ -193,7 +195,7 @@ export class BrowserExecutor {
       // teardown. Final disposal also retains failed restoration for an explicit
       // Executor retry; other live terminal failures have no later owner.
       if ((!editorRuntime || this.presentationMode === 'live') && !this.disposed) {
-        this.owned = this.owned.filter((entry) => entry.element !== receiver.element)
+        this.owned.delete(receiver.element)
         this.dirtyProperties.delete(receiver.element)
       }
     }
@@ -221,7 +223,7 @@ export class BrowserExecutor {
   readonly dirtyProperties = new Map<HTMLElement, Set<string>>()
   private referenceFrame?: number
 
-  private owned: OwnedElement[] = []
+  private readonly owned = new Map<HTMLElement, OwnedElement>()
   presentationMode: PresentationMode = 'live'
   #bindingStatus: BindingStatus = 'unbound'
   disposed = false
@@ -445,54 +447,98 @@ export class BrowserExecutor {
         active,
         retargets,
       })
-      const displayed = new Map(
-        this.observeDisplayed(
-          preparation.templates
-            .filter((template) => template.implicitStart)
-            .map((template) => ({ receiver: receiver.id, property: template.property })),
-        ).map((value) => [layerPropertyKey(receiver.target, value.property), value.value]),
-      )
       const element = this.receiver(receiver.id).element
-      const affected = preparation.changed.size > 0 || preparation.templates.length > 0
-      const declarations = affected
-        ? to.presentation.targets.flatMap((target) =>
-            target.properties.map((property) => ({
-              name: property.name,
-              addresses: propertyAddresses(element, property.name),
-            })),
+      const displayed = this.withStyleSources(
+        preparation.templates.some(
+          ({ implicitStart, property }) => implicitStart && isLayoutStyleProperty(property),
+        )
+          ? [element]
+          : [],
+        () => {
+          const style = preparation.templates.some(({ implicitStart }) => implicitStart)
+            ? getComputedStyle(element)
+            : undefined
+          return preparation.templates.map((template) =>
+            completeLayerTrack(
+              template,
+              template.implicitStart ? style!.getPropertyValue(template.property) : '',
+            ),
           )
-        : []
-      const change = planLayerChange(preparation, displayed, [
-        { target: receiver.target, addresses: declarations },
-      ])
-
-      for (const message of change.diagnostics) this.report({ code: 'runtime.endpoint', message })
-
-      const timings = new Map(
-        change.tracks.map((source) => [source, trackTiming(source, this.playback)]),
+        },
       )
-      const sources =
-        facts.suspended || facts.reduced
-          ? []
-          : change.tracks
-              .filter((source) => timings.get(source)!.durationMs !== 0)
-              .map((source) => ({ receiver: receiver.id, source, declarations }))
-      const observations = planTrackObservations(this.expandTracks(sources), active, true)
-      const snapshots = this.observeTracks(observations.requests)
-      for (const snapshot of snapshots)
-        start.push(planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!)
-      for (const property of observations.changed) change.changed.add(property)
-      for (const id of replacedEffects(
-        active,
-        change.changed,
-        change.removedProperties,
-        change.preserved,
-      ))
-        cancel.add(id)
+      const changed = new Set(preparation.changed)
+      const declarations: DeclarationAddresses =
+        changed.size || displayed.length
+          ? to.presentation.targets.flatMap(({ properties }) =>
+              properties.map(({ name }) => ({ name, addresses: propertyAddresses(element, name) })),
+            )
+          : []
+      for (const { name, addresses } of declarations) {
+        if (preparation.changed.has(layerPropertyKey(receiver.target, name)))
+          for (const address of addresses) changed.add(layerPropertyKey(receiver.target, address))
+      }
+      for (const message of preparation.diagnostics)
+        this.report({ code: 'runtime.endpoint', message })
 
+      const timings = displayed.map((source) => trackTiming(source, this.playback))
+      const requests: TrackObservationRequest[] = []
+      const requestedTimings: ReturnType<typeof trackTiming>[] = []
+      if (!facts.suspended && !facts.reduced) {
+        for (const [index, source] of displayed.entries()) {
+          const timing = timings[index]
+          if (timing.durationMs === 0) continue
+          for (const track of canonicalTracks(element, source)) {
+            if (!ownsCanonicalProperty(declarations, source.property, track.property)) continue
+            changed.add(layerPropertyKey(track.target, track.property))
+            const interrupted = active.some((effect) => effect.track.property === track.property)
+            requests.push({
+              receiver: receiver.id,
+              source,
+              track,
+              declarations,
+              interrupted,
+              needs: trackObservationNeeds(track, interrupted, true),
+              reference: true,
+            })
+            requestedTimings.push(timing)
+          }
+        }
+      }
+      for (const [index, snapshot] of this.observeTracks(requests).entries())
+        start.push(planTrack(snapshot, requestedTimings[index], 'both', this.playback)!)
+
+      const removed = preparation.removedProperties
+      for (const effect of active) {
+        const propertyKey = layerPropertyKey(receiver.target, effect.track.property)
+        const authored = layerPropertyKey(receiver.target, effect.sourceProperty)
+        if (
+          !(
+            removed.has(propertyKey) ||
+            removed.has(authored) ||
+            changed.has(propertyKey) ||
+            changed.has(authored)
+          )
+        )
+          continue
+        const declaration = declarations.findLast(({ addresses }) =>
+          addresses.includes(effect.track.property),
+        )
+        if (
+          declaration &&
+          !preparation.forced.has(propertyKey) &&
+          preparation.unchanged.some(
+            (row) =>
+              row.property === declaration.name &&
+              row.owner === effect.track.owner &&
+              row.sourceProperty === effect.sourceProperty,
+          )
+        )
+          continue
+        cancel.add(effect.id)
+      }
       if (!facts.suspended) {
-        restore ||= change.removedProperties.size > 0
-        if (!restore) writes.push(...presentationWrites(to, [receiver], change.changed))
+        restore ||= removed.size > 0
+        if (!restore) writes.push(...presentationWrites(to, [receiver], changed))
       }
       accepted.set(key, to)
     }
@@ -879,9 +925,9 @@ export class BrowserExecutor {
       ? this.#hooks.flatMap((hooks) => hooks.beforeStyleRestore?.(elements) ?? [])
       : undefined
 
-    const owned = this.owned.filter((entry) => !elements || elements.has(entry.element))
+    const owned = [...this.owned].filter(([element]) => !elements || elements.has(element))
     const protectedValues = preserveLifecycle
-      ? owned.flatMap(({ element, written }) =>
+      ? owned.flatMap(([element, { written }]) =>
           [...written.keys()]
             .filter((property) => this.lifecycleOwns(element, property))
             .map((property) => ({
@@ -893,8 +939,8 @@ export class BrowserExecutor {
         )
       : []
 
-    for (const entry of owned) {
-      const { element, written } = entry
+    for (const [element, entry] of owned) {
+      const { written } = entry
       const dirty = this.dirtyProperties.get(element) ?? new Set<string>()
 
       for (const property of written.keys()) dirty.add(property)
@@ -906,7 +952,8 @@ export class BrowserExecutor {
 
     // Rebase retained ownership on the restored baseline. Retired declarations no
     // longer retain old originals when another session continues on the element.
-    this.owned = this.owned.filter((entry) => !owned.includes(entry))
+    for (const [element, entry] of owned)
+      if (this.owned.get(element) === entry) this.owned.delete(element)
 
     for (const { element, property, value, priority } of protectedValues) {
       this.write(element, property, value, priority)
@@ -1200,10 +1247,8 @@ export class BrowserExecutor {
         // Each inline owner is independent, so one CSSOM failure cannot skip the
         // remaining receivers. Failed entries stay retained for an Executor retry.
         releaseResources(
-          this.owned.map(
-            ({ element }) =>
-              () =>
-                this.restore(this.#hasRetainedPresentation(), new Set([element])),
+          [...this.owned.keys()].map(
+            (element) => () => this.restore(this.#hasRetainedPresentation(), new Set([element])),
           ),
         )
       },

@@ -18,7 +18,6 @@ export function inlineDeclarations(style: CSSStyleDeclaration): Map<string, Inli
 }
 
 export type OwnedElement = {
-  element: HTMLElement
   written: Map<string, InlineValue>
   history: InlineStyleHistory
 }
@@ -28,7 +27,7 @@ export type OwnedElement = {
  * Temporary owners can provide mutation tracking and an independent declaration history.
  */
 export function writeOwnedStyle(
-  ownership: OwnedElement[],
+  ownership: Map<HTMLElement, OwnedElement>,
   element: HTMLElement,
   property: string,
   value: string,
@@ -39,14 +38,14 @@ export function writeOwnedStyle(
     readonly reorder?: boolean
   } = {},
 ) {
-  let owned = ownership.find((o) => o.element === element)
+  let owned = ownership.get(element)
   owned?.history.current()
   const before = inlineDeclarations(element.style)
 
   if (!owned) {
     const written = new Map<string, InlineValue>()
-    owned = { element, written, history: new InlineStyleHistory(element, written, options.observe) }
-    ownership.push(owned)
+    owned = { written, history: new InlineStyleHistory(element, written, options.observe) }
+    ownership.set(element, owned)
   }
 
   const beforeCss = element.style.cssText
