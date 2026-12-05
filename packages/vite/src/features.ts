@@ -13,6 +13,7 @@ import {
   hasLifecycle,
   standardFeatures,
   standardFeatureScope,
+  type RuntimeValue,
 } from '@liva/runtime/internal'
 
 const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
@@ -45,21 +46,27 @@ function selectedFeatureIds(facts: Features) {
 }
 
 /** Emits the block's union of static imports and the selected features for each Motion. */
-export function emitFeatures(definitions: readonly Definition[], prepared = false) {
+export function emitFeatures(
+  definitions: readonly Definition[],
+  folded?: ReadonlyMap<Expression, RuntimeValue>,
+) {
   const imports = new Map<string, string>()
   const targetFeatures = new Set<string>()
   const featureById = new Map(standardFeatures.map((feature) => [feature.id, feature]))
 
   const motions = definitions.map((definition) => {
-    const facts = motionFeatures(definition)
+    const facts = motionFeatures(definition, folded)
     const selected = new Map<string, string>()
     const seen = new Set<string>()
     function register(id: string, feature = featureById.get(id)) {
       if (seen.has(id)) return
       seen.add(id)
-      if (prepared) for (const required of feature?.requires ?? []) register(required.id, required)
+      if (folded) for (const required of feature?.requires ?? []) register(required.id, required)
       const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
-      const name = `${id}Feature`
+      const name =
+        id === 'spring' && folded && !facts.timings.has('spring')
+          ? 'springPlaybackFeature'
+          : `${id}Feature`
       imports.set(name, `liva:runtime/features/${file}`)
       selected.set(id, name)
       if (feature?.bindTargets) targetFeatures.add(name)
@@ -80,7 +87,10 @@ export function emitFeatures(definitions: readonly Definition[], prepared = fals
 }
 
 /** Collects capabilities for every reachable or inactive declaration of one validated Motion. */
-export function motionFeatures(definition: Definition): Features {
+export function motionFeatures(
+  definition: Definition,
+  folded?: ReadonlyMap<Expression, RuntimeValue>,
+): Features {
   const features: Features = {
     constants: new Set(),
     timings: new Set(),
@@ -99,6 +109,13 @@ export function motionFeatures(definition: Definition): Features {
 
   const expression = (node?: Expression) => {
     if (!node) return
+
+    const constant = folded?.get(node)
+    if (typeof constant === 'object') {
+      if (constant.kind === 'spring-duration' || constant.kind === 'spring-physics')
+        features.spring = true
+      return
+    }
 
     switch (node.kind) {
       case 'reference': {
