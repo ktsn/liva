@@ -46,7 +46,6 @@ export type PresenceState = {
   readonly id: number
   readonly phase: 'enter' | 'leave'
   readonly session: PresenceOperation
-  readonly effectOwner: EffectOwner
   readonly work: readonly (CapturedPresenceWork & { readonly receiver: Receiver })[]
   readonly interrupted: Set<string>
   playing: boolean
@@ -367,15 +366,6 @@ export class PresenceExecution {
       id: this.#nextLifecycleId++,
       phase,
       session,
-      effectOwner: {
-        retainOnDispose: phase === 'leave',
-        get isFinished() {
-          return session.isFinished
-        },
-        replaceEffects: (removed, added) => session.replace(removed, added),
-        finish: (effect) => session.replace([effect], []),
-        fail: (error) => session.fail(error),
-      },
       work: boundWork,
       interrupted: new Set(),
       playing: false,
@@ -418,7 +408,7 @@ export class PresenceExecution {
           (entry.track.property === property ||
             propertyAddresses(entry.element, entry.track.property).includes(property)),
       ),
-    )?.effectOwner
+    )?.session
   }
 
   #endPresence(session: PresenceOperation) {
@@ -427,7 +417,7 @@ export class PresenceExecution {
     // A sibling can fail before this participant has begun initialization.
     if (!operation) return
 
-    const effects = this.#host.active.filter((entry) => entry.effectOwner === operation.effectOwner)
+    const effects = this.#host.active.filter((entry) => entry.effectOwner === session)
 
     try {
       this.#operations.delete(session)
@@ -438,7 +428,7 @@ export class PresenceExecution {
       if (!this.#host.disposed && (!editorRuntime || this.#host.presentationMode === 'live'))
         this.#host.environment?.refreshOwnership()
 
-      this.#host.retireEffects((entry) => entry.effectOwner === operation.effectOwner)
+      this.#host.retireEffects((entry) => entry.effectOwner === session)
 
       if (editorRuntime && this.#host.presentationMode !== 'live') return
 
@@ -473,9 +463,7 @@ export class PresenceExecution {
       // Keep the outgoing trajectory derivative available to immediate re-entry.
       for (const element of elements) this.#host.dirtyProperties.delete(element)
     } finally {
-      this.#host.active = this.#host.active.filter(
-        (entry) => entry.effectOwner !== operation.effectOwner,
-      )
+      this.#host.active = this.#host.active.filter((entry) => entry.effectOwner !== session)
 
       for (const entry of effects) entry.animation.cancel()
 

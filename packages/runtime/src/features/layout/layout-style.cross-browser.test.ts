@@ -121,6 +121,27 @@ afterEach(() => {
 })
 
 describe('Executor layout paint correction', () => {
+  it('restores the authored style after a reentrant constraint update', () => {
+    const { assembly, root } = setup()
+    const layout = assembly.layout
+    root.style.minInlineSize = '18px'
+    const authored = root.style.cssText
+    const first = new Map([['min-inline-size', '40px']] as const)
+    const second = new Map([['min-inline-size', '60px']] as const)
+    const nested = new Map([['min-inline-size', '80px']] as const)
+    layout.layoutTransform(root, 'translateX(5px)', first)
+
+    const restore = vi.spyOn(root.style, 'cssText', 'set').mockImplementationOnce((value) => {
+      restore.mockRestore()
+      root.style.cssText = value
+      layout.layoutTransform(root, 'translateX(15px)', nested)
+    })
+
+    layout.layoutTransform(root, 'translateX(10px)', second)
+    expect(root.style.minInlineSize).toBe('60px')
+    layout.layoutTransform(root, undefined)
+    expect(root.style.cssText).toBe(authored)
+  })
   it('refreshes inherited paint when a separate parent preview seeks and ends', () => {
     const parent = setup()
     const child = setup()

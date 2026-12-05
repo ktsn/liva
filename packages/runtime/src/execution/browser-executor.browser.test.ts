@@ -34,6 +34,27 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
 
 afterEach(() => harness.dispose())
 
+it('preserves style ownership reacquired during restoration', () => {
+  const { assembly } = setup()
+  const executor = assembly.executor
+  const element = document.createElement('div')
+  element.style.opacity = '0.3'
+  executor.write(element, 'opacity', '0.8')
+
+  const restore = vi.spyOn(element.style, 'cssText', 'set').mockImplementationOnce((value) => {
+    restore.mockRestore()
+    element.style.cssText = value
+    executor.restore()
+    element.style.opacity = '0.4'
+    executor.write(element, 'opacity', '0.9')
+  })
+
+  executor.restore()
+  expect(element.style.opacity).toBe('0.9')
+  executor.restore()
+  expect(element.style.opacity).toBe('0.4')
+})
+
 it('keeps authored inline styles after a generated write resets the style attribute', () => {
   const element = document.createElement('div')
   element.style.opacity = '0.3'
