@@ -10,8 +10,12 @@ afterAll(() => vi.unstubAllGlobals())
 
 it('rejects generated definitions missing their registered playback tables', async () => {
   const { loadGeneratedBundle } = await import('../model/definition.ts')
+  const { evaluate } = await import('../evaluation/expression.ts')
   const { definitionFacts } = await import('../model/targets.ts')
-  const { selectedLayerProgram } = await import('../composition/compiled-layers.ts')
+  const { registerLayerProgram, selectedLayerProgram } =
+    await import('../composition/compiled-layers.ts')
+  const timingExpression = { kind: 'reference', path: ['timing'] } as const
+  const binding = { name: 'width', initializer: { kind: 'number', value: 1 } } as const
   const {
     definitions: [definition],
   } = loadGeneratedBundle(
@@ -22,6 +26,27 @@ it('rejects generated definitions missing their registered playback tables', asy
   expect(() => selectedLayerProgram(definition.layers[0])).toThrow(
     'Missing compiled Liva layer program',
   )
+  registerLayerProgram(
+    {
+      schemaVersion: 3,
+      definitions: [
+        {
+          name: 'base',
+          layers: [{ name: 'base', timingExpression, targets: [] }],
+          letBindings: [binding],
+        },
+      ],
+    },
+    [],
+    [],
+    [],
+    [
+      [2, { kind: 'tween', durationMs: 20, easing: 'linear' }],
+      [4, 1],
+    ],
+  )
+  expect(Object.isFrozen(evaluate(timingExpression, {}))).toBe(true)
+  expect(evaluate(binding.initializer, {})).toBe(1)
 })
 
 it('reconciles live playback when reduced motion is enabled', async () => {

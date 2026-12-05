@@ -1,9 +1,12 @@
+import { registerStaticValue } from '../evaluation/expression.ts'
+import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import { retainDefinitionFacts, type DefinitionFacts } from '../model/targets.ts'
 import type { LetBindingNode } from '../evaluation/let-bindings.ts'
 import type {
   Declaration,
   Definition,
   DefinitionBundle,
+  Expression,
   Layer,
   LetBinding,
   State,
@@ -66,8 +69,15 @@ export function registerLayerProgram(
   program: readonly LayerTable[],
   bindings: readonly LetTable[],
   definitions: readonly DefinitionTable[],
+  constants: readonly (readonly [number, RuntimeValue])[] = [],
 ) {
   const records = definitionRecords(bundle.definitions)
+  for (const [index, value] of constants)
+    registerStaticValue(
+      // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index selects a known column type from the validated, immutable definition records.
+      records[index] as Expression,
+      typeof value === 'object' ? Object.freeze(value) : value,
+    )
   for (const [id, names, required, projected, controllers] of definitions)
     // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index selects a known column type from the validated, immutable definition records.
     retainDefinitionFacts(records[id] as Definition, {

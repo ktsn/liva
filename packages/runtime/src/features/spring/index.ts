@@ -3,12 +3,16 @@ import { prepareSpringMotion, springMotion } from './spring-motion.ts'
 import { sampleSpring } from './spring.ts'
 import type { Feature } from '../../execution/feature.ts'
 
-export const springFeature = {
+export const springPlaybackFeature = {
   id: 'spring',
-  scope: () => ({ functions: { spring } }),
   playback: {
     timing: sampleSpring,
     frames: prepareSpringMotion,
     trajectory: springMotion,
   },
+} satisfies Feature
+
+export const springFeature = {
+  ...springPlaybackFeature,
+  scope: () => ({ functions: { spring } }),
 } satisfies Feature
