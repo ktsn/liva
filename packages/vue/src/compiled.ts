@@ -8,10 +8,12 @@ import {
 } from 'vue'
 import {
   MotionRuntime,
+  ResolvedMotionRuntime,
   BrowserExecutor,
   ROOT_TARGET,
   rootTargetBindings,
   releaseResources,
+  installPreparedMotionFeatures,
   installMotionFeatures,
   resolveFeatures,
   type AppFeature,
@@ -27,16 +29,19 @@ import {
   type RuntimeInspection,
 } from '@liva/runtime'
 
+import { prepareObservation, type PrepareObservation, type RootObservation } from './observation.ts'
+
 export { LivaPresenceBoundary, livaEntry } from './presence.ts'
 
 export type CompiledMotionFeatures = readonly Feature[]
+type CompiledComponentFeatures = Readonly<Record<string, CompiledMotionFeatures>>
 
 declare module 'vue' {
   interface ComponentCustomOptions {
     /** Opaque source identity attached by the Vite development plugin. */
     livaSource?: string
     livaDefinitions?: readonly Definition[]
-    livaFeatures?: Readonly<Record<string, CompiledMotionFeatures>>
+    livaFeatures?: CompiledComponentFeatures
   }
 }
 
@@ -69,7 +74,7 @@ interface RootBinding extends FeatureRoot {
   readonly definition: Definition
   readonly hooks: readonly MotionFeature[]
   readonly cleanups: Cleanup[]
-  readonly observed?: Omit<InstanceBinding, 'label'> & { label: string }
+  readonly observation?: RootObservation
 }
 
 interface TargetRegistration {
@@ -115,10 +120,65 @@ interface PluginOptions extends LivaOptions {
   readonly features?: CompiledMotionFeatures
 }
 
-/** Vue integration for compiled definitions, with optional development instruments. */
+interface ResolveComponentFeatures<Runtime extends ResolvedMotionRuntime> {
+  root(component: ComponentCustomOptions, name: string): CompiledMotionFeatures
+  targets(component: ComponentCustomOptions): CompiledMotionFeatures
+  Runtime: new (...args: ConstructorParameters<typeof ResolvedMotionRuntime>) => Runtime
+  installFeatures: typeof installPreparedMotionFeatures
+}
+
+/** Vue integration for compiled or manually assembled Motion components. */
 export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
   const appFeatures = options.features ?? []
+  return createPlugin(
+    options,
+    {
+      root: (component, name) =>
+        resolveFeatures([...(component.livaFeatures?.[name] ?? []), ...appFeatures]),
+      targets: (component) =>
+        resolveFeatures([...Object.values(component.livaFeatures ?? {}).flat(), ...appFeatures]),
+      Runtime: MotionRuntime,
+      installFeatures: installMotionFeatures,
+    },
+    prepareObservation(options),
+  )
+}
 
+/** Production virtual entry uses exactly the dependency order emitted for a component. */
+export function createGeneratedLivaPlugin(): ObjectPlugin {
+  const targetFeatures = new WeakMap<CompiledComponentFeatures, CompiledMotionFeatures>()
+
+  return createPlugin(
+    {},
+    {
+      root: (component, name) => component.livaFeatures?.[name] ?? [],
+      targets(component) {
+        const motions = component.livaFeatures
+        if (!motions) return []
+
+        const cached = targetFeatures.get(motions)
+        if (cached) return cached
+
+        // Targets can be created before their Motion root. Share the union across
+        // instances of this component until the emitted feature map is replaced.
+        const selected = [...new Set(Object.values(motions).flat())].filter(
+          (feature) => feature.bindTargets,
+        )
+        targetFeatures.set(motions, selected)
+
+        return selected
+      },
+      Runtime: ResolvedMotionRuntime,
+      installFeatures: installPreparedMotionFeatures,
+    },
+  )
+}
+
+function createPlugin<Runtime extends ResolvedMotionRuntime>(
+  options: Pick<LivaOptions, 'onDiagnostic'>,
+  features: ResolveComponentFeatures<Runtime>,
+  prepare?: PrepareObservation<Runtime>,
+): ObjectPlugin {
   return {
     install(app: App) {
       let disposed = false
@@ -272,8 +332,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
         target: string,
       ) => {
         const component: ComponentCustomOptions = owner.$options
-        const features = Object.values(component.livaFeatures ?? {}).flat()
-        const selected = resolveFeatures([...features, ...appFeatures])
+        const selected = features.targets(component)
         const compiled = compiledBinding(binding)
         const registered: AppFeature[] = []
         const cleanups: Cleanup[] = []
@@ -334,44 +393,34 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
 
         const executor = new BrowserExecutor(report)
         const cleanups: Cleanup[] = []
-        let runtime: MotionRuntime | undefined
+        let runtime: ResolvedMotionRuntime | undefined
 
         try {
-          const source = options.source?.(component)
-          const selected = component.livaFeatures?.[definition.name] ?? []
-          const features = [...selected, ...appFeatures]
+          const observe = prepare?.(component)
+          const selected = features.root(component, definition.name)
           const value = motionInputs(binding)
-          const hooks = installMotionFeatures(executor, features, installFeature)
+          const hooks = features.installFeatures(executor, selected, installFeature)
           const inputs = value === undefined ? {} : value
-          const instance = new MotionRuntime(executor, definition, inputs, report, features, hooks)
+          const instance = new features.Runtime(
+            executor,
+            definition,
+            inputs,
+            report,
+            selected,
+            hooks,
+          )
           runtime = instance
           executor.attach(instance.environment)
 
           instance.onEvent = whileActive((name: string) =>
             element.dispatchEvent(new CustomEvent(`liva-${name}`, { bubbles: true })),
           )
-          const inspection = hooks
-            .find((hook) => typeof hook.inspect === 'function')
-            ?.inspect?.(instance)
-          const observed = options.observe
-            ? {
-                label: definition.name,
-                source,
-                runtime: instance,
-                ...(inspection && { inspection }),
-                get definition() {
-                  return instance.definition
-                },
-                bounds() {
-                  if (roots.get(element) !== record) return undefined
+          const observation = observe?.(instance, hooks, element, definition, isRegistered)
 
-                  const { top, bottom, left, right, width, height } =
-                    element.getBoundingClientRect()
+          function isRegistered() {
+            return roots.get(element) === record
+          }
 
-                  return { top, bottom, left, right, width, height }
-                },
-              }
-            : undefined
           const record: RootBinding = {
             root: element,
             owner,
@@ -379,7 +428,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
             runtime: instance,
             executor,
             definition,
-            observed,
+            observation,
             hooks,
             cleanups,
           }
@@ -390,7 +439,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
             if (cleanup) cleanups.push(cleanup)
           }
 
-          if (observed) instance.onUpdate = whileActive(() => options.observe?.('update', observed))
+          if (observation) instance.onUpdate = whileActive(() => observation.updated())
           roots.set(element, record)
 
           reconcile()
@@ -422,22 +471,9 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
               report({ code: 'vue.disposal', message: String(error), error })
             }
           },
-          () => {
-            if (record.observed) options.observe?.('unmount', record.observed)
-          },
+          () => record.observation?.unmounted(),
           reconcile,
         ])
-      }
-
-      const observeMount = (element: HTMLElement) => {
-        const record = roots.get(element)
-        if (!record?.observed) return
-
-        // Vue has now populated attributes/children from its created-hook setup.
-        record.observed.label =
-          element.getAttribute('aria-label') ??
-          `${record.definition.name} ${element.textContent.trim().slice(0, 30)}`
-        options.observe?.('mount', record.observed)
       }
 
       const bindRootTarget = (element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
@@ -458,7 +494,10 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
           bindRootTarget(element, binding)
           mount(element, binding)
         }),
-        mounted: whileActive(observeMount),
+        ...(prepare && {
+          // Vue has assigned attributes and children by the mounted hook.
+          mounted: whileActive((element) => roots.get(element)?.observation?.mounted()),
+        }),
         updated: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
           const record = roots.get(element)
 
@@ -466,7 +505,7 @@ export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlu
             unmount(element)
             bindRootTarget(element, binding)
             mount(element, binding)
-            observeMount(element)
+            roots.get(element)?.observation?.mounted()
             return
           }
 

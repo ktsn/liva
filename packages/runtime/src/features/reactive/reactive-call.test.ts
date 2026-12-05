@@ -3,7 +3,7 @@ import { ReactiveCallStore } from './reactive-call-store.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { EvaluationFixture } from './__test__/evaluation.ts'
 import * as functions from '../../__test__/helpers/builtins.ts'
-import type { LetBinding } from '../../model/definition.ts'
+import type { CallExpression, LetBinding } from '../../model/definition.ts'
 import type {
   ReactiveCall,
   ReactiveSubscription,
@@ -21,6 +21,10 @@ const bindings: LetBinding[] = [
   },
   { name: 'alias', initializer: { kind: 'reference', path: ['counter'] } },
 ]
+
+function callSite(name: string): CallExpression {
+  return { kind: 'call', function: name, arguments: [] }
+}
 
 function installCounter() {
   const instances: ReactiveCall[] = []
@@ -110,7 +114,8 @@ describe('stable reactive calls', () => {
         )
       const calls = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
       const update = vi.fn<() => void>()
-      calls.evaluate((evaluation) => evaluation.invoke('live', 0, 'live', {}))
+      const live = callSite('live')
+      calls.evaluate((evaluation) => evaluation.invokeAt(live, {}))
       calls.bind((_source, notify) => {
         publish = () => notify(1)
         return () => {
@@ -121,8 +126,8 @@ describe('stable reactive calls', () => {
 
       try {
         calls.evaluate((evaluation) => {
-          evaluation.invoke('bad', 0, 'bad', {})
-          evaluation.invoke('second', 0, 'second', {})
+          evaluation.invokeAt(callSite('bad'), {})
+          evaluation.invokeAt(callSite('second'), {})
           throw failure
         })
       } catch (error) {
@@ -149,7 +154,7 @@ describe('stable reactive calls', () => {
       )
       expect(secondDispose).toHaveBeenCalledTimes(1)
       expect(update).not.toHaveBeenCalled()
-      expect(calls.evaluate((evaluation) => evaluation.invoke('live', 0, 'live', {}))).toBe(1)
+      expect(calls.evaluate((evaluation) => evaluation.invokeAt(live, {}))).toBe(1)
       expect(factory).toHaveBeenCalledTimes(3)
 
       publish?.()
@@ -180,13 +185,12 @@ describe('stable reactive calls', () => {
         : source,
     )
     const calls = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
-    calls.evaluate((evaluation) => evaluation.invoke('old', 0, 'old', {}))
+    const current = callSite('current')
+    calls.evaluate((evaluation) => evaluation.invokeAt(callSite('old'), {}))
 
-    expect(() =>
-      calls.evaluate((evaluation) => evaluation.invoke('current', 0, 'current', {})),
-    ).toThrow(cleanup)
+    expect(() => calls.evaluate((evaluation) => evaluation.invokeAt(current, {}))).toThrow(cleanup)
     expect(dispose).not.toHaveBeenCalled()
-    expect(calls.evaluate((evaluation) => evaluation.invoke('current', 0, 'current', {}))).toBe(2)
+    expect(calls.evaluate((evaluation) => evaluation.invokeAt(current, {}))).toBe(2)
     expect(factory).toHaveBeenCalledTimes(2)
 
     calls.dispose()
@@ -209,7 +213,7 @@ describe('stable reactive calls', () => {
       }))
       const calls = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
       calls.evaluate((evaluation) =>
-        [1, 2].map((index) => evaluation.invoke(String(index), 0, 'source', { index })),
+        [1, 2].map((index) => evaluation.invokeAt(callSite('source'), { index })),
       )
       const update = vi.fn<() => void>()
       const event = createEventValue()
@@ -251,15 +255,16 @@ describe('stable reactive calls', () => {
       },
     }))
     const live = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
-    live.evaluate((evaluation) => evaluation.invoke('borrowed', 0, 'source', { index: 1 }))
-    const candidate = new ReactiveCallStore(
+    const borrowed = { kind: 'call', function: 'source', arguments: [] } as const
+    live.evaluate((evaluation) => evaluation.invokeAt(borrowed, { index: 1 }))
+    const candidateSite = { ...borrowed }
+    const candidate = live.fork(
       (name, args) => functions.callBuiltin(name, args),
-      live,
-      ['borrowed'],
+      new Map([[candidateSite, borrowed]]),
     )
     candidate.evaluate((evaluation) =>
-      ['borrowed', 'candidate', 'other'].map((name, index) =>
-        evaluation.invoke(name, 0, 'source', { index: index + 1 }),
+      [candidateSite, { ...borrowed }, { ...borrowed }].map((call, index) =>
+        evaluation.invokeAt(call, { index: index + 1 }),
       ),
     )
 
@@ -298,9 +303,10 @@ describe('stable reactive calls', () => {
         return source
       })
       const calls = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
+      const sites = [callSite('source'), callSite('source'), callSite('source'), callSite('source')]
       const read = (indices: readonly number[]) =>
         calls.evaluate((evaluation) =>
-          indices.map((index) => evaluation.invoke(String(index), 0, 'source', { index })),
+          indices.map((index) => evaluation.invokeAt(sites[index], { index })),
         )
       const initial = phase === 'rollback' ? [0] : [0, 1]
       const update = vi.fn<() => void>()
@@ -795,12 +801,12 @@ describe('compiled reactive function table', () => {
 
     try {
       const value = calls.evaluate((evaluation) =>
-        evaluation.invoke('timer', 0, 'timeout', { when: false, duration: 100 }),
+        evaluation.invokeAt(callSite('timeout'), { when: false, duration: 100 }),
       )
 
       expect(value).toBe(false)
       expect(() =>
-        calls.evaluate((evaluation) => evaluation.invoke('timer', 1, 'interaction', {})),
+        calls.evaluate((evaluation) => evaluation.invokeAt(callSite('interaction'), {})),
       ).toThrow('Unknown function: interaction')
     } finally {
       calls.dispose()

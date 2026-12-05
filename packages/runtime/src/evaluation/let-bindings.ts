@@ -17,83 +17,27 @@ export function targetValues(definition: Definition): VariableValues {
 
 export type LetBindingNode = {
   readonly definition: LetBinding
-  readonly callIds: ReadonlyMap<CallExpression, number>
+  readonly callSites: ReadonlyMap<CallExpression, CallExpression>
 }
 
 /** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
 export interface CallEvaluation {
-  invoke(binding: string, id: number, name: string, args: FunctionArguments): RuntimeValue
+  invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
 }
 
 /**
- * Evaluates motion-local let bindings and validates their candidate environment.
- * Owns expression dependencies and call-site identities.
- *
- * Construction only analyzes dependencies and throws on cycles. Evaluation uses
- * operations supplied for that synchronous evaluation. The caller can compare
- * graphs to determine if they describe compatible call sites.
+ * Owns motion-local dependencies and call-site identities. Construction rejects
+ * cycles before evaluation creates call instances. Evaluation uses the supplied
+ * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  private readonly nodes: LetBindingNode[] = []
-  /** Sorted authored [target, property] receiving addresses by binding, including aliases and inactive states. */
-  readonly addresses: ReadonlyMap<string, string>
+  readonly nodes: readonly LetBindingNode[]
 
-  private readonly builtins: EvaluationBuiltins
+  readonly #builtins: EvaluationBuiltins
 
-  /**
-   * The optional address resolver runs after dependency ordering and describes
-   * controller call ownership, including attachments in inactive states.
-   */
-  constructor(
-    letBindings: readonly LetBinding[],
-    addresses?: (nodes: readonly LetBindingNode[]) => ReadonlyMap<string, string>,
-    builtins: EvaluationBuiltins = {},
-  ) {
-    this.builtins = builtins
-
-    const pending = new Map(letBindings.map((binding) => [binding.name, binding]))
-    const visiting = new Set<string>()
-
-    // Resolve forward references before their consumers. The visiting set detects
-    // cycles before any call instances are created or borrowed.
-    const visit = (name: string) => {
-      const definition = pending.get(name)
-      if (!definition) return
-      if (visiting.has(name)) throw new Error(`Cyclic let binding dependency: ${name}`)
-      visiting.add(name)
-
-      for (const dependency of dependencies(definition.initializer)) visit(dependency)
-
-      visiting.delete(name)
-      pending.delete(name)
-
-      this.nodes.push({
-        definition,
-        callIds: new Map(collectCalls(definition.initializer).map((call, index) => [call, index])),
-      })
-    }
-
-    for (const binding of letBindings) visit(binding.name)
-
-    // Resolve property references only after dependency sorting has rejected cycles.
-    // Address changes must replace the call even when its authored arguments match.
-    this.addresses = addresses?.(this.nodes) ?? new Map()
-  }
-
-  /** Names whose initializer and complete receiving-address set match a previous graph. */
-  compatibleBindings(previous: LetBindingGraph): readonly string[] {
-    return this.nodes
-      .filter((node) =>
-        previous.nodes.some(
-          (candidate) =>
-            candidate.definition.name === node.definition.name &&
-            JSON.stringify(candidate.definition.initializer) ===
-              JSON.stringify(node.definition.initializer) &&
-            previous.addresses.get(node.definition.name) ===
-              this.addresses.get(node.definition.name),
-        ),
-      )
-      .map((node) => node.definition.name)
+  constructor(letBindings: readonly LetBinding[], builtins: EvaluationBuiltins = {}) {
+    this.#builtins = builtins
+    this.nodes = prepareLetBindingNodes(letBindings)
   }
 
   /**
@@ -116,7 +60,7 @@ export class LetBindingGraph {
   ): T | VariableValues {
     // Keep candidate variables local so a later failure cannot publish a partial
     // environment. Dependency order makes each completed value available below.
-    const values = withBuiltins({ ...variables }, this.builtins)
+    const values = withBuiltins({ ...variables }, this.#builtins)
 
     for (const node of this.nodes) {
       // The graph resolves argument expressions, including nested calls; the store
@@ -129,10 +73,9 @@ export class LetBindingGraph {
                 evaluate(argument.value, scope, invoke),
               ]),
             )
-            // Every initializer call is indexed by collectCalls, including inactive branches.
-            const id = node.callIds.get(call)!
 
-            return operations.invoke(node.definition.name, id, call.function, args)
+            // Dependency preparation assigned an identity to every call in this binding.
+            return operations.invokeAt(node.callSites.get(call)!, args)
           }
         : undefined
 
@@ -151,37 +94,61 @@ export class LetBindingGraph {
   }
 }
 
-function collectCalls(expression: Expression): CallExpression[] {
-  switch (expression.kind) {
-    case 'call':
-      return [
-        expression,
-        ...expression.arguments.flatMap((argument) => collectCalls(argument.value)),
-      ]
-    case 'unary':
-      return collectCalls(expression.operand)
-    case 'binary':
-      return [...collectCalls(expression.left), ...collectCalls(expression.right)]
-    default:
-      return []
+export function prepareLetBindingNodes(
+  letBindings: readonly LetBinding[],
+): readonly LetBindingNode[] {
+  const nodes: LetBindingNode[] = []
+  const pending = new Map(letBindings.map((binding) => [binding.name, binding]))
+  const visiting = new Set<string>()
+  const seenCalls = new Set<CallExpression>()
+
+  // Resolve forward references before their consumers. The visiting set detects
+  // cycles before any call instances are created or borrowed.
+  const visit = (name: string) => {
+    const definition = pending.get(name)
+    if (!definition) return
+    if (visiting.has(name)) throw new Error(`Cyclic let binding dependency: ${name}`)
+    visiting.add(name)
+
+    const callSites = new Map<CallExpression, CallExpression>()
+
+    visitDependencies(definition.initializer, visit, (call) => {
+      // A manually assembled definition can reuse one object across bindings.
+      callSites.set(call, seenCalls.has(call) ? { ...call } : call)
+      seenCalls.add(call)
+    })
+
+    visiting.delete(name)
+    pending.delete(name)
+    nodes.push({ definition, callSites })
   }
+
+  for (const binding of letBindings) visit(binding.name)
+
+  return nodes
 }
 
-function dependencies(expression: Expression): string[] {
+function visitDependencies(
+  expression: Expression,
+  visit: (name: string) => void,
+  call: (expression: CallExpression) => void,
+): void {
+  const walk = (child: Expression) => visitDependencies(child, visit, call)
   switch (expression.kind) {
     case 'reference':
-      return [expression.path[0]]
+      visit(expression.path[0])
+      break
     case 'unary':
-      return dependencies(expression.operand)
+      walk(expression.operand)
+      break
     case 'binary':
-      return [...dependencies(expression.left), ...dependencies(expression.right)]
+      walk(expression.left)
+      walk(expression.right)
+      break
     case 'call':
-      return [
-        expression.function,
-        ...expression.arguments.flatMap((argument) => dependencies(argument.value)),
-      ]
-    default:
-      return []
+      call(expression)
+      visit(expression.function)
+      for (const argument of expression.arguments) walk(argument.value)
   }
 }
 

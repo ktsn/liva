@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { readdir, readFile } from 'node:fs/promises'
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { chromium, type Browser, type Page } from '@playwright/test'
+import { chromium, expect, type Browser, type ConsoleMessage, type Page } from '@playwright/test'
+import { build } from 'vite-plus'
 import { assertProductionFeatures } from './test-production-features.ts'
 
 const cwd = resolve(import.meta.dirname, '../playground')
@@ -177,25 +180,93 @@ async function layoutPlayback(page: Page) {
   assert.equal(await page.evaluate(() => '__LIVA_EDITOR__' in window), false)
 }
 
+/** Runs the same built SFC through the generated and manually assembled Vue entries. */
+async function generatedPlayback(page: Page, entry: 'generated' | 'custom') {
+  const diagnostics: string[] = []
+  const capture = (message: ConsoleMessage) => {
+    if (message.type() === 'warning') diagnostics.push(message.text())
+  }
+
+  page.on('console', capture)
+
+  try {
+    const url = new URL('/playback/tests/generated-playback.html', base)
+    if (entry === 'custom') url.searchParams.set('custom', '')
+
+    await page.goto(url.href)
+    const replay = page.getByRole('button', { name: 'Replay', exact: true })
+    const toggle = page.getByRole('button', { name: 'Toggle playback' })
+
+    await expect(replay).toHaveCSS('--observed-width', '68px')
+    await expect(replay).toHaveCSS('--state', 'off')
+
+    await toggle.click()
+
+    await expect(replay).toHaveCSS('--state', 'on')
+    await expect(replay).toHaveCSS('opacity', '1')
+    await expect(replay).toHaveCSS('border-radius', '6px')
+    assert.equal(await replay.evaluate((button) => button.style.transform), 'translateX(20px)')
+
+    await page.getByRole('button', { name: 'Move target' }).click()
+
+    await expect
+      .poll(() => replay.evaluate((button) => parseFloat(getComputedStyle(button).translate)))
+      .toBe(10)
+
+    await toggle.click()
+
+    await expect(replay).toHaveCSS('--state', 'off')
+    await expect(replay).toHaveCSS('translate', '0px')
+    await expect(replay).toHaveCSS('border-radius', '2px')
+    assert.equal(await replay.evaluate((button) => button.style.transform), '')
+
+    await page.getByRole('button', { name: 'Unmount playback' }).click()
+
+    await expect(page.locator('#app > *')).toHaveCount(0)
+    assert.deepEqual(diagnostics, [])
+  } finally {
+    page.off('console', capture)
+  }
+}
+
 await assertProductionFeatures()
 
 for (const mode of ['production', 'development']) {
-  execFileSync('vp', ['build', '--mode', mode], { cwd, stdio: 'inherit' })
-  await inspect(resolve(cwd, 'dist'))
-  const server = spawn('vp', ['preview', '--host', '127.0.0.1', '--port', '4181', '--strictPort'], {
-    cwd,
-    stdio: 'pipe',
-    detached: true,
-  })
-  let output = ''
-  server.stdout.on('data', (chunk) => {
-    output += chunk
-  })
-  server.stderr.on('data', (chunk) => {
-    output += chunk
-  })
+  const outDir = await mkdtemp(resolve(tmpdir(), 'liva-production-'))
+  let server: ChildProcessWithoutNullStreams | undefined
   let browser: Browser | undefined
+
   try {
+    execFileSync('vp', ['build', '--mode', mode, '--outDir', outDir, '--emptyOutDir'], {
+      cwd,
+      stdio: 'inherit',
+    })
+    // Give the fixture its own module graph so it cannot affect the playground's build.
+    await build({
+      root: cwd,
+      mode,
+      base: '/playback/',
+      build: {
+        outDir: resolve(outDir, 'playback'),
+        emptyOutDir: true,
+        rolldownOptions: { input: resolve(cwd, 'tests/generated-playback.html') },
+      },
+    })
+    await inspect(outDir)
+
+    server = spawn(
+      'vp',
+      ['preview', '--host', '127.0.0.1', '--port', '4181', '--strictPort', '--outDir', outDir],
+      { cwd, stdio: 'pipe', detached: true },
+    )
+    let output = ''
+    server.stdout.on('data', (chunk) => {
+      output += chunk
+    })
+    server.stderr.on('data', (chunk) => {
+      output += chunk
+    })
+
     let ready = false
     for (let attempt = 0; attempt < 100; attempt++) {
       if (server.exitCode !== null) throw new Error(output)
@@ -245,15 +316,23 @@ for (const mode of ['production', 'development']) {
     assert.equal(await page.getByRole('switch').count(), 0)
     assert.equal(await page.evaluate(() => '__LIVA_EDITOR__' in window), false)
     await layoutPlayback(page)
+    await generatedPlayback(page, 'generated')
+    await generatedPlayback(page, 'custom')
 
     assert.deepEqual(errors, [])
     console.log(`Production isolation and playback passed (${mode} mode).`)
   } finally {
-    await browser?.close()
-    const stopped = new Promise<void>((done) => server.once('exit', done))
-    if (server.exitCode === null && server.pid !== undefined) {
-      process.kill(-server.pid, 'SIGTERM')
-      await stopped
+    try {
+      await browser?.close()
+
+      if (server?.exitCode === null && server.pid !== undefined) {
+        const stopped = once(server, 'exit')
+
+        process.kill(-server.pid, 'SIGTERM')
+        await stopped
+      }
+    } finally {
+      await rm(outDir, { recursive: true, force: true })
     }
   }
 }

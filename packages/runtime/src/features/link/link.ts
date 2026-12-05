@@ -9,7 +9,7 @@ import {
   type ControllerAddress,
   type PropertyController,
 } from '../../motion/controllers.ts'
-import { decodeProperty, encodeProperty } from '../../motion/property-codec.ts'
+import { decodeProperty } from '../../motion/property-codec.ts'
 import {
   DIRECT_SAMPLE_WINDOW_MS,
   acceptedSample,
@@ -21,8 +21,7 @@ import {
 type Configuration = {
   readonly input: readonly number[]
   readonly sensitivity: number
-  readonly component?: 'x' | 'y'
-  readonly vector: boolean
+  readonly mask: number
 }
 
 /** Displayed origin and raw input captured when relative control starts or sensitivity rebases. */
@@ -42,11 +41,12 @@ function configuration(args: FunctionArguments): Configuration {
     throw new Error('link component must be x or y')
 
   const input = args.input
+  let mask: number
   let values: number[]
-  let vector = component !== undefined
 
   if (typeof input === 'number') {
-    values = [input]
+    mask = component === 'x' ? 1 : component === 'y' ? 2 : 0
+    values = mask === 1 ? [input, 0, 0] : mask === 2 ? [0, input, 0] : [input]
   } else if (
     typeof input === 'object' &&
     typeof input.x === 'number' &&
@@ -54,30 +54,21 @@ function configuration(args: FunctionArguments): Configuration {
     Object.keys(input).length === 2 &&
     component === undefined
   ) {
-    values = [input.x, input.y]
-    vector = true
+    values = [input.x, input.y, 0]
+    mask = 3
   } else {
     throw new Error('link input must be a number or an X/Y numeric record')
   }
 
   if (!values.every(Number.isFinite)) throw new Error('link input must be finite')
 
-  return { input: values, sensitivity, component, vector }
+  return { input: values, sensitivity, mask }
 }
 
-/** Applies sensitivity and axis selection, retaining zero unmapped axes and rejecting overflow. */
-function mapped(config: Configuration, sensitivity = config.sensitivity): readonly number[] {
-  const result =
-    config.component === 'x'
-      ? [config.input[0] * sensitivity, 0, 0]
-      : config.component === 'y'
-        ? [0, config.input[0] * sensitivity, 0]
-        : config.vector
-          ? [config.input[0] * sensitivity, config.input[1] * sensitivity, 0]
-          : [config.input[0] * sensitivity]
-
+/** Applies sensitivity to already positioned canonical components, rejecting overflow. */
+function mapped(config: Configuration): readonly number[] {
+  const result = config.input.map((value) => value * config.sensitivity)
   if (!result.every(Number.isFinite)) throw new Error('link mapped input must be finite')
-
   return result.map((value) => (value === 0 ? 0 : value))
 }
 
@@ -94,44 +85,44 @@ function readable(values: readonly number[], vector: boolean): RuntimeValue {
  * release transfers input velocity to PropertyMotion for the next spring.
  */
 class Link implements ReactiveCall, PropertyController {
-  private current: Configuration
-  private address?: ControllerAddress
-  private element?: HTMLElement
-  private session?: Session
-  private preview = false
-  private published: RuntimeValue
-  private history: readonly History[]
-  private cleanup?: () => void
-  private readonly warnings = new Set<string>()
+  #current: Configuration
+  #address?: ControllerAddress
+  #element?: HTMLElement
+  #session?: Session
+  #snapshotHolds = 0
+  #published: RuntimeValue
+  #history: readonly History[]
+  #cleanup?: () => void
+  readonly #warnings = new Set<string>()
 
   /** Creates an unbound mapped-input observation; invalid or overflowing inputs throw. */
   constructor(args: FunctionArguments) {
-    this.current = configuration(args)
-    this.history = this.restHistory(performance.now())
-    this.published = this.capture(this.current, performance.now())
+    this.#current = configuration(args)
+    this.#history = this.#restHistory(performance.now())
+    this.#published = this.#capture(this.#current, performance.now())
   }
 
   /** Last published immutable observation, carrying this call's controller capability. */
   get value(): RuntimeValue {
-    return this.published
+    return this.#published
   }
 
   /** Assigns one receiving address; repeated configuration may refresh its motion/report owner. */
   configure(address: ControllerAddress) {
     if (
-      this.address &&
-      (this.address.target !== address.target || this.address.property !== address.property)
+      this.#address &&
+      (this.#address.target !== address.target || this.#address.property !== address.property)
     ) {
       throw new Error('A controller may attach to exactly one target/property address')
     }
 
-    this.address = address
+    this.#address = address
   }
 
   /** Reads the receiving property's canonical components, or undefined while unreadable/unbound. */
-  private actual() {
-    const element = this.element
-    const address = this.address
+  #actual() {
+    const element = this.#element
+    const address = this.#address
     if (!element || !address) return undefined
 
     const decoded = decodeProperty(element, address.property)
@@ -140,9 +131,9 @@ class Link implements ReactiveCall, PropertyController {
   }
 
   /** Reports a visible undecodable property once; missing or non-rendered targets are normal. */
-  private diagnose() {
-    const element = this.element
-    const address = this.address
+  #diagnose() {
+    const element = this.#element
+    const address = this.#address
     if (
       !element ||
       !address ||
@@ -154,50 +145,45 @@ class Link implements ReactiveCall, PropertyController {
 
     const message = `Cannot observe controller property: ${address.target}.${address.property}`
 
-    if (!this.warnings.has(message)) {
-      this.warnings.add(message)
+    if (!this.#warnings.has(message)) {
+      this.#warnings.add(message)
       address.report(message)
     }
   }
 
   /** Projects input deltas from a captured origin, preserving unselected physical axes. */
-  private projection(config: Configuration, session = this.session): readonly number[] | undefined {
+  private projection(
+    config: Configuration,
+    session = this.#session,
+  ): readonly number[] | undefined {
     if (!session) return undefined
 
-    const input = mapped(config, 1)
-    const baseline = mapped({ ...config, input: session.input }, 1)
-    const indices = config.component
-      ? [config.component === 'x' ? 0 : 1]
-      : config.vector
-        ? [0, 1]
-        : [0]
-
+    const mask = config.mask || 1
     return session.origin.map((value, index) =>
-      indices.includes(index)
-        ? value + (input[index] - baseline[index]) * config.sensitivity
+      mask & (1 << index)
+        ? value + (config.input[index] - session.input[index]) * config.sensitivity
         : value,
     )
   }
 
   /** Starts each input component at rest without carrying movement across control sessions. */
-  private restHistory(time: number): readonly History[] {
-    return mapped(this.current).map((value) => ({ last: { value, time } }))
+  #restHistory(time: number): readonly History[] {
+    return mapped(this.#current).map((value) => ({ last: { value, time } }))
   }
 
   /** Estimates mapped-input units/ms from fresh history; acquisition/configuration resets start at rest. */
-  private inputVelocity(value: readonly number[], time: number, reset: boolean): readonly number[] {
+  #inputVelocity(value: readonly number[], time: number, reset: boolean): readonly number[] {
     if (reset) return value.map(() => 0)
 
     // Each axis derives from its own last change.
     // A movement on Y must not shorten X's sampling interval or expire its hold.
     return value.map((entry, index) => {
-      const { last, previous } = this.history[index]
+      const { last, previous } = this.#history[index]
 
-      if (entry !== last.value) {
+      if (entry !== last.value)
         return time - last.time < DIRECT_SAMPLE_WINDOW_MS
           ? recentVelocity(last, { value: entry, time }, time)
           : 0
-      }
 
       return recentVelocity(previous, last, time)
     })
@@ -209,34 +195,35 @@ class Link implements ReactiveCall, PropertyController {
    * mapped input. Velocity always uses mapped input units per millisecond, with
    * unmapped axes at rest, regardless of the currently displayed animation.
    */
-  private capture(
+  #capture(
     config: Configuration,
     time: number,
-    session = this.session,
+    session = this.#session,
     projectInput = false,
   ): RuntimeValue {
-    const actual = this.actual()
+    const actual = this.#actual()
     const projected = actual && projectInput ? this.projection(config, session) : undefined
-    const velocity = this.inputVelocity(
-      mapped(config),
+    const input = mapped(config)
+    const velocity = this.#inputVelocity(
+      input,
       time,
-      config.sensitivity !== this.current.sensitivity,
+      config.sensitivity !== this.#current.sensitivity,
     )
-    const values = projected ?? actual?.values ?? mapped(config)
+    const values = projected ?? actual?.values ?? input
 
     return controllerSnapshot(
       this,
       Object.freeze({
-        value: readable(values, config.vector),
-        velocity: readable(velocity, config.vector),
+        value: readable(values, config.mask !== 0),
+        velocity: readable(velocity, config.mask !== 0),
         attached: actual !== undefined,
       }),
     )
   }
 
-  /** Reads at the supplied millisecond timestamp, or returns the published record during preview. */
+  /** Reads at the supplied millisecond timestamp, or returns the held observation. */
   readSnapshot(context: { readonly time: number }): RuntimeValue {
-    return this.preview ? this.published : this.capture(this.current, context.time)
+    return this.#snapshotHolds > 0 ? this.#published : this.#capture(this.#current, context.time)
   }
 
   /**
@@ -246,45 +233,44 @@ class Link implements ReactiveCall, PropertyController {
    */
   prepareUpdate(args: FunctionArguments, context = { time: performance.now() }): PreparedUpdate {
     const next = configuration(args)
-    if (next.component !== this.current.component || next.vector !== this.current.vector)
+    if (next.mask !== this.#current.mask)
       throw new Error('link component and input shape are fixed')
 
-    const actual = this.actual()
+    const actual = this.#actual()
     const session =
-      this.session && next.sensitivity !== this.current.sensitivity && actual
+      this.#session && next.sensitivity !== this.#current.sensitivity && actual
         ? { origin: actual.values, input: next.input }
-        : this.session
+        : this.#session
     const projected = actual ? this.projection(next, session) : undefined
 
     if (
       projected &&
       (!projected.every(Number.isFinite) ||
-        (this.address && !CSS.supports(this.address.property, actual!.serialize(projected))))
+        (this.#address && !CSS.supports(this.#address.property, actual!.serialize(projected))))
     ) {
       throw new Error('link input produces an invalid property value')
     }
 
-    const value = this.capture(next, context.time, session, true)
+    const value = this.#capture(next, context.time, session, true)
 
     return {
       value,
       commit: () => {
         const nextMapped = mapped(next)
-        const sensitivityChanged = next.sensitivity !== this.current.sensitivity
+        const sensitivityChanged = next.sensitivity !== this.#current.sensitivity
 
         // A sensitivity change rebases velocity even if the new raw input happens
         // to produce the same mapped value; that equality must not retain old motion.
-        this.history = nextMapped.map((entry, index) => {
-          const history = this.history[index]
-
+        this.#history = nextMapped.map((entry, index) => {
+          const history = this.#history[index]
           return acceptedSample(history, entry, context.time, sensitivityChanged) ?? history
         })
 
-        this.current = next
+        this.#current = next
         // An unreadable target ends the old relative session only on acceptance.
         // A discarded preparation must not lose the origin of live control.
-        this.session = typeof value === 'object' && value.attached === true ? session : undefined
-        this.published = value
+        this.#session = typeof value === 'object' && value.attached === true ? session : undefined
+        this.#published = value
       },
       discard() {},
     }
@@ -292,74 +278,56 @@ class Link implements ReactiveCall, PropertyController {
 
   /** Captures the displayed origin/input once per session; unreadable targets remain uncontrolled. */
   acquire(time: number) {
-    if (this.session) return
+    if (this.#session) return
 
-    const actual = this.actual()
-    if (!actual || !this.element || !this.address) return
+    const actual = this.#actual()
+    if (!actual || !this.#element || !this.#address) return
 
-    this.session = { origin: actual.values, input: this.current.input }
-    this.history = this.restHistory(time)
-    this.address.motion.beginControl(this.element, this.address.property, time)
+    this.#session = { origin: actual.values, input: this.#current.input }
+    this.#history = this.#restHistory(time)
+    this.#address.motion.beginControl(this.#element, this.#address.property, time)
   }
 
   /** Ends control, transferring fresh mapped-input velocity at the supplied millisecond time. */
   release(time = performance.now()) {
-    if (this.session && this.element && this.address) {
-      this.address.motion.endControl(
-        this.element,
-        this.address.property,
-        this.inputVelocity(mapped(this.current), time, false),
+    if (this.#session && this.#element && this.#address) {
+      this.#address.motion.endControl(
+        this.#element,
+        this.#address.property,
+        this.#inputVelocity(mapped(this.#current), time, false),
         time,
-        this.history.map((history) => history.last.time),
+        this.#history.map((history) => history.last.time),
       )
     }
 
-    this.session = undefined
+    this.#session = undefined
   }
 
-  /** Freezes on-demand snapshots during manual preview without advancing input history. */
-  setPreview(active: boolean) {
-    if (active === this.preview) return
+  /** Holds the published observation at the supplied time until the returned owner releases it. */
+  holdSnapshot(time: number) {
+    if (this.#snapshotHolds === 0) this.#published = this.#capture(this.#current, time)
 
-    const time = performance.now()
+    this.#snapshotHolds++
+    let held = true
 
-    if (active) this.published = this.capture(this.current, time)
+    return () => {
+      if (!held) return
 
-    this.preview = active
-  }
-
-  /**
-   * Serializes an attached preview snapshot for a validated compatible scalar
-   * length/rotate or translate-vector property. Fallback/non-record snapshots
-   * return undefined, leaving ordinary presentation to the receiving owner.
-   */
-  render(property: string, snapshot: RuntimeValue): string | undefined {
-    if (typeof snapshot !== 'object' || snapshot.attached !== true) return undefined
-
-    const value = snapshot.value
-
-    if (typeof value === 'number') return encodeProperty(property, [value])
-    /* v8 ignore else -- @preserve: readable() publishes only numeric scalars or X/Y/Z records; scalar case returned above. */
-    if (
-      typeof value === 'object' &&
-      typeof value.x === 'number' &&
-      typeof value.y === 'number' &&
-      typeof value.z === 'number'
-    ) {
-      return encodeProperty(property, [value.x, value.y, value.z])
-    } else return undefined
+      held = false
+      this.#snapshotHolds--
+    }
   }
 
   /** Proposes a CSS write for the active readable session; the caller applies and records it. */
   control() {
-    this.diagnose()
-    const actual = this.actual()
-    const values = actual ? this.projection(this.current) : undefined
-    if (!actual) this.session = undefined
-    if (!actual || !values || !this.element || !this.address) return undefined
+    this.#diagnose()
+    const actual = this.#actual()
+    const values = actual ? this.projection(this.#current) : undefined
+    if (!actual) this.#session = undefined
+    if (!actual || !values || !this.#element || !this.#address) return undefined
     const value = actual.serialize(values)
 
-    return { element: this.element, property: this.address.property, value }
+    return { element: this.#element, property: this.#address.property, value }
   }
 
   /**
@@ -369,7 +337,7 @@ class Link implements ReactiveCall, PropertyController {
    * receiver before propagating the error.
    */
   bind(targets: ReadonlyMap<string, HTMLElement>): () => void {
-    this.cleanup?.()
+    this.#cleanup?.()
 
     let active = true
 
@@ -378,19 +346,19 @@ class Link implements ReactiveCall, PropertyController {
 
       active = false
 
-      this.element = undefined
-      this.session = undefined
-      this.history = this.restHistory(performance.now())
-      this.published = this.capture(this.current, performance.now())
+      this.#element = undefined
+      this.#session = undefined
+      this.#history = this.#restHistory(performance.now())
+      this.#published = this.#capture(this.#current, performance.now())
     }
 
     // Install cleanup ownership before diagnostics, whose callback may rebind.
-    this.cleanup = cleanup
+    this.#cleanup = cleanup
 
     try {
-      this.element = this.address ? targets.get(this.address.target) : undefined
-      this.published = this.capture(this.current, performance.now())
-      this.diagnose()
+      this.#element = this.#address ? targets.get(this.#address.target) : undefined
+      this.#published = this.#capture(this.#current, performance.now())
+      this.#diagnose()
     } catch (error) {
       cleanup()
       throw error
@@ -401,7 +369,7 @@ class Link implements ReactiveCall, PropertyController {
 
   /** Releases the receiving element once; repeated disposal is harmless. */
   dispose() {
-    this.cleanup?.()
+    this.#cleanup?.()
   }
 }
 

@@ -126,7 +126,7 @@ export default function liva(): [Plugin, Plugin] {
     const association = editor
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
-    const features = emitFeatures(result.definitions)
+    const features = emitFeatures(result.definitions, !server)
 
     return {
       code: [
@@ -146,7 +146,9 @@ export default function liva(): [Plugin, Plugin] {
     name: 'liva',
     enforce: 'pre',
     config() {
-      return { optimizeDeps: { exclude: ['@liva/vue', compiledVue] } }
+      return {
+        optimizeDeps: { exclude: ['@liva/vue', compiledVue] },
+      }
     },
     configureServer(devServer) {
       server = devServer
@@ -181,7 +183,7 @@ export default function liva(): [Plugin, Plugin] {
         return `import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
       }
       if (id === '\0liva:vue-plugin')
-        return `import { createCompiledLivaPlugin } from '${compiledVue}'; export default createCompiledLivaPlugin();`
+        return `import { createGeneratedLivaPlugin } from '${compiledVue}'; export default createGeneratedLivaPlugin();`
       return null
     },
     async transform(code, id) {

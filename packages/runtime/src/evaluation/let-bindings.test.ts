@@ -705,18 +705,10 @@ it.each([
 
 it('analyzes call sites without evaluation and uses only the operations supplied to each evaluation', () => {
   const builtin = vi.spyOn(functions, 'callBuiltin')
-  const graph = new LetBindingGraph([
-    {
-      name: 'sample',
-      initializer: {
-        kind: 'call',
-        function: 'sampleBuiltin',
-        arguments: [],
-      },
-    },
-  ])
-  const first = { invoke: vi.fn<() => number>(() => 3) }
-  const second = { invoke: vi.fn<() => number>(() => 7) }
+  const initializer = { kind: 'call', function: 'sampleBuiltin', arguments: [] } as const
+  const graph = new LetBindingGraph([{ name: 'sample', initializer }])
+  const first = { invokeAt: vi.fn<() => number>(() => 3) }
+  const second = { invokeAt: vi.fn<() => number>(() => 7) }
 
   expect(builtin).not.toHaveBeenCalled()
 
@@ -725,7 +717,7 @@ it('analyzes call sites without evaluation and uses only the operations supplied
 
   expect(value).toBe(6)
   expect(next.sample).toBe(7)
-  expect(first.invoke).toHaveBeenCalledExactlyOnceWith('sample', 0, 'sampleBuiltin', {})
-  expect(second.invoke).toHaveBeenCalledExactlyOnceWith('sample', 0, 'sampleBuiltin', {})
+  expect(first.invokeAt).toHaveBeenCalledExactlyOnceWith(initializer, {})
+  expect(second.invokeAt).toHaveBeenCalledExactlyOnceWith(initializer, {})
   expect(builtin).not.toHaveBeenCalled()
 })

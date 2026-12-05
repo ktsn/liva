@@ -1,6 +1,10 @@
-export { MotionRuntime } from './execution/motion-runtime.ts'
+export { MotionRuntime, ResolvedMotionRuntime } from './execution/motion-runtime.ts'
 export { BrowserExecutor } from './execution/browser-executor.ts'
-export { installMotionFeatures, resolveFeatures } from './execution/motion-features.ts'
+export {
+  installMotionFeatures,
+  installPreparedMotionFeatures,
+  resolveFeatures,
+} from './execution/motion-features.ts'
 export type { MotionFeatures } from './execution/motion-features.ts'
 export type {
   AppFeature,

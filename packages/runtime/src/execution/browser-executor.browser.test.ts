@@ -607,6 +607,7 @@ describe('BrowserExecutor', () => {
 describe('feature-scoped browser execution', () => {
   it('renders and restores a tween Motion with only its pure implementations', async () => {
     const { MotionRuntime, BrowserExecutor } = await import('../index.ts')
+    const { evaluateCandidate } = await import('../features/preview/candidate-evaluation.ts')
     const { tweenFeature } = await import('../features/tween.ts')
     const { linearFeature } = await import('../features/linear.ts')
     const source: PropertyIRDefinition = {
@@ -663,7 +664,6 @@ describe('feature-scoped browser execution', () => {
     try {
       executor.bind([['self', element]])
       expect(element.style.opacity).toBe('0.4')
-      expect(runtime.layout).toEqual([])
 
       runtime.updateParameters({ active: true })
 
@@ -674,7 +674,14 @@ describe('feature-scoped browser execution', () => {
       await animation.finished
       expect(element.style.opacity).toBe('1')
 
-      expect(runtime.evaluateCandidate(source, (values) => values.timing)).toEqual({
+      expect(
+        evaluateCandidate(
+          runtime,
+          [tweenFeature, linearFeature],
+          source,
+          (values) => values.timing,
+        ),
+      ).toEqual({
         kind: 'tween',
         durationMs: 300,
         easing: 'linear',

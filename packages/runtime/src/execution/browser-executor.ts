@@ -1,13 +1,15 @@
 import { getOrAdd } from '../evaluation/map.ts'
 import { collectDefinitionFacts } from '../model/targets.ts'
-import type { EffectOwner, Feature, MotionHooks, PresentationInput } from './feature.ts'
+import type {
+  EffectOwner,
+  Feature,
+  MotionHooks,
+  PresentationContribution,
+  PresentationInput,
+} from './feature.ts'
 import { writeOwnedStyle, type OwnedElement } from './style-ownership.ts'
 import { isLayoutStyleProperty } from '../layout/style-properties.ts'
-import {
-  observeLayoutStyles,
-  trackLayoutStyleSource,
-  changeLayoutStyleSource,
-} from '../layout/style-observation.ts'
+import { observeLayoutStyles, changeLayoutStyleSource } from '../layout/style-observation.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
@@ -46,7 +48,7 @@ import {
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
-import { trackLayoutAnimation } from '../layout/geometry-animations.ts'
+import { registerLayoutAnimation } from '../layout/geometry-animations.ts'
 import { MotionHistory } from '../motion/motion-history.ts'
 
 let nextEffectId = 0
@@ -82,6 +84,16 @@ const emptyResolution = (): LayerResolution => ({
   transitions: new Map(),
   presentation: { name: '@layers', targets: [] },
 })
+
+/** Optional owner of a temporary presentation layered above retained live effects. */
+export interface PresentationSession {
+  readonly mode: PresentationMode
+  end(): void
+  reset(): void
+  releaseSnapshots(): void
+  motionChanged(): boolean
+  retarget(effects: readonly ActiveTrack[]): void
+}
 
 /**
  * Owns browser receivers, source connections, styles and native effects. Construct
@@ -128,7 +140,7 @@ export class BrowserExecutor {
 
   initialize(resolution: LayerResolution) {
     this.layerResolution = resolution
-    for (const hooks of this.#hooks) hooks.onInitialize?.()
+    this.#hooks.onInitialize?.()
   }
 
   get bindingFacts(): BindingFacts {
@@ -205,7 +217,9 @@ export class BrowserExecutor {
       ...plan,
       element: receiver.element,
       animation,
-      effectOwner: preview ? undefined : this.#effectOwner(receiver.id, plan.track.property),
+      effectOwner: preview
+        ? undefined
+        : this.#hooks.effectOwner?.(receiver.id, plan.track.property),
       preview,
     }
   }
@@ -219,14 +233,22 @@ export class BrowserExecutor {
   private referenceFrame?: number
 
   private owned: OwnedElement[] = []
-  presentationMode: PresentationMode = 'live'
+  #presentationSession?: PresentationSession
+
+  get presentationMode(): PresentationMode {
+    return this.#presentationSession?.mode ?? 'live'
+  }
+
+  installPresentationSession(session: PresentationSession) {
+    this.#presentationSession = session
+  }
   #bindingStatus: BindingStatus = 'unbound'
   disposed = false
   private attached = false
   motion!: MediaQueryList
   readonly report: (diagnostic: RuntimeDiagnostic) => void
 
-  #hooks: readonly MotionHooks[] = []
+  #hooks: MotionHooks = {}
   #timingPlayback?: Feature['playback']
 
   get playback() {
@@ -238,17 +260,22 @@ export class BrowserExecutor {
   }
 
   /** Installs assembled browser hooks before Runtime initialization acquires receivers. */
-  installHooks(hooks: readonly MotionHooks[], playback?: Feature['playback']) {
+  installHooks(hooks: MotionHooks, playback?: Feature['playback']) {
     this.#hooks = hooks
     this.#timingPlayback = playback
   }
 
+  /** Compiled built-ins own disjoint motion hook slots. */
+  addLiveHooks(hooks: MotionHooks) {
+    Object.assign(this.#hooks, hooks)
+  }
+
   presentationContextChanged() {
-    releaseResources(this.#hooks.map((hook) => () => hook.onPresentationContextChanged?.()))
+    this.#hooks.onPresentationContextChanged?.()
   }
 
   releaseGeometry() {
-    releaseResources(this.#hooks.map((hooks) => () => hooks.releaseGeometry?.()))
+    this.#hooks.releaseGeometry?.()
   }
 
   withStyleSources<T>(elements: readonly HTMLElement[], read: () => T): T {
@@ -256,69 +283,49 @@ export class BrowserExecutor {
   }
 
   #retainedBindings() {
-    return this.#hooks.flatMap((hooks) => hooks.retainedBindings?.() ?? [])
+    return this.#hooks.retainedBindings?.() ?? []
   }
 
   #hasRetainedPresentation() {
-    return this.#hooks.some((hooks) => hooks.hasRetainedPresentation?.())
+    return !!this.#hooks.hasRetainedPresentation?.()
   }
 
-  #allowsIncompleteBindings(definition: Definition) {
-    return this.#hooks.some((hooks) => hooks.allowsIncompleteBindings?.(definition))
-  }
-
-  #presentationContributions(input: PresentationInput) {
-    return this.#hooks.flatMap((hooks) => hooks.planPresentation?.(input) ?? [])
+  #presentationContribution(input: PresentationInput): PresentationContribution | undefined {
+    return this.#hooks.planPresentation?.(input)
   }
 
   /** Scoped contributions without accepting the resulting presentation. */
   presentationLayers(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
-    return this.#presentationContributions({ previous, next, values }).flatMap(
-      ({ layers }) => layers,
-    )
+    return this.#presentationContribution({ previous, next, values })?.layers ?? []
   }
 
   validateUpdate(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
-    for (const hooks of this.#hooks) hooks.validateUpdate?.({ previous, next, values })
-  }
-
-  #effectOwner(receiver: number, property: string) {
-    for (const hooks of this.#hooks) {
-      const owner = hooks.effectOwner?.(receiver, property)
-      if (owner) return owner
-    }
-
-    return undefined
+    this.#hooks.validateUpdate?.({ previous, next, values })
   }
 
   #cancelTransientEffects(reason: 'superseded' | 'owner-teardown') {
-    releaseResources(this.#hooks.map((hooks) => () => hooks.cancelTransientEffects?.(reason)))
+    this.#hooks.cancelTransientEffects?.(reason)
   }
 
   lifecycleOwns(element: HTMLElement, property: string): boolean {
-    return this.#hooks.some((hooks) => hooks.ownsStyle?.(element, property))
+    return !!this.#hooks.ownsStyle?.(element, property)
   }
 
   configureFeatures(definition: Definition, values: VariableValues) {
-    for (const hook of this.#hooks) hook.configure?.(definition, values)
+    this.#hooks.configure?.(definition, values)
   }
 
   releaseBindings(time?: number) {
-    releaseResources(this.#hooks.map((hook) => () => hook.releaseBindings?.(time)))
-  }
-
-  setPreviewMode(enabled: boolean) {
-    for (const hook of this.#hooks) hook.onPreviewChanged?.(enabled)
+    this.#hooks.releaseBindings?.(time)
   }
 
   preparePresentation(time: number) {
-    for (const hook of this.#hooks) hook.preparePresentation?.(time)
-
+    this.#hooks.preparePresentation?.(time)
     this.flushMotionSamples(time)
   }
 
   endTransientPresentation() {
-    for (const hook of this.#hooks) hook.endTransientPresentation?.()
+    this.#presentationSession?.end()
   }
 
   get suspended() {
@@ -341,12 +348,10 @@ export class BrowserExecutor {
     targets: ReadonlyMap<string, unknown>,
     repeated: boolean,
   ): BindingStatus {
-    if (this.#allowsIncompleteBindings(definition)) return 'ready'
+    if (this.#hooks.allowsIncompleteBindings?.(definition)) return 'ready'
     if (repeated) return 'duplicate'
 
-    const optional = new Set(
-      this.#hooks.flatMap((hook) => [...(hook.optionalTargets?.(definition) ?? [])]),
-    )
+    const optional = this.#hooks.optionalTargets?.(definition)
     const missing = collectDefinitionFacts(definition).required.some(
       (name) => !optional?.has(name) && !targets.has(name),
     )
@@ -387,8 +392,8 @@ export class BrowserExecutor {
     values: VariableValues,
     retargets: ReadonlySet<string> = new Set(),
   ) {
-    const contributions = this.#presentationContributions({ previous, next, values })
-    const overlays = contributions.flatMap(({ layers }) => layers)
+    const contribution = this.#presentationContribution({ previous, next, values })
+    const overlays = contribution?.layers ?? []
     const facts = this.presentationFacts()
     const cancel = new Set<number>()
     const writes: StyleWrite[] = []
@@ -489,9 +494,7 @@ export class BrowserExecutor {
           : writes,
         start,
       },
-      () => {
-        for (const contribution of contributions) contribution.accept?.()
-      },
+      () => contribution?.accept?.(),
     )
     this.presented.clear()
 
@@ -543,7 +546,6 @@ export class BrowserExecutor {
     }
 
     return {
-      mode: this.presentationMode,
       suspended: this.suspended,
       reduced: this.motion.matches,
       preserveLifecycle: this.#hasRetainedPresentation(),
@@ -660,50 +662,7 @@ export class BrowserExecutor {
         if (this.presentationMode === 'live') {
           this.present(this.layerResolution, this.layerResolution, this.values, retargets)
         } else {
-          // Retained live effects keep observing their relative references. Rebuild
-          // only those tracks: the frozen preview owns all of its styles and handles.
-          const candidates = changed.map((entry) => ({
-            receiver: entry.receiver,
-            source: {
-              ...entry.track,
-              sourceProperty: entry.sourceProperty,
-              sourceDestination: entry.sourceDestination,
-            },
-            track: entry.track,
-            declarations: [],
-          }))
-          const observations = planTrackObservations(
-            candidates,
-            this.presentationFacts().active.filter((entry) => !entry.preview),
-            true,
-          )
-          // These retained tracks already own their canonical address; empty
-          // declarations cannot reject them in planTrack's ownership check.
-          const start = this.observeTracks(observations.requests).map((snapshot) =>
-            planTrack(
-              snapshot,
-              trackTiming(snapshot.source, this.playback),
-              'both',
-              this.playback,
-            )!,
-          )
-
-          // Live plans register playback and completion membership without changing
-          // presentationMode. No restoration or writes may touch the manual preview.
-          this.applyPlan(
-            {
-              resolution: this.layerResolution,
-              mode: 'live',
-              cancel: changed.map((entry) => entry.id),
-              restore: false,
-              preserveLifecycle: true,
-              writes: [],
-              start,
-            },
-            undefined,
-            // Each retained canonical track produces one observation/plan in order.
-            new Map(start.map((plan, index) => [plan.id, changed[index].animation])),
-          )
+          this.#presentationSession?.retarget(changed)
         }
       } catch (error) {
         this.report({ code: 'runtime.animation', message: String(error), error })
@@ -744,16 +703,14 @@ export class BrowserExecutor {
       return
     }
 
-    this.environment?.motionChanged()
+    if (!this.#presentationSession?.motionChanged()) this.environment?.motionChanged()
   }
 
   /** Shared resource reset for explicit teardown and planned motion-policy changes. */
   #clearMotionHistory(preserveControllerSnapshot = false) {
     this.clearReferenceFrame()
 
-    if (!preserveControllerSnapshot) {
-      this.setPreviewMode(false)
-    }
+    if (!preserveControllerSnapshot) this.#presentationSession?.releaseSnapshots()
 
     this.propertyMotion.reset()
     this.dirtyProperties.clear()
@@ -783,14 +740,14 @@ export class BrowserExecutor {
         entry.trajectory,
       )
 
-    this.presentationMode = 'live'
+    this.#presentationSession?.reset()
     this.#scheduleReferences()
   }
 
   write(element: HTMLElement, property: string, value: string, priority = '') {
     const write = () => {
       if (isLayoutStyleProperty(property)) changeLayoutStyleSource(element)
-      for (const hooks of this.#hooks) hooks.beforeStyleWrite?.(element, property)
+      this.#hooks.beforeStyleWrite?.(element, property)
 
       writeOwnedStyle(this.owned, element, property, value, priority)
 
@@ -799,15 +756,10 @@ export class BrowserExecutor {
       this.dirtyProperties.set(element, dirty)
     }
 
-    let next = write
-    for (const hooks of this.#hooks.toReversed()) {
-      const around = hooks.aroundStyleWrite
-      if (!around) continue
+    const around = this.#hooks.aroundStyleWrite
 
-      const inner = next
-      next = () => around(element, property, inner)
-    }
-    next()
+    if (around) around(element, property, write)
+    else write()
   }
 
   flushMotionSamples(time = performance.now()) {
@@ -834,7 +786,7 @@ export class BrowserExecutor {
   }
 
   restore(preserveLifecycle = false, elements?: ReadonlySet<HTMLElement>) {
-    const restorations = this.#hooks.flatMap((hooks) => hooks.beforeStyleRestore?.(elements) ?? [])
+    const resume = this.#hooks.beforeStyleRestore?.(elements)
 
     const owned = this.owned.filter((entry) => !elements || elements.has(entry.element))
     const protectedValues = preserveLifecycle
@@ -869,7 +821,7 @@ export class BrowserExecutor {
       this.write(element, property, value, priority)
     }
 
-    releaseResources(restorations.toReversed())
+    resume?.()
   }
 
   bind(entries: readonly (readonly [string, HTMLElement])[]) {
@@ -935,15 +887,21 @@ export class BrowserExecutor {
   applyPlan(
     plan: PresentationPlan,
     accept?: () => void,
-    /** Existing live handles preserve native composite order below a frozen preview. */
-    retainedAnimations?: ReadonlyMap<number, Animation>,
+    effects?: {
+      readonly reuseHandles?: (prepared: readonly ActiveTrack[]) => void
+      readonly startTransient?: (prepared: readonly ActiveTrack[]) => void
+    },
   ) {
     const prepared: ActiveTrack[] = []
 
     try {
       for (const track of plan.start)
         prepared.push(
-          this.#prepareEffect(track, this.receiver(track.receiver), plan.mode === 'preview'),
+          this.#prepareEffect(
+            track,
+            this.receiver(track.receiver),
+            effects?.startTransient !== undefined,
+          ),
         )
     } catch (error) {
       for (const entry of prepared) entry.animation.cancel()
@@ -955,7 +913,7 @@ export class BrowserExecutor {
 
     if (plan.resetMotion) {
       this.#clearMotionHistory()
-      this.presentationMode = 'live'
+      this.#presentationSession?.reset()
     }
 
     const cancelled = new Set(plan.cancel)
@@ -963,12 +921,12 @@ export class BrowserExecutor {
 
     if (plan.mode === 'live') {
       this.layerResolution = plan.resolution
-      for (const hooks of this.#hooks) hooks.onResolutionAccepted?.()
+      this.#hooks.onResolutionAccepted?.()
 
       if (!this.disposed) this.environment?.acceptPresentation(plan.resolution)
     }
 
-    for (const hooks of this.#hooks) hooks.beforeStyleCommit?.()
+    this.#hooks.beforeStyleCommit?.()
 
     const groups = new Set(
       [...replaced, ...prepared].flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),
@@ -983,21 +941,7 @@ export class BrowserExecutor {
 
     for (const entry of replaced) entry.animation.cancel()
 
-    for (const entry of prepared) {
-      const retained = retainedAnimations?.get(entry.id)
-
-      if (!retained) continue
-
-      // Animation creation order controls native compositing. Keep the retained
-      // live handle below the existing paused preview, while replacing its effect
-      // and completion ID through the same prepared plan as ordinary retargeting.
-      const preparedAnimation = entry.animation
-
-      retained.effect = preparedAnimation.effect
-      retained.playbackRate = preparedAnimation.playbackRate
-      preparedAnimation.cancel()
-      entry.animation = retained
-    }
+    effects?.reuseHandles?.(prepared)
 
     if (plan.restore) this.restore(plan.preserveLifecycle)
 
@@ -1005,30 +949,19 @@ export class BrowserExecutor {
 
     if (plan.mode === 'maintenance') return
 
-    if (plan.mode === 'preview') {
-      this.active.push(...prepared)
-      this.presentationMode = 'preview'
+    this.active.push(...prepared)
 
-      for (const entry of prepared) {
-        entry.animation.pause()
-        entry.animation.currentTime = 0
-
-        // A paused preview remains an ordinary paint source for opted-in
-        // descendants in other Motion roots. Its native clock changes on seek;
-        // registering that clock avoids caching an inherited intermediate value.
-        if (isLayoutStyleProperty(entry.track.property))
-          trackLayoutStyleSource(entry.element, entry.animation)
-      }
+    if (effects?.startTransient) {
+      effects.startTransient(prepared)
 
       return
     }
 
-    this.active.push(...prepared)
     this.flushMotionSamples()
 
     for (const entry of prepared) {
       entry.animation.play()
-      trackLayoutAnimation(entry.element, entry.track.property, entry.animation)
+      const untrack = registerLayoutAnimation(entry.element, entry.track.property, entry.animation)
       this.propertyMotion.register(
         entry.element,
         entry.track.property,
@@ -1038,6 +971,7 @@ export class BrowserExecutor {
       void entry.animation.finished
         .then(
           () => {
+            untrack?.()
             if (!this.active.includes(entry)) return undefined
 
             if (
@@ -1086,6 +1020,7 @@ export class BrowserExecutor {
             return undefined
           },
           (error) => {
+            untrack?.()
             if (!this.active.includes(entry)) return undefined
 
             if (entry.effectOwner) {
@@ -1107,7 +1042,7 @@ export class BrowserExecutor {
           else this.report({ code: 'runtime.animation', message: String(error), error })
         })
     }
-    for (const hooks of this.#hooks) hooks.afterEffectsStarted?.(prepared)
+    this.#hooks.afterEffectsStarted?.(prepared)
     this.#scheduleReferences()
   }
 
@@ -1120,6 +1055,7 @@ export class BrowserExecutor {
       () => this.releaseGeometry(),
       () => this.presentationContextChanged(),
       () => this.releaseBindings(),
+      () => this.#presentationSession?.releaseSnapshots(),
       () => this.#cancelTransientEffects('owner-teardown'),
       () => {
         // Native cancellation may notify synchronously. Retire live entries before
@@ -1139,7 +1075,7 @@ export class BrowserExecutor {
         ])
       },
       () => {
-        this.presentationMode = 'live'
+        this.#presentationSession?.reset()
         // Final restoration must not replay a projection whose release failed.
         // Each inline owner is independent, so one CSSOM failure cannot skip the
         // remaining receivers. Failed entries stay retained for an Executor retry.
@@ -1151,7 +1087,7 @@ export class BrowserExecutor {
           ),
         )
       },
-      ...this.#hooks.map((hook) => () => hook.dispose?.()),
+      () => this.#hooks.dispose?.(),
       () => {
         this.dirtyProperties.clear()
         this.targetReceivers.clear()
