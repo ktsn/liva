@@ -229,7 +229,7 @@ export function readLayoutBounds(
 
 /** One read-only phase. Discard this cache before any DOM/style mutation. */
 export class LayoutReadBatch {
-  readonly #boxes = new Map<HTMLElement, { value: Box | undefined; cT: readonly string[] }>()
+  readonly #boxes = new Map<HTMLElement, { value: Box | undefined; reasons: readonly string[] }>()
   readonly #offsets = new Map<HTMLElement, { x: number; y: number }>()
 
   readonly #unsupported: (reason: string) => void
@@ -268,14 +268,14 @@ export class LayoutReadBatch {
           }
         }
 
-        cached = { value, cT: reasons }
+        cached = { value, reasons }
         this.#boxes.set(element, cached)
       }
 
       const measured = cached.value
 
       if (!measured) {
-        for (const reason of cached.cT) unsupported(reason)
+        for (const reason of cached.reasons) unsupported(reason)
         return undefined
       }
 
