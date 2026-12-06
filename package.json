@@ -25,7 +25,7 @@
     "@vizejs/vite-plugin": "0.810.0",
     "typescript": "7.1.0-dev.20261202.1",
     "vite-plus": "1.6.0",
-    "vize": "0.838.0"
+    "vize": "0.839.0"
   },
   "engines": {
     "node": "26.13.1"
