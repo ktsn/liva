@@ -1,5 +1,5 @@
 import { getOrAdd } from '../evaluation/map.ts'
-import { collectDefinitionFacts } from '../model/targets.ts'
+import { definitionFacts } from '../model/targets.ts'
 import type {
   EffectOwner,
   Feature,
@@ -352,7 +352,7 @@ export class BrowserExecutor {
     if (repeated) return 'duplicate'
 
     const optional = this.#hooks.optionalTargets?.(definition)
-    const missing = collectDefinitionFacts(definition).required.some(
+    const missing = definitionFacts(definition).required.some(
       (name) => !optional?.has(name) && !targets.has(name),
     )
 

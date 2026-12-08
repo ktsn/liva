@@ -1,4 +1,5 @@
-import { declarationTargets } from '../model/targets.ts'
+import { selectedLayerProgram } from './compiled-layers.ts'
+import { declarationTargets, hasDefinitionFacts } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import {
@@ -38,6 +39,7 @@ export { declarationTargets } from '../model/targets.ts'
 
 export interface LayerProperty extends RenderedProperty {
   readonly owner: string
+  readonly order?: number
   readonly sourceProperty?: string
   readonly sourceDestination?: string
 }
@@ -93,6 +95,8 @@ export interface LayerResolution {
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
   readonly selection?: readonly LayerSelection[]
+  /** Reuse the playback tables when rebuilding this resolution from its selection. */
+  readonly prepared?: boolean
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
   readonly transitions: ReadonlyMap<string, GuardedTransition>
@@ -112,6 +116,7 @@ export interface LayerSelectionInput {
   readonly selection: readonly LayerSelection[]
   readonly values: VariableValues
   readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly prepared: boolean
 }
 
 export type DeriveLayerResolution = (
@@ -119,7 +124,7 @@ export type DeriveLayerResolution = (
 ) => Partial<Pick<LayerResolution, 'layout'>>
 
 /** Advances an accepted stateful layer under the same guard and event ordering. */
-export function selectStatefulLayer(
+function selectStatefulLayer(
   layer: Layer,
   current: string | undefined,
   advance: boolean,
@@ -181,7 +186,16 @@ export function resolveLayers(
 
     selection.push({ layer, state })
   }
-  return resolveSelection(selection, activeLayers, states, transitions, values, derive)
+
+  return resolveSelection(
+    selection,
+    activeLayers,
+    states,
+    transitions,
+    values,
+    derive,
+    hasDefinitionFacts(definition),
+  )
 }
 
 function resolveSelection(
@@ -191,17 +205,19 @@ function resolveSelection(
   transitions: ReadonlyMap<string, GuardedTransition>,
   values: VariableValues,
   derive?: DeriveLayerResolution,
+  prepared = false,
 ): LayerResolution {
   return {
     layout: undefined,
     selection: selectedLayers,
-    ...derive?.({ selection: selectedLayers, values, transitions }),
+    prepared,
+    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
     presentation: {
       name: '@layers',
-      targets: renderLayerSelection(selectedLayers, values),
+      targets: renderLayerSelection(selectedLayers, values, undefined, prepared),
     },
   }
 }
@@ -211,7 +227,35 @@ export function renderLayerSelection(
   selection: readonly LayerSelection[],
   values: VariableValues,
   include?: (declaration: Declaration) => boolean,
+  prepared = false,
 ): LayerResolution['presentation']['targets'] {
+  if (prepared) {
+    const targets = new Map<string, Map<string, LayerProperty>>()
+
+    for (const { layer, state } of selection) {
+      const program = selectedLayerProgram(layer, state)
+      for (const [name, entries] of include ? program.fallback : program.normal) {
+        const properties = targets.get(name) ?? new Map<string, LayerProperty>()
+        targets.set(name, properties)
+        for (const [property, provider, order] of entries) {
+          const timing = renderTiming(provider, values)
+          const value: LayerProperty = {
+            // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The ordinary and controller-fallback columns contain only CSS properties.
+            ...renderProperty(property as Property, values),
+            owner: layer.name,
+            order,
+          }
+          cascadeProperty(properties, value.name, value, timing)
+        }
+      }
+    }
+
+    return [...targets].map(([name, properties]) => ({
+      name,
+      properties: [...properties.values()],
+    }))
+  }
+
   return resolveLayerCascade(
     selection,
     ({ layer, property }) => ({ ...renderProperty(property, values), owner: layer.name }),

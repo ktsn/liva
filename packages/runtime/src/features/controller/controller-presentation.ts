@@ -43,11 +43,10 @@ export function resolveControllerPresentation(
   }
 
   const normal = renderLayerSelection(
-    !resolution.selection
-      ? [...compositionLayerSelection(definition, resolution.composition)]
-      : resolution.selection,
+    resolution.selection ?? [...compositionLayerSelection(definition, resolution.composition)],
     values,
     (property) => !isCssProperty(property) || property.value.kind !== 'binding',
+    resolution.prepared,
   )
   const receivers = execution.observeReceivers(resolution, targets)
   const bindings = planControllerBindings(resolution, receivers)

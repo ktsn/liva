@@ -1,3 +1,6 @@
+import { expectDefinitionFacts, hasDefinitionFacts } from './targets.ts'
+import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
+import { registerLayerProgram } from '../composition/compiled-layers.ts'
 import type { LayoutDeclaration } from './layout.ts'
 import { isArrayOf, isDefinition, isRecord } from './validation.ts'
 
@@ -164,8 +167,12 @@ export function freezeDefinition<T>(value: T): T {
 
 /** Loads a compiler-generated bundle that was validated by the Vite plugin. */
 export function loadGeneratedBundle(json: string): DefinitionBundle {
-  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- Vite validates this exact generated JSON before emitting it.
-  return freezeDefinition(JSON.parse(json) as DefinitionBundle)
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite plugin validated the exact generated JSON before emitting it.
+  const bundle = freezeDefinition(JSON.parse(json) as DefinitionBundle)
+
+  for (const definition of bundle.definitions) expectDefinitionFacts(definition)
+
+  return bundle
 }
 
 /** Validates the version and Definition IR of externally supplied JSON. */
@@ -180,5 +187,22 @@ export function decodeBundle(json: string): DefinitionBundle {
     throw new Error('Unsupported Liva Definition IR schema')
   }
 
-  return freezeDefinition({ schemaVersion: 3 as const, definitions: bundle.definitions })
+  const decoded = freezeDefinition({ schemaVersion: 3 as const, definitions: bundle.definitions })
+
+  prepareRuntimeDefinitions(decoded, true)
+
+  return decoded
+}
+
+function prepareRuntimeDefinitions(bundle: DefinitionBundle, serialized: boolean) {
+  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions, serialized))
+}
+
+/** Manual integrations can pass an already typed definition without serializing it. */
+export function prepareExternalDefinition(definition: Definition): Definition {
+  if (!Object.isFrozen(definition) || !hasDefinitionFacts(definition)) {
+    prepareRuntimeDefinitions({ schemaVersion: 3, definitions: [definition] }, false)
+  }
+
+  return definition
 }

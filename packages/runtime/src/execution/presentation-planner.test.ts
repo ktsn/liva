@@ -12,7 +12,7 @@ import type { ResolvedTrack } from '../composition/resolve.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { type LayerResolution } from '../composition/layers.ts'
 import { resolveLayers } from '../full-resolution.ts'
-import type { Definition } from '../model/definition.ts'
+import { decodeBundle, type Definition } from '../model/definition.ts'
 import {
   planTrack,
   planTrackObservations,
@@ -442,6 +442,67 @@ describe('canonical declaration ownership', () => {
       'margin-left',
     ])
   })
+
+  it.each([false, true])(
+    'orders a state controller fallback by its common declaration (tables: %s)',
+    (prepared) => {
+      const authored: Definition = {
+        name: 'motion',
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'box',
+                properties: [
+                  { name: 'margin-left', value: { kind: 'literal', value: '1px' } },
+                  { name: 'margin', value: { kind: 'literal', value: '2px' } },
+                ],
+              },
+            ],
+            initialState: 'open',
+            states: [
+              {
+                name: 'open',
+                targets: [
+                  {
+                    name: 'box',
+                    properties: [
+                      {
+                        name: 'margin-left',
+                        value: {
+                          kind: 'binding',
+                          expression: { kind: 'reference', path: ['link'] },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      const definition = prepared
+        ? decodeBundle(JSON.stringify({ schemaVersion: 3, definitions: [authored] })).definitions[0]
+        : authored
+      const current = resolveLayers(definition, {})
+      const controller = {
+        observeReceivers: () => [],
+        applyControllers: () => new Map([[layerPropertyKey('box', 'margin-left'), undefined]]),
+      }
+
+      const plan = resolveControllerPresentation(controller, definition, current, {}, 0)
+
+      expect(
+        plan.presentation.targets[0].properties.map(({ name, value }) => [name, value]),
+      ).toEqual([
+        ['margin-left', '1px'],
+        ['margin', '2px'],
+      ])
+    },
+  )
+
   it('suppresses a target-wide controller if any receiver has an overlapping winning declaration', () => {
     const current = resolution([
       ['margin-inline', '0px'],

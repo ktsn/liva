@@ -1,3 +1,4 @@
+import { compiledLetProgram } from '../composition/compiled-layers.ts'
 import { definitionTargetNames } from '../model/targets.ts'
 import type {
   Definition,
@@ -31,13 +32,20 @@ export interface CallEvaluation {
  * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  readonly nodes: readonly LetBindingNode[]
-
+  readonly #bindings: readonly LetBinding[]
+  readonly #ordered: readonly (Pick<LetBindingNode, 'definition'> & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
+  #nodes?: readonly LetBindingNode[]
 
   constructor(letBindings: readonly LetBinding[], builtins: EvaluationBuiltins = {}) {
+    this.#bindings = letBindings
     this.#builtins = builtins
-    this.nodes = prepareLetBindingNodes(letBindings)
+    this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
+  }
+
+  /** Dependency-ordered bindings with call identities for candidate matching. */
+  get nodes(): readonly LetBindingNode[] {
+    return (this.#nodes ??= prepareLetBindingNodes(this.#bindings))
   }
 
   /**
@@ -62,7 +70,7 @@ export class LetBindingGraph {
     // environment. Dependency order makes each completed value available below.
     const values = withBuiltins({ ...variables }, this.#builtins)
 
-    for (const node of this.nodes) {
+    for (const node of this.#ordered) {
       // The graph resolves argument expressions, including nested calls; the store
       // decides whether to reuse a result, prepare an update, or create an instance.
       const invoke = operations
@@ -74,8 +82,9 @@ export class LetBindingGraph {
               ]),
             )
 
-            // Dependency preparation assigned an identity to every call in this binding.
-            return operations.invokeAt(node.callSites.get(call)!, args)
+            // Serialized expressions have unique identities. Typed input can reuse
+            // an expression, so its graph supplies the identity for this binding.
+            return operations.invokeAt(node.callSites ? node.callSites.get(call)! : call, args)
           }
         : undefined
 
