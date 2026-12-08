@@ -484,14 +484,12 @@ export class BrowserExecutor {
       for (const effect of active) {
         const propertyKey = layerPropertyKey(receiver.target, effect.track.property)
         const authored = layerPropertyKey(receiver.target, effect.sourceProperty)
-        if (
-          !(
-            removed.has(propertyKey) ||
-            removed.has(authored) ||
-            changed.has(propertyKey) ||
-            changed.has(authored)
-          )
-        )
+        if (!(
+          removed.has(propertyKey) ||
+          removed.has(authored) ||
+          changed.has(propertyKey) ||
+          changed.has(authored)
+        ))
           continue
         const declaration = declarations.findLast(({ addresses }) =>
           addresses.includes(effect.track.property),

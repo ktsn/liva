@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  // Oxlint reads tsconfig.json without the flag required to run content mappers.
+  "contentMappers": [
+    {
+      "package": "vize",
+      "extensions": [".vue"]
+    }
+  ]
+}
