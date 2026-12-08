@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { definitionJson, digest, measure, sizes, specification } from './measure.ts'
+import { definitionJson, digest, measure, settings, sizes, specification } from './measure.ts'
 import { text } from './data.ts'
 import { featureFixtures } from './fixtures.ts'
 import { configure, output, setApi } from './__test__/tools/dist/index.ts'
@@ -94,7 +94,7 @@ describe('production measurement', () => {
 
     try {
       Object.defineProperty(process.versions, 'node', { ...descriptor, value: '0.0.0' })
-      await expect(measure(target, sha)).rejects.toThrow('Use Node 26.13.1')
+      await expect(measure(target, sha)).rejects.toThrow(`Use Node ${settings.node}`)
       expect(mkdtemp).not.toHaveBeenCalled()
       expect(createRequire).not.toHaveBeenCalled()
     } finally {

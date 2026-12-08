@@ -59,7 +59,7 @@ export function isCurrent(run: Run, currentRun: Run, latestRun: Run | undefined,
 export const artifactLimits = Object.freeze({ archive: 1_000_000, json: 100_000 })
 
 /** Read one regular result.json without extracting paths or exposing unverified content.
- * Node 26.13.1's native ZIP API checks CRC and declared/actual size and limits allocation.
+ * Node's native ZIP API checks CRC and declared/actual size and limits allocation.
  * Entries borrow the archive buffer, which is never mutated during this synchronous read.
  */
 export function readArtifact(zip: Buffer): unknown {
