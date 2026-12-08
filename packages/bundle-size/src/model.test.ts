@@ -93,6 +93,8 @@ describe('measurement results', () => {
       [['head', 'features', 'presence', 'bundle'], 'invalid'],
       [['head', 'features'], {}],
       [['head', 'metadata', 'dependencies', 'vue'], '```<img>'],
+      [['head', 'metadata', 'node'], '26.13.1'],
+      [['specification', 'node'], '0.0.0'],
       [['specification', 'target'], 'esnext'],
       [
         ['specification', 'external'],
@@ -112,6 +114,19 @@ describe('measurement results', () => {
       replaceField(result, path, invalid)
       expect(() => validateResult(result)).toThrow(Error)
     }
+  })
+
+  it('accepts a comparison measured with the previous Node pin', () => {
+    const node = '26.13.1'
+    const current = example()
+    const result = {
+      ...current,
+      specification: { ...current.specification, node },
+      base: { ...current.base, metadata: { ...current.base.metadata, node } },
+      head: { ...current.head, metadata: { ...current.head.metadata, node } },
+    }
+
+    expect(validateResult(result)).toStrictEqual(result)
   })
 
   it('all artifact string fields reject coercible arrays and other JSON types', () => {

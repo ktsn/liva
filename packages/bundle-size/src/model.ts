@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { number, object, text } from './data.ts'
 import { featureFixtures } from './fixtures.ts'
 import {
@@ -17,7 +18,7 @@ import {
 
 export const settings = Object.freeze({
   version: 1,
-  node: '26.13.1',
+  node: readFileSync(new URL('../../../.node-version', import.meta.url), 'utf8').trim(),
   format: 'es',
   target: 'es2023',
   minifier: 'oxc',
@@ -64,7 +65,7 @@ function decodeBuildSize(result: Record<string, unknown>): BundleSize {
   }
 }
 
-function decodeMeasurement(result: Record<string, unknown>): Measurement {
+function decodeMeasurement(result: Record<string, unknown>, node: string): Measurement {
   const metadata = keys(result.metadata, [
     'node',
     'rustc',
@@ -81,7 +82,7 @@ function decodeMeasurement(result: Record<string, unknown>): Measurement {
     'wasm',
   ])
 
-  assert.equal(metadata.node, settings.node)
+  assert.equal(metadata.node, node)
   assert(matchesString(metadata.rustc, /^rustc [A-Za-z0-9 .()+-]{1,150}$/))
 
   for (const name of ['wasmBindgen', 'packageManager', 'zlib', 'brotli', 'vite', 'rolldown', 'oxc'])
@@ -129,16 +130,16 @@ const measurementFields = ['sha', 'bytes', 'bundle', 'metadata']
 
 /** Decode the single-build format used by historical artifacts. */
 export function validateMeasurement(value: unknown): Measurement {
-  return decodeMeasurement(keys(value, measurementFields))
+  return decodeMeasurement(keys(value, measurementFields), settings.node)
 }
 
 /** Decode the current worker format and reject missing or unknown feature measurements. */
-export function validateFeatureMeasurement(value: unknown): MeasuredSide {
+export function validateFeatureMeasurement(value: unknown, node = settings.node): MeasuredSide {
   const result = keys(value, [...measurementFields, 'features'])
   const features = keys(result.features, Object.keys(featureFixtures))
 
   return {
-    ...decodeMeasurement(result),
+    ...decodeMeasurement(result, node),
     features: Object.fromEntries(
       Object.entries(features).map(([name, feature]) => [
         name,
@@ -154,7 +155,7 @@ function positiveBytes(value: unknown): number {
   return value
 }
 
-function decodeSide(value: unknown, schema: 1 | 2): SideResult {
+function decodeSide(value: unknown, schema: 1 | 2, node: string): SideResult {
   const result = object(value)
 
   assert(matchesString(result.sha, sha))
@@ -166,7 +167,9 @@ function decodeSide(value: unknown, schema: 1 | 2): SideResult {
     return { sha: text(result.sha), error: result.error }
   }
 
-  return schema === 2 ? validateFeatureMeasurement(result) : validateMeasurement(result)
+  return schema === 2
+    ? validateFeatureMeasurement(result, node)
+    : decodeMeasurement(keys(result, measurementFields), node)
 }
 
 /** Validate every artifact field before it reaches a privileged formatter or API call. */
@@ -178,11 +181,18 @@ export function validateResult(value: unknown): Comparison {
 
   const spec = keys(result.specification, [...Object.keys(settings), 'fixture', 'harness'])
 
-  for (const [name, expected] of Object.entries(settings)) assert.deepEqual(spec[name], expected)
+  const { node, ...buildSettings } = settings
+
+  // Accept artifacts from runs started before the Node pin changed.
+  assert(spec.node === node || spec.node === '26.13.1')
+
+  for (const [name, expected] of Object.entries(buildSettings))
+    assert.deepEqual(spec[name], expected)
   assert(matchesString(spec.fixture, hash) && matchesString(spec.harness, hash))
 
   const specification: Specification = {
     ...settings,
+    node: spec.node,
     fixture: text(spec.fixture),
     harness: text(spec.harness),
   }
@@ -222,8 +232,8 @@ export function validateResult(value: unknown): Comparison {
     }
   }
 
-  const base = decodeSide(result.base, result.schema)
-  const head = decodeSide(result.head, result.schema)
+  const base = decodeSide(result.base, result.schema, specification.node)
+  const head = decodeSide(result.head, result.schema, specification.node)
   const common: Pick<Comparison, 'schema' | 'specification' | 'context'> = {
     schema: result.schema,
     specification,
