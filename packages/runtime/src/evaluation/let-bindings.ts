@@ -1,3 +1,4 @@
+import { compiledLetProgram } from '../composition/compiled-layers.ts'
 import { definitionTargetNames } from '../model/targets.ts'
 import type {
   Definition,
@@ -7,7 +8,12 @@ import type {
   CallExpression,
 } from '../model/definition.ts'
 import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
-import { evaluate, withBuiltins, type VariableValues } from './expression.ts'
+import {
+  attachEvaluationScope,
+  evaluate,
+  evaluatedArguments,
+  type VariableValues,
+} from './expression.ts'
 
 export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
@@ -31,13 +37,20 @@ export interface CallEvaluation {
  * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  readonly nodes: readonly LetBindingNode[]
-
+  readonly #bindings: readonly LetBinding[]
+  readonly #ordered: readonly (Pick<LetBindingNode, 'definition'> & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
+  #nodes?: readonly LetBindingNode[]
 
   constructor(letBindings: readonly LetBinding[], builtins: EvaluationBuiltins = {}) {
+    this.#bindings = letBindings
     this.#builtins = builtins
-    this.nodes = prepareLetBindingNodes(letBindings)
+    this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
+  }
+
+  /** Dependency-ordered bindings with call identities for candidate matching. */
+  get nodes(): readonly LetBindingNode[] {
+    return (this.#nodes ??= prepareLetBindingNodes(this.#bindings))
   }
 
   /**
@@ -60,22 +73,18 @@ export class LetBindingGraph {
   ): T | VariableValues {
     // Keep candidate variables local so a later failure cannot publish a partial
     // environment. Dependency order makes each completed value available below.
-    const values = withBuiltins({ ...variables }, this.#builtins)
+    const values = attachEvaluationScope({ ...variables }, this.#builtins)
 
-    for (const node of this.nodes) {
+    for (const node of this.#ordered) {
       // The graph resolves argument expressions, including nested calls; the store
       // decides whether to reuse a result, prepare an update, or create an instance.
       const invoke = operations
         ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
-            const args = Object.fromEntries(
-              call.arguments.map((argument) => [
-                argument.name,
-                evaluate(argument.value, scope, invoke),
-              ]),
-            )
+            const args = evaluatedArguments(call, scope, invoke)
 
-            // Dependency preparation assigned an identity to every call in this binding.
-            return operations.invokeAt(node.callSites.get(call)!, args)
+            // Serialized expressions have unique identities. Typed input can reuse
+            // an expression, so its graph supplies the identity for this binding.
+            return operations.invokeAt(node.callSites ? node.callSites.get(call)! : call, args)
           }
         : undefined
 

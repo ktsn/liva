@@ -11,6 +11,7 @@ import { decodeBundle, type Definition as PropertyIRDefinition } from '../model/
 import fixture from '../../../../fixtures/toggle.json'
 import selfFixture from '../../../../fixtures/self-target.json'
 import { InlineStyleHistory } from './inline-style-history.ts'
+import { resolveLayers } from '../full-resolution.ts'
 
 const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
 const harness = createBrowserRuntimeHarness()
@@ -33,6 +34,27 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
 }
 
 afterEach(() => harness.dispose())
+
+it('preserves style ownership reacquired during restoration', () => {
+  const { assembly } = setup()
+  const executor = assembly.executor
+  const element = document.createElement('div')
+  element.style.opacity = '0.3'
+  executor.write(element, 'opacity', '0.8')
+
+  const restore = vi.spyOn(element.style, 'cssText', 'set').mockImplementationOnce((value) => {
+    restore.mockRestore()
+    element.style.cssText = value
+    executor.restore()
+    element.style.opacity = '0.4'
+    executor.write(element, 'opacity', '0.9')
+  })
+
+  executor.restore()
+  expect(element.style.opacity).toBe('0.9')
+  executor.restore()
+  expect(element.style.opacity).toBe('0.4')
+})
 
 it('keeps authored inline styles after a generated write resets the style attribute', () => {
   const element = document.createElement('div')
@@ -734,4 +756,49 @@ describe('feature boundaries', () => {
       'initializer context',
     )
   })
+})
+
+it('rejects a missing displayed start before changing styles or starting effects', () => {
+  const source: PropertyIRDefinition = {
+    name: 'missing-start',
+    parameters: [{ name: 'active', type: 'boolean' }],
+    layers: [
+      {
+        name: 'base',
+        targets: [
+          {
+            name: 'self',
+            properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.3' } }],
+          },
+        ],
+      },
+      {
+        name: 'active',
+        when: { kind: 'reference', path: ['active'] },
+        timing: { kind: 'tween', durationMs: 100, easing: 'linear' },
+        targets: [
+          {
+            name: 'self',
+            properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.8' } }],
+          },
+        ],
+      },
+    ],
+  }
+  const { assembly, targets } = setup(source, { active: false })
+  const executor = assembly.executor
+  const previous = executor.layerResolution
+  const next = resolveLayers(source, { active: true })
+  const observe = vi.spyOn(executor, 'observeDisplayed').mockReturnValueOnce([])
+
+  try {
+    expect(() => executor.present(previous, next, { active: true })).toThrow(
+      'Missing displayed snapshot: self.opacity',
+    )
+    expect(targets.get('self')?.style.opacity).toBe('0.3')
+    expect(executor.layerResolution).toBe(previous)
+    expect(nativeEffects(executor)).toEqual([])
+  } finally {
+    observe.mockRestore()
+  }
 })

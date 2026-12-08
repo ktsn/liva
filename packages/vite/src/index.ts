@@ -1,8 +1,10 @@
+import { emitLayerProgram } from './layer-program.ts'
 import { decodeBundle, type Definition } from '@liva/runtime'
 import { hasLifecycle } from '@liva/runtime/internal'
 import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
 import { fileURLToPath } from 'node:url'
 import { emitFeatures } from './features.ts'
+import { staticTiming } from './static-timing.ts'
 import { EditorService } from './editor/communication/server.ts'
 import type { Plugin, Rollup, ViteDevServer } from 'vite-plus'
 import { normalizePath } from 'vite-plus'
@@ -126,13 +128,17 @@ export default function liva(): [Plugin, Plugin] {
     const association = editor
       ? `component.livaSource = ${JSON.stringify(await editor.register(file))};`
       : ''
-    const features = emitFeatures(result.definitions, !server)
+    const folded = !server ? staticTiming(result.definitions) : undefined
+    const features = emitFeatures(result.definitions, folded)
+    const layers = folded ? emitLayerProgram(result.definitions, folded) : undefined
 
     return {
       code: [
         `import { ${loader} } from 'liva:runtime';`,
         features.imports,
+        layers?.imports,
         `const bundle = ${loader}(${JSON.stringify(bundle)});`,
+        layers?.register,
         `const features = ${features.motions};`,
         `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
       ]

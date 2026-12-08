@@ -11,11 +11,17 @@ import type {
   CssValue,
   Frame,
   Transition,
+  Timing,
 } from '../model/definition.ts'
 
 import type { RenderedFrame, RenderedProperty } from '../model/presentation.ts'
 
-import type { EvaluationBuiltins, RuntimeValue, Scalar } from './reactive-value.ts'
+import type {
+  EvaluationBuiltins,
+  FunctionArguments,
+  RuntimeValue,
+  Scalar,
+} from './reactive-value.ts'
 
 export type VariableValues = Readonly<Record<string, RuntimeValue>>
 
@@ -23,6 +29,7 @@ export type VariableValues = Readonly<Record<string, RuntimeValue>>
 const scopedBuiltins = new WeakMap<VariableValues, EvaluationBuiltins>()
 
 export function withBuiltins(values: VariableValues, builtins: EvaluationBuiltins): VariableValues {
+  enableExternalInterpreter()
   scopedBuiltins.set(values, builtins)
 
   return values
@@ -36,8 +43,73 @@ export function withDefaultBuiltins(
 }
 
 type InvokeCall = (call: CallExpression, values: VariableValues) => RuntimeValue
+export type ExpressionEvaluator = (
+  expression: Expression,
+  values: VariableValues,
+  invoke?: InvokeCall,
+) => RuntimeValue
+
+const staticValues = new WeakMap<Expression, RuntimeValue>()
+
+export function registerStaticValue(expression: Expression, value: RuntimeValue) {
+  staticValues.set(expression, value)
+}
+
+const generatedExpressions = new WeakMap<Expression, ExpressionEvaluator>()
+let externalInterpreter: ExpressionEvaluator | undefined
+let externalTiming: typeof timingValue | undefined
+let externalEasing: typeof easingCss | undefined
+let externalScope: typeof withBuiltins | undefined
+
+export function registerExpression(expression: Expression, operation: ExpressionEvaluator) {
+  generatedExpressions.set(expression, operation)
+}
+
+export function enableExternalInterpreter() {
+  if (!externalInterpreter) {
+    setExternalInterpreter(interpretExpression, timingValue, easingCss, withBuiltins)
+  }
+}
+
+export function setExternalInterpreter(
+  interpreter: ExpressionEvaluator,
+  timing: typeof timingValue,
+  easing: typeof easingCss,
+  scope: typeof withBuiltins,
+) {
+  externalInterpreter = interpreter
+  externalTiming = timing
+  externalEasing = easing
+  externalScope = scope
+}
+
+export function attachEvaluationScope(values: VariableValues, builtins: EvaluationBuiltins) {
+  return externalScope?.(values, builtins) ?? values
+}
+
+/** Runtime checks stay available for standalone JSON and direct source callers. */
+export const needsExpressionValidation = () => externalInterpreter !== undefined
+
+function evaluatedEasing(value: RuntimeValue) {
+  return externalEasing
+    ? externalEasing(value)
+    : // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+      (value as { readonly css: string }).css
+}
 
 export function evaluate(
+  expression: Expression,
+  values: VariableValues,
+  invoke?: InvokeCall,
+): RuntimeValue {
+  const known = staticValues.get(expression)
+  if (known !== undefined) return known
+  const operation = generatedExpressions.get(expression) ?? externalInterpreter
+  if (!operation) throw new Error('Missing generated Liva expression')
+  return operation(expression, values, invoke)
+}
+
+export function interpretExpression(
   expression: Expression,
   values: VariableValues,
   invoke?: InvokeCall,
@@ -47,48 +119,10 @@ export function evaluate(
     case 'boolean':
     case 'string':
       return expression.value
-    case 'reference': {
-      const [name, ...members] = expression.path
-      const constants = scopedBuiltins.get(values)?.constants
-      let value: RuntimeValue | undefined = Object.hasOwn(values, name)
-        ? values[name]
-        : constants && Object.hasOwn(constants, name)
-          ? constants[name]
-          : undefined
-
-      for (const member of members) {
-        value =
-          typeof value === 'object' && Object.hasOwn(value, member) ? value[member] : undefined
-      }
-
-      if (value !== undefined) return value
-
-      throw new Error(`Unknown variable reference: ${expression.path.join('.')}`)
-    }
+    case 'reference':
+      return evaluateReference(expression, values)
     case 'call':
-      if (Object.hasOwn(values, expression.function)) {
-        throw new Error(`Value is not callable: ${expression.function}`)
-      }
-
-      const functions = scopedBuiltins.get(values)?.functions
-      const implementation =
-        functions && Object.hasOwn(functions, expression.function)
-          ? functions[expression.function]
-          : undefined
-
-      if (implementation) {
-        const args = Object.fromEntries(
-          expression.arguments.map((argument) => [
-            argument.name,
-            evaluate(argument.value, values, invoke),
-          ]),
-        )
-
-        return implementation(args)
-      }
-
-      if (!invoke) throw new Error('Function call requires a let initializer context')
-      return invoke(expression, values)
+      return evaluateCall(expression, values, invoke)
     case 'unary': {
       const value = evaluateScalar(expression.operand, values, invoke)
       if (expression.operator === '!') return !value
@@ -136,6 +170,71 @@ export function evaluate(
   }
 }
 
+function referencePath(path: readonly string[], value: RuntimeValue | undefined) {
+  for (let index = 1; index < path.length; index++) {
+    const member = path[index]
+    value = typeof value === 'object' && Object.hasOwn(value, member) ? value[member] : undefined
+  }
+  if (value !== undefined) return value
+  throw new Error(`Unknown variable reference: ${path.join('.')}`)
+}
+
+export const evaluateReference: ExpressionEvaluator = (node, values) => {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+  const { path } = node as Extract<Expression, { kind: 'reference' }>
+  const name = path[0]
+  const constants = scopedBuiltins.get(values)?.constants
+  return referencePath(
+    path,
+    Object.hasOwn(values, name)
+      ? values[name]
+      : constants && Object.hasOwn(constants, name)
+        ? constants[name]
+        : undefined,
+  )
+}
+
+/** Generated references already know whether their root is local or imported. */
+export const evaluateLocal: ExpressionEvaluator = (node, values) => {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+  const { path } = node as Extract<Expression, { kind: 'reference' }>
+  const name = path[0]
+  return referencePath(path, Object.hasOwn(values, name) ? values[name] : undefined)
+}
+
+export function evaluateBuiltinReference(node: Expression, value: RuntimeValue) {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+  return referencePath((node as Extract<Expression, { kind: 'reference' }>).path, value)
+}
+
+/** Both the built-in call path and reactive invocation preserve authored argument order. */
+export function evaluatedArguments(
+  expression: Expression,
+  values: VariableValues,
+  invoke?: InvokeCall,
+): FunctionArguments {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+  const { arguments: args } = expression as CallExpression
+  return Object.fromEntries(args.map(({ name, value }) => [name, evaluate(value, values, invoke)]))
+}
+
+export const evaluateReactive: ExpressionEvaluator = (node, values, invoke) => {
+  if (!invoke) throw new Error('Function call requires a let initializer context')
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+  return invoke(node as CallExpression, values)
+}
+
+export const evaluateCall: ExpressionEvaluator = (node, values, invoke) => {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+  const expression = node as CallExpression
+  if (Object.hasOwn(values, expression.function))
+    throw new Error(`Value is not callable: ${expression.function}`)
+  const functions = scopedBuiltins.get(values)?.functions
+  if (functions && Object.hasOwn(functions, expression.function))
+    return functions[expression.function](evaluatedArguments(node, values, invoke))
+  return evaluateReactive(node, values, invoke)
+}
+
 export function evaluateScalar(
   expression: Expression,
   values: VariableValues,
@@ -148,7 +247,7 @@ export function evaluateScalar(
   return value
 }
 
-function finite(value: number): number {
+export function finite(value: number): number {
   if (!Number.isFinite(value)) throw new Error('Expression result must be finite')
   return value
 }
@@ -175,11 +274,11 @@ export function renderProperty(property: Property, values: VariableValues): Rend
 
   if (source.kind === 'keyframes') {
     const keyframes = source.frames.map((frame) => renderFrame(frame, values))
-    const destination = keyframes.find((frame) => frame.offset === 1)
+    const checked = externalTiming !== undefined
+    const destination = checked ? keyframes.find((frame) => frame.offset === 1) : keyframes.at(-1)
+    if (checked && !destination) throw new Error('Style keyframes require a 100% destination')
 
-    if (!destination) throw new Error('Style keyframes require a 100% destination')
-
-    return { name: property.name, value: destination.value, keyframes }
+    return { name: property.name, value: destination!.value, keyframes }
   }
 
   return { name: property.name, value: renderValue(source, values) }
@@ -191,14 +290,18 @@ export function renderFrame(frame: Frame, values: VariableValues): RenderedFrame
     offset: frame.offset,
     value: renderValue(frame.value, values),
     easing: frame.easingExpression
-      ? easingCss(evaluate(frame.easingExpression, values))
+      ? evaluatedEasing(evaluate(frame.easingExpression, values))
       : frame.easing,
   }
 }
 
 export function renderTiming(source: TimingDeclaration | undefined, values: VariableValues) {
   if (!source?.timingExpression) return source?.timing
-  return timingValue(evaluate(source.timingExpression, values))
+  const value = evaluate(source.timingExpression, values)
+  return externalTiming
+    ? externalTiming(value)
+    : // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
+      { ...(value as Timing) }
 }
 
 /** Resolves just the values needed by the playback planner. */

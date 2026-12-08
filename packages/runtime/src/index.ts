@@ -60,3 +60,28 @@ export { renderFrame, resolveComposition, resolveLayerTracks } from './full-reso
 export { sampleSpring } from './features/spring/spring.ts'
 
 export type { LayoutAxes } from './model/layout.ts'
+
+export {
+  definitionRecords,
+  registerLayerProgram,
+  type LayerTable,
+  type LetTable,
+  type TargetRows,
+} from './composition/compiled-layers.ts'
+export { type LayerSelection, resolveDeclarationCascade } from './composition/layer-cascade.ts'
+export { isCssProperty } from './model/definition.ts'
+
+export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
+
+export { prepareLayerProgram } from './composition/prepare-layer-program.ts'
+
+export {
+  evaluateReference,
+  evaluateCall,
+  evaluateScalar,
+  finite,
+  evaluateLocal,
+  evaluateBuiltinReference,
+  evaluatedArguments,
+  evaluateReactive,
+} from './evaluation/expression.ts'

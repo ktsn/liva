@@ -14,10 +14,11 @@ import {
 import type { LayoutBoxConstraints } from './layout-constraints.ts'
 import { batchLayoutWrites } from './layout-write-phase.ts'
 import { waapiProperty } from '../../motion/animation.ts'
-import { resolveLayoutConfigurations, resolveSelectedLayout } from './layout-resolution.ts'
+import { compositionLayerSelection } from '../../composition/layer-cascade.ts'
+import { resolveSelectedLayout } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
-import { collectDefinitionFacts } from '../../model/targets.ts'
+import { definitionFacts } from '../../model/targets.ts'
 import { observeLayoutInline, writeLayoutStyle } from '../../layout/layout-scheduler.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
@@ -155,7 +156,7 @@ export class LayoutExecution {
 
   #layoutGeneration = 0
 
-  #layoutOwned: OwnedElement[] = []
+  readonly #layoutOwned = new Map<HTMLElement, OwnedElement>()
 
   readonly #layoutStyleSources = new Map<HTMLElement, LayoutStyleBaseline>()
 
@@ -187,12 +188,17 @@ export class LayoutExecution {
     const configurations =
       transactionRevision === undefined || transactionRevision !== this.layoutRevision
         ? (layerResolution.layout ?? [])
-        : layerResolution.selection
-          ? resolveSelectedLayout(layerResolution.selection, values, new Map())
-          : resolveLayoutConfigurations(definition, values, layerResolution.composition)
+        : resolveSelectedLayout(
+            layerResolution.selection ?? [
+              ...compositionLayerSelection(definition, layerResolution.composition),
+            ],
+            values,
+            new Map(),
+            layerResolution.prepared,
+          )
     const candidates = new Map<HTMLElement, LayoutCandidate>()
 
-    for (const target of collectDefinitionFacts(this.#host.definition).projected) {
+    for (const target of definitionFacts(this.#host.definition).projected) {
       for (const receiver of this.#host.targetReceivers.get(target) ?? []) {
         const element = receiver.element
         const explicit = this.#host.layerResolution.presentation.targets.some(
@@ -234,6 +240,20 @@ export class LayoutExecution {
    * they retain destination padding/text layout when an absolute containing block
    * changes. Undefined transform releases all temporary properties and native output.
    */
+  #restoreInline(element: HTMLElement) {
+    const owned = this.#layoutOwned.get(element)
+    if (owned)
+      writeLayoutStyle(element, () => {
+        element.style.cssText = owned.history.current().cssText
+      })
+    return owned
+  }
+
+  #dropInline(element: HTMLElement, owned = this.#layoutOwned.get(element)) {
+    owned?.history.dispose()
+    if (this.#layoutOwned.get(element) === owned) this.#layoutOwned.delete(element)
+  }
+
   layoutTransform(
     element: HTMLElement,
     transform: string | undefined,
@@ -243,11 +263,7 @@ export class LayoutExecution {
     batchLayoutWrites((finishLayoutWrites) => {
       if (transform === undefined) {
         const output = this.#layoutEffects.get(element)
-        const owned = this.#layoutOwned.find((entry) => entry.element === element)
-        if (owned)
-          writeLayoutStyle(element, () => {
-            element.style.cssText = owned.history.current().cssText
-          })
+        this.#restoreInline(element)
 
         if (output) {
           output.animation.cancel()
@@ -261,12 +277,10 @@ export class LayoutExecution {
             () => {
               // A later write in the same phase may have reacquired this output.
               if (this.#layoutEffects.get(element) === output && output.transform === undefined) {
-                const current = this.#layoutOwned.find((entry) => entry.element === element)
-                current?.history?.dispose()
+                this.#dropInline(element)
                 output.releaseStyleSource()
                 this.#layoutEffects.delete(element)
                 this.#layoutStyleSources.delete(element)
-                this.#layoutOwned = this.#layoutOwned.filter((entry) => entry !== current)
               }
             },
           )
@@ -297,14 +311,8 @@ export class LayoutExecution {
           ([property, value]) => output?.constraints?.get(property) !== value,
         )
       if (sizingChanged) {
-        const owned = this.#layoutOwned.find((entry) => entry.element === element)
-        if (owned) {
-          writeLayoutStyle(element, () => {
-            element.style.cssText = owned.history.current().cssText
-          })
-          owned.history?.dispose()
-          this.#layoutOwned = this.#layoutOwned.filter((entry) => entry !== owned)
-        }
+        const owned = this.#restoreInline(element)
+        if (owned) this.#dropInline(element, owned)
         finishLayoutWrites(element, [
           'transform',
           ...(output?.addresses ?? []),
@@ -398,7 +406,7 @@ export class LayoutExecution {
   /** Only paint output is excluded; transform and fixed layout stabilization remain installed. */
   #prepareStyleSource(element: HTMLElement): () => void {
     const output = this.#layoutEffects.get(element)
-    const owned = this.#layoutOwned.find((entry) => entry.element === element)
+    const owned = this.#layoutOwned.get(element)
     const transform = output?.transform
     if (!output || !owned || output.correction.size === 0 || transform === undefined)
       return () => {}

@@ -1,7 +1,9 @@
 import { callBuiltin } from '../../../__test__/helpers/builtins.ts'
 import { standardFeatureScope } from '../../../standard-features.ts'
 import { controllerAddresses } from '../../preview/controller-addresses.ts'
-import type { VariableValues } from '../../../evaluation/expression.ts'
+import { enableExternalInterpreter, type VariableValues } from '../../../evaluation/expression.ts'
+
+enableExternalInterpreter()
 import { LetBindingGraph } from '../../../evaluation/let-bindings.ts'
 import { matchingCalls } from '../../preview/candidate-evaluation.ts'
 import { ReactiveCallStore } from '../reactive-call-store.ts'

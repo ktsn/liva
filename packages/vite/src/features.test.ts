@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import type { Definition, Timing } from '@liva/runtime'
 import { compile, type Compilation } from './compiler.ts'
 import { emitFeatures, motionFeatures } from './features.ts'
+import { staticTiming } from './static-timing.ts'
 
 function definitions(source: string): Compilation['definitions'] {
   const result = compile(source, false)
@@ -22,7 +23,7 @@ describe('compiled feature imports', () => {
         layer ready when elapsed { opacity: 1 }
       }
     `)
-    const generated = emitFeatures(motions, true)
+    const generated = emitFeatures(motions, staticTiming(motions))
 
     expect(generated.motions).toContain('[reactiveFeature, measureFeature, timeoutFeature]')
     expect(generated.imports.match(/import \{ reactiveFeature \}/g)).toHaveLength(1)
