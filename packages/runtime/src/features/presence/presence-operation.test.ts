@@ -77,6 +77,21 @@ describe('PresenceOperation', () => {
     expect(await operation.finished).toBe('completed')
   })
 
+  it('keeps cancellation authoritative when completion and late effect callbacks are pending', async () => {
+    const log: string[] = []
+    const owner = participant(log, 'owner')
+    const operation = new PresenceOperation([createPresenceCapture(owner, 'leave')], 'leave')
+
+    operation.play()
+    operation.cancel('superseded')
+    operation.replaceEffects([], [1])
+    operation.finish(1)
+    operation.completion.seal()
+
+    expect(await operation.finished).toBe('superseded')
+    expect(log).toEqual(['owner:release', 'owner:initialize', 'owner:play', 'owner:superseded'])
+  })
+
   it.each(['initialize', 'play'] as const)(
     'stops remaining startup after cancellation during %s',
     async (phase) => {
