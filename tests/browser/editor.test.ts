@@ -11,6 +11,12 @@ declare global {
 
 const base = 'http://127.0.0.1:4180'
 const file = new URL('../../playground/tests/EditorToggle.vue', import.meta.url)
+const playbackStart = Date.UTC(2026, 0, 1)
+
+async function installPlaybackClock(page: Page) {
+  // Let page setup use running timers and leave more time to pause than the test can run.
+  await page.clock.install({ time: playbackStart - 60_000 })
+}
 
 async function open(page: Page, fixture = false) {
   await page.goto(fixture ? `${base}/tests/editor.html` : `${base}/tests/pulse-toggle.html`)
@@ -170,10 +176,10 @@ test('playback pauses and close releases preview effects while retaining draft',
 })
 
 async function controlledPlayback(page: Page) {
+  await installPlaybackClock(page)
   await open(page)
   await seek(page, 0)
-  await page.clock.install()
-  await page.clock.pauseAt(new Date())
+  await page.clock.pauseAt(playbackStart)
 }
 
 async function timelineDuration(page: Page) {
@@ -742,14 +748,14 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
 
 for (const phase of ['enter', 'leave']) {
   test(`${phase} loops seek existing effects without changing presence`, async ({ page }) => {
+    await installPlaybackClock(page)
     await openLifecycle(page)
     await page.getByLabel('Existing transition').selectOption(`${phase}-default`)
     await seek(page, 0)
     const duration = await timelineDuration(page)
     const first = page.getByRole('button', { name: 'First lifecycle', exact: true })
 
-    await page.clock.install()
-    await page.clock.pauseAt(new Date())
+    await page.clock.pauseAt(playbackStart)
     await page.getByRole('button', { name: '↻ Loop', exact: true }).click({ force: true })
     await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
     await page.clock.runFor(duration * 3 + 100)
