@@ -5,7 +5,6 @@ import {
   definitionRecords,
   loadGeneratedBundle,
   registerLayerProgram,
-  selectStatefulLayer,
 } from '@liva/runtime'
 import { compile } from './compiler.ts'
 import { emitLayerProgram } from './layer-program.ts'
@@ -13,19 +12,6 @@ import { emitLayerProgram } from './layer-program.ts'
 describe('generated playback program', () => {
   it('omits a program when there are no definitions', () => {
     expect(emitLayerProgram([])).toBeUndefined()
-  })
-
-  it('registers stateless playback without importing a state selector', () => {
-    const { definitions, diagnostics } = compile('motion fade { layer base { opacity: 1 } }', false)
-    expect(diagnostics).toEqual([])
-
-    const emitted = emitLayerProgram(definitions)!
-    const bundle = loadGeneratedBundle(JSON.stringify({ schemaVersion: 3, definitions }))
-
-    runInNewContext(emitted.register, { bundle, registerLayerProgram })
-
-    expect(emitted.imports).not.toContain('selectStatefulLayer')
-    expect(emitted.register).not.toContain('selectStatefulLayer')
   })
 
   it('registers frozen declaration and let records after serialization', () => {
@@ -52,11 +38,10 @@ describe('generated playback program', () => {
     runInNewContext(emitted.register, {
       bundle,
       registerLayerProgram,
-      selectStatefulLayer,
     })
     const records = definitionRecords(bundle.definitions)
     expect(records).toContain(bundle.definitions[0].layers[1].states![1])
-    expect(emitted.register).toContain('selectStatefulLayer')
+    expect(emitted.imports).toBe("import { registerLayerProgram } from 'liva:runtime';")
     expect(Object.isFrozen(records.at(-1))).toBe(true)
   })
 })

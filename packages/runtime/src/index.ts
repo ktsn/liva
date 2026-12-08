@@ -74,5 +74,3 @@ export { isCssProperty } from './model/definition.ts'
 export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
 
 export { prepareLayerProgram } from './composition/prepare-layer-program.ts'
-
-export { selectStatefulLayer } from './composition/layers.ts'

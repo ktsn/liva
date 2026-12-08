@@ -1,5 +1,5 @@
-import { compiledDefinitionProgram, selectedLayerProgram } from './compiled-layers.ts'
-import { declarationTargets } from '../model/targets.ts'
+import { selectedLayerProgram } from './compiled-layers.ts'
+import { declarationTargets, hasDefinitionFacts } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import {
@@ -124,7 +124,7 @@ export type DeriveLayerResolution = (
 ) => Partial<Pick<LayerResolution, 'layout'>>
 
 /** Advances an accepted stateful layer under the same guard and event ordering. */
-export function selectStatefulLayer(
+function selectStatefulLayer(
   layer: Layer,
   current: string | undefined,
   advance: boolean,
@@ -158,13 +158,11 @@ export function resolveLayers(
   const states = new Map<string, string>()
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
-  const program = compiledDefinitionProgram(definition)
-  const selectState = program ? program.selectState : selectStatefulLayer
 
   for (const layer of definition.layers) {
     const active = !layer.when || evaluate(layer.when, values) === true
 
-    const stateful = selectState && layer.states?.length
+    const stateful = layer.states?.length
     if (!stateful) activeLayers[layer.name] = active
 
     if (!active) continue
@@ -175,7 +173,13 @@ export function resolveLayers(
       continue
     }
 
-    const [state, selected] = selectState(layer, previous.get(layer.name), advance, values, event)
+    const [state, selected] = selectStatefulLayer(
+      layer,
+      previous.get(layer.name),
+      advance,
+      values,
+      event,
+    )
     states.set(layer.name, state.name)
 
     if (selected) transitions.set(layer.name, selected)
@@ -183,7 +187,15 @@ export function resolveLayers(
     selection.push({ layer, state })
   }
 
-  return resolveSelection(selection, activeLayers, states, transitions, values, derive, !!program)
+  return resolveSelection(
+    selection,
+    activeLayers,
+    states,
+    transitions,
+    values,
+    derive,
+    hasDefinitionFacts(definition),
+  )
 }
 
 function resolveSelection(
