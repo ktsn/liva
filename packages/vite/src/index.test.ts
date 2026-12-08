@@ -460,8 +460,24 @@ it('retains the accepted template and loader after structural Presence validatio
   expect(await call('transform', lifecycle, loader)).toEqual(acceptedLoader)
 
   const corrected = `<template><div v-if="true" v-liva:fade /></template><liva>${lifecycle}</liva>`
+  const moduleGraph = { invalidateModule: vi.fn<() => void>() }
+  const customBlock = { url: loader }
 
-  expect(await call('handleHotUpdate', { file, read: async () => corrected })).toBeUndefined()
+  expect(
+    await call('handleHotUpdate', {
+      file,
+      timestamp: 123,
+      read: async () => corrected,
+      modules: [{ url: file }, customBlock],
+      server: { moduleGraph },
+    }),
+  ).toBeUndefined()
+  expect(moduleGraph.invalidateModule).toHaveBeenCalledExactlyOnceWith(
+    customBlock,
+    new Set(),
+    123,
+    true,
+  )
   expect((await call('transform', corrected, file)).code).toContain(presenceBoundaryReference)
   expect((await call('transform', lifecycle, loader)).code).toContain('presenceFeature')
 })
