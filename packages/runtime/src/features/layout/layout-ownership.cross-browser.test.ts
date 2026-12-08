@@ -306,7 +306,7 @@ describe('Executor temporary layout ownership', () => {
           '--opaque',
           `[one;two] {a:b;c:d} "quoted;colon:!important" 'single;quote' a/* s*e;: */b / c`,
         )
-        element.style.setProperty('--escaped', '"quote\\\";colon:"')
+        element.style.setProperty('--escaped', '"quote\\";colon:"')
       }
 
       apply(root)

@@ -13,18 +13,18 @@
     "verify": "sh scripts/verify.sh",
     "build": "pnpm build:packages && pnpm --dir playground build",
     "build:packages": "vp run -t @liva/vite#build",
-    "typecheck": "tsc --runExternalCode --noEmit && tsc --runExternalCode --noEmit -p playground/tsconfig.json",
+    "typecheck": "tsc --runExternalCode --noEmit -p tsconfig.vue.json && tsc --runExternalCode --noEmit -p playground/tsconfig.vue.json",
     "size:measure": "node packages/bundle-size/src/cli.ts measure",
     "size:compare": "node packages/bundle-size/src/cli.ts compare"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
-    "@vitest/browser-playwright": "5.1.0",
-    "@vitest/coverage-v8": "5.1.0",
+    "@vitest/browser-playwright": "5.1.2",
+    "@vitest/coverage-v8": "5.1.2",
     "@vizejs/vite-plugin": "0.810.0",
     "typescript": "7.1.0-dev.20261202.1",
-    "vite-plus": "1.6.0",
+    "vite-plus": "1.9.0",
     "vize": "0.843.0"
   },
   "engines": {
