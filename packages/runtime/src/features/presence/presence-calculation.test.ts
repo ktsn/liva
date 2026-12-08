@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { enableExternalInterpreter } from '../../evaluation/expression.ts'
 import type { LayerResolution } from '../../composition/layers.ts'
 import type { ResolvedTrack } from '../../composition/resolve.ts'
 import type { Definition } from '../../model/definition.ts'
@@ -9,6 +10,8 @@ import {
   presencePropertyKey,
   resolvePresenceTrack,
 } from './presence-calculation.ts'
+
+enableExternalInterpreter()
 
 function resolution(value: string): LayerResolution {
   return {

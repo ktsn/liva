@@ -10,11 +10,14 @@ afterAll(() => vi.unstubAllGlobals())
 
 it('rejects generated definitions missing their registered playback tables', async () => {
   const { loadGeneratedBundle } = await import('../model/definition.ts')
-  const { evaluate } = await import('../evaluation/expression.ts')
+  const { normalizeFrames } = await import('../composition/resolve.ts')
+  const { evaluate, evaluateBuiltinReference, evaluateLocal, renderProperty, renderTiming } =
+    await import('../evaluation/expression.ts')
   const { definitionFacts } = await import('../model/targets.ts')
   const { registerLayerProgram, selectedLayerProgram } =
     await import('../composition/compiled-layers.ts')
   const timingExpression = { kind: 'reference', path: ['timing'] } as const
+  const easingExpression = { kind: 'reference', path: ['linear'] } as const
   const binding = { name: 'width', initializer: { kind: 'number', value: 1 } } as const
   const {
     definitions: [definition],
@@ -26,13 +29,39 @@ it('rejects generated definitions missing their registered playback tables', asy
   expect(() => selectedLayerProgram(definition.layers[0])).toThrow(
     'Missing compiled Liva layer program',
   )
+  expect(() => evaluate(binding.initializer, {})).toThrow('Missing generated Liva expression')
   registerLayerProgram(
     {
       schemaVersion: 3,
       definitions: [
         {
           name: 'base',
-          layers: [{ name: 'base', timingExpression, targets: [] }],
+          layers: [
+            {
+              name: 'base',
+              timingExpression,
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      name: 'opacity',
+                      value: {
+                        kind: 'keyframes',
+                        frames: [
+                          {
+                            offset: 1,
+                            value: { kind: 'literal', value: '1' },
+                            easingExpression,
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
           letBindings: [binding],
         },
       ],
@@ -42,11 +71,43 @@ it('rejects generated definitions missing their registered playback tables', asy
     [],
     [
       [2, { kind: 'tween', durationMs: 20, easing: 'linear' }],
-      [4, 1],
+      [10, 1],
     ],
+    [[(node) => evaluateBuiltinReference(node, { kind: 'easing', css: 'linear' }), [8]]],
   )
   expect(Object.isFrozen(evaluate(timingExpression, {}))).toBe(true)
   expect(evaluate(binding.initializer, {})).toBe(1)
+  expect(
+    renderProperty(
+      {
+        name: 'opacity',
+        value: {
+          kind: 'keyframes',
+          frames: [{ offset: 1, value: { kind: 'literal', value: '1' }, easingExpression }],
+        },
+      },
+      {},
+    ),
+  ).toMatchObject({ value: '1', keyframes: [{ offset: 1, value: '1', easing: 'linear' }] })
+  expect(renderTiming({ timingExpression }, {})).toEqual({
+    kind: 'tween',
+    durationMs: 20,
+    easing: 'linear',
+  })
+  expect(
+    normalizeFrames('0', '1', [{ offset: 1, value: '1' }], {
+      kind: 'tween',
+      durationMs: 20,
+      easing: 'linear',
+    }),
+  ).toEqual([
+    { offset: 0, value: '0', easing: 'linear' },
+    { offset: 1, value: '1', easing: 'linear' },
+  ])
+  expect(evaluateLocal({ kind: 'reference', path: ['width'] }, { width: 42 })).toBe(42)
+  expect(() => evaluateLocal({ kind: 'reference', path: ['width'] }, {})).toThrow(
+    'Unknown variable reference',
+  )
 })
 
 it('reconciles live playback when reduced motion is enabled', async () => {

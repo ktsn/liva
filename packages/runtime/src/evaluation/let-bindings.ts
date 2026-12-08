@@ -8,7 +8,12 @@ import type {
   CallExpression,
 } from '../model/definition.ts'
 import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
-import { evaluate, withBuiltins, type VariableValues } from './expression.ts'
+import {
+  attachEvaluationScope,
+  evaluate,
+  evaluatedArguments,
+  type VariableValues,
+} from './expression.ts'
 
 export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
@@ -68,19 +73,14 @@ export class LetBindingGraph {
   ): T | VariableValues {
     // Keep candidate variables local so a later failure cannot publish a partial
     // environment. Dependency order makes each completed value available below.
-    const values = withBuiltins({ ...variables }, this.#builtins)
+    const values = attachEvaluationScope({ ...variables }, this.#builtins)
 
     for (const node of this.#ordered) {
       // The graph resolves argument expressions, including nested calls; the store
       // decides whether to reuse a result, prepare an update, or create an instance.
       const invoke = operations
         ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
-            const args = Object.fromEntries(
-              call.arguments.map((argument) => [
-                argument.name,
-                evaluate(argument.value, scope, invoke),
-              ]),
-            )
+            const args = evaluatedArguments(call, scope, invoke)
 
             // Serialized expressions have unique identities. Typed input can reuse
             // an expression, so its graph supplies the identity for this binding.

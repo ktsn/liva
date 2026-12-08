@@ -1,6 +1,7 @@
 import { isCssProperty } from '../model/definition.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  enableExternalInterpreter,
   evaluate,
   evaluateScalar,
   renderValue,
@@ -8,6 +9,8 @@ import {
   renderTransition as render,
 } from './expression.ts'
 import { builtinValues, resolveComposition, resolveLayerTracks } from '../full-resolution.ts'
+
+enableExternalInterpreter()
 import type { Definition, Expression, Property } from '../model/definition.ts'
 
 const number = (value: number): Expression => ({ kind: 'number', value })
