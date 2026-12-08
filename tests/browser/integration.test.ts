@@ -72,7 +72,7 @@ const hmrTest = test.extend<{ hmr: { file: string; pageUrl: string; componentUrl
 })
 
 async function hmrLoaderCode(page: Page, componentUrl: string) {
-  const response = await page.request.get(`${componentUrl}?vue&type=liva&index=0&lang=liva`)
+  const response = await page.request.get(`${componentUrl}?vue&type=liva&index=0&lang.liva`)
 
   expect(response.ok()).toBe(true)
 
