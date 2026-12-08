@@ -31,6 +31,10 @@ function transformPresence(source: string, file: string, definitions: readonly D
     : { code: source, map: null }
 }
 
+function isLivaBlockRequest(parameters: URLSearchParams) {
+  return parameters.has('vue') && parameters.get('type') === 'liva'
+}
+
 export default function liva(): [Plugin, Plugin] {
   let server: ViteDevServer | undefined
   let editor: EditorService | undefined
@@ -201,7 +205,7 @@ export default function liva(): [Plugin, Plugin] {
 
       if (!parameters.has('type')) return preprocess(this, code, file)
 
-      if (!parameters.has('vue') || parameters.get('type') !== 'liva') return undefined
+      if (!isLivaBlockRequest(parameters)) return undefined
 
       return transformBlock(this, code, file, id)
     },
@@ -235,6 +239,25 @@ export default function liva(): [Plugin, Plugin] {
         // Preserve the previous definition and loader together if the updated
         // template cannot install its authored lifecycle boundaries.
         transformPresence(source, context.file, snapshot.result.definitions)
+
+        if (rejectedPresence.has(context.file)) {
+          // Vize can classify the correction as template-only when its raw
+          // custom block matches the rejected edit. The served loader still
+          // contains the last accepted block and must be reloaded.
+          for (const module of context.modules) {
+            const [, query] = module.url.split('?', 2)
+
+            if (isLivaBlockRequest(new URLSearchParams(query))) {
+              context.server.moduleGraph.invalidateModule(
+                module,
+                new Set(),
+                context.timestamp,
+                true,
+              )
+            }
+          }
+        }
+
         remember(context.file, snapshot)
       } catch (error) {
         if (error instanceof PresenceError && snapshot && valid.has(context.file))
