@@ -1,12 +1,9 @@
+import { LayoutReadBatch } from '../../layout/layout-bounds.ts'
 import { readLayoutStyleObservations } from '../../layout/style-observation.ts'
 import { layoutConstraintPhases, type LayoutConstraintProperty } from './layout-constraints.ts'
 import { batchLayoutWrites } from './layout-write-phase.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
-import {
-  ProjectionReadBatch,
-  ProjectionReadPhase,
-  type LayoutProjectionSnapshot,
-} from './projection-read.ts'
+import { ProjectionReadPhase, type LayoutProjectionSnapshot } from './projection-read.ts'
 import { captureInheritedVector } from './layout-capture.ts'
 import { registerLayoutRead } from '../../layout/layout-scheduler.ts'
 import type { LayoutCandidate, LayoutParticipant } from './layout-participant.ts'
@@ -244,36 +241,44 @@ export class LayoutCoordinator {
     )
   }
 
-  private read(candidates: readonly Candidate[]) {
-    const phase = new ProjectionReadPhase(candidates.map((candidate) => candidate.element))
+  private read(candidates: readonly Candidate[], shared?: LayoutReadBatch) {
+    const initial = shared ?? new LayoutReadBatch()
+    const phase = new ProjectionReadPhase(
+      candidates.map((candidate) => candidate.element),
+      initial,
+    )
     const owners = new Map(
       candidates.map((candidate) => [candidate.element, candidate.participant]),
     )
     const fallback = candidates[0]?.participant
 
-    return withLayoutOverrides(
-      fallback ? phase.suspensions : [],
-      ({ element, properties }, remember) => {
-        remember((owners.get(element) ?? fallback).layoutMeasure(element, properties))
-      },
-      (prepared) => {
-        // Materialize effectiveness for every overlay before restoring any owner.
-        const preservesViewports = phase.preservesViewports()
-        const ineffective = [...prepared.keys()].filter(
-          ({ element }) => !preservesViewports || !phase.neutral(element),
-        )
-        batchLayoutWrites(() => {
-          for (const entry of ineffective) {
-            const restore = prepared.get(entry)!
-            prepared.delete(entry)
-            restore()
-          }
-        })
+    try {
+      return withLayoutOverrides(
+        fallback ? phase.suspensions : [],
+        ({ element, properties }, remember) => {
+          remember((owners.get(element) ?? fallback).layoutMeasure(element, properties))
+        },
+        (prepared) => {
+          // Materialize effectiveness for every overlay before restoring any owner.
+          const preservesViewports = phase.preservesViewports()
+          const ineffective = [...prepared.keys()].filter(
+            ({ element }) => !preservesViewports || !phase.neutral(element),
+          )
+          batchLayoutWrites(() => {
+            for (const entry of ineffective) {
+              const restore = prepared.get(entry)!
+              prepared.delete(entry)
+              restore()
+            }
+          })
 
-        const batch = new ProjectionReadBatch()
-        return new Map(candidates.map(({ element }) => [element, phase.read(element, batch)]))
-      },
-    )
+          const batch = phase.suspensions.length ? new LayoutReadBatch() : initial
+          return new Map(candidates.map(({ element }) => [element, phase.read(element, batch)]))
+        },
+      )
+    } finally {
+      if (phase.suspensions.length) shared?.invalidate()
+    }
   }
 
   begin() {
@@ -360,21 +365,26 @@ export class LayoutCoordinator {
   #readOwnedDestinations(
     candidates: readonly Candidate[],
     snapshots: ReadonlyMap<HTMLElement, LayoutProjectionSnapshot | undefined>,
+    shared?: LayoutReadBatch,
   ) {
     const owned = [...this.#motions.values()].filter(
       (motion) => snapshots.get(motion.candidate.element)?.cssTransform,
     )
     if (owned.length === 0) return snapshots
 
-    return withLayoutOverrides(
-      owned,
-      ({ candidate: { element, participant } }, remember) => {
-        // An interrupted identity write can still acquire native or inline resources.
-        remember(() => participant.layoutTransform(element, undefined))
-        participant.layoutTransform(element, 'matrix(1, 0, 0, 1, 0, 0)')
-      },
-      () => this.read(candidates),
-    )
+    try {
+      return withLayoutOverrides(
+        owned,
+        ({ candidate: { element, participant } }, remember) => {
+          // An interrupted identity write can still acquire native or inline resources.
+          remember(() => participant.layoutTransform(element, undefined))
+          participant.layoutTransform(element, 'matrix(1, 0, 0, 1, 0, 0)')
+        },
+        () => this.read(candidates),
+      )
+    } finally {
+      shared?.invalidate()
+    }
   }
 
   /** Shared selection/trajectory planning for natural and owned observation bases. */
@@ -650,11 +660,15 @@ export class LayoutCoordinator {
     let initializing = true
     this.#cleanup = registerLayoutRead(
       elements[0].ownerDocument,
-      () => {
+      (batch) => {
         if (initializing || this.#captures) return () => {}
 
         const candidates = this.#candidates().filter(enabled)
-        const snapshots = this.#readOwnedDestinations(candidates, this.read(candidates))
+        const snapshots = this.#readOwnedDestinations(
+          candidates,
+          this.read(candidates, batch),
+          batch,
+        )
         const changed = [...snapshots].some(
           ([element, snapshot]) => !sameGeometry(snapshot, this.#baseline.get(element)),
         )
