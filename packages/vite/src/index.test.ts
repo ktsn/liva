@@ -156,6 +156,14 @@ describe('Vite compilation hooks', () => {
     expect(await call('transform', block, `${file}?vue&type=liva`)).toEqual(first)
   })
 
+  it('loads empty production blocks with empty playback tables', async () => {
+    const { call } = hooks()
+
+    const transformed = await call('transform', '', `${file}?vue&type=liva`)
+
+    expect(transformed.code).toMatch(/const bundle = loadGeneratedBundle\([^\n]+,\[\],\[\],\[\]\)/)
+  })
+
   it('reports invalid compiler output with its cause during builds', async () => {
     const { call } = hooks()
     const result = compilation.compile(block, false)

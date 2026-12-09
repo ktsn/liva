@@ -211,14 +211,11 @@ class Link implements ReactiveCall, PropertyController {
     )
     const values = projected ?? actual?.values ?? input
 
-    return controllerSnapshot(
-      this,
-      Object.freeze({
-        value: readable(values, config.mask !== 0),
-        velocity: readable(velocity, config.mask !== 0),
-        attached: actual !== undefined,
-      }),
-    )
+    return controllerSnapshot(this, {
+      value: readable(values, config.mask !== 0),
+      velocity: readable(velocity, config.mask !== 0),
+      attached: actual !== undefined,
+    })
   }
 
   /** Reads at the supplied millisecond timestamp, or returns the held observation. */

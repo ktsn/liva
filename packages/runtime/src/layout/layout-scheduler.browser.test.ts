@@ -56,34 +56,43 @@ describe('shared layout scheduling', () => {
     expect(order.slice(4)).toEqual(['read first', 'read second', 'publish first', 'publish second'])
   })
 
-  it('rechecks Liva layout effects each frame, including effects started before subscription', async () => {
-    const root = document.createElement('div')
-    root.style.cssText = 'width:100px;height:20px;'
-    document.body.append(root)
-    cleanups.push(() => root.remove())
-    const animation = root.animate([{ width: '100px' }, { width: '200px' }], {
-      duration: 1000,
-      fill: 'both',
-    })
-    trackLayoutAnimation(root, 'width', animation)
-    cleanups.push(() => animation.cancel())
-    const source = measure({ target: { name: 'self' } })
-    cleanups.push(source.bind(new Map([['self', root]]), () => {}))
+  it.each([false, true])(
+    'tracks effects started before subscription after scheduler restart=%s',
+    async (restart) => {
+      const root = document.createElement('div')
+      root.style.cssText = 'width:100px;height:20px;'
+      document.body.append(root)
+      cleanups.push(() => root.remove())
+      const animation = root.animate([{ width: '100px' }, { width: '200px' }], {
+        duration: 1000,
+        fill: 'both',
+      })
+      trackLayoutAnimation(root, 'width', animation)
+      cleanups.push(() => animation.cancel())
 
-    await settled()
-    const before = source.value
+      if (restart) {
+        const unsubscribe = registerLayoutRead(document, () => () => {}, [root])
+        unsubscribe()
+      }
 
-    await settled()
+      const source = measure({ target: { name: 'self' } })
+      cleanups.push(source.bind(new Map([['self', root]]), () => {}))
 
-    expect(source.value).not.toBe(before)
-    expect(source.value).toMatchObject({ attached: true })
+      await settled()
+      const before = source.value
 
-    animation.finish()
+      await settled()
 
-    await settled()
+      expect(source.value).not.toBe(before)
+      expect(source.value).toMatchObject({ attached: true })
 
-    expect(source.value).toMatchObject({ width: 200 })
-  })
+      animation.finish()
+
+      await settled()
+
+      expect(source.value).toMatchObject({ width: 200 })
+    },
+  )
 
   it('observes a stationary-size sibling after a core Motion started changing its position', async () => {
     const container = document.createElement('div')

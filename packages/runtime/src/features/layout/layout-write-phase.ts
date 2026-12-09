@@ -17,6 +17,7 @@ type Completion = (
   properties: Iterable<string>,
   completed?: (addresses: ReadonlySet<string>) => void,
 ) => void
+// oxlint-disable-next-line liva/no-module-mutable-state -- Nested writes share one synchronous batch. Cleanup clears it before reading or cancelling transitions.
 let current: Completion | undefined
 
 /**

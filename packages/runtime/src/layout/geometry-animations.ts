@@ -1,21 +1,14 @@
-import { getOrAdd } from '../evaluation/map.ts'
+import { documentLayout } from './document-layout.ts'
 import { registerPaintAnimation, trackLayoutStyleSource } from './style-observation.ts'
 import { isLayoutStyleProperty } from './style-properties.ts'
 
-// Track Liva animation lifetimes independently of whether any Motion is measuring.
-// When observation starts later it can see already-running effects in the document.
-export const managedAnimations = new WeakMap<Document, Set<Animation>>()
-export const visualProperties = new Set(['transform', 'translate', 'rotate', 'scale', 'opacity'])
-const observers = new WeakMap<Document, () => void>()
-
-/** Connects the document's shared geometry scheduler to changes in the active set. */
-export function observeGeometryAnimations(document: Document, invalidate: () => void) {
-  observers.set(document, invalidate)
-
-  return () => {
-    observers.delete(document)
-  }
-}
+export const visualProperties: ReadonlySet<string> = new Set([
+  'transform',
+  'translate',
+  'rotate',
+  'scale',
+  'opacity',
+])
 
 /** Only Liva-managed layout effects opt into per-frame invalidation. */
 export function registerLayoutAnimation(
@@ -26,16 +19,16 @@ export function registerLayoutAnimation(
   if (isLayoutStyleProperty(property)) return registerPaintAnimation(element, animation)
   if (visualProperties.has(property)) return undefined
 
-  const document = element.ownerDocument
-  const active = getOrAdd(managedAnimations, document, () => new Set())
+  const layout = documentLayout(element.ownerDocument)
+  const active = layout.geometryAnimations
 
   if (active.has(animation)) return undefined
 
   active.add(animation)
-  observers.get(document)?.()
+  layout.scheduler?.invalidate()
 
   return () => {
-    if (active.delete(animation)) observers.get(document)?.()
+    if (active.delete(animation)) layout.scheduler?.invalidate()
   }
 }
 

@@ -195,6 +195,13 @@ export async function assertProductionFeatures() {
             `${name} should include core`,
           )
 
+          if (!entry) {
+            assert(
+              !modules.some((id) => id.endsWith('/evaluation/interpreter.js')),
+              `${name} should exclude the standalone interpreter`,
+            )
+          }
+
           for (const shared of [
             '/evaluation/expression.js',
             '/layout/geometry-animations.js',

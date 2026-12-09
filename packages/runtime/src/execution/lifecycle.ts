@@ -7,6 +7,7 @@ import {
   renderTiming,
   type VariableValues,
 } from '../evaluation/expression.ts'
+import { evaluationScope } from '../evaluation/scope.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import {
   targetTiming,
@@ -70,6 +71,7 @@ export function resolveLifecycleTracks(
           displayed,
           state,
           property.keyframes?.map((frame) => renderFrame(frame, {})),
+          true,
         ),
       )
     }
@@ -88,6 +90,7 @@ export function captureLifecycleTracks(
 ): ResolvedTrack[] {
   if (!transition) return []
 
+  const validate = evaluationScope(values) !== undefined
   const defaultTiming = renderTiming(transition, values)
   const prepared = transition.targets.flatMap((target) => {
     const targetDefault = renderTiming(target, values)
@@ -107,7 +110,7 @@ export function captureLifecycleTracks(
     const start = displayed(target, property)
     return start === undefined
       ? []
-      : [lifecycleTrack(phase, target, property, timing, start, state, frames)]
+      : [lifecycleTrack(phase, target, property, timing, start, state, frames, validate)]
   })
 }
 
@@ -118,7 +121,8 @@ function lifecycleTrack(
   timing: Timing | undefined,
   displayed: string,
   state: RenderedState,
-  explicit?: readonly RenderedFrame[],
+  explicit: readonly RenderedFrame[] | undefined,
+  validate: boolean,
 ): ResolvedTrack {
   if (!timing) throw new Error(`Missing lifecycle timing: ${target}.${property}`)
 
@@ -131,6 +135,7 @@ function lifecycleTrack(
     baseline,
     explicit,
     timing,
+    validate,
   )
   return {
     target,
@@ -167,6 +172,7 @@ export function evaluateLifecycleTrack(
     captured.keyframes[0].value,
     state,
     evaluated.keyframes,
+    evaluationScope(values) !== undefined,
   )
 
   return rebased

@@ -303,15 +303,17 @@ describe('pure presentation planning', () => {
       },
     ])
 
+    const left = Symbol()
+
     const replaced = replacedEffects(
       [
         {
-          id: 1,
+          id: left,
           sourceProperty: 'inset-inline',
           track: { target: 'box', property: 'left', owner: 'base' },
         },
         {
-          id: 2,
+          id: Symbol(),
           sourceProperty: 'right',
           track: { target: 'box', property: 'right', owner: 'base' },
         },
@@ -321,34 +323,38 @@ describe('pure presentation planning', () => {
       change.preserved,
     )
 
-    expect(replaced).toEqual([1])
+    expect(replaced).toEqual([left])
   })
 
   it('preserves only the unchanged canonical owner, independently of lower writes and other targets', () => {
     const active = [
       {
-        id: 1,
+        id: Symbol(),
         sourceProperty: 'inset-inline',
         track: { target: 'box', property: 'left', owner: 'presence' },
       },
       {
-        id: 2,
+        id: Symbol(),
         sourceProperty: 'inset-inline',
         track: { target: 'box', property: 'right', owner: 'base' },
       },
       {
-        id: 3,
+        id: Symbol(),
         sourceProperty: 'inset-inline',
         track: { target: 'other', property: 'left', owner: 'presence' },
       },
       {
-        id: 4,
+        id: Symbol(),
         sourceProperty: 'color',
         track: { target: 'box', property: 'color', owner: 'base' },
       },
-      { id: 5, sourceProperty: 'left', track: { target: 'box', property: 'left', owner: 'new' } },
       {
-        id: 6,
+        id: Symbol(),
+        sourceProperty: 'left',
+        track: { target: 'box', property: 'left', owner: 'new' },
+      },
+      {
+        id: Symbol(),
         sourceProperty: 'left',
         track: { target: 'box', property: 'left', owner: 'presence' },
       },
@@ -364,20 +370,24 @@ describe('pure presentation planning', () => {
       ],
     )
 
-    expect(replaced).toEqual([2, 3, 5, 6])
+    expect(replaced).toEqual([active[1].id, active[2].id, active[4].id, active[5].id])
   })
 
   it('selects replacement effects by authored/canonical properties and removed declarations', () => {
     const active = [
-      { id: 1, sourceProperty: 'margin', track: { target: 'box', property: 'margin-left' } },
+      { id: Symbol(), sourceProperty: 'margin', track: { target: 'box', property: 'margin-left' } },
       {
-        id: 2,
+        id: Symbol(),
         sourceProperty: 'margin-inline',
         track: { target: 'box', property: 'margin-right' },
       },
-      { id: 3, sourceProperty: 'color', track: { target: 'box', property: 'color' } },
-      { id: 4, sourceProperty: 'margin', track: { target: 'other', property: 'margin-left' } },
-      { id: 5, sourceProperty: 'opacity', track: { target: 'box', property: 'opacity' } },
+      { id: Symbol(), sourceProperty: 'color', track: { target: 'box', property: 'color' } },
+      {
+        id: Symbol(),
+        sourceProperty: 'margin',
+        track: { target: 'other', property: 'margin-left' },
+      },
+      { id: Symbol(), sourceProperty: 'opacity', track: { target: 'box', property: 'opacity' } },
     ]
 
     const replaced = replacedEffects(
@@ -386,7 +396,7 @@ describe('pure presentation planning', () => {
       new Set(['box\0color']),
     )
 
-    expect(replaced).toEqual([1, 2, 3])
+    expect(replaced).toEqual([active[0].id, active[1].id, active[2].id])
   })
 })
 
@@ -616,7 +626,7 @@ function receiverSnapshot(overrides: Partial<TrackSnapshot> = {}): TrackSnapshot
   }
 
   return {
-    id: 17,
+    id: Symbol(),
     receiver: 3,
     source: track,
     track,
@@ -699,7 +709,7 @@ describe('final pure track planning', () => {
     })
 
     expect(plan).toMatchObject({
-      id: 17,
+      id: snapshot.id,
       receiver: 3,
       sourceProperty: 'margin-inline',
       sourceDestination: '10px 20px',
@@ -897,7 +907,7 @@ function executionFacts(): PresentationFacts {
     ],
     active: [
       {
-        id: 9,
+        id: Symbol('opacity'),
         preview: false,
         receiver: 1,
         sourceProperty: 'opacity',
@@ -905,7 +915,7 @@ function executionFacts(): PresentationFacts {
         track,
       },
       {
-        id: 10,
+        id: Symbol('color'),
         preview: false,
         receiver: 2,
         sourceProperty: 'color',
@@ -950,7 +960,7 @@ describe('complete presentation planning', () => {
 
     const plan = planMotionChange(next, facts)
 
-    expect(plan?.cancel).toEqual([9, 10])
+    expect(plan?.cancel).toEqual(facts.active.map(({ id }) => id))
     expect(plan?.restore).toBe(true)
     expect(plan?.preserveLifecycle).toBe(false)
     expect(plan?.resetMotion).toBe(true)
@@ -969,14 +979,14 @@ describe('complete presentation planning', () => {
       reduced: true,
       active: executionFacts().active.map((effect) => ({
         ...effect,
-        preview: effect.id === 10,
+        preview: effect.sourceProperty === 'color',
       })),
     }
 
     const plan = planPreviewMotionChange(next, facts)
 
     expect(plan?.mode).toBe('maintenance')
-    expect(plan?.cancel).toEqual([9])
+    expect(plan?.cancel).toEqual([facts.active[0].id])
     expect(plan?.restore).toBe(false)
     expect(plan?.preserveLifecycle).toBe(true)
     expect(plan?.resetMotion).toBe(false)
@@ -1005,15 +1015,17 @@ describe('complete presentation planning', () => {
       ['color', 'red'],
     ])
 
+    const facts = executionFacts()
+
     const plan = planPresentation(
       next,
-      executionFacts(),
+      facts,
       new Set(['box\0opacity']),
       new Set(['box\0width']),
       [],
     )
 
-    expect(plan.cancel).toEqual([9])
+    expect(plan.cancel).toEqual([facts.active[0].id])
     expect(plan.restore).toBe(true)
     expect(plan.preserveLifecycle).toBe(true)
     expect(plan.writes).toEqual([
@@ -1041,16 +1053,18 @@ describe('complete presentation planning', () => {
   it('accepts suspended presentation changes without restoring or writing DOM styles', () => {
     const next = resolution([['opacity', '1']])
 
+    const facts = { ...executionFacts(), suspended: true }
+
     const plan = planPresentation(
       next,
-      { ...executionFacts(), suspended: true },
+      facts,
       new Set(['box\0opacity']),
       new Set(['box\0color']),
       [],
     )
 
     expect(plan.resolution).toBe(next)
-    expect(plan.cancel).toEqual([9, 10])
+    expect(plan.cancel).toEqual(facts.active.map(({ id }) => id))
     expect(plan.restore).toBe(false)
     expect(plan.writes).toEqual([])
   })
@@ -1062,15 +1076,17 @@ describe('complete presentation planning', () => {
     ])
     const facts = executionFacts()
 
-    const plan = planEffectCompletion(next, facts, 10)
+    const completed = facts.active[1].id
 
-    expect(plan?.cancel).toEqual([10])
+    const plan = planEffectCompletion(next, facts, completed)
+
+    expect(plan?.cancel).toEqual([completed])
     expect(plan?.writes).toEqual([
       { receiver: 2, property: 'color', value: 'blue' },
       { receiver: 2, property: 'opacity', value: '1' },
       { receiver: 2, property: 'color', value: 'red' },
     ])
-    expect(planEffectCompletion(next, facts, 11)).toBeUndefined()
+    expect(planEffectCompletion(next, facts, Symbol(completed.description))).toBeUndefined()
   })
 
   it('plans an isolated preview baseline for every current receiver', () => {

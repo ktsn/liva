@@ -63,7 +63,7 @@ export type { LayoutAxes } from './model/layout.ts'
 
 export {
   definitionRecords,
-  registerLayerProgram,
+  isExpressionRecord,
   type LayerTable,
   type LetTable,
   type TargetRows,
@@ -76,8 +76,6 @@ export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
 export { prepareLayerProgram } from './composition/prepare-layer-program.ts'
 
 export {
-  evaluateReference,
-  evaluateCall,
   evaluateScalar,
   finite,
   evaluateLocal,

@@ -1,4 +1,3 @@
-import { needsExpressionValidation } from '../evaluation/expression.ts'
 import type { Timing } from '../model/definition.ts'
 import type { RenderedFrame } from '../model/presentation.ts'
 
@@ -18,13 +17,14 @@ export interface ResolvedTrack {
   readonly destinationValue: string
 }
 
+/** Adds omitted endpoints and easing. Standalone playback sorts and validates authored offsets. */
 export function normalizeFrames(
   source: string,
   destination: string,
   explicitFrames: readonly RenderedFrame[] | undefined,
   timing: Timing,
+  validate: boolean,
 ): RenderedFrame[] {
-  const validate = needsExpressionValidation()
   const frames = [...(explicitFrames ?? [])]
   if (validate) frames.sort((a, b) => a.offset - b.offset)
 

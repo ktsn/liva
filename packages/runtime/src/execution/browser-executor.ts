@@ -23,6 +23,7 @@ import {
 } from './presentation-planner.ts'
 import type {
   TrackPlan,
+  EffectId,
   DeclarationAddresses,
   PresentationPlan,
   PresentationFacts,
@@ -51,8 +52,6 @@ import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
 import { registerLayoutAnimation } from '../layout/geometry-animations.ts'
 import { MotionHistory } from '../motion/motion-history.ts'
-
-let nextEffectId = 0
 
 /** One physical receiver shared by every logical target alias in the current binding. */
 export type Receiver = {
@@ -396,7 +395,7 @@ export class BrowserExecutor {
     const contribution = this.#presentationContribution({ previous, next, values })
     const overlays = contribution?.layers ?? []
     const facts = this.presentationFacts()
-    const cancel = new Set<number>()
+    const cancel = new Set<EffectId>()
     const writes: StyleWrite[] = []
     const start: TrackPlan[] = []
     let restore = false
@@ -641,7 +640,7 @@ export class BrowserExecutor {
           const element = this.receiver(request.receiver).element
 
           return {
-            id: nextEffectId++,
+            id: Symbol(),
             receiver: request.receiver,
             source: request.source,
             track: request.track,

@@ -1,9 +1,6 @@
 import { getOrAdd } from '../evaluation/map.ts'
-import {
-  managedAnimations,
-  observeGeometryAnimations,
-  visualProperties,
-} from './geometry-animations.ts'
+import { visualProperties } from './geometry-animations.ts'
+import { documentLayout, existingDocumentLayout } from './document-layout.ts'
 import { LayoutReadBatch } from './layout-bounds.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 
@@ -34,8 +31,6 @@ export interface LayoutReadOptions {
 type InlineChange = { readonly before: string; readonly after: string; readonly generated: boolean }
 type InlineObserver = (change: InlineChange) => void
 
-const schedulers = new WeakMap<Document, LayoutScheduler>()
-
 function layoutStyle(css: string, document: Document): string {
   const style = document.createElement('div').style
   style.cssText = css
@@ -45,7 +40,7 @@ function layoutStyle(css: string, document: Document): string {
   return style.cssText
 }
 
-class LayoutScheduler {
+export class LayoutScheduler {
   readonly #generated = new Map<Element, { before: string; after: string }[]>()
   readonly #registrations = new Set<Registration>()
   readonly #inlineObservers = new Map<Element, Set<InlineObserver>>()
@@ -58,10 +53,11 @@ class LayoutScheduler {
   #inlineNotification = false
 
   readonly #document: Document
-  readonly #releaseAnimations: () => void
+  readonly #layout: ReturnType<typeof documentLayout>
 
-  constructor(document: Document) {
+  constructor(document: Document, layout: ReturnType<typeof documentLayout>) {
     this.#document = document
+    this.#layout = layout
     const view = document.defaultView
     if (!view) throw new Error('Layout measurement requires a browsing context')
 
@@ -79,7 +75,6 @@ class LayoutScheduler {
     document.addEventListener('load', this.invalidate, true)
     document.fonts.addEventListener('loadingdone', this.invalidate)
     document.fonts.addEventListener('loadingerror', this.invalidate)
-    this.#releaseAnimations = observeGeometryAnimations(document, this.invalidate)
   }
 
   #changed = (records: MutationRecord[], synchronous: boolean) => {
@@ -176,11 +171,7 @@ class LayoutScheduler {
 
     this.batch([...this.#registrations])
 
-    if (
-      [...(managedAnimations.get(this.#document) ?? [])].some(
-        (animation) => animation.playState === 'running',
-      )
-    )
+    if ([...this.#layout.geometryAnimations].some((animation) => animation.playState === 'running'))
       this.invalidate()
   }
 
@@ -315,8 +306,7 @@ class LayoutScheduler {
     this.#document.removeEventListener('load', this.invalidate, true)
     this.#document.fonts.removeEventListener('loadingdone', this.invalidate)
     this.#document.fonts.removeEventListener('loadingerror', this.invalidate)
-    this.#releaseAnimations()
-    schedulers.delete(this.#document)
+    this.#layout.scheduler = undefined
   }
 }
 
@@ -327,7 +317,8 @@ class LayoutScheduler {
  */
 export function observeLayoutInline(element: HTMLElement, observe: InlineObserver) {
   const document = element.ownerDocument
-  const scheduler = getOrAdd(schedulers, document, () => new LayoutScheduler(document))
+  const layout = documentLayout(document)
+  const scheduler = (layout.scheduler ??= new LayoutScheduler(document, layout))
 
   return scheduler.observeInline(element, observe)
 }
@@ -338,11 +329,12 @@ export function registerLayoutRead(
   elements: readonly HTMLElement[],
   options: LayoutReadOptions = {},
 ): () => void {
-  const scheduler = getOrAdd(schedulers, document, () => new LayoutScheduler(document))
+  const layout = documentLayout(document)
+  const scheduler = (layout.scheduler ??= new LayoutScheduler(document, layout))
 
   const cleanup = scheduler.register(read, elements, options)
 
-  if ((managedAnimations.get(document)?.size ?? 0) > 0) scheduler.invalidate()
+  if (layout.geometryAnimations.size > 0) scheduler.invalidate()
 
   return cleanup
 }
@@ -351,7 +343,7 @@ export { trackLayoutAnimation } from './geometry-animations.ts'
 
 /** Executor-owned temporary output, excluded from external-layout invalidation. */
 export function writeLayoutStyle(element: HTMLElement, action: () => void) {
-  const scheduler = schedulers.get(element.ownerDocument)
+  const scheduler = existingDocumentLayout(element.ownerDocument)?.scheduler
   if (scheduler) scheduler.write(element, action)
   else action()
 }

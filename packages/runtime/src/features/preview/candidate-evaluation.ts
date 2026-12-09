@@ -1,5 +1,7 @@
 import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
+import { standaloneEvaluation } from '../../evaluation/interpreter.ts'
+import { definitionEvaluation } from '../../evaluation/scope.ts'
 import {
   featureScope,
   resolveFeatures,
@@ -51,7 +53,11 @@ export function evaluateCandidate<T>(
 ): T {
   const selected = resolveFeatures(features)
   const scope = featureScope(selected)
-  const graph = new LetBindingGraph(definition.letBindings ?? [], scope)
+  const graph = new LetBindingGraph(
+    definition.letBindings ?? [],
+    scope,
+    definitionEvaluation(definition) ?? standaloneEvaluation,
+  )
   const values = runtime.environment.values()
 
   if (!selected.some((feature) => feature.id === 'reactive')) {

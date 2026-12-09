@@ -9,7 +9,7 @@ import {
   type MotionParameter,
 } from '../model/definition.ts'
 import { evaluate, renderProperty, renderValue } from '../evaluation/expression.ts'
-import { resolveLayers } from '../full-resolution.ts'
+import { builtinValues, resolveLayers } from '../full-resolution.ts'
 import { parameterValues } from '../evaluation/let-bindings.ts'
 
 const toggle = decodeBundle(JSON.stringify(toggleFixture)).definitions[0]
@@ -44,7 +44,7 @@ describe('reactive selection and CSS templates', () => {
   })
 
   it('renders explicit CSS units and never appends units to expressions', () => {
-    const values = { movement: { active: true, offset: { x: 32, y: -14 } } }
+    const values = builtinValues({ movement: { active: true, offset: { x: 32, y: -14 } } })
     // The card fixture declares a dragging state with an interpolated translate value.
     const property = card.layers[0].states![1].targets[0].properties[0]
     if (!isCssProperty(property)) throw new Error('Expected a CSS property')
@@ -63,7 +63,7 @@ describe('reactive selection and CSS templates', () => {
       left: { kind: 'number', value: 1 },
       right: { kind: 'number', value: 0 },
     }
-    expect(() => evaluate(quotient, {})).toThrow('finite')
+    expect(() => evaluate(quotient, builtinValues({}))).toThrow('finite')
     expect(
       evaluate(
         {
@@ -72,7 +72,7 @@ describe('reactive selection and CSS templates', () => {
           left: { kind: 'boolean', value: false },
           right: quotient,
         },
-        {},
+        builtinValues({}),
       ),
     ).toBe(false)
   })
@@ -102,7 +102,7 @@ describe('typed motion parameters', () => {
     expect(next).toEqual({ movement, progress: 24, enabled: true, label: 'Ready' })
 
     for (const name of ['progress', 'enabled', 'label']) {
-      expect(evaluate({ kind: 'reference', path: [name] }, next)).toBe(next[name])
+      expect(evaluate({ kind: 'reference', path: [name] }, builtinValues(next))).toBe(next[name])
     }
   })
 

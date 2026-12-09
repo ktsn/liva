@@ -55,7 +55,9 @@ describe('PresenceOperation', () => {
   it('keeps completion open through startup and follows only current effect identifiers', async () => {
     const log: string[] = []
     const owner = participant(log, 'owner')
-    owner.play = (operation) => operation.completion.replace([], [1])
+    const initial = Symbol()
+    const replacement = Symbol()
+    owner.play = (operation) => operation.completion.replace([], [initial])
     const operation = new PresenceOperation([createPresenceCapture(owner, 'enter')], 'enter')
 
     operation.initialize()
@@ -65,14 +67,14 @@ describe('PresenceOperation', () => {
     expect(operation.isFinished).toBe(false)
 
     operation.play()
-    operation.completion.replace([1], [2])
-    operation.completion.replace([1], [])
+    operation.completion.replace([initial], [replacement])
+    operation.completion.replace([initial], [])
 
     await Promise.resolve()
 
     expect(operation.isFinished).toBe(false)
 
-    operation.completion.replace([2], [])
+    operation.completion.replace([replacement], [])
 
     expect(await operation.finished).toBe('completed')
   })
@@ -82,10 +84,12 @@ describe('PresenceOperation', () => {
     const owner = participant(log, 'owner')
     const operation = new PresenceOperation([createPresenceCapture(owner, 'leave')], 'leave')
 
+    const effect = Symbol()
+
     operation.play()
     operation.cancel('superseded')
-    operation.replaceEffects([], [1])
-    operation.finish(1)
+    operation.replaceEffects([], [effect])
+    operation.finish(effect)
     operation.completion.seal()
 
     expect(await operation.finished).toBe('superseded')
@@ -111,14 +115,26 @@ describe('PresenceOperation', () => {
     },
   )
 
-  it('rejects invalid capture identities and mismatched phases before browser work', () => {
+  it.each([{}, null, 0])('rejects invalid capture identity %j', (invalid) => {
+    expect(() => Reflect.construct(PresenceOperation, [[invalid], 'enter'])).toThrow(
+      'Unknown presence capture',
+    )
+  })
+
+  it('rejects a mismatched capture phase before browser work', () => {
     const log: string[] = []
     const capture = createPresenceCapture(participant(log, 'owner'), 'enter')
 
-    expect(() => Reflect.construct(PresenceOperation, [[{}], 'enter'])).toThrow(
-      'Unknown presence capture',
-    )
     expect(() => new PresenceOperation([capture], 'leave')).toThrow('phase does not match')
+    expect(log).toEqual([])
+  })
+
+  it('rejects a copy of a valid capture before browser work', () => {
+    const log: string[] = []
+    const capture = createPresenceCapture(participant(log, 'owner'), 'enter')
+    const copied = { ...capture }
+
+    expect(() => new PresenceOperation([copied], 'enter')).toThrow('Unknown presence capture')
     expect(log).toEqual([])
   })
 

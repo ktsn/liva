@@ -39,12 +39,27 @@ export interface PropertyController {
     | undefined
 }
 
-const controllers = new WeakMap<object, PropertyController>()
+/** Exposes the record's own fields and keeps the capability private to the snapshot identity. */
+class ControllerSnapshot {
+  readonly [name: string]: RuntimeValue
+  readonly #controller: PropertyController
+
+  constructor(controller: PropertyController, value: Readonly<Record<string, RuntimeValue>>) {
+    this.#controller = controller
+    Object.defineProperties(this, Object.getOwnPropertyDescriptors(value))
+    Object.freeze(this)
+  }
+
+  static controller(value: unknown): PropertyController | undefined {
+    return typeof value === 'object' && value !== null && #controller in value
+      ? value.#controller
+      : undefined
+  }
+}
 
 /**
- * Associates a readable record with a controller without exposing the capability
- * in its fields. Returns the same record; its producer owns immutability. Scalar
- * observations throw because they cannot carry this record-based capability.
+ * Creates a frozen snapshot with the record's own fields and its controller.
+ * Scalar observations throw because they cannot supply readable fields.
  */
 export function controllerSnapshot(
   controller: PropertyController,
@@ -53,14 +68,12 @@ export function controllerSnapshot(
   if (typeof value !== 'object')
     throw new Error('Controller snapshots must expose readable records')
 
-  controllers.set(value, controller)
-
-  return value
+  return new ControllerSnapshot(controller, value)
 }
 
-/** Returns a registered snapshot's capability; ordinary, copied, or forged values throw. */
+/** Returns the snapshot's capability; ordinary, copied, or forged values throw. */
 export function propertyController(value: RuntimeValue): PropertyController {
-  const controller = typeof value === 'object' ? controllers.get(value) : undefined
+  const controller = ControllerSnapshot.controller(value)
   if (!controller) throw new Error('Property attachment requires a controller capability')
 
   return controller

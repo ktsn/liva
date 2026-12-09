@@ -1,6 +1,7 @@
 import { createEventValue, type ReactiveNotification } from './events.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { evaluate } from './expression.ts'
+import { standaloneEvaluation } from './interpreter.ts'
 import { LetBindingGraph, targetValues } from './let-bindings.ts'
 import { EvaluationFixture } from '../features/reactive/__test__/evaluation.ts'
 import { propertyController } from '../motion/controllers.ts'
@@ -706,7 +707,7 @@ it.each([
 it('analyzes call sites without evaluation and uses only the operations supplied to each evaluation', () => {
   const builtin = vi.spyOn(functions, 'callBuiltin')
   const initializer = { kind: 'call', function: 'sampleBuiltin', arguments: [] } as const
-  const graph = new LetBindingGraph([{ name: 'sample', initializer }])
+  const graph = new LetBindingGraph([{ name: 'sample', initializer }], {}, standaloneEvaluation)
   const first = { invokeAt: vi.fn<() => number>(() => 3) }
   const second = { invokeAt: vi.fn<() => number>(() => 7) }
 

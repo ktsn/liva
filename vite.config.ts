@@ -10,6 +10,20 @@ const config = defineViteConfig({
   },
 
   lint: {
+    jsPlugins: ['@liva/oxlint-plugin'],
+
+    overrides: [
+      {
+        files: ['packages/runtime/src/**/*.ts'],
+        excludeFiles: [
+          '**/*.{test,spec}.ts',
+          '**/{__test__,__tests__,fixture,fixtures,__fixtures__,generated,__generated__}/**',
+          '**/*.{d,generated}.ts',
+        ],
+        rules: { 'liva/no-module-mutable-state': 'error' },
+      },
+    ],
+
     plugins: [
       'oxc',
       'eslint',
@@ -130,6 +144,8 @@ const config = defineViteConfig({
         'packages/*/vite.config.ts',
         // These files are measurement inputs compiled by each target revision, not tooling modules.
         'packages/bundle-size/fixture/**',
+        // Oxlint tooling has its own rule tests and sits outside application coverage.
+        'packages/oxlint-plugin/**',
         'packages/**/*.test.ts',
         'packages/**/__test__/**',
         'packages/**/*.d.ts',

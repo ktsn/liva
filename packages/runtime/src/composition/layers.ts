@@ -1,5 +1,5 @@
-import { selectedLayerProgram } from './compiled-layers.ts'
-import { declarationTargets, hasDefinitionFacts } from '../model/targets.ts'
+import { compiledDefinitionFacts, selectedLayerProgram } from './compiled-layers.ts'
+import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import {
@@ -27,6 +27,7 @@ import {
   renderTransitionTrack,
   type VariableValues,
 } from '../evaluation/expression.ts'
+import { evaluationScope } from '../evaluation/scope.ts'
 
 import {
   layerPropertyKey,
@@ -194,7 +195,7 @@ export function resolveLayers(
     transitions,
     values,
     derive,
-    hasDefinitionFacts(definition),
+    compiledDefinitionFacts(definition) !== undefined,
   )
 }
 
@@ -416,6 +417,7 @@ export function changedLayerProperties(
 /** A selected track whose omitted starting endpoint still requires a displayed observation. */
 export interface LayerTrackTemplate extends Omit<ResolvedTrack, 'keyframes'> {
   readonly keyframes?: readonly RenderedFrame[]
+  readonly validateFrames: boolean
 }
 
 /**
@@ -485,11 +487,15 @@ export function layerTrackTemplate(
     directionalOwner: rendered?.directional ? owner : undefined,
     ownerState: states.get(owner),
     keyframes: explicit,
+    validateFrames: evaluationScope(values) !== undefined,
   }
 }
 
 /** Completes one selected track using a supplied displayed CSS value for an omitted 0% endpoint. */
-export function completeLayerTrack(template: LayerTrackTemplate, displayed: string): ResolvedTrack {
+export function completeLayerTrack(
+  { validateFrames, ...template }: LayerTrackTemplate,
+  displayed: string,
+): ResolvedTrack {
   return {
     ...template,
     keyframes: normalizeFrames(
@@ -497,6 +503,7 @@ export function completeLayerTrack(template: LayerTrackTemplate, displayed: stri
       template.destinationValue,
       template.keyframes,
       template.timing,
+      validateFrames,
     ),
   }
 }

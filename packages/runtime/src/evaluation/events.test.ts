@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { createEventValue, isEventValue } from './events.ts'
+import { createEventValue } from './events.ts'
 import { resolveLayers } from '../full-resolution.ts'
 import type { Definition } from '../model/definition.ts'
 
@@ -27,10 +27,13 @@ function definition(): Definition {
 }
 
 describe('typed event capabilities', () => {
-  it('keeps event values distinct from ordinary records', () => {
-    expect(isEventValue(createEventValue())).toBe(true)
-    expect(isEventValue({})).toBe(false)
-    expect(isEventValue(false)).toBe(false)
+  it('ignores an occurrence from a different event source', () => {
+    const subscribed = createEventValue()
+    const other = createEventValue()
+
+    const result = resolveLayers(definition(), { signal: subscribed }, new Map(), true, other)
+
+    expect([...result.states.values()]).toEqual(['idle', 'idle'])
   })
 
   it('broadcasts one occurrence without chaining through newly entered states', () => {

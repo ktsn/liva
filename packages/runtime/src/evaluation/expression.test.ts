@@ -1,21 +1,32 @@
 import { isCssProperty } from '../model/definition.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import {
-  enableExternalInterpreter,
-  evaluate,
-  evaluateScalar,
+  evaluate as evaluateScoped,
+  evaluateScalar as evaluateScopedScalar,
   renderValue,
-  renderProperty,
+  renderProperty as renderScopedProperty,
   renderTransition as render,
 } from './expression.ts'
 import { builtinValues, resolveComposition, resolveLayerTracks } from '../full-resolution.ts'
+import { withBuiltins } from './interpreter.ts'
 
-enableExternalInterpreter()
 import type { Definition, Expression, Property } from '../model/definition.ts'
 
 const number = (value: number): Expression => ({ kind: 'number', value })
 
 describe('expression evaluation', () => {
+  it('keeps different builtins for snapshots of the same inputs', () => {
+    const values = Object.freeze({ amount: 1 })
+    const reference = { kind: 'reference', path: ['answer'] } as const
+
+    const first = withBuiltins(values, { constants: { answer: 3 } })
+    const second = withBuiltins(first, { constants: { answer: 7 } })
+
+    expect(evaluateScoped(reference, builtinValues(first))).toBe(3)
+    expect(evaluateScoped(reference, second)).toBe(7)
+    expect(Object.keys(first)).toEqual(['amount'])
+  })
+
   it.each(['tween', 'drag'])('rejects a call when %s is shadowed by a motion value', (name) => {
     const expression: Expression = { kind: 'call', function: name, arguments: [] }
 
@@ -340,4 +351,16 @@ describe('expression evaluation', () => {
 
 function renderTransition(...[transition, values]: Parameters<typeof render>) {
   return render(transition, builtinValues(values))
+}
+
+function evaluate(...[expression, values, invoke]: Parameters<typeof evaluateScoped>) {
+  return evaluateScoped(expression, builtinValues(values), invoke)
+}
+
+function evaluateScalar(...[expression, values, invoke]: Parameters<typeof evaluateScopedScalar>) {
+  return evaluateScopedScalar(expression, builtinValues(values), invoke)
+}
+
+function renderProperty(...[property, values]: Parameters<typeof renderScopedProperty>) {
+  return renderScopedProperty(property, builtinValues(values))
 }

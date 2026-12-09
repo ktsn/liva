@@ -1,4 +1,4 @@
-import { getOrAdd } from '../evaluation/map.ts'
+import { documentLayout, existingDocumentLayout } from './document-layout.ts'
 import type { ProjectionMatrix } from './projection-matrix.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 
@@ -15,28 +15,43 @@ export interface LayoutStyleObservation {
   read(): void
 }
 
-// Paint source inheritance crosses Motion roots. Weak receiver keys retain no
-// detached tree after both the native/Executor owners have released it.
 type StyleOwner = {
   readonly prepare: () => () => void
   readonly batch?: (write: () => void) => void
 }
 
-const owners = new WeakMap<HTMLElement, StyleOwner>()
-const animations = new WeakMap<HTMLElement, Set<Animation>>()
-// Final/removed sources must invalidate inherited caches even after their last
-// native handle disappears. Unchanged paused clocks otherwise retain their cache.
-const revisions = new WeakMap<Document, number>()
+const paintSourceKey = /* @__PURE__ */ Symbol('layout paint source')
+
+interface PaintSource {
+  owner?: StyleOwner
+  animations?: Set<Animation>
+}
+
+/** Paint ownership follows its receiver if the element moves to another document. */
+function existingPaintSource(
+  element: HTMLElement & { readonly [paintSourceKey]?: PaintSource },
+): PaintSource | undefined {
+  return element[paintSourceKey]
+}
+
+function paintSource(element: HTMLElement): PaintSource {
+  const existing = existingPaintSource(element)
+  if (existing) return existing
+
+  const source: PaintSource = {}
+  Object.defineProperty(element, paintSourceKey, { value: source })
+
+  return source
+}
 
 /** Invalidates retained paint sources without starting work or touching geometry. */
 export function changeLayoutStyleSource(element: HTMLElement) {
-  const document = element.ownerDocument
-  revisions.set(document, (revisions.get(document) ?? 0) + 1)
+  documentLayout(element.ownerDocument).paintRevision++
 }
 
 /** Current known Liva paint-source epoch, shared where CSS inheritance crosses applications. */
 export function layoutStyleSourceRevision(document: Document): number {
-  return revisions.get(document) ?? 0
+  return existingDocumentLayout(document)?.paintRevision ?? 0
 }
 
 /** Registers the existing temporary owner; stale cleanup cannot unregister a replacement. */
@@ -45,17 +60,19 @@ export function ownLayoutStyleSource(
   prepare: StyleOwner['prepare'],
   batch?: StyleOwner['batch'],
 ): () => void {
+  const source = paintSource(element)
   const owner = { prepare, batch }
-  owners.set(element, owner)
+  source.owner = owner
 
   return () => {
-    if (owners.get(element) === owner) owners.delete(element)
+    if (source.owner === owner) source.owner = undefined
   }
 }
 
 /** Registers live paint without a second completion listener on the browser effect. */
 export function registerPaintAnimation(element: HTMLElement, animation: Animation) {
-  const active = getOrAdd(animations, element, () => new Set())
+  const source = paintSource(element)
+  const active = (source.animations ??= new Set())
 
   const existed = active.has(animation)
   if (!existed) {
@@ -69,7 +86,7 @@ export function registerPaintAnimation(element: HTMLElement, animation: Animatio
 
 /** Native observation also supports independent paint effects with no playback owner. */
 export function trackLayoutStyleSource(element: HTMLElement, animation: Animation) {
-  if (animations.get(element)?.has(animation)) return
+  if (existingPaintSource(element)?.animations?.has(animation)) return
   const release = registerPaintAnimation(element, animation)
   const remove = () => {
     release()
@@ -104,7 +121,7 @@ export function layoutStyleSourceTimes(element: HTMLElement): readonly LayoutSty
   let current: HTMLElement | null = element
 
   while (current) {
-    for (const animation of animations.get(current) ?? [])
+    for (const animation of existingPaintSource(current)?.animations ?? [])
       if (animation.playState !== 'idle') times.push({ animation, time: animation.currentTime })
     current = current.parentElement
   }
@@ -132,7 +149,7 @@ export function observeLayoutStyles<T>(elements: readonly HTMLElement[], read: (
     }
 
     for (const ancestor of path.toReversed()) {
-      const owner = owners.get(ancestor)
+      const owner = existingPaintSource(ancestor)?.owner
       if (owner) sources.add(owner)
     }
   }

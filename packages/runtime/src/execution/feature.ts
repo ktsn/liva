@@ -10,6 +10,7 @@ import type { RuntimeInspection } from './inspection-contracts.ts'
 import type { PresenceBindingEntry } from './presence-contracts.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { SpringPlayback } from '../motion/spring-playback.ts'
+import type { EffectId } from './presentation-planner.ts'
 
 export interface FeatureScope {
   readonly constants: NonNullable<EvaluationBuiltins['constants']>
@@ -121,8 +122,8 @@ export interface PresentationContribution {
 export interface EffectOwner {
   readonly retainOnDispose: boolean
   readonly isFinished: boolean
-  replaceEffects(removed: readonly number[], added: readonly number[]): void
-  finish(effect: number): void
+  replaceEffects(removed: readonly EffectId[], added: readonly EffectId[]): void
+  finish(effect: EffectId): void
   fail(error: unknown): void
 }
 

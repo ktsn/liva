@@ -1,4 +1,5 @@
 import type { EffectOwner } from '../../execution/feature.ts'
+import type { EffectId } from '../../execution/presentation-planner.ts'
 import {
   presenceCaptureIdentity,
   type PresenceCapture,
@@ -24,32 +25,42 @@ export interface PresenceParticipant {
   end(operation: PresenceOperation, result: PresenceResult): void
 }
 
-const participants = new WeakMap<
-  PresenceCapture,
-  { readonly participant: PresenceParticipant; readonly phase: PresencePhase }
->()
+/** Carries the participant and phase privately while the executor retains the captured work. */
+class ParticipantCapture implements PresenceCapture {
+  readonly [presenceCaptureIdentity] = true
+  readonly #registration: {
+    readonly participant: PresenceParticipant
+    readonly phase: PresencePhase
+  }
 
-/** Registers only the opaque identity and browser capabilities; capture data stays with its owner. */
+  constructor(participant: PresenceParticipant, phase: PresencePhase) {
+    this.#registration = { participant, phase }
+  }
+
+  static registration(capture: unknown) {
+    return typeof capture === 'object' && capture !== null && #registration in capture
+      ? capture.#registration
+      : undefined
+  }
+}
+
+/** Creates an opaque handle to one participant's work for the given presence phase. */
 export function createPresenceCapture(
   participant: PresenceParticipant,
   phase: PresencePhase,
 ): PresenceCapture {
-  const capture: PresenceCapture = Object.freeze({ [presenceCaptureIdentity]: true as const })
-
-  participants.set(capture, { participant, phase })
-
-  return capture
+  return Object.freeze(new ParticipantCapture(participant, phase))
 }
 
 /**
  * Boundary completion barrier across captured participants. Executors own their
- * effects and replace the group's numeric membership when retargeting. initialize
+ * effects and replace the group's effect IDs when retargeting. initialize
  * releases captured effects, supersedes the previous operation, then initializes
  * every participant before first paint. play seals startup, including empty work.
  * Unexpected failures are reported and settle as failed; initialize also rethrows.
  */
 export class PresenceOperation implements EffectOwner {
-  readonly #effects = new Set<number>()
+  readonly #effects = new Set<EffectId>()
   #sealed = false
   #ended = false
   #scheduled = false
@@ -81,7 +92,7 @@ export class PresenceOperation implements EffectOwner {
       if (seen.has(capture)) continue
 
       seen.add(capture)
-      const registration = participants.get(capture)
+      const registration = ParticipantCapture.registration(capture)
 
       if (!registration) throw new Error('Unknown presence capture')
       if (registration.phase !== phase)
@@ -103,18 +114,18 @@ export class PresenceOperation implements EffectOwner {
     return this.#ended
   }
 
-  replaceEffects(previous: readonly number[], next: readonly number[]) {
+  replaceEffects(previous: readonly EffectId[], next: readonly EffectId[]) {
     this.replace(previous, next)
   }
 
-  replace(previous: readonly number[], next: readonly number[]) {
+  replace(previous: readonly EffectId[], next: readonly EffectId[]) {
     if (this.#ended) return
     for (const id of previous) this.#effects.delete(id)
     for (const id of next) this.#effects.add(id)
     this.#check()
   }
 
-  finish(effect: number) {
+  finish(effect: EffectId) {
     this.replace([effect], [])
   }
 

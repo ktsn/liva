@@ -2,6 +2,8 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution } from '../composition/layers.ts'
 import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
 import { evaluate, type VariableValues } from '../evaluation/expression.ts'
+import { standaloneEvaluation } from '../evaluation/interpreter.ts'
+import { definitionEvaluation, type EvaluationMode } from '../evaluation/scope.ts'
 import {
   deriveLayers,
   featureScope,
@@ -11,7 +13,7 @@ import {
 } from './motion-features.ts'
 import type { LivePresentationInput, MotionEvaluation, MotionFeature } from './feature.ts'
 import type { ReactiveNotification } from '../evaluation/events.ts'
-import { prepareExternalDefinition, type Definition } from '../model/definition.ts'
+import type { Definition } from '../model/definition.ts'
 import {
   compositionSnapshot,
   type ExecutionPort,
@@ -59,6 +61,7 @@ export class ResolvedMotionRuntime {
     report: (diagnostic: RuntimeDiagnostic) => void,
     features: MotionFeatures = [],
     hooks: readonly MotionFeature[] = [],
+    fallbackMode: EvaluationMode = 'generated',
   ) {
     const scope = featureScope(features)
     this.#derive = deriveLayers(features)
@@ -69,7 +72,8 @@ export class ResolvedMotionRuntime {
     this.report = report
 
     const variables = parameterValues(definition.parameters ?? [], targetValues(definition), inputs)
-    this.graph = new LetBindingGraph(definition.letBindings ?? [], scope)
+    const mode = definitionEvaluation(definition) ?? fallbackMode
+    this.graph = new LetBindingGraph(definition.letBindings ?? [], scope, mode)
     const evaluation = hooks.find((hook) => typeof hook.createEvaluation === 'function')
     this.#evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope })
 
@@ -388,11 +392,12 @@ export class MotionRuntime extends ResolvedMotionRuntime {
   ) {
     super(
       execution,
-      prepareExternalDefinition(definition),
+      definition,
       inputs,
       report,
       resolveFeatures(features),
       hooks,
+      standaloneEvaluation,
     )
   }
 }

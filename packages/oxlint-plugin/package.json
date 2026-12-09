@@ -1,0 +1,10 @@
+{
+  "name": "@liva/oxlint-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "vite-plus": "1.9.0"
+  }
+}
