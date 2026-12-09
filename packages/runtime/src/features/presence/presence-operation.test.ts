@@ -111,14 +111,26 @@ describe('PresenceOperation', () => {
     },
   )
 
-  it('rejects invalid capture identities and mismatched phases before browser work', () => {
+  it.each([{}, null, 0])('rejects invalid capture identity %j', (invalid) => {
+    expect(() => Reflect.construct(PresenceOperation, [[invalid], 'enter'])).toThrow(
+      'Unknown presence capture',
+    )
+  })
+
+  it('rejects a mismatched capture phase before browser work', () => {
     const log: string[] = []
     const capture = createPresenceCapture(participant(log, 'owner'), 'enter')
 
-    expect(() => Reflect.construct(PresenceOperation, [[{}], 'enter'])).toThrow(
-      'Unknown presence capture',
-    )
     expect(() => new PresenceOperation([capture], 'leave')).toThrow('phase does not match')
+    expect(log).toEqual([])
+  })
+
+  it('rejects a copy of a valid capture before browser work', () => {
+    const log: string[] = []
+    const capture = createPresenceCapture(participant(log, 'owner'), 'enter')
+    const copied = { ...capture }
+
+    expect(() => new PresenceOperation([copied], 'enter')).toThrow('Unknown presence capture')
     expect(log).toEqual([])
   })
 

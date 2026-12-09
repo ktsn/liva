@@ -2,7 +2,6 @@ import { expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { drag } from './drag.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
-import { isEventValue } from '../../evaluation/events.ts'
 import type { RuntimeValue } from '../../evaluation/reactive-value.ts'
 
 it.each([1, {}])('rejects a drag argument without a named target (%j)', (target) => {
@@ -122,6 +121,7 @@ it('emits one typed release with terminal pointer-up displacement independently 
   destination.style.cssText = 'position:fixed;left:120px;top:80px;width:40px;height:40px'
   document.body.append(source, destination)
   const subscription = drag({ target: { name: 'body' } })
+  const initial = subscription.value
   const occurrences: ReactiveNotification[] = []
   const cleanup = subscription.bind(new Map([['body', source]]), (_value, notification) => {
     if (notification?.event) occurrences.push(notification)
@@ -138,7 +138,7 @@ it('emits one typed release with terminal pointer-up displacement independently 
 
     expect(occurrences).toHaveLength(1)
     expect(occurrences[0].event).toBeDefined()
-    expect(isEventValue(occurrences[0].event!)).toBe(true)
+    expect(occurrences[0].event).toBe(typeof initial === 'object' ? initial.release : undefined)
     expect(occurrences[0].snapshots.get(subscription)).toMatchObject({
       active: false,
       released: true,

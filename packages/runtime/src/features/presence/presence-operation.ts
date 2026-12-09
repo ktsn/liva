@@ -24,21 +24,31 @@ export interface PresenceParticipant {
   end(operation: PresenceOperation, result: PresenceResult): void
 }
 
-const participants = new WeakMap<
-  PresenceCapture,
-  { readonly participant: PresenceParticipant; readonly phase: PresencePhase }
->()
+/** Carries the participant and phase privately while the executor retains the captured work. */
+class ParticipantCapture implements PresenceCapture {
+  readonly [presenceCaptureIdentity] = true
+  readonly #registration: {
+    readonly participant: PresenceParticipant
+    readonly phase: PresencePhase
+  }
 
-/** Registers only the opaque identity and browser capabilities; capture data stays with its owner. */
+  constructor(participant: PresenceParticipant, phase: PresencePhase) {
+    this.#registration = { participant, phase }
+  }
+
+  static registration(capture: unknown) {
+    return typeof capture === 'object' && capture !== null && #registration in capture
+      ? capture.#registration
+      : undefined
+  }
+}
+
+/** Creates an opaque handle to one participant's work for the given presence phase. */
 export function createPresenceCapture(
   participant: PresenceParticipant,
   phase: PresencePhase,
 ): PresenceCapture {
-  const capture: PresenceCapture = Object.freeze({ [presenceCaptureIdentity]: true as const })
-
-  participants.set(capture, { participant, phase })
-
-  return capture
+  return Object.freeze(new ParticipantCapture(participant, phase))
 }
 
 /**
@@ -81,7 +91,7 @@ export class PresenceOperation implements EffectOwner {
       if (seen.has(capture)) continue
 
       seen.add(capture)
-      const registration = participants.get(capture)
+      const registration = ParticipantCapture.registration(capture)
 
       if (!registration) throw new Error('Unknown presence capture')
       if (registration.phase !== phase)
