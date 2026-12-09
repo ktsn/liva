@@ -46,17 +46,18 @@ function layoutReady(expanded: boolean) {
 
   return (
     list.getAnimations({ subtree: true }).length === 0 &&
-    [...list.querySelectorAll<HTMLElement>('[data-topic], .topic-header, .topic-details')].every(
-      (element) => element.style.transform === '',
-    )
+    [
+      ...list.querySelectorAll<HTMLElement>(
+        '[data-topic], .topic-card, .topic-content, .topic-details',
+      ),
+    ].every((element) => element.style.transform === '')
   )
 }
 
-/** Waits through retained detail leave, its DOM release, and the later height projection. */
+/** Waits for the requested detail visibility and the card's settled layout. */
 async function settledLayout(page: Page, expanded: boolean) {
   await page.waitForFunction(layoutReady, expanded)
-  // Completion may release retained DOM before Vue's next layout transaction.
-  // Two native rendering opportunities expose that work; recheck its endpoint.
+  // Recheck after native rendering and Vue's queued Presence callbacks have run.
   await page.evaluate(
     () =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
@@ -68,7 +69,7 @@ async function layoutPlayback(page: Page) {
   await page.goto(`${base}/layout-animation`)
   const list = page.getByRole('list', { name: 'Topics' })
   const garden = page.getByRole('button', { name: 'A garden in a small space', exact: true })
-  const gardenCard = page.locator('[data-topic="garden"]')
+  const gardenCard = page.locator('[data-topic="garden"] .topic-card')
   await garden.waitFor()
   await settledLayout(page, false)
   const receivers = await page.locator('[data-topic]').elementHandles()
@@ -76,15 +77,16 @@ async function layoutPlayback(page: Page) {
     (element) => element.getBoundingClientRect().height,
   )
 
-  await page.getByRole('button', { name: 'Reverse order', exact: true }).click()
-  assert(
-    await list.evaluate((element) =>
-      [...element.querySelectorAll<HTMLElement>('[data-topic]')].some(
-        (card) => card.style.transform !== '',
-      ),
-    ),
-    'Served reorder did not project geometry',
+  const sorting = page.waitForFunction(
+    () =>
+      [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
+        (element) => element.style.transform,
+      ).length > 1,
   )
+  await Promise.all([
+    sorting,
+    page.getByRole('button', { name: 'Reverse order', exact: true }).click(),
+  ])
   await settledLayout(page, false)
 
   assert.deepEqual(
@@ -101,7 +103,7 @@ async function layoutPlayback(page: Page) {
 
   await garden.click()
   await page.waitForFunction(
-    () => document.querySelector<HTMLElement>('[data-topic="garden"]')?.style.transform,
+    () => document.querySelector<HTMLElement>('[data-topic="garden"] .topic-card')?.style.transform,
   )
   await garden.click()
   await settledLayout(page, false)

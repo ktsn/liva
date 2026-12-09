@@ -65,16 +65,11 @@ export interface ExecutionEnvironment {
    * Disconnects the store through executor-owned cleanups, then reevaluates detached
    * values. Call after releasing controllers that still need their receiving elements.
    * Evaluation failures are reported while retaining the previous accepted values.
+   * The returned operation reconnects after receivers are replaced and can be
+   * retried. It advances the state machine for values changed by disconnection
+   * only while no newer input evaluation or reconnect has resolved them.
    */
-  readonly clearBindings: () => void
-
-  /**
-   * Resolves layers after the executor replaces its target bindings and initializes
-   * its presentation. advance permits a state-machine step when disconnection changed
-   * values. If not suspended, also reconnects calls through the executor, reevaluates
-   * values/event baselines, and resolves controller ownership before reinitializing.
-   */
-  readonly rebound: (advance: boolean) => void
+  readonly clearBindings: () => () => void
 
   /**
    * Stores the executor's accepted resolution as Runtime's current composition/state

@@ -133,7 +133,8 @@ describe('Runtime presentation coordination', () => {
       const { runtime, errors } = setup(source, {})
       expect(runtime.composition.layers.visible).toBe(false)
 
-      runtime.environment.rebound(false)
+      const reconnect = runtime.environment.clearBindings()
+      reconnect()
       await vi.advanceTimersByTimeAsync(20)
 
       expect(runtime.composition.layers.visible).toBe(true)

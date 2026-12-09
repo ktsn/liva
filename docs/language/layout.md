@@ -162,18 +162,12 @@ projection and have no added continuity guarantee when combined with it.
 
 ### Vue-owned layout changes
 
-Use keyed per-item Motion roots for reordering. Liva captures geometry before
-Vue mutates the DOM and applies correction before paint. Other targets in the
-same Vue application can move even when their own components do not render.
-Applications have separate capture boundaries. Async and Suspense resolution,
-Teleport moves, and KeepAlive activation follow these update boundaries.
-On completion of a presence leave, Liva captures again before Vue removes or
-hides the element so its neighbors animate when the space is released.
-
-Only Vue mutation transactions start automatic layout motion. Window resizes,
-image or font completion, and external DOM or CSS changes can refresh geometry.
-An external change that alters layout ends an active correction immediately.
-Scrolling alone does not start a transition.
+Liva captures a Motion's layout receivers, including named targets, just before
+Vue patches its `v-liva` directive. A receiver without a running projection uses
+the geometry at that hook, which can include earlier patches in the same flush.
+After Vue patches the DOM and reconciles the bindings, Liva measures the
+updated Motions together and applies correction before paint. A nested Motion
+participates when its own directive updates. Each Vue application owns its layout transactions.
 
 Enabling layout while changing geometry in the same update uses a fresh
 pre-update shape. Initial mount, replacement, missing geometry, and undefined

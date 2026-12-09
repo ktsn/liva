@@ -117,6 +117,10 @@ export function planPresence(
         .some((transition) => transition.targets.some((item) => item.name === ROOT_TARGET))
     if (!targetDirective && !selfTarget) continue
     const root = path.findLast((node) => directive(node, 'liva'))
+    if (targetDirective && !root) {
+      fail(target, 'Place v-liva-target on a Motion root or inside it in the same template.')
+    }
+
     if (!root || !roots.has(root)) continue
     const { definition } = roots.get(root)!
     const declaredName = argument(targetDirective)

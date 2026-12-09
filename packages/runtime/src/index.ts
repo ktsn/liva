@@ -9,7 +9,6 @@ export type { MotionFeatures } from './execution/motion-features.ts'
 export type {
   AppFeature,
   Cleanup,
-  DomMutation,
   Feature,
   FeatureAppContext,
   FeatureRoot,

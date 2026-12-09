@@ -23,7 +23,7 @@ function setupLayoutMotion({ browser }: MotionContext) {
     beforeStyleWrite(element, property) {
       if (property === 'transform') execution.layoutTransform(element, undefined)
     },
-    beforeStyleRestore: (elements) => execution.suspendForRestore(elements),
+    beforeStyleRestore: (elements) => execution.suspendLayout(elements),
     releaseGeometry: () => execution.releaseLayout(),
   } satisfies MotionFeature & { layout: LayoutExecution }
 }
@@ -36,30 +36,35 @@ export const layoutFeature = {
       context.report({ code: 'vue.layout', message: String(error), error })
     const coordinator = new LayoutCoordinator(report)
 
-    return {
-      beforeDomMutation(reason) {
-        try {
-          coordinator.begin()
-        } catch (error) {
-          report(error)
+    let pending = false
+    const finish = () => {
+      pending = false
 
-          if (reason === 'host-update') throw error
-        }
-      },
-      afterDomMutation() {
-        try {
-          context.reconcile()
-          coordinator.finish()
-        } catch (error) {
-          report(error)
-        }
-      },
+      try {
+        coordinator.finish()
+      } catch (error) {
+        report(error)
+      }
+    }
+
+    return {
       dispose: () => coordinator.dispose(),
       setupMotion(motion: MotionContext) {
         const hooks = setupLayoutMotion(motion)
 
         return {
           ...hooks,
+          beforeUpdateRoot(_root, afterPatch) {
+            try {
+              if (coordinator.begin(hooks.layout) && !pending) {
+                pending = true
+                afterPatch(finish)
+              }
+            } catch (error) {
+              report(error)
+              throw error
+            }
+          },
           bindRoot() {
             const unregister = coordinator.register(hooks.layout)
 

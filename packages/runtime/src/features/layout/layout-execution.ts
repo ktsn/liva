@@ -29,6 +29,7 @@ export class LayoutExecution {
   readonly #host: Pick<
     BrowserExecutor,
     | 'disposed'
+    | 'bindingInterrupted'
     | 'definition'
     | 'values'
     | 'layerResolution'
@@ -45,6 +46,7 @@ export class LayoutExecution {
     host: Pick<
       BrowserExecutor,
       | 'disposed'
+      | 'bindingInterrupted'
       | 'definition'
       | 'values'
       | 'layerResolution'
@@ -131,7 +133,8 @@ export class LayoutExecution {
     })
   }
 
-  suspendForRestore(elements?: ReadonlySet<HTMLElement>) {
+  /** Restores natural CSS for these receivers until the returned cleanup reapplies their output. */
+  suspendLayout(elements?: ReadonlySet<HTMLElement>) {
     const projections = (this.#host.disposed ? [] : [...this.#layoutEffects]).flatMap(
       ([element, { transform, constraints, styles }]) =>
         transform !== undefined && (!elements || elements.has(element))
@@ -182,7 +185,7 @@ export class LayoutExecution {
 
   /** Potential targets include inactive declarations, so enablement captures a fresh shape. */
   layoutCandidates(transactionRevision?: number): readonly LayoutCandidate[] {
-    if (this.#host.disposed) return []
+    if (this.#host.disposed || this.#host.bindingInterrupted) return []
 
     const { definition, values, layerResolution } = this.#host
     const configurations =

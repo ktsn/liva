@@ -42,6 +42,8 @@ export interface LayoutParticipant {
   ): LayoutStyleObservation | undefined
   /** Synchronous observation-only overrides; returned cleanup restores the current outer owner. */
   layoutMeasure(element: HTMLElement, properties: ReadonlyMap<string, string>): () => void
+  /** Temporarily removes generated transforms and constraints to read natural layout. */
+  suspendLayout(elements: ReadonlySet<HTMLElement>): () => void
   /** Releases temporary output/observations, retaining failed native resources for retry. */
   layoutCleanup(): void
   onLayoutChange?: () => void

@@ -33,47 +33,52 @@ async function move(direction: -1 | 1, event: MouseEvent) {
 </script>
 
 <template>
-  <li v-liva:topic="{ expanded }" class="topic-card" :data-topic="topic.id">
-    <header v-liva-target:header class="topic-header">
-      <div class="topic-introduction">
-        <p class="topic-category">{{ topic.category }}</p>
-        <h2 class="topic-title">
+  <div v-liva:topic="{ expanded }" class="topic-card" :class="{ 'is-collapsed': !expanded }">
+    <div v-liva-target:content class="topic-content">
+      <header class="topic-header">
+        <div class="topic-introduction">
+          <p class="topic-category">{{ topic.category }}</p>
+          <h2 class="topic-title">
+            <button
+              class="topic-toggle"
+              :aria-controls="`topic-details-${topic.id}`"
+              :aria-expanded="expanded"
+              @click="expanded = !expanded"
+            >{{ topic.title }}<span aria-hidden="true" class="topic-indicator">{{
+                expanded ? '−' : '+'
+              }}</span></button>
+          </h2>
+          <p class="topic-summary">{{ topic.summary }}</p>
+        </div>
+        <div aria-label="Change topic order" class="topic-order" role="group">
           <button
-            class="topic-toggle"
-            :aria-controls="`topic-details-${topic.id}`"
-            :aria-expanded="expanded"
-            @click="expanded = !expanded"
-          >{{ topic.title }}<span aria-hidden="true" class="topic-indicator">{{
-              expanded ? '−' : '+'
-            }}</span></button>
-        </h2>
-        <p class="topic-summary">{{ topic.summary }}</p>
+            class="topic-move"
+            :aria-label="`Move ${topic.title} up`"
+            @click="move(-1, $event)"
+          >↑</button>
+          <button
+            class="topic-move"
+            :aria-label="`Move ${topic.title} down`"
+            @click="move(1, $event)"
+          >↓</button>
+        </div>
+      </header>
+      <div
+        v-if="expanded"
+        :id="`topic-details-${topic.id}`"
+        v-liva-target:details
+        class="topic-details"
+      >
+        <p v-for="paragraph in topic.details" :key="paragraph" class="topic-paragraph">{{
+          paragraph
+        }}</p>
+        <a
+          class="topic-reference"
+          href="https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_display/Flow_layout"
+        >Read about natural CSS layout</a>
       </div>
-      <div aria-label="Change topic order" class="topic-order" role="group">
-        <button class="topic-move" :aria-label="`Move ${topic.title} up`" @click="move(-1, $event)"
-        >↑</button>
-        <button
-          class="topic-move"
-          :aria-label="`Move ${topic.title} down`"
-          @click="move(1, $event)"
-        >↓</button>
-      </div>
-    </header>
-    <div
-      v-if="expanded"
-      :id="`topic-details-${topic.id}`"
-      v-liva-target:details
-      class="topic-details"
-    >
-      <p v-for="paragraph in topic.details" :key="paragraph" class="topic-paragraph">{{
-        paragraph
-      }}</p>
-      <a
-        class="topic-reference"
-        href="https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_display/Flow_layout"
-      >Read about natural CSS layout</a>
     </div>
-  </li>
+  </div>
 </template>
 
 <style scoped>
@@ -84,6 +89,14 @@ async function move(direction: -1 | 1, event: MouseEvent) {
   background: #fffefa;
   box-shadow: 0 3px 12px #173d3614;
   overflow: clip;
+
+  &.is-collapsed:has(.topic-details) {
+    position: relative;
+    z-index: 1;
+  }
+}
+.topic-content {
+  position: relative;
 }
 .topic-header {
   display: flex;
@@ -172,12 +185,12 @@ async function move(direction: -1 | 1, event: MouseEvent) {
 }
 </style>
 
-<liva>
+<liva lang="liva">
 motion topic(expanded: boolean) {
   @spring(duration: 500, bounce: .1)
   layer base {
     $layout: position size
-    header { $layout: position }
+    content { $layout: position }
     details { $layout: position; opacity: 1 }
   }
 
@@ -190,6 +203,13 @@ motion topic(expanded: boolean) {
   @tween(duration: 180, easing: easeOut)
   enter { details { opacity: 0 } }
   @tween(duration: 180, easing: easeOut)
-  leave { details { opacity: 0 } }
+  leave {
+    details {
+      // Free the card's layout space at the start of the fade.
+      position: absolute @instant
+      inset-inline: 0 @instant
+      opacity: 0
+    }
+  }
 }
 </liva>

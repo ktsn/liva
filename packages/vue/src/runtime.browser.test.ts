@@ -636,106 +636,7 @@ describe('compiled and full Vue integration', () => {
     }
   })
 
-  it('completes the DOM phase after an earlier before hook fails', async () => {
-    const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const source: Definition = { name: 'before', layers: [] }
-    const updated = ref(false)
-    const failure = new Error('DOM capture failed')
-    const before = vi.fn<() => void>()
-    const after = vi.fn<() => void>()
-    const errors: unknown[] = []
-    const component = defineComponent({
-      livaDefinitions: [source],
-      setup() {
-        const root = resolveDirective('liva')!
-
-        return () =>
-          withDirectives(h('div', updated.value ? 'Updated' : 'Initial'), [
-            [root, undefined, source.name],
-          ])
-      },
-    })
-    const host = document.createElement('div')
-    hosts.push(host)
-    const app = createApp(component).use(
-      createCompiledLivaPlugin({
-        features: [
-          { id: 'first', setupApp: () => ({ afterDomMutation: after }) },
-          {
-            id: 'failure',
-            setupApp: () => ({
-              beforeDomMutation() {
-                if (updated.value) throw failure
-              },
-            }),
-          },
-          { id: 'last', setupApp: () => ({ beforeDomMutation: before }) },
-        ],
-      }),
-    )
-    app.config.errorHandler = (error) => errors.push(error)
-    apps.push(app)
-    app.mount(host)
-    await nextTick()
-    await Promise.resolve()
-    before.mockClear()
-    after.mockClear()
-
-    updated.value = true
-    await nextTick()
-    await Promise.resolve()
-
-    expect(host.textContent).toBe('Updated')
-    expect(before).toHaveBeenCalledTimes(1)
-    expect(after).toHaveBeenCalledTimes(1)
-    expect(errors).toEqual([failure])
-    updated.value = false
-  })
-
-  it('runs remaining DOM completion hooks after a failure and reports the cause', async () => {
-    const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const source: Definition = { name: 'finish', layers: [] }
-    const failure = new Error('DOM completion failed')
-    const completed = vi.fn<() => void>()
-    const onDiagnostic = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
-    const component = defineComponent({
-      livaDefinitions: [source],
-      setup() {
-        const root = resolveDirective('liva')!
-        return () => withDirectives(h('div'), [[root, undefined, source.name]])
-      },
-    })
-    const host = document.createElement('div')
-    hosts.push(host)
-    const app = createApp(component).use(
-      createCompiledLivaPlugin({
-        onDiagnostic: onDiagnostic,
-        features: [
-          {
-            id: 'failure',
-            setupApp: () => ({
-              afterDomMutation() {
-                throw failure
-              },
-            }),
-          },
-          { id: 'complete', setupApp: () => ({ afterDomMutation: completed }) },
-        ],
-      }),
-    )
-
-    apps.push(app)
-    app.mount(host)
-    await nextTick()
-    await Promise.resolve()
-
-    expect(completed).toHaveBeenCalledTimes(1)
-    expect(onDiagnostic).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ code: 'vue.dom-mutation', error: failure }),
-    )
-  })
-
-  it.each(['app', 'motion', 'root'] as const)(
+  it.each(['motion', 'root'] as const)(
     'rolls back an incomplete %s setup before publishing a mount',
     async (phase) => {
       const { createCompiledLivaPlugin } = await import('./compiled.ts')
@@ -743,7 +644,6 @@ describe('compiled and full Vue integration', () => {
       const failure = new Error('Feature setup failed')
       const cleanupRoot = vi.fn<() => void>()
       const cleanupMotion = vi.fn<() => void>()
-      const cleanupApp = vi.fn<() => void>()
       const observe = vi.fn<NonNullable<LivaOptions['observe']>>()
       const onDiagnostic = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
       const component = defineComponent({
@@ -770,10 +670,6 @@ describe('compiled and full Vue integration', () => {
             {
               id: 'failure',
               setupApp: () => ({
-                beforeDomMutation() {
-                  if (phase === 'app') throw failure
-                },
-                dispose: cleanupApp,
                 setupMotion() {
                   if (phase === 'motion') throw failure
 
@@ -799,7 +695,6 @@ describe('compiled and full Vue integration', () => {
       )
       expect(cleanupMotion).toHaveBeenCalledTimes(1)
       expect(cleanupRoot).toHaveBeenCalledTimes(phase === 'root' ? 1 : 0)
-      expect(cleanupApp).toHaveBeenCalledTimes(phase === 'app' ? 1 : 0)
     },
   )
 
@@ -839,7 +734,7 @@ describe('compiled and full Vue integration', () => {
       await Promise.resolve()
 
       expect(host.textContent).toBe('1')
-      expect(bind).toHaveBeenCalledTimes(1)
+      expect(bind).not.toHaveBeenCalled()
     } finally {
       bind.mockRestore()
     }

@@ -55,12 +55,7 @@ export const LivaPresenceBoundary = defineComponent({
             result === 'failed' ||
             (result === 'superseded' && !entry.leaving)
           ) {
-            try {
-              entry.beforeMutation?.()
-            } finally {
-              // Capture failure cannot retain DOM after operation completion.
-              done()
-            }
+            done()
           }
         } finally {
           if (!props.persisted && !element.isConnected) {

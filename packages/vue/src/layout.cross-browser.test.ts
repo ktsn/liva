@@ -4,19 +4,32 @@ import { LayoutCoordinator } from '../../runtime/src/features/layout/layout-coor
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createApp,
+  createBlock,
+  createElementBlock,
+  createVNode,
   KeepAlive,
   Suspense,
   Teleport,
   defineComponent,
   h,
   nextTick,
+  openBlock,
   ref,
   resolveDirective,
+  renderSlot,
+  withCtx,
   withDirectives,
   type App,
   type VNode,
 } from 'vue'
-import { type Definition, type LayoutAxes, type RuntimeDiagnostic } from '@liva/runtime'
+import {
+  BrowserExecutor,
+  type Definition,
+  type Expression,
+  type Layer,
+  type LayoutAxes,
+  type RuntimeDiagnostic,
+} from '@liva/runtime'
 import { type LivaOptions, type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, PresenceEntry } from './presence.ts'
@@ -52,6 +65,78 @@ function definition(): Definition {
         ],
       },
     ],
+  }
+}
+
+function opacityDefinition(name: string, opacity: string, withLayout = false): Definition {
+  return {
+    name,
+    layers: [
+      {
+        name: 'base',
+        targets: [
+          ...(withLayout ? definition().layers[0].targets : []),
+          {
+            name: 'box',
+            properties: [{ name: 'opacity', value: { kind: 'literal', value: opacity } }],
+          },
+        ],
+      },
+    ],
+  }
+}
+
+function orderStates(when: Expression): Layer {
+  return {
+    name: 'state',
+    targets: [],
+    initialState: 'idle',
+    states: [
+      { name: 'idle', order: '1' },
+      { name: 'first', order: '2' },
+      { name: 'second', order: '3' },
+    ].map(({ name, order }) => ({
+      name,
+      targets: [
+        {
+          name: 'self',
+          properties: [{ name: 'order', value: { kind: 'literal', value: order } }],
+        },
+      ],
+    })),
+    transitions: [
+      { from: 'idle', to: 'first' },
+      { from: 'first', to: 'second' },
+    ].map(({ from, to }) => ({ from, to, when, transition: { targets: [] } })),
+  }
+}
+
+const whenMeasurementDetached: Expression = {
+  kind: 'binary',
+  operator: '&&',
+  left: { kind: 'reference', path: ['enabled'] },
+  right: {
+    kind: 'unary',
+    operator: '!',
+    operand: { kind: 'reference', path: ['bounds', 'attached'] },
+  },
+}
+
+function measureDrivenState(name: string): Definition {
+  return {
+    name,
+    parameters: [{ name: 'enabled', type: 'boolean' }],
+    letBindings: [
+      {
+        name: 'bounds',
+        initializer: {
+          kind: 'call',
+          function: 'measure',
+          arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
+        },
+      },
+    ],
+    layers: [orderStates(whenMeasurementDetached)],
   }
 }
 
@@ -120,7 +205,51 @@ function element(host: HTMLElement, selector = '[data-item]'): HTMLElement {
   return target
 }
 
-/** Native CSSOM serialization control; engines retain different decimal precision. */
+async function failLayoutBinding(options: { changeBinding: boolean; running: boolean }) {
+  const width = ref(100)
+  const sibling = motionComponent(definition(), ({ root, target }) =>
+    root(
+      h(
+        'div',
+        { 'data-sibling': '', style: { width: `${width.value}px`, height: '20px' } },
+        options.changeBinding && width.value >= 120 ? [target(h('span'), 'label')] : [],
+      ),
+    ),
+  )
+  const failing = motionComponent(definition(), ({ root, target }) =>
+    root(h('section', width.value >= 120 ? [target(h('span'), 'box')] : [])),
+  )
+  const { host, errors } = await mount(
+    defineComponent({ setup: () => () => h('main', [h(failing), h(sibling)]) }),
+  )
+  const siblingTarget = element(host, '[data-sibling]')
+
+  if (options.running) {
+    width.value = 110
+    await flush()
+    frame(500)
+  }
+
+  const before = siblingTarget.getBoundingClientRect().width
+  const cause = new Error('Could not bind the new named target')
+  // Retain the unbound method only for direct forwarding inside the spy.
+  // eslint-disable-next-line typescript/unbound-method
+  const bind = BrowserExecutor.prototype.bind
+  vi.spyOn(BrowserExecutor.prototype, 'bind').mockImplementation(function (
+    this: BrowserExecutor,
+    entries,
+  ) {
+    if (entries.some(([name]) => name === 'box')) throw cause
+
+    bind.call(this, entries)
+  })
+
+  width.value = 120
+  await flush()
+
+  return { before, cause, errors, sibling: siblingTarget }
+}
+
 function nativeRadius(host: HTMLElement, value: string) {
   const control = document.createElement('div')
   control.style.borderTopLeftRadius = value
@@ -361,7 +490,72 @@ describe('Vue coordinated layout projection', () => {
     expect(errors).toEqual([])
   })
 
-  it('captures keyed neighbors without requiring their components to render', async () => {
+  it('captures only updated directives and their named targets, with one shared finish', async () => {
+    const plain = ref(0)
+    const widths = [ref(40), ref(40), ref(40)]
+    const source = definition()
+    const projected = source.layers[0].targets[0]
+    const item = motionComponent(
+      {
+        ...source,
+        layers: [{ ...source.layers[0], targets: [projected, { ...projected, name: 'label' }] }],
+      },
+      ({ root, target }) =>
+        root(
+          h('section', [
+            target(
+              h('div', { 'data-label': '', style: { width: '100%', height: '10px' } }),
+              'label',
+            ),
+          ]),
+        ),
+    )
+    const instances = widths.map((width) =>
+      defineComponent({
+        setup: () => () => h(item, { 'data-motion': '', style: { width: `${width.value}px` } }),
+      }),
+    )
+    const plainComponent = defineComponent({ setup: () => () => h('span', String(plain.value)) })
+    const { host, errors } = await mount(
+      defineComponent({
+        setup: () => () =>
+          h('main', [h(plainComponent), ...instances.map((instance) => h(instance))]),
+      }),
+    )
+
+    const roots = [...host.querySelectorAll<HTMLElement>('[data-motion]')]
+    const labels = [...host.querySelectorAll<HTMLElement>('[data-label]')]
+    const rootReads = roots.map((root) => vi.spyOn(root, 'getBoundingClientRect'))
+    const labelReads = labels.map((label) => vi.spyOn(label, 'getBoundingClientRect'))
+    const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+    const finish = vi.spyOn(LayoutCoordinator.prototype, 'finish')
+    const lookup = vi.spyOn(LayoutExecution.prototype, 'layoutCandidates')
+    const rebind = vi.spyOn(BrowserExecutor.prototype, 'bind')
+
+    plain.value++
+    await flush()
+
+    expect(begin).not.toHaveBeenCalled()
+    expect(finish).not.toHaveBeenCalled()
+    expect(lookup).not.toHaveBeenCalled()
+
+    widths[0].value = 80
+    widths[1].value = 100
+    await flush()
+
+    expect(begin).toHaveBeenCalledTimes(2)
+    expect(finish).toHaveBeenCalledTimes(1)
+    expect(new Set(lookup.mock.contexts)).toEqual(new Set(begin.mock.calls.flat()))
+    expect(rebind).not.toHaveBeenCalled()
+    expect(rootReads.map((read) => read.mock.calls.length > 0)).toEqual([true, true, false])
+    expect(labelReads.map((read) => read.mock.calls.length > 0)).toEqual([true, true, false])
+
+    frame(500)
+    expect(labels.map((label) => label.getBoundingClientRect().width)).toEqual([60, 70, 40])
+    expect(errors).toEqual([])
+  })
+
+  it('moves keyed roots without capturing directives that did not update', async () => {
     const order = ref([0, 1, 2])
     const renders = [0, 0, 0]
     const item = defineComponent({
@@ -391,15 +585,12 @@ describe('Vue coordinated layout projection', () => {
       }),
     )
     const targets = order.value.map((id) => element(host, `[data-item="${id}"]`))
-    const before = targets.map((target) => target.getBoundingClientRect().y)
 
     order.value = [2, 0, 1]
     await flush()
     expect(renders).toEqual([1, 1, 1])
-    expect(targets.map((target) => target.getBoundingClientRect().y)).toEqual(before)
     expect([...host.querySelectorAll('[data-item]')]).toEqual([targets[2], targets[0], targets[1]])
 
-    frame(1000)
     expect(targets.map((target) => target.style.transform)).toEqual(['', '', ''])
     expect(errors).toEqual([])
   })
@@ -554,29 +745,40 @@ describe('Vue coordinated layout projection', () => {
     expect(reads).not.toHaveBeenCalled()
   })
 
-  it('preserves an active trajectory across an unrelated Vue update', async () => {
-    const width = ref(100)
-    const unrelated = ref(0)
+  it('preserves an active trajectory while another directive captures and animates', async () => {
+    const firstWidth = ref(100)
+    const secondWidth = ref(100)
+    const motion = (width: typeof firstWidth, id: string) =>
+      motionComponent(definition(), ({ root }) =>
+        root(h('div', { id, style: { width: `${width.value}px`, height: '40px' } })),
+      )
+    const first = motion(firstWidth, 'first-motion')
+    const second = motion(secondWidth, 'second-motion')
     const { host, errors } = await mount(
-      motionComponent(definition(), ({ root }) => [
-        h('span', unrelated.value),
-        root(h('div', { 'data-item': '', style: { width: `${width.value}px`, height: '40px' } })),
-      ]),
+      defineComponent({ setup: () => () => h('main', [h(first), h(second)]) }),
     )
-    const target = element(host)
-    width.value = 200
+    const target = element(host, '#first-motion')
+    const other = element(host, '#second-motion')
+
+    firstWidth.value = 200
     await flush()
     frame(250)
     expect(target.getBoundingClientRect().width).toBeCloseTo(125, 3)
 
-    unrelated.value++
+    const read = vi.spyOn(target, 'getBoundingClientRect')
+    secondWidth.value = 200
     await flush()
+    expect(read).not.toHaveBeenCalled()
+
     frame(250)
     expect(target.getBoundingClientRect().width).toBeCloseTo(150, 3)
+    expect(other.getBoundingClientRect().width).toBeCloseTo(125, 3)
     frame(500)
     expect(target.style.transform).toBe('')
+    expect(other.getBoundingClientRect().width).toBeCloseTo(175, 3)
     expect(errors).toEqual([])
   })
+
   it.each(['page', 'nested', 'both'] as const)(
     'retains the same active trajectory across %s scrolling and an unrelated Vue update',
     async (scrolling) => {
@@ -938,6 +1140,7 @@ describe('Vue coordinated layout projection', () => {
     const begin = LayoutCoordinator.prototype.begin
     const observe = vi.spyOn(LayoutCoordinator.prototype, 'begin').mockImplementation(function (
       this: LayoutCoordinator,
+      participant,
     ) {
       const observer = new MutationObserver(() => {})
       observer.observe(ancestor, {
@@ -947,14 +1150,14 @@ describe('Vue coordinated layout projection', () => {
         characterData: true,
       })
       try {
-        begin.call(this)
-        mutations.push(...observer.takeRecords())
+        return begin.call(this, participant)
       } finally {
+        mutations.push(...observer.takeRecords())
         observer.disconnect()
+        expect(ancestor.outerHTML).toBe(before)
+        expect(target.matches(':empty')).toBe(true)
+        expect(ancestor.matches(':has(svg)')).toBe(false)
       }
-      expect(ancestor.outerHTML).toBe(before)
-      expect(target.matches(':empty')).toBe(true)
-      expect(ancestor.matches(':has(svg)')).toBe(false)
     })
 
     width.value = 200
@@ -1014,16 +1217,7 @@ describe('Vue coordinated layout projection', () => {
   )(
     'preserves scroll positions, viewport dimensions and events during capture with %j',
     async ({ overflow, active }) => {
-      const coordinators: LayoutCoordinator[] = []
-      // Retain the method only for explicit .call(this) inside the spy wrapper.
-      // eslint-disable-next-line typescript/unbound-method
-      const begin = LayoutCoordinator.prototype.begin
-      vi.spyOn(LayoutCoordinator.prototype, 'begin').mockImplementation(function (
-        this: LayoutCoordinator,
-      ) {
-        coordinators.push(this)
-        begin.call(this)
-      })
+      const updated = ref(0)
       const { host, errors } = await mount(
         motionComponent(definition(), ({ root }) =>
           h(
@@ -1041,6 +1235,7 @@ describe('Vue coordinated layout projection', () => {
               root(
                 h('div', {
                   'data-item': '',
+                  'data-update': updated.value,
                   style: {
                     width: '120px',
                     height: '80px',
@@ -1066,7 +1261,7 @@ describe('Vue coordinated layout projection', () => {
         animation.pause()
         animation.currentTime = 250
       }
-      const sourceCss = scroller.outerHTML
+      const sourceCss = scroller.style.cssText
       scroller.scrollLeft = 40
       scroller.scrollTop = 20
       await nativeTurn()
@@ -1084,23 +1279,19 @@ describe('Vue coordinated layout projection', () => {
       const before = snapshot()
       expect(before.x).toBe(40)
       expect(before.y).toBe(20)
-      const coordinator = coordinators.at(-1)
-      expect(coordinator).toBeDefined()
-
-      // The plugin's mount hook above supplied this exact application owner.
-      coordinator!.begin()
+      updated.value++
+      await flush()
       expect(snapshot()).toEqual(before)
       await nativeTurn()
       await nativeTurn()
 
       expect(snapshot()).toEqual(before)
       expect(events).toEqual([])
-      expect(scroller.outerHTML).toBe(sourceCss)
+      expect(scroller.style.cssText).toBe(sourceCss)
       expect(target.getAnimations()).toHaveLength(active ? 1 : 0)
       expect(target.getAnimations()[0]).toBe(animation)
       expect(animation?.currentTime).toBe(active ? 250 : undefined)
       animation?.cancel()
-      coordinator!.finish()
       expect(errors).toEqual([])
     },
   )
@@ -1515,7 +1706,7 @@ describe('Vue coordinated layout projection', () => {
     },
   )
 
-  it('captures a teleported root before Vue moves it between containers', async () => {
+  it('moves a teleported root whose directive did not update without starting projection', async () => {
     const moved = ref(false)
     const first = document.createElement('div')
     const second = document.createElement('div')
@@ -1542,17 +1733,336 @@ describe('Vue coordinated layout projection', () => {
     await flush()
 
     expect(target.parentElement).toBe(second)
-    expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
-    expect(target.style.transform).not.toBe('')
-    frame(500)
-    expect(target.getBoundingClientRect().x).toBeCloseTo(before.x + 100, 3)
-    frame(500)
     expect(target.getBoundingClientRect().x).toBeCloseTo(before.x + 200, 3)
     expect(target.style.transform).toBe('')
     expect(errors).toEqual([])
   })
 
-  it('captures neighbors before KeepAlive deactivation and reactivation', async () => {
+  it.each(['render', 'scoped slot', 'container component', 'render without layout'])(
+    'keeps a target declared outside the Motion roots unbound when teleported from a %s',
+    async (delivery) => {
+      const destination = ref('first')
+      const slotHost = defineComponent({
+        setup(_, { slots }) {
+          return () => {
+            openBlock()
+            return createElementBlock('div', null, [
+              renderSlot(slots, 'default', { to: destination.value }),
+            ])
+          }
+        },
+      })
+      const carrier = defineComponent({
+        setup: () => () =>
+          h(Teleport, { defer: true, to: '#' + destination.value }, [
+            h('div', { id: 'cached-target-carrier' }),
+          ]),
+      })
+      const withoutLayout = delivery === 'render without layout'
+      const component = defineComponent({
+        livaDefinitions: [
+          opacityDefinition('first', '0.2', !withoutLayout),
+          opacityDefinition('second', '0.8', !withoutLayout),
+        ],
+        ...(withoutLayout ? { livaFeatures: { first: [], second: [] } } : {}),
+        setup() {
+          const root = resolveDirective('liva')!
+          const target = resolveDirective('liva-target')!
+          let roots: VNode[] | undefined
+          let box: VNode | undefined
+
+          const teleport = (to: string) => {
+            // Reuse the cached target outside the block's dynamic children as in v-once.
+            box ??= withDirectives(
+              createVNode('span', { 'data-box': '', style: 'opacity: 0.4 !important' }, 'box', -1),
+              [[target, undefined, 'box']],
+            )
+            openBlock()
+            return createBlock(Teleport, { defer: true, to: '#' + to }, [box], 8, ['to'])
+          }
+
+          return () => {
+            roots ??= ['first', 'second'].map((name) =>
+              withDirectives(createVNode('div', { id: name }, null, -1), [[root, {}, name]]),
+            )
+            openBlock()
+            const placement =
+              delivery === 'container component'
+                ? [h(carrier), teleport('cached-target-carrier')]
+                : [
+                    delivery === 'scoped slot'
+                      ? createVNode(slotHost, null, {
+                          default: withCtx(({ to }: { to: string }) => [teleport(to)]),
+                          _: 1, // Stable scoped slot, as emitted by Vue.
+                        })
+                      : teleport(destination.value),
+                  ]
+            return createElementBlock('main', null, [
+              ...roots,
+              createVNode('div', { id: 'outside' }, null, -1),
+              ...placement,
+            ])
+          }
+        },
+      })
+      const { host } = await mount(component)
+      const box = element(host, '[data-box]')
+
+      expect(box.closest('#first, #second')?.id).toBe('first')
+      expect(box.style.opacity).toBe('0.4')
+
+      destination.value = 'second'
+      await flush()
+
+      expect(element(host, '[data-box]')).toBe(box)
+      expect(box.closest('#first, #second')?.id).toBe('second')
+      expect(box.style.opacity).toBe('0.4')
+
+      destination.value = 'first'
+      await flush()
+
+      expect(box.closest('#first, #second')?.id).toBe('first')
+      expect(box.style.opacity).toBe('0.4')
+
+      destination.value = 'outside'
+      await flush()
+
+      expect(box.closest('#outside')).not.toBeNull()
+      expect(box.style.opacity).toBe('0.4')
+      expect(box.style.getPropertyPriority('opacity')).toBe('important')
+    },
+  )
+
+  it.each(['Teleport', 'DOM API'] as const)(
+    'keeps an authored target with its Motion when moved by %s',
+    async (method) => {
+      const moved = ref(false)
+      const targetName = ref('box')
+      const { host } = await mount(
+        defineComponent({
+          livaDefinitions: [opacityDefinition('home', '0.2'), opacityDefinition('other', '0.8')],
+          setup() {
+            const root = resolveDirective('liva')!
+            const target = resolveDirective('liva-target')!
+
+            return () => {
+              const box = withDirectives(h('span', { 'data-box': '' }), [
+                [target, undefined, targetName.value],
+              ])
+              const content =
+                method === 'Teleport'
+                  ? h(Teleport, { defer: true, to: moved.value ? '#other' : '#home' }, [box])
+                  : box
+
+              return h('main', [
+                withDirectives(h('div', { id: 'home' }, [content]), [[root, {}, 'home']]),
+                withDirectives(h('div', { id: 'other' }), [[root, {}, 'other']]),
+              ])
+            }
+          },
+        }),
+      )
+      const box = element(host, '[data-box]')
+      const other = element(host, '#other')
+
+      expect(box.style.opacity).toBe('0.2')
+
+      if (method === 'Teleport') moved.value = true
+      else other.append(box)
+      await flush()
+
+      // Reconcile real directive changes while the target is still under #other.
+      targetName.value = 'unused'
+      await flush()
+      targetName.value = 'box'
+      await flush()
+
+      expect(box.parentElement).toBe(other)
+      expect(box.style.opacity).toBe('0.2')
+    },
+  )
+
+  it.each([true, false])(
+    'uses the slot author’s Motion ancestry (enclosed=%s)',
+    async (enclosed) => {
+      const receiver = defineComponent({
+        livaDefinitions: [opacityDefinition('receiver', '0.8')],
+        setup(_, { slots }) {
+          const root = resolveDirective('liva')!
+
+          return () =>
+            withDirectives(h('div', [renderSlot(slots, 'default')]), [[root, {}, 'receiver']])
+        },
+      })
+      const { host } = await mount(
+        motionComponent(opacityDefinition('author', '0.2'), ({ root, target }) => {
+          const slot = h(receiver, null, {
+            default: () => [target(h('span', { 'data-box': '', style: 'opacity: 0.4' }), 'box')],
+          })
+
+          return enclosed ? root(h('main', [slot])) : h('main', [slot])
+        }),
+      )
+
+      expect(element(host, '[data-box]').style.opacity).toBe(enclosed ? '0.2' : '0.4')
+    },
+  )
+
+  it('binds a named target to the nearest Motion declared by the same component', async () => {
+    const { host } = await mount(
+      defineComponent({
+        livaDefinitions: [opacityDefinition('outer', '0.2'), opacityDefinition('inner', '0.8')],
+        setup() {
+          const root = resolveDirective('liva')!
+          const target = resolveDirective('liva-target')!
+          const box = (id: string) =>
+            withDirectives(h('span', { id }), [[target, undefined, 'box']])
+
+          return () =>
+            withDirectives(
+              h('main', [
+                box('outer-box'),
+                withDirectives(h('div', [box('inner-box')]), [[root, {}, 'inner']]),
+              ]),
+              [[root, {}, 'outer']],
+            )
+        },
+      }),
+    )
+
+    expect(element(host, '#outer-box').style.opacity).toBe('0.2')
+    expect(element(host, '#inner-box').style.opacity).toBe('0.8')
+  })
+
+  it('keeps the state already advanced by disconnection when the CSS retry succeeds', async () => {
+    const added = ref(false)
+    const retry = ref(0)
+    const { host, errors } = await mount(
+      motionComponent(measureDrivenState('item'), ({ root, target }) =>
+        root(
+          h(
+            'section',
+            { 'data-item': '', 'data-retry': retry.value },
+            added.value ? [target(h('span'), 'label')] : [],
+          ),
+          { enabled: added.value },
+        ),
+      ),
+    )
+    const item = element(host)
+    const cause = new Error('Rebound state could not write CSS')
+    const write = vi.spyOn(item.style, 'setProperty').mockImplementationOnce(() => {
+      throw cause
+    })
+
+    expect(item.style.order).toBe('1')
+
+    added.value = true
+    await flush()
+
+    expect(write).toHaveBeenCalledWith('order', '2', '')
+    expect(errors.map(({ error }) => error)).toContain(cause)
+
+    retry.value++
+    await flush()
+
+    expect(item.style.order).toBe('2')
+  })
+
+  it.each([
+    { name: 'an unchanged binding', changeBinding: false, running: false },
+    { name: 'a new named target', changeBinding: true, running: false },
+    { name: 'a new named target during playback', changeBinding: true, running: true },
+  ])(
+    'finishes an independent layout capture with $name when another binding fails',
+    async (options) => {
+      const { sibling, before, cause, errors } = await failLayoutBinding(options)
+
+      expect(errors.map(({ error }) => error)).toContain(cause)
+      expect(sibling.getBoundingClientRect().width).toBeCloseTo(before, 3)
+
+      frame(500)
+
+      expect(sibling.getBoundingClientRect().width).toBeGreaterThan(before)
+      expect(sibling.getBoundingClientRect().width).toBeLessThan(120)
+    },
+  )
+
+  it('retains a moving absolute receiver when Teleport reparents it under another projection', async () => {
+    const moved = ref(false)
+    const parentWidth = ref(100)
+    const childWidth = ref(40)
+    const child = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', {
+          'data-child': '',
+          style: {
+            position: 'absolute',
+            left: '50%',
+            top: '0',
+            width: `${childWidth.value}px`,
+            height: '20px',
+          },
+        }),
+      ),
+    )
+    const parent = motionComponent(definition(), ({ root }) =>
+      root(
+        h(
+          'div',
+          {
+            style: { width: `${parentWidth.value}px`, height: '80px', marginLeft: '100px' },
+          },
+          [h('div', { id: 'projecting-parent' })],
+        ),
+      ),
+    )
+    const { host, errors } = await mount(
+      defineComponent({
+        setup: () => () =>
+          h('main', { style: { position: 'relative', width: '400px' } }, [
+            h('div', { id: 'outside-projection' }),
+            h('section', [h(parent)]),
+            h(
+              Teleport,
+              {
+                defer: true,
+                to: moved.value ? '#projecting-parent' : '#outside-projection',
+              },
+              [h(child)],
+            ),
+          ]),
+      }),
+    )
+    const target = element(host, '[data-child]')
+    const x = target.getBoundingClientRect().x
+
+    childWidth.value = 80
+    await flush()
+    frame(100)
+    parentWidth.value = 200
+    await flush()
+    frame(150)
+    const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+
+    moved.value = true
+    await flush()
+    window.dispatchEvent(new Event('resize'))
+    frame(0)
+    await Promise.resolve()
+
+    expect(begin).not.toHaveBeenCalled()
+    expect(target.parentElement?.id).toBe('projecting-parent')
+    expect(target.getBoundingClientRect().x).toBeCloseTo(x, 3)
+    expect(target.getBoundingClientRect().width).toBeCloseTo(50, 3)
+
+    frame(250)
+    expect(target.getBoundingClientRect().x).toBeCloseTo(x, 3)
+    expect(target.getBoundingClientRect().width).toBeCloseTo(60, 3)
+    expect(errors).toEqual([])
+  })
+
+  it('moves static neighbors without projection during KeepAlive deactivation and reactivation', async () => {
     const shown = ref(true)
     const item = motionComponent(definition(), ({ root }) =>
       root(
@@ -1585,24 +2095,22 @@ describe('Vue coordinated layout projection', () => {
 
     shown.value = false
     await flush()
+
     expect(target.isConnected).toBe(false)
-    expect(target.style.transform).toBe('')
-    expect(sibling.style.transform).not.toBe('')
-    expect(sibling.getBoundingClientRect().x).toBeCloseTo(before, 3)
-    frame(1000)
+    expect(sibling.style.transform).toBe('')
     expect(sibling.getBoundingClientRect().x).toBeCloseTo(before - 100, 3)
 
     shown.value = true
     await flush()
+
     expect(element(host)).toBe(target)
     expect(target.style.transform).toBe('')
-    expect(sibling.getBoundingClientRect().x).toBeCloseTo(before - 100, 3)
-    frame(1000)
+    expect(sibling.style.transform).toBe('')
     expect(sibling.getBoundingClientRect().x).toBeCloseTo(before, 3)
     expect(errors).toEqual([])
   })
 
-  it('captures neighbors before an async Suspense branch replaces its fallback', async () => {
+  it('moves static neighbors without projection when Suspense replaces its fallback', async () => {
     // Promise executors run synchronously before the async component is created.
     let resolveReady!: () => void
     const ready = new Promise<void>((resolve) => {
@@ -1650,128 +2158,112 @@ describe('Vue coordinated layout projection', () => {
     await flush()
 
     expect(element(host).style.transform).toBe('')
-    expect(sibling.style.transform).not.toBe('')
-    expect(sibling.getBoundingClientRect().x).toBeCloseTo(before, 3)
-    frame(500)
-    expect(sibling.getBoundingClientRect().x).toBeCloseTo(before + 30, 3)
-    frame(500)
+    expect(sibling.style.transform).toBe('')
     expect(sibling.getBoundingClientRect().x).toBeCloseTo(before + 60, 3)
     expect(errors).toEqual([])
   })
 
-  it.each([false, true])(
-    'captures before real Presence removal and releases retained DOM when capture fails=%s',
-    async (captureFailure) => {
-      const shown = ref(true)
-      let entry: PresenceEntry | undefined
-      const owner: Definition = {
-        name: 'owner',
-        layers: [
+  it('completes a Presence leave without projecting static neighbors', async () => {
+    const shown = ref(true)
+    let entry: PresenceEntry | undefined
+    const owner: Definition = {
+      name: 'owner',
+      layers: [
+        {
+          name: 'base',
+          targets: [
+            {
+              name: 'leaver',
+              properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
+            },
+          ],
+        },
+      ],
+      leave: {
+        timing: { kind: 'tween', durationMs: 10000, easing: 'linear' },
+        targets: [
           {
-            name: 'base',
-            targets: [
+            name: 'leaver',
+            properties: [
               {
-                name: 'leaver',
-                properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
+                name: 'opacity',
+                keyframes: [{ offset: 1, value: { kind: 'literal', value: '0' } }],
               },
             ],
           },
         ],
-        leave: {
-          timing: { kind: 'tween', durationMs: 10000, easing: 'linear' },
-          targets: [
-            {
-              name: 'leaver',
-              properties: [
-                {
-                  name: 'opacity',
-                  keyframes: [{ offset: 1, value: { kind: 'literal', value: '0' } }],
-                },
-              ],
-            },
-          ],
-        },
-      }
-      const neighbor = motionComponent(definition(), ({ root }) =>
-        root(
-          h('div', {
-            'data-neighbor': '',
-            style: { width: '100px', height: '40px' },
-          }),
-        ),
-      )
-      const component = defineComponent({
-        livaDefinitions: [owner],
-        setup() {
-          const root = resolveDirective('liva')!
-          const target = resolveDirective('liva-target')!
-          const entryDirective = resolveDirective('liva-entry')!
-          return () =>
-            withDirectives(
-              h('div', { style: { display: 'flex' } }, [
-                h(LivaPresenceBoundary, null, {
-                  default: ({ item }: { item: (key: unknown) => PresenceEntry }) => {
-                    entry = item('leaver')
-                    return shown.value
-                      ? withDirectives(
-                          h('div', {
-                            key: 'leaver',
-                            'data-leaver': '',
-                            style: { width: '100px', height: '40px' },
-                          }),
+      },
+    }
+    const neighbor = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', {
+          'data-neighbor': '',
+          style: { width: '100px', height: '40px' },
+        }),
+      ),
+    )
+    const component = defineComponent({
+      livaDefinitions: [owner],
+      setup() {
+        const root = resolveDirective('liva')!
+        const target = resolveDirective('liva-target')!
+        const entryDirective = resolveDirective('liva-entry')!
+        return () =>
+          withDirectives(
+            h('div', { style: { display: 'flex' } }, [
+              h(LivaPresenceBoundary, null, {
+                default: ({ item }: { item: (key: unknown) => PresenceEntry }) => {
+                  entry = item('leaver')
+                  return shown.value
+                    ? withDirectives(
+                        h('div', {
+                          key: 'leaver',
+                          'data-leaver': '',
+                          style: { width: '100px', height: '40px' },
+                        }),
+                        [
                           [
-                            [
-                              target,
-                              { owner: ['root'], entries: [entry] },
-                              'leaver',
-                              { compiled: true },
-                            ],
-                            [entryDirective, entry],
+                            target,
+                            { owner: ['root'], entries: [entry] },
+                            'leaver',
+                            { compiled: true },
                           ],
-                        )
-                      : null
-                  },
-                }),
-                h(neighbor),
-              ]),
-              [[root, { value: {}, owner: ['root'] }, 'owner', { compiled: true }]],
-            )
-        },
-      })
-      const { host, errors } = await mount(component)
-      const sibling = element(host, '[data-neighbor]')
-      const leaving = element(host, '[data-leaver]')
-      const before = sibling.getBoundingClientRect().x
+                          [entryDirective, entry],
+                        ],
+                      )
+                    : null
+                },
+              }),
+              h(neighbor),
+            ]),
+            [[root, { value: {}, owner: ['root'] }, 'owner', { compiled: true }]],
+          )
+      },
+    })
+    const { host, errors } = await mount(component)
+    const sibling = element(host, '[data-neighbor]')
+    const leaving = element(host, '[data-leaver]')
+    const before = sibling.getBoundingClientRect().x
 
-      shown.value = false
-      await flush()
-      expect(leaving.isConnected).toBe(true)
-      expect(sibling.style.transform).toBe('')
-      const session = entry?.session
-      expect(session).toBeDefined()
-      const cause = new Error('Pre-removal geometry capture failed')
-      if (captureFailure)
-        vi.spyOn(sibling, 'getBoundingClientRect').mockImplementationOnce(() => {
-          throw cause
-        })
-      const animations = leaving.getAnimations()
-      expect(animations).toHaveLength(1)
-      for (const animation of animations) animation.finish()
-      await session!.finished
-      await flush()
-      await flush()
+    shown.value = false
+    await flush()
+    expect(leaving.isConnected).toBe(true)
+    expect(sibling.style.transform).toBe('')
+    const session = entry?.session
+    expect(session).toBeDefined()
+    const animations = leaving.getAnimations()
+    expect(animations).toHaveLength(1)
+    for (const animation of animations) animation.finish()
+    await session!.finished
+    await flush()
+    await flush()
 
-      expect(leaving.isConnected).toBe(false)
-      expect(entry?.session).toBeUndefined()
-      expect(errors.map((error) => error.error)).toEqual(captureFailure ? [cause] : [])
-      expect(sibling.style.transform === '').toBe(captureFailure)
-      expect(sibling.getBoundingClientRect().x).toBeCloseTo(before - (captureFailure ? 100 : 0), 3)
-      frame(500)
-      expect(sibling.getBoundingClientRect().x).toBeCloseTo(before - (captureFailure ? 100 : 50), 3)
-      frame(500)
-      expect(sibling.getBoundingClientRect().x).toBeCloseTo(before - 100, 3)
-    },
-  )
+    expect(leaving.isConnected).toBe(false)
+    expect(entry?.session).toBeUndefined()
+    expect(errors).toEqual([])
+    expect(sibling.style.transform).toBe('')
+    expect(sibling.getBoundingClientRect().x).toBeCloseTo(before - 100, 3)
+  })
   it('does not start on external changes and settles active projection on a real fractional change', async () => {
     const width = ref(100)
     const { host, errors } = await mount(
@@ -2338,6 +2830,584 @@ describe('Vue coordinated layout projection', () => {
     expect(target.style.transform).toBe('')
     expect(errors).toEqual([])
   })
+
+  it('repairs an already-planned descendant when a retained intermediate frame changes', async () => {
+    const outerWidth = ref(100)
+    const middleWidth = ref(40)
+    // A 5/8 ancestor scale gives a displayed width of 20px. The 25%
+    // sample toward 40px is then 25px, on every engine's layout grid.
+    const innerWidth = ref(32)
+    const inner = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', {
+          'data-inner': '',
+          style: { width: `${innerWidth.value}px`, height: '10px' },
+        }),
+      ),
+    )
+    const middle = motionComponent(definition(), ({ root }) =>
+      root(
+        h(
+          'div',
+          {
+            style: {
+              position: 'absolute',
+              left: '50%',
+              top: '0',
+              width: `${middleWidth.value}px`,
+              height: '30px',
+            },
+          },
+          [h(inner)],
+        ),
+      ),
+    )
+    const outer = motionComponent(definition(), ({ root }) =>
+      root(h('div', { style: { width: `${outerWidth.value}px`, height: '50px' } }, [h(middle)])),
+    )
+    const { host, errors } = await mount(
+      defineComponent({
+        setup: () => () =>
+          h('main', { style: { position: 'relative', width: '400px' } }, [h(outer)]),
+      }),
+    )
+    const target = element(host, '[data-inner]')
+    middleWidth.value = 80
+    await flush()
+    frame(250)
+    const before = target.getBoundingClientRect()
+    const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+
+    outerWidth.value = 200
+    innerWidth.value = 40
+    await flush()
+
+    expect(begin).toHaveBeenCalledTimes(2)
+    expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
+    expect(target.getBoundingClientRect().width).toBeCloseTo(before.width, 3)
+
+    frame(250)
+    expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
+    expect(target.getBoundingClientRect().width).toBeCloseTo(25, 3)
+    expect(errors).toEqual([])
+  })
+
+  it('repairs a retained containing block when an ancestor expires during scoped capture', async () => {
+    const outerWidth = ref(100)
+    const middleWidth = ref(40)
+    const innerWidth = ref(10)
+    const inner = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', { 'data-inner': '', style: { width: `${innerWidth.value}px`, height: '10px' } }),
+      ),
+    )
+    const middle = motionComponent(definition(), ({ root }) =>
+      root(
+        h(
+          'div',
+          {
+            'data-middle': '',
+            style: {
+              position: 'absolute',
+              left: '50%',
+              top: '0',
+              width: `${middleWidth.value}px`,
+              height: '20px',
+            },
+          },
+          [h(inner)],
+        ),
+      ),
+    )
+    const short: Definition = {
+      ...definition(),
+      layers: [
+        {
+          name: 'base',
+          targets: [
+            {
+              name: 'self',
+              properties: [
+                {
+                  kind: 'layout',
+                  name: '$layout',
+                  axes: all,
+                  timing: { kind: 'tween', durationMs: 200, easing: 'linear' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const outer = motionComponent(short, ({ root }) =>
+      root(
+        h('div', { 'data-outer': '', style: { width: `${outerWidth.value}px`, height: '50px' } }, [
+          h(middle),
+        ]),
+      ),
+    )
+    const { host, errors } = await mount(
+      defineComponent({
+        setup: () => () =>
+          h('main', { style: { position: 'relative', width: '400px' } }, [h(outer)]),
+      }),
+    )
+    const target = element(host, '[data-inner]')
+    const middleTarget = element(host, '[data-middle]')
+    const outerTarget = element(host, '[data-outer]')
+    const before = target.getBoundingClientRect()
+
+    outerWidth.value = 200
+    middleWidth.value = 80
+    await flush()
+    frame(199)
+
+    expect(outerTarget.style.transform).not.toBe('')
+    expect(middleTarget.style.transform).not.toBe('')
+    expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
+
+    // Cross the ancestor's deadline without giving RAF a chance to release it.
+    time += 2
+    innerWidth.value = 20
+    await flush()
+
+    expect(outerTarget.style.transform).toBe('')
+    expect(middleTarget.style.transform).not.toBe('')
+    expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
+    expect(errors).toEqual([])
+  })
+
+  it.each(['parent', 'child'] as const)(
+    'keeps an absolute child on its trajectory when the %s projects first',
+    async (first) => {
+      const parentWidth = ref(100)
+      const childWidth = ref(40)
+      const child = motionComponent({ ...definition(), name: 'child' }, ({ root }) =>
+        root(
+          h('div', {
+            'data-child': '',
+            style: {
+              position: 'absolute',
+              left: '50%',
+              width: `${childWidth.value}px`,
+              height: '20px',
+            },
+          }),
+        ),
+      )
+      const parent = motionComponent(definition(), ({ root }) =>
+        root(
+          h(
+            'div',
+            {
+              'data-item': '',
+              style: { width: `${parentWidth.value}px`, height: '100px' },
+            },
+            [h(child)],
+          ),
+        ),
+      )
+      const { host, errors } = await mount(
+        defineComponent({
+          setup: () => () =>
+            h('section', { style: { width: '400px', position: 'relative' } }, [h(parent)]),
+        }),
+      )
+      const target = element(host, '[data-child]')
+      const naturalX = target.getBoundingClientRect().x
+
+      if (first === 'parent') parentWidth.value = 200
+      else childWidth.value = 80
+      await flush()
+      frame(250)
+
+      const before = target.getBoundingClientRect()
+      const read = vi.spyOn(target, 'getBoundingClientRect')
+      const readsDuringFinish: number[] = []
+      // Retain the method only to invoke it with the real coordinator in the spy.
+      // eslint-disable-next-line typescript/unbound-method
+      const finish = LayoutCoordinator.prototype.finish
+      vi.spyOn(LayoutCoordinator.prototype, 'finish').mockImplementation(function (
+        this: LayoutCoordinator,
+      ) {
+        const start = read.mock.calls.length
+        finish.call(this)
+        readsDuringFinish.push(read.mock.calls.length - start)
+      })
+
+      if (first === 'parent') childWidth.value = 80
+      else parentWidth.value = 200
+      await flush()
+
+      expect(readsDuringFinish.some((count) => count > 0)).toBe(first === 'parent')
+      expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
+      expect(target.getBoundingClientRect().width).toBeCloseTo(before.width, 3)
+
+      window.dispatchEvent(new Event('resize'))
+      frame(250)
+
+      const expectedX = first === 'parent' ? before.x + (naturalX - before.x) * 0.25 : naturalX
+      const expectedWidth = first === 'parent' ? before.width + (80 - before.width) * 0.25 : 60
+      expect(target.style.transform).not.toBe('')
+      // Firefox rounds used positions to a 1/60 CSS-pixel layout grid.
+      expect(Math.abs(target.getBoundingClientRect().x - expectedX)).toBeLessThan(1 / 60)
+      expect(target.getBoundingClientRect().width).toBeCloseTo(expectedWidth, 3)
+
+      frame(750)
+      expect(target.getBoundingClientRect().x).toBeCloseTo(naturalX, 3)
+      expect(target.getBoundingClientRect().width).toBeCloseTo(80, 3)
+      expect(target.style.transform).toBe('')
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each(['directive update', 'external edit'] as const)(
+    'retains an absolute trajectory when its projecting ancestor changes border through a %s',
+    async (source) => {
+      const parentWidth = ref(100)
+      const childWidth = ref(40)
+      const border = ref(0)
+      const child = motionComponent(definition(), ({ root }) =>
+        root(
+          h('div', {
+            'data-child': '',
+            style: {
+              position: 'absolute',
+              left: '50%',
+              width: `${childWidth.value}px`,
+              height: '20px',
+            },
+          }),
+        ),
+      )
+      const parent = motionComponent(definition(), ({ root }) =>
+        root(
+          h(
+            'div',
+            {
+              'data-item': '',
+              style: {
+                boxSizing: 'border-box',
+                width: `${parentWidth.value}px`,
+                height: '80px',
+                borderLeft: `${border.value}px solid transparent`,
+              },
+            },
+            [h(child)],
+          ),
+        ),
+      )
+      const { host, errors } = await mount(
+        defineComponent({
+          setup: () => () =>
+            h('section', { style: { width: '400px', position: 'relative' } }, [h(parent)]),
+        }),
+      )
+      const target = element(host, '[data-child]')
+      const ancestor = element(host)
+      const destinationX = target.getBoundingClientRect().x
+
+      parentWidth.value = 200
+      await flush()
+      frame(100)
+      childWidth.value = 80
+      await flush()
+      frame(150)
+      const before = target.getBoundingClientRect()
+      const parentBox = ancestor.getBoundingClientRect()
+
+      if (source === 'directive update') {
+        border.value = 20
+        await flush()
+      } else {
+        ancestor.style.borderLeftWidth = '20px'
+        window.dispatchEvent(new Event('resize'))
+        frame(0)
+        await Promise.resolve()
+      }
+
+      expect(ancestor.getBoundingClientRect().width).toBeCloseTo(parentBox.width, 3)
+      expect(target.getBoundingClientRect().x).toBeCloseTo(before.x, 3)
+      expect(target.getBoundingClientRect().width).toBeCloseTo(before.width, 3)
+
+      frame(850)
+      expect(target.getBoundingClientRect().x).toBeCloseTo(destinationX, 3)
+      expect(target.getBoundingClientRect().width).toBeCloseTo(80, 3)
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('keeps the visible trajectory when an ordinary Vue update changes its CSS transform origin', async () => {
+    const width = ref(100)
+    const movedOrigin = ref(false)
+    const child = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', {
+          'data-item': '',
+          style: { width: `${width.value}px`, height: '40px', transformOrigin: 'var(--origin)' },
+        }),
+      ),
+    )
+    const { host, errors } = await mount(
+      defineComponent({
+        setup: () => () =>
+          h('main', { style: { '--origin': movedOrigin.value ? '0 0' : '50% 50%' } }, [h(child)]),
+      }),
+    )
+    const receiver = element(host)
+    const x = receiver.getBoundingClientRect().x
+    width.value = 200
+    await flush()
+    frame(250)
+    const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+
+    movedOrigin.value = true
+    await flush()
+    window.dispatchEvent(new Event('resize'))
+    frame(0)
+    await flush()
+
+    expect(begin).not.toHaveBeenCalled()
+    expect(receiver.getBoundingClientRect().x).toBeCloseTo(x, 3)
+    expect(receiver.getBoundingClientRect().width).toBeCloseTo(125, 3)
+
+    frame(250)
+    expect(receiver.getBoundingClientRect().x).toBeCloseTo(x, 3)
+    expect(receiver.getBoundingClientRect().width).toBeCloseTo(150, 3)
+    expect(errors).toEqual([])
+  })
+
+  it('recalculates an absolute renderer offset when its natural position is unchanged', async () => {
+    const parentWidth = ref(100)
+    const childWidth = ref(40)
+    const inset = ref('50%')
+    const child = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', {
+          'data-child': '',
+          style: {
+            position: 'absolute',
+            left: 'var(--offset)',
+            top: '0',
+            width: `${childWidth.value}px`,
+            height: '20px',
+          },
+        }),
+      ),
+    )
+    const parent = motionComponent(definition(), ({ root }) =>
+      root(h('div', { style: { width: `${parentWidth.value}px`, height: '80px' } }, [h(child)])),
+    )
+    const { host, errors } = await mount(
+      defineComponent({
+        setup: () => () =>
+          h('main', { style: { position: 'relative', width: '400px', '--offset': inset.value } }, [
+            h(parent),
+          ]),
+      }),
+    )
+    const receiver = element(host, '[data-child]')
+    const x = receiver.getBoundingClientRect().x
+    parentWidth.value = 200
+    childWidth.value = 80
+    await flush()
+    frame(250)
+    const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+
+    inset.value = '200px'
+    await flush()
+    window.dispatchEvent(new Event('resize'))
+    frame(0)
+    await flush()
+
+    expect(begin).not.toHaveBeenCalled()
+    expect(receiver.getBoundingClientRect().x).toBeCloseTo(x, 3)
+    expect(receiver.getBoundingClientRect().width).toBeCloseTo(50, 3)
+
+    frame(250)
+    expect(receiver.getBoundingClientRect().x).toBeCloseTo(x, 3)
+    expect(receiver.getBoundingClientRect().width).toBeCloseTo(60, 3)
+    expect(errors).toEqual([])
+  })
+
+  it.each(['different CSS endpoint', 'boxless receiver'] as const)(
+    'releases a child projection when its ancestor ends and leaves a %s',
+    async (reason) => {
+      const parentWidth = ref(100)
+      const childWidth = ref(40)
+      const earlierWidth = ref(20)
+      const earlier: Definition = {
+        name: 'earlier',
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  {
+                    kind: 'layout',
+                    name: '$layout',
+                    axes: all,
+                    timing: { kind: 'tween', durationMs: 2000, easing: 'linear' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      const earlierChild = motionComponent(earlier, ({ root }) =>
+        root(
+          h('div', {
+            'data-earlier-child': '',
+            style: { width: `${earlierWidth.value}px`, height: '20px' },
+          }),
+        ),
+      )
+      const child = motionComponent(definition(), ({ root }) =>
+        root(
+          h('div', {
+            'data-child': '',
+            style: { width: `${childWidth.value}px`, height: '40px', marginLeft: '20px' },
+          }),
+        ),
+      )
+      const parent = motionComponent(definition(), ({ root }) =>
+        root(
+          h(
+            'div',
+            {
+              'data-item': '',
+              style: {
+                width: `${parentWidth.value}px`,
+                height: '80px',
+                transform: 'rotate(45deg)',
+                transformOrigin: '0 0',
+              },
+            },
+            [h(earlierChild), h(child)],
+          ),
+        ),
+      )
+      const { host, errors } = await mount(parent)
+      const ancestor = element(host)
+      const receiver = element(host, '[data-child]')
+      const previouslyRunning = element(host, '[data-earlier-child]')
+
+      earlierWidth.value = 60
+      await flush()
+      parentWidth.value = 200
+      await flush()
+      frame(400)
+      childWidth.value = 80
+      await flush()
+      frame(599)
+      expect(receiver.style.transform).not.toBe('')
+
+      if (reason === 'boxless receiver') receiver.style.display = 'none'
+      frame(1)
+
+      expect(ancestor.style.transform).toBe('rotate(45deg)')
+      expect(receiver.style.transform).toBe('')
+      expect(previouslyRunning.style.transform).not.toBe('')
+      const endpoint = receiver.getBoundingClientRect()
+
+      frame(400)
+      expect(receiver.getBoundingClientRect().x).toBeCloseTo(endpoint.x, 3)
+      expect(receiver.getBoundingClientRect().height).toBeCloseTo(endpoint.height, 3)
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('reports a failed background frame repair and releases both projections', async () => {
+    const parentWidth = ref(100)
+    const childWidth = ref(40)
+    const child = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', { 'data-child': '', style: { width: `${childWidth.value}px`, height: '20px' } }),
+      ),
+    )
+    const parent = motionComponent(definition(), ({ root }) =>
+      root(
+        h(
+          'div',
+          { 'data-parent': '', style: { width: `${parentWidth.value}px`, height: '40px' } },
+          [h(child)],
+        ),
+      ),
+    )
+    const { host, errors } = await mount(parent)
+    const target = element(host, '[data-child]')
+    childWidth.value = 80
+    await flush()
+    frame(250)
+
+    const cause = new Error('Retained receiver frame repair failed')
+    vi.spyOn(target, 'getBoundingClientRect').mockImplementationOnce(() => {
+      throw cause
+    })
+    parentWidth.value = 180
+    await flush()
+
+    expect(errors.map((diagnostic) => diagnostic.error)).toEqual([cause])
+    expect(target.getAnimations()).toEqual([])
+    expect(element(host, '[data-parent]').getAnimations()).toEqual([])
+    expect(frames.size).toBe(0)
+  })
+
+  it('reports both the destination read failure and the retained ancestor restoration failure', async () => {
+    const parentWidth = ref(100)
+    const childWidth = ref(40)
+    const child = motionComponent(definition(), ({ root }) =>
+      root(
+        h('div', { 'data-child': '', style: { width: `${childWidth.value}px`, height: '20px' } }),
+      ),
+    )
+    const parent = motionComponent(definition(), ({ root }) =>
+      root(h('div', { style: { width: `${parentWidth.value}px`, height: '40px' } }, [h(child)])),
+    )
+    const { host, errors } = await mount(parent)
+    const target = element(host, '[data-child]')
+    parentWidth.value = 180
+    await flush()
+    frame(250)
+
+    const cause = new Error('Destination geometry read failed')
+    const cleanup = new Error('Retained ancestor restoration failed')
+    const read = target.getBoundingClientRect.bind(target)
+    let suspended = false
+    vi.spyOn(target, 'getBoundingClientRect').mockImplementation(() => {
+      if (suspended) throw cause
+      return read()
+    })
+    // Retain the method only to invoke it with the real receiver in the spy.
+    // eslint-disable-next-line typescript/unbound-method
+    const suspend = LayoutExecution.prototype.suspendLayout
+    vi.spyOn(LayoutExecution.prototype, 'suspendLayout').mockImplementation(function (
+      this: LayoutExecution,
+      elements,
+    ) {
+      const restore = suspend.call(this, elements)
+      suspended = true
+
+      return () => {
+        suspended = false
+        restore()
+        throw cleanup
+      }
+    })
+
+    childWidth.value = 80
+    await flush()
+
+    expect(errors).toHaveLength(1)
+    expect(errors[0].error).toBeInstanceOf(AggregateError)
+    expect(errors[0].error).toMatchObject({ cause, errors: [cause, cleanup] })
+    expect(target.getAnimations()).toEqual([])
+  })
+
   it.each([false, true])(
     'keeps target transform ownership separate from absolute-child containing-block changes (initial transform=%s)',
     async (initialTransform) => {

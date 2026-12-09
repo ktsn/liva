@@ -33,9 +33,7 @@ export const presenceFeature = {
   id: 'presence',
   bindTargets: true,
   setupApp(context: FeatureAppContext) {
-    const bindings = new PresenceBindings(context.roots, context.reconcile, () =>
-      context.beforeDomMutation('retained-node-removal'),
-    )
+    const bindings = new PresenceBindings(context.roots, context.reconcile)
 
     return {
       bindTarget: (target) => bindings.registerTarget(target),

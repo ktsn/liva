@@ -58,31 +58,21 @@ function reverse() {
 <template>
   <section aria-labelledby="layout-animation-title" class="layout-demo">
     <h1 id="layout-animation-title">Layout transitions</h1>
-    <p class="layout-description"
-    >Open a topic, reorder the cards, or change direction while they move. Vue owns the list and content; Liva follows the layout.</p>
     <div class="layout-actions">
       <button class="layout-reverse" @click="reverse">Reverse order</button>
       <p class="layout-hint">↑ and ↓ move a topic, wrapping at either end.</p>
     </div>
     <p class="layout-status" role="status">{{ announcement }}</p>
-    <ol aria-label="Topics" class="topic-list">
-      <TopicCard
-        v-for="topic in topics"
-        :key="topic.id"
-        :topic="topic"
-        @move="move(topic.id, $event)"
-      />
+    <!-- Keep the list in its own Vue block so Liva captures positions before the keyed patch. -->
+    <ol v-if="topics.length" v-liva:topicOrder aria-label="Topics" class="topic-list">
+      <li v-for="topic in topics" :key="topic.id" v-liva-target:[topic.id] :data-topic="topic.id">
+        <TopicCard :topic="topic" @move="move(topic.id, $event)" />
+      </li>
     </ol>
   </section>
 </template>
 
 <style scoped>
-.layout-description {
-  max-inline-size: 54ch;
-  margin-block: 0 20px;
-  color: #64766f;
-  line-height: 1.6;
-}
 .layout-actions {
   display: flex;
   flex-wrap: wrap;
@@ -117,3 +107,12 @@ function reverse() {
   list-style: none;
 }
 </style>
+
+<liva lang="liva">
+motion topicOrder {
+  @spring(duration: 500, bounce: .1)
+  layer base {
+    garden, walk, table { $layout: position }
+  }
+}
+</liva>

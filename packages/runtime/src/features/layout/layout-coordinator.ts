@@ -8,6 +8,7 @@ import { captureInheritedVector } from './layout-capture.ts'
 import { registerLayoutRead } from '../../layout/layout-scheduler.ts'
 import type { LayoutCandidate, LayoutParticipant } from './layout-participant.ts'
 import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { getOrAdd } from '../../evaluation/map.ts'
 import { identityProjection } from './projection.ts'
 import {
   projectVector,
@@ -22,11 +23,20 @@ const axes = ['x', 'y', 'width', 'height'] as const
 const zero = Object.freeze([0, 0, 0, 0, 0, 0])
 
 type Candidate = LayoutCandidate & { readonly participant: LayoutParticipant }
+type Capture = {
+  readonly revision: number
+  readonly states: ReadonlyMap<HTMLElement, ProjectionVectorState>
+}
+type MotionEntries = ReadonlyMap<HTMLElement, Motion>
 type Motion = {
   readonly candidate: Candidate
+  readonly baseline: LayoutProjectionSnapshot
   readonly destination: LayoutProjectionSnapshot
   readonly shape: ProjectionVector
   frame: LayoutProjectionSnapshot
+  frameParent?: HTMLElement
+  destinationAncestors: readonly HTMLElement[]
+  insets: LayoutProjectionSnapshot['insets']
   readonly motion: ProjectionMotionResultFor<ProjectionVectorState>
   start: number
   cumulative: ProjectionMatrix
@@ -41,12 +51,7 @@ function enabled(candidate: LayoutCandidate): boolean {
   )
 }
 
-function sameGeometry(
-  a: LayoutProjectionSnapshot | undefined,
-  b: LayoutProjectionSnapshot | undefined,
-): boolean {
-  if (!a || !b) return a === b
-
+function sameGeometry(a: LayoutProjectionSnapshot, b: LayoutProjectionSnapshot): boolean {
   return (
     axes.every(
       (axis) =>
@@ -60,6 +65,10 @@ function sameGeometry(
     (a.absolute?.lengths.every((value, index) => value === b.absolute?.lengths[index]) ??
       !b.absolute)
   )
+}
+
+function sameInsets(a: LayoutProjectionSnapshot['insets'], b: LayoutProjectionSnapshot['insets']) {
+  return a.every((inset, index) => inset === b[index])
 }
 
 function parentMotion(
@@ -77,6 +86,60 @@ function parentMotion(
   return undefined
 }
 
+/** The target itself is excluded. A change to its own frame is handled by its owner. */
+function hasAncestor(element: HTMLElement, ancestors: ReadonlySet<HTMLElement>): boolean {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (ancestors.has(parent)) return true
+  }
+
+  return false
+}
+
+function projectionAncestors(element: HTMLElement, projected: ReadonlySet<HTMLElement>) {
+  const ancestors: HTMLElement[] = []
+
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (projected.has(parent)) ancestors.push(parent)
+  }
+
+  return ancestors
+}
+
+function inAncestorOrder<Entry>(
+  entries: Iterable<Entry>,
+  elementOf: (entry: Entry) => HTMLElement,
+): Entry[] {
+  // Ancestor-only comparisons are not transitive when an unrelated root lies
+  // between child and parent registrations. A shared depth rank gives every
+  // ancestor precedence, independently of participant/Teleport registration order.
+  const depths = new Map<HTMLElement, number>()
+  const depth = (element: HTMLElement) => {
+    const path: HTMLElement[] = []
+    let current: HTMLElement | null = element
+    let value = 0
+
+    while (current) {
+      const known = depths.get(current)
+
+      if (known !== undefined) {
+        value = known
+        break
+      }
+
+      path.push(current)
+      current = current.parentElement
+    }
+
+    for (const ancestor of path.toReversed()) depths.set(ancestor, ++value)
+
+    return value
+  }
+
+  return Array.from(entries, (entry) => ({ entry, depth: depth(elementOf(entry)) }))
+    .toSorted((a, b) => a.depth - b.depth)
+    .map(({ entry }) => entry)
+}
+
 function sample(motion: Motion, time: number): ProjectionVectorState {
   return motion.motion.kind === 'motion'
     ? motion.motion.sample(time - motion.start)
@@ -90,17 +153,24 @@ function withLayoutOverrides<Entry, Result>(
   read: (owners: Map<Entry, () => void>) => Result,
 ): Result {
   const owners = new Map<Entry, () => void>()
-  try {
-    batchLayoutWrites(() => {
-      for (const entry of entries)
-        acquire(entry, (release) => {
-          owners.set(entry, release)
-        })
-    })
-    return read(owners)
-  } finally {
-    batchLayoutWrites(() => releaseResources([...owners.values()].toReversed()))
-  }
+  let result!: Result
+
+  releaseResources([
+    () => {
+      batchLayoutWrites(() => {
+        for (const entry of entries) {
+          acquire(entry, (release) => {
+            owners.set(entry, release)
+          })
+        }
+      })
+      result = read(owners)
+    },
+    () => batchLayoutWrites(() => releaseResources([...owners.values()].toReversed())),
+  ])
+
+  // A failure in either phase throws before the successful result is returned.
+  return result
 }
 
 /** Browser-native interpolation; derivatives use the performance clock in milliseconds. */
@@ -132,24 +202,17 @@ function tweenSampler(duration: number, easing: string) {
  * These browser snapshots are execution state, never serialized Definition IR or
  * source edits. Ordinary property previews have no such geometry capture.
  *
- * begin() precedes DOM mutation; finish() follows binding/input reconciliation in
- * the same microtask checkpoint, before paint. Capture includes disabled potential
- * receivers. Only these transactions start motion; shared external observations
- * refresh geometry and terminate correction on actual change.
- *
  * Executor owns all style output. Geometry is read in explicit batches; ordinary
  * playback samples retained physical shapes/velocities without measuring the DOM.
  */
 export class LayoutCoordinator {
   readonly #participants = new Set<LayoutParticipant>()
-  readonly #motions = new Map<HTMLElement, Motion>()
-  #captures?: Map<HTMLElement, ProjectionVectorState>
-  #revisions = new Map<LayoutParticipant, number>()
-  #baseline: ReadonlyMap<HTMLElement, LayoutProjectionSnapshot | undefined> = new Map()
-  #observed: HTMLElement[] = []
+  #motions = new Map<HTMLElement, Motion>()
+  readonly #captures = new Map<LayoutParticipant, Capture>()
+  readonly #releasedFrames = new Set<HTMLElement>()
+  #observed = new Set<HTMLElement>()
   #cleanup?: () => void
   #frame?: number
-  private disposed = false
 
   private readonly report: (error: unknown) => void
   constructor(report: (error: unknown) => void) {
@@ -158,15 +221,16 @@ export class LayoutCoordinator {
 
   register(participant: LayoutParticipant): () => void {
     this.#participants.add(participant)
-    participant.onLayoutChange = this.#ownershipChanged
+    participant.onLayoutChange = () => this.#ownershipChanged(participant)
 
     return () => {
       participant.onLayoutChange = undefined
       this.#participants.delete(participant)
+      this.#captures.delete(participant)
       const removed = [...this.#motions].filter(
         ([, motion]) => motion.candidate.participant === participant,
       )
-      for (const [element] of removed) this.#motions.delete(element)
+      for (const [element] of removed) this.#forgetMotion(element)
       this.#stopIfIdle()
 
       releaseResources([
@@ -176,13 +240,11 @@ export class LayoutCoordinator {
     }
   }
 
-  #candidates(transaction = false): Candidate[] {
+  #candidates(captures: ReadonlyMap<LayoutParticipant, Capture>): Candidate[] {
     const candidates = new Map<HTMLElement, Candidate>()
 
-    for (const participant of this.#participants) {
-      for (const candidate of participant.layoutCandidates(
-        transaction ? this.#revisions.get(participant) : undefined,
-      )) {
+    for (const [participant, { revision }] of captures) {
+      for (const candidate of participant.layoutCandidates(revision)) {
         const previous = candidates.get(candidate.element)
         candidates.set(candidate.element, {
           ...candidate,
@@ -192,36 +254,7 @@ export class LayoutCoordinator {
       }
     }
 
-    // Ancestor-only comparisons are not transitive when an unrelated root lies
-    // between child and parent registrations. A shared depth rank gives every
-    // ancestor precedence, independently of participant/Teleport registration order.
-    const depths = new Map<HTMLElement, number>()
-    const depth = (element: HTMLElement) => {
-      const path: HTMLElement[] = []
-      let current: HTMLElement | null = element
-      let value = 0
-
-      while (current) {
-        const known = depths.get(current)
-
-        if (known !== undefined) {
-          value = known
-          break
-        }
-
-        path.push(current)
-        current = current.parentElement
-      }
-
-      for (const ancestor of path.toReversed()) depths.set(ancestor, ++value)
-
-      return value
-    }
-
-    return [...candidates.values()]
-      .map((candidate) => ({ candidate, depth: depth(candidate.element) }))
-      .toSorted((a, b) => a.depth - b.depth)
-      .map(({ candidate }) => candidate)
+    return inAncestorOrder(candidates.values(), (candidate) => candidate.element)
   }
 
   #release(
@@ -242,6 +275,10 @@ export class LayoutCoordinator {
   }
 
   private read(candidates: readonly Candidate[], shared?: LayoutReadBatch) {
+    const result = new Map<HTMLElement, LayoutProjectionSnapshot | undefined>()
+    const first = candidates[0]
+    if (!first) return result
+
     const initial = shared ?? new LayoutReadBatch()
     const phase = new ProjectionReadPhase(
       candidates.map((candidate) => candidate.element),
@@ -250,13 +287,16 @@ export class LayoutCoordinator {
     const owners = new Map(
       candidates.map((candidate) => [candidate.element, candidate.participant]),
     )
-    const fallback = candidates[0]?.participant
 
     try {
       return withLayoutOverrides(
-        fallback ? phase.suspensions : [],
+        phase.suspensions,
         ({ element, properties }, remember) => {
-          remember((owners.get(element) ?? fallback).layoutMeasure(element, properties))
+          const owner =
+            this.#motions.get(element)?.candidate.participant ??
+            owners.get(element) ??
+            first.participant
+          remember(owner.layoutMeasure(element, properties))
         },
         (prepared) => {
           // Materialize effectiveness for every overlay before restoring any owner.
@@ -273,7 +313,9 @@ export class LayoutCoordinator {
           })
 
           const batch = phase.suspensions.length ? new LayoutReadBatch() : initial
-          return new Map(candidates.map(({ element }) => [element, phase.read(element, batch)]))
+          for (const { element } of candidates) result.set(element, phase.read(element, batch))
+
+          return result
         },
       )
     } finally {
@@ -281,18 +323,23 @@ export class LayoutCoordinator {
     }
   }
 
-  begin() {
+  /** Captures one registered Motion at most once until finish. Returns whether it is pending. */
+  begin(participant: LayoutParticipant): boolean {
     try {
-      if (this.disposed || this.#captures) return
+      if (!this.#participants.has(participant)) return false
+      if (this.#captures.has(participant)) return true
+
+      const candidates = participant.layoutCandidates().map((candidate) => ({
+        ...candidate,
+        participant,
+      }))
+      if (candidates.length === 0) return false
 
       const time = performance.now()
-      this.#render(time)
-      const candidates = this.#candidates()
+      const affected = this.#relatedMotions(candidates)
+      this.#render(time, new Map(inAncestorOrder(affected, ([element]) => element)))
       const displayed = this.read(candidates)
-      this.#revisions = new Map(
-        [...this.#participants].map((participant) => [participant, participant.layoutRevision]),
-      )
-      this.#captures = new Map()
+      const states = new Map<HTMLElement, ProjectionVectorState>()
 
       for (const candidate of candidates) {
         const visual = displayed.get(candidate.element)
@@ -316,8 +363,11 @@ export class LayoutCoordinator {
             : shape
               ? { shape, velocity: zero }
               : undefined
-        if (state) this.#captures.set(candidate.element, state)
+        if (state) states.set(candidate.element, state)
       }
+
+      this.#captures.set(participant, { revision: participant.layoutRevision, states })
+      return true
     } catch (error) {
       this.#recover(error)
       throw error
@@ -334,25 +384,209 @@ export class LayoutCoordinator {
   }
 
   #commit() {
-    if (this.disposed) return
+    if (this.#captures.size === 0) return
 
-    const captures = this.#captures
-    this.#captures = undefined
-    const candidates = this.#candidates(true)
-    this.#release()
-    const snapshots = this.read(candidates)
-    const previousMotions = new Map(this.#motions)
-    let fresh = this.#plan(candidates, snapshots, captures, previousMotions)
-    const stable = this.#readOwnedDestinations(candidates, snapshots)
-    if (stable !== snapshots) fresh = this.#plan(candidates, stable, captures, previousMotions)
+    const captures = new Map(this.#captures)
+    this.#captures.clear()
+    const candidates = this.#candidates(captures)
+    const previousMotions = new Map<HTMLElement, Motion>()
 
-    this.#baseline = stable
-    this.#installFrames(candidates)
+    for (const [element, motion] of this.#motions) {
+      if (captures.has(motion.candidate.participant)) {
+        previousMotions.set(element, motion)
+        this.#motions.delete(element)
+      }
+    }
+
+    this.#release(previousMotions)
+    const retained = this.#relatedMotions(candidates)
+    const excluded = new Set(retained.keys())
+    // Natural layout includes each ancestor's authored containing block. A
+    // retained projection can change it even when its matrix is replayed out.
+    const plan = this.#withoutMotionOutput(retained, () => {
+      const natural = this.read(candidates)
+      const measured = this.#plan(candidates, natural, captures, previousMotions, excluded)
+      const stable = this.#readOwnedDestinations(measured.motions, candidates, natural)
+
+      return stable === natural
+        ? measured
+        : this.#plan(candidates, stable, captures, previousMotions, excluded)
+    })
+
+    for (const [element, motion] of plan.motions) this.#motions.set(element, motion)
+    if (this.#motions.size > plan.motions.size && plan.motions.size)
+      this.#motions = new Map(inAncestorOrder(this.#motions, ([element]) => element))
+
+    this.#installFrames(plan.motions)
     const start = performance.now()
-    for (const motion of fresh) motion.start = start
-    this.#render(start)
+    for (const motion of plan.fresh) motion.start = start
+    this.#render(start, plan.motions)
+
+    // Retained descendants need new frames only when a projecting ancestor's
+    // destination or ownership changes. Repair them before paint independently
+    // of the transaction's receiver reads and preserve their playback clocks.
+    const changed = new Set(this.#releasedFrames)
+    this.#releasedFrames.clear()
+
+    for (const [element, motion] of previousMotions) {
+      const next = this.#motions.get(element)
+      if (
+        !next ||
+        !sameGeometry(next.destination, motion.destination) ||
+        !sameInsets(next.insets, motion.insets)
+      ) {
+        changed.add(element)
+      }
+    }
+
+    for (const [element] of plan.motions) {
+      if (!previousMotions.has(element)) changed.add(element)
+    }
+
+    const dependents = this.#dependentMotions(changed)
+    for (const [element] of plan.motions) dependents.delete(element)
+    this.#queueFrameRepair(dependents)
     this.#refreshObservation()
     this.#schedule()
+  }
+
+  #withoutMotionOutput<Result>(motions: MotionEntries, read: () => Result): Result {
+    const suspensions = new Map<LayoutParticipant, Set<HTMLElement>>()
+
+    for (const [element, { candidate }] of motions) {
+      getOrAdd(suspensions, candidate.participant, () => new Set()).add(element)
+    }
+
+    return withLayoutOverrides(
+      [...suspensions],
+      ([participant, elements], remember) => remember(participant.suspendLayout(elements)),
+      read,
+    )
+  }
+
+  #relatedMotions(candidates: readonly Candidate[]): Map<HTMLElement, Motion> {
+    const related = new Map<HTMLElement, Motion>()
+    if (this.#motions.size === 0) return related
+
+    for (const candidate of candidates) {
+      for (
+        let element: HTMLElement | null = candidate.element;
+        element;
+        element = element.parentElement
+      ) {
+        const motion = this.#motions.get(element)
+        if (motion) related.set(element, motion)
+      }
+    }
+
+    return related
+  }
+
+  #dependentMotions(
+    changed: ReadonlySet<HTMLElement>,
+    include?: MotionEntries,
+    scope: MotionEntries = this.#motions,
+  ): Map<HTMLElement, Motion> {
+    if (changed.size === 0) return new Map()
+
+    return new Map(
+      [...scope].filter(
+        ([element, motion]) =>
+          this.#motions.get(element) === motion &&
+          (include?.has(element) || hasAncestor(element, changed)),
+      ),
+    )
+  }
+
+  #queueFrameRepair(motions: MotionEntries, verify = false) {
+    if (motions.size === 0) return
+
+    queueMicrotask(() => {
+      const current = new Map(
+        [...motions].filter(([element, motion]) => this.#motions.get(element) === motion),
+      )
+
+      const includeDescendants = (seeds: MotionEntries) =>
+        this.#dependentMotions(new Set(seeds.keys()), seeds)
+
+      try {
+        // Repaired ancestors change the cumulative transform used by their
+        // descendants, including receivers just planned in the same flush.
+        const affected = verify ? current : includeDescendants(current)
+        this.#settleObsoleteDestinations(affected)
+        const repairs = verify ? includeDescendants(this.#changedFrames(affected)) : affected
+        this.#installFrames(repairs)
+        this.#render(performance.now(), repairs)
+        this.#refreshObservation()
+      } catch (error) {
+        this.#observationFailed(error)
+      }
+    })
+  }
+
+  /** Reads the actual renderer basis with its containing blocks and constraints installed. */
+  #changedFrames(motions: MotionEntries): MotionEntries {
+    const projected = new Set(this.#motions.keys())
+    const frames = this.read([...motions.values()].map((motion) => motion.candidate))
+
+    return new Map(
+      [...motions].filter(([element, { frame }]) => {
+        const current = frames.get(element)?.withoutTransforms(projected)
+
+        return (
+          !current ||
+          !sameGeometry(current, frame) ||
+          current.origin.x !== frame.origin.x ||
+          current.origin.y !== frame.origin.y
+        )
+      }),
+    )
+  }
+
+  /**
+   * An endpoint captured under an owning ancestor may exclude authored CSS that
+   * reappears on ownership loss. Recheck that endpoint in natural layout before
+   * continuing, without using the temporary containing block as its destination.
+   */
+  #settleObsoleteDestinations(motions: Map<HTMLElement, Motion>) {
+    const projected = new Set(this.#motions.keys())
+    const ownsAncestor = (element: HTMLElement, ancestor: HTMLElement) =>
+      projected.has(ancestor) && ancestor.contains(element)
+    const lostAncestor = (element: HTMLElement, motion: Motion) =>
+      motion.destinationAncestors.some((ancestor) => !ownsAncestor(element, ancestor))
+
+    if (![...motions].some(([element, motion]) => lostAncestor(element, motion))) return
+
+    const candidates = [...motions.values()].map((motion) => motion.candidate)
+    const natural = this.#withoutMotionOutput(this.#relatedMotions(candidates), () =>
+      this.read(candidates),
+    )
+    const settled = new Map<HTMLElement, Motion>()
+
+    for (const [element, motion] of motions) {
+      if (!lostAncestor(element, motion)) continue
+
+      const retained = motion.destinationAncestors.filter((ancestor) =>
+        ownsAncestor(element, ancestor),
+      )
+      const current = natural.get(element)?.withoutTransforms(new Set([element, ...retained]))
+
+      if (current && sameGeometry(current, motion.destination)) {
+        motion.destinationAncestors = retained
+      } else {
+        projected.delete(element)
+        this.#forgetMotion(element)
+        motions.delete(element)
+        settled.set(element, motion)
+      }
+    }
+
+    this.#release(settled)
+  }
+
+  #forgetMotion(element: HTMLElement) {
+    this.#motions.delete(element)
+    this.#releasedFrames.add(element)
   }
 
   /**
@@ -363,11 +597,12 @@ export class LayoutCoordinator {
    * Unrelated ancestor presentation stays under the ordinary read-only/overlay path.
    */
   #readOwnedDestinations(
+    motions: MotionEntries,
     candidates: readonly Candidate[],
     snapshots: ReadonlyMap<HTMLElement, LayoutProjectionSnapshot | undefined>,
     shared?: LayoutReadBatch,
   ) {
-    const owned = [...this.#motions.values()].filter(
+    const owned = [...motions.values()].filter(
       (motion) => snapshots.get(motion.candidate.element)?.cssTransform,
     )
     if (owned.length === 0) return snapshots
@@ -391,19 +626,21 @@ export class LayoutCoordinator {
   #plan(
     candidates: readonly Candidate[],
     snapshots: ReadonlyMap<HTMLElement, LayoutProjectionSnapshot | undefined>,
-    captures: ReadonlyMap<HTMLElement, ProjectionVectorState> | undefined,
-    previousMotions: ReadonlyMap<HTMLElement, Motion>,
-  ): Motion[] {
-    this.#motions.clear()
+    captures: ReadonlyMap<LayoutParticipant, Capture>,
+    previousMotions: MotionEntries,
+    retained: ReadonlySet<HTMLElement>,
+  ) {
+    const motions = new Map<HTMLElement, Motion>()
     const fresh: Motion[] = []
     // Snapshot replay consumes this set synchronously. Grow it only after each
     // accepted ancestor, preserving the same prefix for every following candidate.
-    const excluded = new Set<HTMLElement>()
+    const excluded = new Set(retained)
 
     for (const candidate of candidates) {
-      const destination = snapshots.get(candidate.element)?.withoutTransforms(excluded)
-      const previous = captures?.get(candidate.element)
-      if (!enabled(candidate) || !destination || !previous) continue
+      const baseline = snapshots.get(candidate.element)
+      const destination = baseline?.withoutTransforms(excluded)
+      const previous = captures.get(candidate.participant)?.states.get(candidate.element)
+      if (!enabled(candidate) || !destination || !baseline || !previous) continue
 
       const configuration = candidate.configuration!
       const existing = previousMotions.get(candidate.element)
@@ -414,8 +651,16 @@ export class LayoutCoordinator {
           (axis) => existing.candidate.configuration?.axes[axis] === configuration.axes[axis],
         )
 
+      const destinationAncestors = projectionAncestors(candidate.element, excluded)
+
       if (unchanged) {
-        this.#motions.set(candidate.element, { ...existing, candidate })
+        motions.set(candidate.element, {
+          ...existing,
+          candidate,
+          baseline,
+          destinationAncestors,
+          insets: baseline.insets,
+        })
         excluded.add(candidate.element)
         continue
       }
@@ -436,33 +681,44 @@ export class LayoutCoordinator {
         tween,
         candidate.spring,
       )
-      if (motion.kind === 'settle' && !parentMotion(candidate.element, this.#motions)) continue
+      if (
+        motion.kind === 'settle' &&
+        !parentMotion(candidate.element, motions) &&
+        !parentMotion(candidate.element, this.#motions)
+      )
+        continue
 
       const entry: Motion = {
         candidate,
+        baseline,
         destination,
         shape,
         frame: destination,
+        destinationAncestors,
+        insets: baseline.insets,
         motion,
         start: 0,
         cumulative: identityProjection,
       }
-      this.#motions.set(candidate.element, entry)
+      motions.set(candidate.element, entry)
       excluded.add(candidate.element)
       fresh.push(entry)
     }
 
-    return fresh
+    return { motions, fresh }
   }
 
-  #installFrames(candidates: readonly Candidate[]) {
-    if (this.#motions.size === 0) return
+  #installFrames(motions: MotionEntries) {
+    if (motions.size === 0) return
+
+    const candidates = [...motions.values()].map((motion) => motion.candidate)
+    const retained = new Set([...this.#motions.keys()].filter((element) => !motions.has(element)))
 
     // Identity establishes the same containing blocks as the generated transform.
     // The renderer uses these actual local dimensions/frames while the trajectory
     // retains the natural physical destination, including absolute percentage boxes.
     batchLayoutWrites(() => {
-      for (const [element, motion] of this.#motions) {
+      for (const [element, motion] of motions) {
         motion.constraints = undefined
         motion.candidate.participant.layoutTransform(element, 'matrix(1, 0, 0, 1, 0, 0)')
       }
@@ -477,7 +733,7 @@ export class LayoutCoordinator {
     for (const rules of layoutConstraintPhases) {
       let changed = false
       batchLayoutWrites(() => {
-        for (const [element, motion] of this.#motions) {
+        for (const [element, motion] of motions) {
           const natural = motion.destination.absolute
           const actual = frames.get(element)?.absolute
           if (!natural || !actual || natural.containingBlock === actual.containingBlock) continue
@@ -505,36 +761,40 @@ export class LayoutCoordinator {
     }
 
     batchLayoutWrites(() => {
-      for (const [element, motion] of this.#motions) {
+      for (const [element, motion] of motions) {
         const frame = frames.get(element)
-        if (frame) motion.frame = frame
-        else {
-          this.#motions.delete(element)
+        if (frame) {
+          motion.frame = frame.withoutTransforms(retained)
+          motion.frameParent = parentMotion(element, this.#motions)?.candidate.element
+        } else {
+          this.#forgetMotion(element)
           motion.candidate.participant.layoutTransform(element, undefined)
         }
       }
     })
   }
 
-  #render(time: number) {
-    let released = false
-
+  #render(time: number, entries: MotionEntries = this.#motions) {
     batchLayoutWrites(() => {
-      for (const [element, motion] of this.#motions) {
+      for (const [element, motion] of entries) {
         const running =
           motion.motion.kind === 'motion' && time - motion.start < motion.motion.durationMs
         if (running || parentMotion(element, this.#motions)) continue
 
-        this.#motions.delete(element)
+        this.#forgetMotion(element)
         motion.candidate.participant.layoutTransform(element, undefined)
-        released = true
       }
     })
 
     // An ending ancestor can release a containing block or ordinary CSS rotation.
     // Refresh only at this ownership boundary, never on ordinary playback frames.
-    if (released && this.#motions.size > 0)
-      this.#installFrames([...this.#motions.values()].map((motion) => motion.candidate))
+    if (this.#releasedFrames.size) {
+      const dependents = this.#dependentMotions(this.#releasedFrames, undefined, entries)
+      // Only a full render visits every branch that can use a released frame.
+      if (entries === this.#motions) this.#releasedFrames.clear()
+      this.#settleObsoleteDestinations(dependents)
+      this.#installFrames(dependents)
+    }
 
     const settled: { element: HTMLElement; motion: Motion }[] = []
     const outputs: {
@@ -543,7 +803,9 @@ export class LayoutCoordinator {
       output: Extract<ReturnType<typeof projectionVectorTransform>, { kind: 'projection' }>
     }[] = []
 
-    for (const [element, motion] of this.#motions) {
+    for (const [element, motion] of entries) {
+      if (this.#motions.get(element) !== motion) continue
+
       const parent = parentMotion(element, this.#motions)
       const output = projectionVectorTransform(
         sample(motion, time).shape,
@@ -553,8 +815,8 @@ export class LayoutCoordinator {
         motion.frame.origin,
       )
 
-      if (output.kind === 'settle') {
-        this.#motions.delete(element)
+      if (output.kind === 'settle' || (motion.motion.kind === 'settle' && !parent)) {
+        this.#forgetMotion(element)
         settled.push({ element, motion })
       } else {
         motion.cumulative = output.cumulative
@@ -597,7 +859,9 @@ export class LayoutCoordinator {
       this.#frame = undefined
 
       try {
+        const count = this.#motions.size
         this.#render(time)
+        if (this.#motions.size !== count) this.#refreshObservation()
         this.#schedule()
       } catch (error) {
         this.#observationFailed(error)
@@ -605,91 +869,131 @@ export class LayoutCoordinator {
     })
   }
 
-  #ownershipChanged = () => {
+  #ownershipChanged(participant: LayoutParticipant) {
+    const owned = [...this.#motions].filter(
+      ([, motion]) => motion.candidate.participant === participant,
+    )
+    if (owned.length === 0) return
+
     const candidates = new Map(
-      this.#candidates().map((candidate) => [candidate.element, candidate]),
+      participant.layoutCandidates().map((candidate) => [candidate.element, candidate]),
     )
 
-    batchLayoutWrites(() => {
-      for (const [element, motion] of this.#motions) {
-        const candidate = candidates.get(element)
-        const sourceChanged =
-          candidate?.configuration?.source.declaration !==
-          motion.candidate.configuration?.source.declaration
-        if (
-          candidate &&
-          enabled(candidate) &&
-          !sourceChanged &&
-          !axes.some(
-            (axis) =>
-              motion.candidate.configuration?.axes[axis] && !candidate.configuration?.axes[axis],
-          )
-        )
-          continue
+    const retired = owned.filter(([element, motion]) => {
+      const candidate = candidates.get(element)
+      const previous = motion.candidate.configuration
+      const current = candidate?.configuration
 
-        this.#motions.delete(element)
-        motion.candidate.participant.layoutTransform(element, undefined)
-      }
+      return (
+        !candidate ||
+        !enabled(candidate) ||
+        current?.source.declaration !== previous?.source.declaration ||
+        axes.some((axis) => previous?.axes[axis] && !current?.axes[axis])
+      )
     })
 
-    this.#stopIfIdle()
+    // Retire the renderer entries before touching CSS. A failed restoration
+    // must not let a later frame reacquire any of the old outputs.
+    for (const [element] of retired) this.#forgetMotion(element)
+
+    releaseResources([() => this.#release(retired), () => this.#refreshObservation()])
   }
 
   #stopIfIdle() {
-    if (this.#motions.size === 0 && this.#frame !== undefined) {
+    if (this.#motions.size > 0) return
+
+    this.#releasedFrames.clear()
+    if (this.#frame !== undefined) {
       cancelAnimationFrame(this.#frame)
       this.#frame = undefined
     }
   }
 
   #refreshObservation() {
-    const elements = this.#candidates()
-      .filter(enabled)
-      .map((candidate) => candidate.element)
+    this.#stopIfIdle()
+    const elements = [...this.#motions.keys()]
     if (
-      elements.length === this.#observed.length &&
-      elements.every((element, index) => element === this.#observed[index])
+      elements.length === this.#observed.size &&
+      elements.every((element) => this.#observed.has(element))
     )
       return
 
     this.#cleanup?.()
     this.#cleanup = undefined
-    this.#observed = elements
+    this.#observed = new Set(elements)
     if (elements.length === 0) return
 
-    let initializing = true
     this.#cleanup = registerLayoutRead(
       elements[0].ownerDocument,
       (batch) => {
-        if (initializing || this.#captures) return () => {}
-
-        const candidates = this.#candidates().filter(enabled)
+        const candidates = [...this.#motions.values()].map((motion) => motion.candidate)
         const snapshots = this.#readOwnedDestinations(
+          this.#motions,
           candidates,
           this.read(candidates, batch),
           batch,
         )
-        const changed = [...snapshots].some(
-          ([element, snapshot]) => !sameGeometry(snapshot, this.#baseline.get(element)),
+        const projected = new Set(this.#motions.keys())
+        const invalid = new Set<LayoutParticipant>()
+
+        for (const [element, motion] of this.#motions) {
+          const snapshot = snapshots.get(element)
+          if (
+            !snapshot ||
+            !sameGeometry(
+              snapshot.withoutTransforms(projected),
+              motion.baseline.withoutTransforms(projected),
+            )
+          ) {
+            invalid.add(motion.candidate.participant)
+          } else {
+            motion.insets = snapshot.insets
+          }
+        }
+
+        const changed = [...this.#motions].filter(([, motion]) =>
+          invalid.has(motion.candidate.participant),
         )
 
         return () => {
-          this.#baseline = snapshots
-          if (changed) this.settle()
+          for (const [element] of changed) this.#forgetMotion(element)
+          this.#release(changed)
+
+          // Reorder active parents first when the DOM moved. Verify the actual
+          // renderer frame after the shared read restores generated output; a
+          // valid natural destination can still have a changed pivot or inset.
+          let orderChanged = false
+
+          for (const [element, motion] of this.#motions) {
+            const parent = parentMotion(element, this.#motions)?.candidate.element
+            if (motion.frameParent === parent) continue
+
+            motion.frameParent = parent
+            orderChanged = true
+          }
+
+          if (orderChanged)
+            this.#motions = new Map(inAncestorOrder(this.#motions, ([element]) => element))
+
+          this.#queueFrameRepair(new Map(this.#motions), true)
+          this.#refreshObservation()
         }
       },
       elements,
       {
         visual: true,
+        initial: false,
         prepare: () => {
-          if (initializing || this.#captures) return () => {}
+          // A synchronous measure registration can run while Vue is patching.
+          // Keep the displayed before-state owned until that transaction commits.
+          if (this.#captures.size) return undefined
+
           this.#release()
           return () => this.#render(performance.now())
         },
         onError: this.#observationFailed,
       },
     )
-    initializing = false
   }
 
   private settle(participants: Iterable<LayoutParticipant> = []) {
@@ -700,10 +1004,10 @@ export class LayoutCoordinator {
   }
 
   #recover(error: unknown) {
-    this.#captures = undefined
+    this.#captures.clear()
     const cleanup = this.#cleanup
     this.#cleanup = undefined
-    this.#observed = []
+    this.#observed.clear()
 
     try {
       releaseResources([() => this.settle(this.#participants), () => cleanup?.()])
@@ -720,13 +1024,10 @@ export class LayoutCoordinator {
   }
 
   dispose() {
-    this.disposed = true
     const cleanup = this.#cleanup
     this.#cleanup = undefined
-    this.#captures = undefined
-    this.#baseline = new Map()
-    this.#revisions.clear()
-    this.#observed = []
+    this.#captures.clear()
+    this.#observed.clear()
     const participants = [...this.#participants]
     for (const participant of participants) participant.onLayoutChange = undefined
     this.#participants.clear()

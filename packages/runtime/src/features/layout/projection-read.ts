@@ -48,6 +48,7 @@ function readProjection(
           lengths: layoutConstraintSources.map((name) => measured.style.getPropertyValue(name)),
         }
       : undefined
+  const insets = frameInsets.map((property) => measured.style.getPropertyValue(property))
   const snapshot = (excluded: ReadonlySet<HTMLElement>): LayoutProjectionSnapshot => {
     let frame = new DOMMatrix()
 
@@ -66,6 +67,7 @@ function readProjection(
       frame,
       origin: { x: measured.origin.x, y: measured.origin.y },
       positionPrecision,
+      insets,
       cssTransform: measured.cssTransform,
       absolute,
       withoutTransforms: snapshot,
@@ -81,6 +83,8 @@ export interface LayoutProjectionSnapshot {
   readonly origin: Readonly<{ x: number; y: number }>
   /** Position comparison noise in reference CSS px, including chain conditioning. */
   readonly positionPrecision: number
+  /** Used physical border widths, then padding, in top/right/bottom/left order. */
+  readonly insets: readonly string[]
   /** A non-none CSS transform already establishes the target's containing block. */
   readonly cssTransform: boolean
   /** Used logical CSS sizes (respecting box-sizing/writing-mode), before generated containing blocks. */
@@ -88,6 +92,17 @@ export interface LayoutProjectionSnapshot {
   /** Replays retained numeric links with selected ancestor CSS transform properties overridden. No DOM reads. */
   readonly withoutTransforms: (ancestors: ReadonlySet<HTMLElement>) => LayoutProjectionSnapshot
 }
+
+const frameInsets = [
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+] as const
 
 type TransformSnapshot = Pick<Box, 'own' | 'independent' | 'origin'>
 

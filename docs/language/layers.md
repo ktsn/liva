@@ -25,10 +25,12 @@ distinct properties when mixing the two forms. Multiple blocks for one target
 are allowed, but a repeated target/property in the same scope is an error,
 including a value and a track for the same property.
 
-Bind a named target with `v-liva-target:name`, such as `v-liva-target:icon`. The
-target belongs to the nearest Motion root in the same Vue component. Ordinary
-targets bind one element. Lifecycle targets can bind multiple keyed elements
-as described under [Vue presence support](vue.md#vue-presence-support). Missing or
+Bind a named target with `v-liva-target:name`, such as `v-liva-target:icon`.
+Place the directive on a Motion root or inside it in the same component's
+template or render tree. The nearest enclosing Motion root owns the target.
+Moving a target with Teleport preserves that owner. Ordinary targets bind one
+element. Lifecycle targets can bind multiple keyed elements as described under
+[Vue presence support](vue.md#vue-presence-support). Missing or
 duplicate required targets suspend the instance and report a diagnostic.
 Read-only measurement targets may be absent. Removal cancels a target's
 animations. Rebinding applies the current composition without replaying

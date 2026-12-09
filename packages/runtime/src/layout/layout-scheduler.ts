@@ -22,8 +22,10 @@ type Registration = {
 export interface LayoutReadOptions {
   /** Include external visual-property edits when a retained projection basis depends on them. */
   readonly visual?: boolean
+  /** Skip synchronous initialization when the caller already captured the current geometry. */
+  readonly initial?: false
   /** Remove temporary output before any reader; restore only after all reads/publications. */
-  readonly prepare?: () => () => void
+  readonly prepare?: () => (() => void) | undefined
   /** Owns asynchronous read/publication/restoration failure cleanup and monitoring. */
   readonly onError?: (error: unknown) => void
 }
@@ -246,7 +248,7 @@ export class LayoutScheduler {
 
     // Initial binding is synchronous so the owning Motion settles before first paint.
     try {
-      this.batch([registration], registration)
+      if (options.initial !== false) this.batch([registration], registration)
     } catch (error) {
       this.#registrations.delete(registration)
       if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()

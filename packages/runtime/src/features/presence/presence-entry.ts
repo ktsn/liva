@@ -8,7 +8,6 @@ import type {
 
 export class PresenceEntry implements PresenceBindingEntry {
   element?: HTMLElement
-  beforeMutation?: () => void
   readonly targets = new Set<PresenceTarget>()
   readonly snapshots = new Map<PresenceTarget, PresenceCapture>()
   session?: PresenceOperation
@@ -40,6 +39,5 @@ export class PresenceEntry implements PresenceBindingEntry {
     this.targets.clear()
     this.snapshots.clear()
     this.element = undefined
-    this.beforeMutation = undefined
   }
 }
