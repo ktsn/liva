@@ -125,6 +125,33 @@ describe('paint source observation phases', () => {
     expect(parent.style.borderRadius).toBe('24px')
   })
 
+  it('finds and restores a paint owner after its receiver changes documents', () => {
+    const { parent, child } = fixture()
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    cleanups.push(() => frame.remove())
+    const view = frame.contentWindow!
+
+    child.style.borderRadius = 'inherit'
+    cleanups.push(
+      ownLayoutStyleSource(parent, () => {
+        parent.style.borderRadius = '8px'
+        return () => {
+          parent.style.borderRadius = '16px'
+        }
+      }),
+    )
+
+    view.document.body.append(parent)
+    const source = observeLayoutStyles(
+      [child],
+      () => view.getComputedStyle(child).borderTopLeftRadius,
+    )
+
+    expect(source).toBe('8px')
+    expect(view.getComputedStyle(child).borderTopLeftRadius).toBe('16px')
+  })
+
   it('tracks one native source through ancestors, duplicate registration and final completion', async () => {
     const { parent, child } = fixture()
     const animation = sourceEffect(parent)
