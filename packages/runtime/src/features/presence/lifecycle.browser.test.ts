@@ -182,6 +182,36 @@ describe('lifecycle effects', () => {
     }
   })
 
+  it('waits for both executors when they contribute effects to the same boundary', async () => {
+    const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
+    const first = setup('leave', timing)
+    const second = setup('leave', timing)
+    const session = new PresenceOperation(
+      [
+        ...capturePresence(first.instance, 'leave', ['box']),
+        ...capturePresence(second.instance, 'leave', ['box']),
+      ],
+      'leave',
+    )
+    sessions.push(session)
+
+    session.play()
+
+    const [firstEffect] = first.element.getAnimations()
+    const [secondEffect] = second.element.getAnimations()
+    secondEffect.pause()
+
+    firstEffect.finish()
+    await firstEffect.finished
+    await Promise.resolve()
+
+    expect(session.isFinished).toBe(false)
+
+    secondEffect.finish()
+
+    expect(await session.finished).toBe('completed')
+  })
+
   it.each(['enter', 'leave'] as const)(
     'Instant %s completes without leaving effects or ownership',
     async (phase) => {

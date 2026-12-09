@@ -55,7 +55,9 @@ describe('PresenceOperation', () => {
   it('keeps completion open through startup and follows only current effect identifiers', async () => {
     const log: string[] = []
     const owner = participant(log, 'owner')
-    owner.play = (operation) => operation.completion.replace([], [1])
+    const initial = Symbol()
+    const replacement = Symbol()
+    owner.play = (operation) => operation.completion.replace([], [initial])
     const operation = new PresenceOperation([createPresenceCapture(owner, 'enter')], 'enter')
 
     operation.initialize()
@@ -65,14 +67,14 @@ describe('PresenceOperation', () => {
     expect(operation.isFinished).toBe(false)
 
     operation.play()
-    operation.completion.replace([1], [2])
-    operation.completion.replace([1], [])
+    operation.completion.replace([initial], [replacement])
+    operation.completion.replace([initial], [])
 
     await Promise.resolve()
 
     expect(operation.isFinished).toBe(false)
 
-    operation.completion.replace([2], [])
+    operation.completion.replace([replacement], [])
 
     expect(await operation.finished).toBe('completed')
   })
@@ -82,10 +84,12 @@ describe('PresenceOperation', () => {
     const owner = participant(log, 'owner')
     const operation = new PresenceOperation([createPresenceCapture(owner, 'leave')], 'leave')
 
+    const effect = Symbol()
+
     operation.play()
     operation.cancel('superseded')
-    operation.replaceEffects([], [1])
-    operation.finish(1)
+    operation.replaceEffects([], [effect])
+    operation.finish(effect)
     operation.completion.seal()
 
     expect(await operation.finished).toBe('superseded')

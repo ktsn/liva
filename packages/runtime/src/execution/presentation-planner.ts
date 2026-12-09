@@ -264,8 +264,11 @@ export function planLayerChange(
   }
 }
 
+/** One planned effect's identity, unique across executors and replacements. */
+export type EffectId = symbol
+
 export interface ActiveEffectMetadata {
-  readonly id: number
+  readonly id: EffectId
   readonly sourceProperty: string
   readonly track: Pick<ResolvedTrack, 'owner' | 'target' | 'property'>
 }
@@ -375,7 +378,7 @@ export function presentationWrites(
 export interface PresentationPlan {
   readonly resolution: LayerResolution
   readonly mode: 'live' | 'preview' | 'maintenance'
-  readonly cancel: readonly number[]
+  readonly cancel: readonly EffectId[]
   /** Restore owned inline declarations before applying writes, preserving external edits. */
   readonly restore: boolean
   readonly preserveLifecycle: boolean
@@ -416,7 +419,7 @@ export function planPresentation(
 export function planEffectCompletion(
   resolution: LayerResolution,
   facts: PresentationFacts,
-  id: number,
+  id: EffectId,
 ): PresentationPlan | undefined {
   const effect = facts.active.find((entry) => entry.id === id)
 
@@ -488,7 +491,7 @@ export function replacedEffects(
   changed: ReadonlySet<string>,
   removed: ReadonlySet<string>,
   preserved: readonly CanonicalOwner[] = [],
-): readonly number[] {
+): readonly EffectId[] {
   return active
     .filter(
       (effect) =>
@@ -509,7 +512,7 @@ export function replacedEffects(
 
 /** Final, browser-independent playback instructions for one canonical property. */
 export interface TrackPlan {
-  readonly id: number
+  readonly id: EffectId
   readonly receiver: number
   readonly track: ResolvedTrack
   readonly sourceProperty: string
@@ -524,7 +527,7 @@ export interface TrackPlan {
 }
 
 export interface TrackSnapshot {
-  readonly id: number
+  readonly id: EffectId
   readonly receiver: number
   readonly source: ResolvedTrack
   readonly track: ResolvedTrack

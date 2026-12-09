@@ -1,4 +1,5 @@
 import type { EffectOwner } from '../../execution/feature.ts'
+import type { EffectId } from '../../execution/presentation-planner.ts'
 import {
   presenceCaptureIdentity,
   type PresenceCapture,
@@ -53,13 +54,13 @@ export function createPresenceCapture(
 
 /**
  * Boundary completion barrier across captured participants. Executors own their
- * effects and replace the group's numeric membership when retargeting. initialize
+ * effects and replace the group's effect IDs when retargeting. initialize
  * releases captured effects, supersedes the previous operation, then initializes
  * every participant before first paint. play seals startup, including empty work.
  * Unexpected failures are reported and settle as failed; initialize also rethrows.
  */
 export class PresenceOperation implements EffectOwner {
-  readonly #effects = new Set<number>()
+  readonly #effects = new Set<EffectId>()
   #sealed = false
   #ended = false
   #scheduled = false
@@ -113,18 +114,18 @@ export class PresenceOperation implements EffectOwner {
     return this.#ended
   }
 
-  replaceEffects(previous: readonly number[], next: readonly number[]) {
+  replaceEffects(previous: readonly EffectId[], next: readonly EffectId[]) {
     this.replace(previous, next)
   }
 
-  replace(previous: readonly number[], next: readonly number[]) {
+  replace(previous: readonly EffectId[], next: readonly EffectId[]) {
     if (this.#ended) return
     for (const id of previous) this.#effects.delete(id)
     for (const id of next) this.#effects.add(id)
     this.#check()
   }
 
-  finish(effect: number) {
+  finish(effect: EffectId) {
     this.replace([effect], [])
   }
 
