@@ -7,16 +7,14 @@ import {
   deriveLayout,
   resolveLayoutConfigurations as persistentLayout,
 } from './features/layout/layout-resolution.ts'
-import {
-  renderFrame as frame,
-  withDefaultBuiltins,
-  type VariableValues,
-} from './evaluation/expression.ts'
+import { renderFrame as frame, type VariableValues } from './evaluation/expression.ts'
+import { withBuiltins } from './evaluation/interpreter.ts'
+import { evaluationScope } from './evaluation/scope.ts'
 import { standardFeatureScope } from './standard-features.ts'
 
 /** Supplies the standard built-ins when values have no existing Motion scope. */
 export function builtinValues(values: VariableValues): VariableValues {
-  return withDefaultBuiltins(values, standardFeatureScope)
+  return evaluationScope(values) ? values : withBuiltins(values, standardFeatureScope)
 }
 
 /** Evaluates a frame's CSS value and easing with the standard evaluation scope. */

@@ -137,11 +137,17 @@ it('evaluates generated local references and normalizes rendered frames', async 
     'Missing generated Liva expression',
   )
   expect(
-    normalizeFrames('0', '1', [{ offset: 1, value: '1' }], {
-      kind: 'tween',
-      durationMs: 20,
-      easing: 'linear',
-    }),
+    normalizeFrames(
+      '0',
+      '1',
+      [{ offset: 1, value: '1' }],
+      {
+        kind: 'tween',
+        durationMs: 20,
+        easing: 'linear',
+      },
+      false,
+    ),
   ).toEqual([
     { offset: 0, value: '0', easing: 'linear' },
     { offset: 1, value: '1', easing: 'linear' },
@@ -150,6 +156,53 @@ it('evaluates generated local references and normalizes rendered frames', async 
   expect(() => evaluateLocal({ kind: 'reference', path: ['width'] }, {})).toThrow(
     'Unknown variable reference',
   )
+})
+
+it.each([
+  ['generated', 'standalone'],
+  ['standalone', 'generated'],
+] as const)('keeps %s playback isolated from %s playback', async (first, second) => {
+  const { BrowserExecutor } = await import('./browser-executor.ts')
+  const { MotionRuntime } = await import('./motion-runtime.ts')
+  const { decodeBundle, loadGeneratedBundle } = await import('../model/definition.ts')
+  const { definitionRecords } = await import('../composition/compiled-layers.ts')
+  const { prepareLayerProgram } = await import('../composition/prepare-layer-program.ts')
+  const { evaluate } = await import('../evaluation/expression.ts')
+  const initializer = { kind: 'reference', path: ['answer'] } as const
+  const definitions = [
+    { name: 'values', layers: [], letBindings: [{ name: 'result', initializer }] },
+  ]
+  const json = JSON.stringify({ schemaVersion: 3, definitions })
+  const runtime = new Map<string, InstanceType<typeof MotionRuntime>>()
+
+  try {
+    for (const mode of [first, second]) {
+      const {
+        definitions: [definition],
+      } =
+        mode === 'generated'
+          ? loadGeneratedBundle(json, ...prepareLayerProgram(definitions), [
+              [definitionRecords(definitions).indexOf(initializer), 7],
+            ])
+          : decodeBundle(json)
+      const executor = new BrowserExecutor(() => {})
+      const instance = new MotionRuntime(executor, definition, {}, () => {}, [
+        { id: 'answer', scope: () => ({ constants: { answer: 3 } }) },
+      ])
+      executor.attach(instance.environment)
+      runtime.set(mode, instance)
+    }
+
+    const generated = runtime.get('generated')!.environment.values()
+    const standalone = runtime.get('standalone')!.environment.values()
+
+    expect(generated.result).toBe(7)
+    expect(standalone.result).toBe(3)
+    expect(evaluate(initializer, standalone)).toBe(3)
+    expect(() => evaluate(initializer, generated)).toThrow('Missing generated Liva expression')
+  } finally {
+    for (const instance of runtime.values()) instance.dispose()
+  }
 })
 
 it('reconciles live playback when reduced motion is enabled', async () => {
@@ -227,8 +280,8 @@ it('disposes a prepared feature when a later feature fails during installation',
   expect(dispose).toHaveBeenCalledTimes(1)
 })
 
-it('validates easing, timing and the final frame in external JSON playback', async () => {
-  const { decodeBundle } = await import('../model/definition.ts')
+it('validates easing, timing and the final frame in standalone playback', async () => {
+  const { withBuiltins } = await import('../evaluation/interpreter.ts')
   const { renderProperty, renderTiming } = await import('../evaluation/expression.ts')
   const value = { kind: 'literal', value: '1' } as const
   const easing = { kind: 'reference', path: ['curve'] } as const
@@ -241,20 +294,28 @@ it('validates easing, timing and the final frame in external JSON playback', asy
   } as const
   const timing = { timingExpression: { kind: 'reference', path: ['timing'] } } as const
 
-  decodeBundle('{"schemaVersion":3,"definitions":[]}')
-  expect(renderProperty(property, { curve: { kind: 'easing', css: 'linear' } })).toMatchObject({
+  expect(
+    renderProperty(property, withBuiltins({ curve: { kind: 'easing', css: 'linear' } }, {})),
+  ).toMatchObject({
     value: '1',
     keyframes: [{ offset: 1, value: '1', easing: 'linear' }],
   })
-  expect(() => renderProperty(property, { curve: 'linear' })).toThrow('Expected easing value')
+  expect(() => renderProperty(property, withBuiltins({ curve: 'linear' }, {}))).toThrow(
+    'Expected easing value',
+  )
   expect(
-    renderTiming(timing, { timing: { kind: 'tween', durationMs: 20, easing: 'linear' } }),
+    renderTiming(
+      timing,
+      withBuiltins({ timing: { kind: 'tween', durationMs: 20, easing: 'linear' } }, {}),
+    ),
   ).toEqual({ kind: 'tween', durationMs: 20, easing: 'linear' })
-  expect(() => renderTiming(timing, { timing: true })).toThrow('Expected timing value')
+  expect(() => renderTiming(timing, withBuiltins({ timing: true }, {}))).toThrow(
+    'Expected timing value',
+  )
 })
 
 it('prepares binding facts and a controller-free fallback for external definitions', async () => {
-  const { decodeBundle, prepareExternalDefinition } = await import('../model/definition.ts')
+  const { decodeBundle } = await import('../model/definition.ts')
   const { definitionFacts } = await import('../model/targets.ts')
   const { selectedLayerProgram } = await import('../composition/compiled-layers.ts')
   const property = {
@@ -282,7 +343,6 @@ it('prepares binding facts and a controller-free fallback for external definitio
   const [definition] = bundle.definitions
   const [layer] = definition.layers
 
-  expect(prepareExternalDefinition(definition)).toBe(definition)
   expect(definitionFacts(definition).controllers).toEqual([{ target: 'self', property }])
   expect(selectedLayerProgram(layer).normal).toEqual([['self', [[property, undefined, 0]]]])
   expect(selectedLayerProgram(layer).fallback).toEqual([['self', []]])

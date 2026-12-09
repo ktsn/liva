@@ -176,16 +176,23 @@ describe('transition resolution', () => {
         '1',
         offsets.map((offset) => ({ offset, value: '2' })),
         tween(100),
+        true,
       ),
     ).toThrow('Invalid or duplicate')
   })
 
   it('supports intermediate frames and easing with evaluated spring timing', () => {
-    const frames = normalizeFrames('0', '1', [{ offset: 0.5, value: '2', easing: 'ease-in' }], {
-      kind: 'spring-duration',
-      durationMs: 350,
-      bounce: 0.2,
-    })
+    const frames = normalizeFrames(
+      '0',
+      '1',
+      [{ offset: 0.5, value: '2', easing: 'ease-in' }],
+      {
+        kind: 'spring-duration',
+        durationMs: 350,
+        bounce: 0.2,
+      },
+      true,
+    )
 
     expect(frames).toEqual([
       { offset: 0, value: '0', easing: 'linear' },

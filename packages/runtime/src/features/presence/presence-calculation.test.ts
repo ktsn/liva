@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { enableExternalInterpreter } from '../../evaluation/expression.ts'
+import { builtinValues } from '../../full-resolution.ts'
 import type { LayerResolution } from '../../composition/layers.ts'
 import type { ResolvedTrack } from '../../composition/resolve.ts'
 import type { Definition } from '../../model/definition.ts'
@@ -10,8 +10,6 @@ import {
   presencePropertyKey,
   resolvePresenceTrack,
 } from './presence-calculation.ts'
-
-enableExternalInterpreter()
 
 function resolution(value: string): LayerResolution {
   return {
@@ -123,7 +121,7 @@ describe('presence expression calculation', () => {
         track,
         rebased,
         definition,
-        values: { amount: 0.2 },
+        values: builtinValues({ amount: 0.2 }),
         presentation: ordinary.presentation,
         addresses: ['opacity'],
         excluded: new Set(),
@@ -141,7 +139,7 @@ describe('presence expression calculation', () => {
       track,
       rebased: false,
       definition,
-      values: {},
+      values: builtinValues({}),
       presentation: resolution('1px').presentation,
       addresses: ['opacity'],
     }

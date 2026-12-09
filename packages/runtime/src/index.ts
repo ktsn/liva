@@ -76,8 +76,6 @@ export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
 export { prepareLayerProgram } from './composition/prepare-layer-program.ts'
 
 export {
-  evaluateReference,
-  evaluateCall,
   evaluateScalar,
   finite,
   evaluateLocal,

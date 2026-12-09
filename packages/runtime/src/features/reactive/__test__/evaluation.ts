@@ -1,9 +1,8 @@
 import { callBuiltin } from '../../../__test__/helpers/builtins.ts'
 import { standardFeatureScope } from '../../../standard-features.ts'
 import { controllerAddresses } from '../../preview/controller-addresses.ts'
-import { enableExternalInterpreter, type VariableValues } from '../../../evaluation/expression.ts'
-
-enableExternalInterpreter()
+import { standaloneEvaluation } from '../../../evaluation/interpreter.ts'
+import type { VariableValues } from '../../../evaluation/scope.ts'
 import { LetBindingGraph } from '../../../evaluation/let-bindings.ts'
 import { matchingCalls } from '../../preview/candidate-evaluation.ts'
 import { ReactiveCallStore } from '../reactive-call-store.ts'
@@ -22,7 +21,7 @@ export class EvaluationFixture {
     previous?: EvaluationFixture,
     targets: readonly Target<Property>[] = [],
   ) {
-    this.graph = new LetBindingGraph(bindings, standardFeatureScope)
+    this.graph = new LetBindingGraph(bindings, standardFeatureScope, standaloneEvaluation)
     this.#addresses = controllerAddresses(this.graph.nodes, targets)
     this.calls = previous
       ? previous.calls.fork(

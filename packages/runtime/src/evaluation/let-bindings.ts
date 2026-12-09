@@ -8,12 +8,8 @@ import type {
   CallExpression,
 } from '../model/definition.ts'
 import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
-import {
-  attachEvaluationScope,
-  evaluate,
-  evaluatedArguments,
-  type VariableValues,
-} from './expression.ts'
+import { evaluate, evaluatedArguments } from './expression.ts'
+import { attachEvaluationScope, type EvaluationMode, type VariableValues } from './scope.ts'
 
 export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
@@ -40,11 +36,17 @@ export class LetBindingGraph {
   readonly #bindings: readonly LetBinding[]
   readonly #ordered: readonly (Pick<LetBindingNode, 'definition'> & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
+  readonly #mode: EvaluationMode
   #nodes?: readonly LetBindingNode[]
 
-  constructor(letBindings: readonly LetBinding[], builtins: EvaluationBuiltins = {}) {
+  constructor(
+    letBindings: readonly LetBinding[],
+    builtins: EvaluationBuiltins = {},
+    mode: EvaluationMode = 'generated',
+  ) {
     this.#bindings = letBindings
     this.#builtins = builtins
+    this.#mode = mode
     this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
   }
 
@@ -73,7 +75,7 @@ export class LetBindingGraph {
   ): T | VariableValues {
     // Keep candidate variables local so a later failure cannot publish a partial
     // environment. Dependency order makes each completed value available below.
-    const values = attachEvaluationScope({ ...variables }, this.#builtins)
+    const values = attachEvaluationScope({ ...variables }, this.#mode, this.#builtins)
 
     for (const node of this.#ordered) {
       // The graph resolves argument expressions, including nested calls; the store

@@ -1,8 +1,8 @@
-import { enableExternalInterpreter } from '../evaluation/expression.ts'
+import { standaloneEvaluation } from '../evaluation/interpreter.ts'
+import { setDefinitionEvaluation, type EvaluationMode } from '../evaluation/scope.ts'
 import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
 import {
   attachPlaybackTables,
-  compiledDefinitionFacts,
   validatePlaybackTables,
   type PlaybackTables,
 } from '../composition/compiled-layers.ts'
@@ -178,7 +178,7 @@ export function loadGeneratedBundle(json: string, ...tables: PlaybackTables): De
   attachPlaybackTables(bundle, ...tables)
   validatePlaybackTables(bundle)
 
-  return freezeDefinition(bundle)
+  return freezePlaybackBundle(bundle, 'generated')
 }
 
 /** Validates the version and Definition IR of externally supplied JSON. */
@@ -195,14 +195,11 @@ export function decodeBundle(json: string): DefinitionBundle {
 
   const decoded = { schemaVersion: 3 as const, definitions: bundle.definitions }
   attachPlaybackTables(decoded, ...prepareLayerProgram(decoded.definitions))
-  enableExternalInterpreter()
-
-  return freezeDefinition(decoded)
+  return freezePlaybackBundle(decoded, standaloneEvaluation)
 }
 
-/** Manual integrations can pass an already typed definition without serializing it. */
-export function prepareExternalDefinition(definition: Definition): Definition {
-  if (!compiledDefinitionFacts(definition)) enableExternalInterpreter()
+function freezePlaybackBundle(bundle: DefinitionBundle, mode: EvaluationMode) {
+  for (const definition of bundle.definitions) setDefinitionEvaluation(definition, mode)
 
-  return definition
+  return freezeDefinition(bundle)
 }
