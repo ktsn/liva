@@ -1,7 +1,6 @@
-import type { Definition, Expression } from '@liva/runtime'
+import { isExpressionRecord, type Definition, type Expression } from '@liva/runtime'
 import { definitionTargetNames, standardFeatureScope } from '@liva/runtime/internal'
 
-const kinds = new Set(['number', 'string', 'boolean', 'reference', 'call', 'unary', 'binary'])
 const scalar = (member: string) => `evaluateScalar(e.${member},v,i)`
 
 function operator(expression: Expression, locals: ReadonlySet<string>): string {
@@ -69,12 +68,10 @@ export function expressionTable(
       if (value === null || typeof value !== 'object') return
       if (!Array.isArray(value)) {
         const index = address++
-        if (live && 'kind' in value && typeof value.kind === 'string' && kinds.has(value.kind)) {
-          // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The expression table is emitted only for compiler-produced, validated expression records.
-          const expression = value as Expression
-          if (folded.has(expression)) live = false
+        if (live && isExpressionRecord(value)) {
+          if (folded.has(value)) live = false
           else {
-            const implementation = operator(expression, locals)
+            const implementation = operator(value, locals)
             const ids = groups.get(implementation) ?? []
             ids.push(index)
             groups.set(implementation, ids)

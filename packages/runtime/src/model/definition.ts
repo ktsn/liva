@@ -1,7 +1,11 @@
-import { expectDefinitionFacts, hasDefinitionFacts } from './targets.ts'
 import { enableExternalInterpreter } from '../evaluation/expression.ts'
 import { prepareLayerProgram } from '../composition/prepare-layer-program.ts'
-import { registerLayerProgram } from '../composition/compiled-layers.ts'
+import {
+  attachPlaybackTables,
+  compiledDefinitionFacts,
+  validatePlaybackTables,
+  type PlaybackTables,
+} from '../composition/compiled-layers.ts'
 import type { LayoutDeclaration } from './layout.ts'
 import { isArrayOf, isDefinition, isRecord } from './validation.ts'
 
@@ -166,14 +170,15 @@ export function freezeDefinition<T>(value: T): T {
   return value
 }
 
-/** Loads a compiler-generated bundle that was validated by the Vite plugin. */
-export function loadGeneratedBundle(json: string): DefinitionBundle {
+/** Loads validated compiler IR and its playback tables as one frozen bundle. */
+export function loadGeneratedBundle(json: string, ...tables: PlaybackTables): DefinitionBundle {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite plugin validated the exact generated JSON before emitting it.
-  const bundle = freezeDefinition(JSON.parse(json) as DefinitionBundle)
+  const bundle = JSON.parse(json) as DefinitionBundle
 
-  for (const definition of bundle.definitions) expectDefinitionFacts(definition)
+  attachPlaybackTables(bundle, ...tables)
+  validatePlaybackTables(bundle)
 
-  return bundle
+  return freezeDefinition(bundle)
 }
 
 /** Validates the version and Definition IR of externally supplied JSON. */
@@ -188,23 +193,16 @@ export function decodeBundle(json: string): DefinitionBundle {
     throw new Error('Unsupported Liva Definition IR schema')
   }
 
-  const decoded = freezeDefinition({ schemaVersion: 3 as const, definitions: bundle.definitions })
-
-  prepareRuntimeDefinitions(decoded, true)
-
-  return decoded
-}
-
-function prepareRuntimeDefinitions(bundle: DefinitionBundle, serialized: boolean) {
-  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions, serialized))
+  const decoded = { schemaVersion: 3 as const, definitions: bundle.definitions }
+  attachPlaybackTables(decoded, ...prepareLayerProgram(decoded.definitions))
   enableExternalInterpreter()
+
+  return freezeDefinition(decoded)
 }
 
 /** Manual integrations can pass an already typed definition without serializing it. */
 export function prepareExternalDefinition(definition: Definition): Definition {
-  if (!Object.isFrozen(definition) || !hasDefinitionFacts(definition)) {
-    prepareRuntimeDefinitions({ schemaVersion: 3, definitions: [definition] }, false)
-  }
+  if (!compiledDefinitionFacts(definition)) enableExternalInterpreter()
 
   return definition
 }

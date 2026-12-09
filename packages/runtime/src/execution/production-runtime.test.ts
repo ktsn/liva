@@ -1,4 +1,5 @@
 import { afterAll, expect, it, vi } from 'vite-plus/test'
+import type { DefinitionBundle } from '../model/definition.ts'
 
 const media = vi.hoisted(() => {
   const query = Object.assign(new EventTarget(), { matches: false })
@@ -8,92 +9,133 @@ const media = vi.hoisted(() => {
 
 afterAll(() => vi.unstubAllGlobals())
 
-it('rejects generated definitions missing their registered playback tables', async () => {
+it('rejects incomplete generated playback tables before returning a bundle', async () => {
   const { loadGeneratedBundle } = await import('../model/definition.ts')
-  const { normalizeFrames } = await import('../composition/resolve.ts')
-  const { evaluate, evaluateBuiltinReference, evaluateLocal, renderProperty, renderTiming } =
-    await import('../evaluation/expression.ts')
-  const { definitionFacts } = await import('../model/targets.ts')
-  const { registerLayerProgram, selectedLayerProgram } =
-    await import('../composition/compiled-layers.ts')
-  const timingExpression = { kind: 'reference', path: ['timing'] } as const
-  const easingExpression = { kind: 'reference', path: ['linear'] } as const
-  const binding = { name: 'width', initializer: { kind: 'number', value: 1 } } as const
-  const {
-    definitions: [definition],
-  } = loadGeneratedBundle(
-    '{"schemaVersion":3,"definitions":[{"name":"live","layers":[{"name":"base","targets":[]}]}]}',
-  )
+  const { prepareLayerProgram } = await import('../composition/prepare-layer-program.ts')
+  const source: DefinitionBundle = {
+    schemaVersion: 3,
+    definitions: [
+      {
+        name: 'live',
+        layers: [{ name: 'base', targets: [] }],
+        letBindings: [{ name: 'width', initializer: { kind: 'number', value: 1 } }],
+      },
+    ],
+  }
+  const [layers, bindings, facts] = prepareLayerProgram(source.definitions)
+  const json = JSON.stringify(source)
 
-  expect(() => definitionFacts(definition)).toThrow('Missing compiled Liva definition facts')
-  expect(() => selectedLayerProgram(definition.layers[0])).toThrow(
+  expect(() => loadGeneratedBundle(json, layers, bindings, [])).toThrow(
+    'Missing compiled Liva definition facts',
+  )
+  expect(() => loadGeneratedBundle(json, [], bindings, facts)).toThrow(
     'Missing compiled Liva layer program',
   )
-  expect(() => evaluate(binding.initializer, {})).toThrow('Missing generated Liva expression')
-  registerLayerProgram(
-    {
-      schemaVersion: 3,
-      definitions: [
-        {
-          name: 'base',
-          layers: [
-            {
-              name: 'base',
-              timingExpression,
-              targets: [
-                {
-                  name: 'self',
-                  properties: [
-                    {
-                      name: 'opacity',
-                      value: {
-                        kind: 'keyframes',
-                        frames: [
-                          {
-                            offset: 1,
-                            value: { kind: 'literal', value: '1' },
-                            easingExpression,
-                          },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-          letBindings: [binding],
-        },
-      ],
-    },
-    [],
-    [],
-    [],
-    [
-      [2, { kind: 'tween', durationMs: 20, easing: 'linear' }],
-      [10, 1],
-    ],
-    [[(node) => evaluateBuiltinReference(node, { kind: 'easing', css: 'linear' }), [8]]],
+  expect(() => loadGeneratedBundle(json, layers, [], facts)).toThrow(
+    'Missing compiled Liva let program',
   )
-  expect(Object.isFrozen(evaluate(timingExpression, {}))).toBe(true)
-  expect(evaluate(binding.initializer, {})).toBe(1)
-  expect(
-    renderProperty(
+  expect(() => loadGeneratedBundle(json, layers, bindings, facts)).toThrow(
+    'Missing generated Liva expression',
+  )
+  expect(() => loadGeneratedBundle(json, layers, bindings, facts, [[999, 1]])).toThrow(
+    'Invalid compiled Liva record address: 999',
+  )
+  expect(() => loadGeneratedBundle(json, layers, [[1, []]], facts)).toThrow(
+    'Invalid compiled Liva let program',
+  )
+})
+
+it('keeps folded values and evaluator implementations with their own generated bundle', async () => {
+  const { isCssProperty, loadGeneratedBundle } = await import('../model/definition.ts')
+  const { definitionRecords } = await import('../composition/compiled-layers.ts')
+  const { prepareLayerProgram } = await import('../composition/prepare-layer-program.ts')
+  const { evaluate, evaluateBuiltinReference, renderProperty, renderTiming } =
+    await import('../evaluation/expression.ts')
+  const timingExpression = { kind: 'reference', path: ['timing'] } as const
+  const easingExpression = { kind: 'reference', path: ['easing'] } as const
+  const initializer = { kind: 'number', value: 1 } as const
+  const source: DefinitionBundle = {
+    schemaVersion: 3,
+    definitions: [
       {
-        name: 'opacity',
-        value: {
-          kind: 'keyframes',
-          frames: [{ offset: 1, value: { kind: 'literal', value: '1' }, easingExpression }],
-        },
+        name: 'base',
+        layers: [
+          {
+            name: 'base',
+            timingExpression,
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  {
+                    name: 'opacity',
+                    value: {
+                      kind: 'keyframes',
+                      frames: [
+                        {
+                          offset: 1,
+                          value: { kind: 'literal', value: '1' },
+                          easingExpression,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        letBindings: [{ name: 'width', initializer }],
       },
-      {},
-    ),
-  ).toMatchObject({ value: '1', keyframes: [{ offset: 1, value: '1', easing: 'linear' }] })
-  expect(renderTiming({ timingExpression }, {})).toEqual({
-    kind: 'tween',
-    durationMs: 20,
-    easing: 'linear',
-  })
+    ],
+  }
+  const records = definitionRecords(source.definitions)
+  const tables = prepareLayerProgram(source.definitions)
+  const json = JSON.stringify(source)
+
+  const load = (durationMs: number, width: number, css: string) =>
+    loadGeneratedBundle(
+      json,
+      ...tables,
+      [
+        [records.indexOf(timingExpression), { kind: 'tween', durationMs, easing: 'linear' }],
+        [records.indexOf(initializer), width],
+      ],
+      [
+        [
+          (node) => evaluateBuiltinReference(node, { kind: 'easing', css }),
+          [records.indexOf(easingExpression)],
+        ],
+      ],
+    )
+  const first = load(20, 1, 'linear')
+  const second = load(60, 2, 'ease')
+
+  for (const [bundle, durationMs, width, easing] of [
+    [first, 20, 1, 'linear'],
+    [second, 60, 2, 'ease'],
+  ] as const) {
+    const [definition] = bundle.definitions
+    const [layer] = definition.layers
+
+    expect(Object.isFrozen(evaluate(layer.timingExpression!, {}))).toBe(true)
+    expect(evaluate(definition.letBindings![0].initializer, {})).toBe(width)
+    expect(renderProperty(layer.targets[0].properties.filter(isCssProperty)[0], {})).toMatchObject({
+      value: '1',
+      keyframes: [{ offset: 1, value: '1', easing }],
+    })
+    expect(renderTiming(layer, {})).toEqual({ kind: 'tween', durationMs, easing: 'linear' })
+    expect(JSON.stringify(bundle)).toBe(json)
+  }
+})
+
+it('evaluates generated local references and normalizes rendered frames', async () => {
+  const { normalizeFrames } = await import('../composition/resolve.ts')
+  const { evaluate, evaluateLocal } = await import('../evaluation/expression.ts')
+
+  expect(() => evaluate({ kind: 'number', value: 1 }, {})).toThrow(
+    'Missing generated Liva expression',
+  )
   expect(
     normalizeFrames('0', '1', [{ offset: 1, value: '1' }], {
       kind: 'tween',
@@ -115,33 +157,33 @@ it('reconciles live playback when reduced motion is enabled', async () => {
   const { ResolvedMotionRuntime } = await import('./motion-runtime.ts')
   const { planReconciliation } = await import('./presentation-planner.ts')
   const { loadGeneratedBundle } = await import('../model/definition.ts')
-  const { registerLayerProgram } = await import('../composition/compiled-layers.ts')
   const { prepareLayerProgram } = await import('../composition/prepare-layer-program.ts')
   const browser = new BrowserExecutor(() => {})
+  const source: DefinitionBundle = {
+    schemaVersion: 3,
+    definitions: [
+      {
+        name: 'live',
+        parameters: [{ name: 'input', type: 'number' }],
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'self',
+                properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.5' } }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
   const bundle = loadGeneratedBundle(
-    JSON.stringify({
-      schemaVersion: 3,
-      definitions: [
-        {
-          name: 'live',
-          parameters: [{ name: 'input', type: 'number' }],
-          layers: [
-            {
-              name: 'base',
-              targets: [
-                {
-                  name: 'self',
-                  properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.5' } }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    }),
+    JSON.stringify(source),
+    ...prepareLayerProgram(source.definitions),
   )
   const [definition] = bundle.definitions
-  registerLayerProgram(bundle, ...prepareLayerProgram(bundle.definitions))
 
   expect(Object.isFrozen(definition.layers[0].targets[0].properties[0])).toBe(true)
   const runtime = new ResolvedMotionRuntime(browser, definition, { input: 2 }, () => {})

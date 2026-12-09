@@ -131,14 +131,14 @@ export default function liva(): [Plugin, Plugin] {
     const folded = !server ? staticTiming(result.definitions) : undefined
     const features = emitFeatures(result.definitions, folded)
     const layers = folded ? emitLayerProgram(result.definitions, folded) : undefined
+    const loadArguments = server ? '' : `,${layers?.tables ?? '[],[],[]'}`
 
     return {
       code: [
         `import { ${loader} } from 'liva:runtime';`,
         features.imports,
         layers?.imports,
-        `const bundle = ${loader}(${JSON.stringify(bundle)});`,
-        layers?.register,
+        `const bundle = ${loader}(${JSON.stringify(bundle)}${loadArguments});`,
         `const features = ${features.motions};`,
         `export default (component) => { component.livaDefinitions = bundle.definitions; component.livaFeatures = features; ${association} };`,
       ]

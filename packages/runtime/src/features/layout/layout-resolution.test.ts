@@ -1,10 +1,19 @@
 import { resolveLayoutConfigurations } from '../../full-resolution.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { layerTargets } from '../../composition/layers.ts'
+import { layerTargets, resolveLayers as resolveLiveLayers } from '../../composition/layers.ts'
+import { definitionRecords } from '../../composition/compiled-layers.ts'
+import { prepareLayerProgram } from '../../composition/prepare-layer-program.ts'
 import { resolveComposition, resolveLayers, resolveLayerTracks } from '../../full-resolution.ts'
-import { decodeBundle, type Definition, type Layer, type Timing } from '../../model/definition.ts'
+import {
+  decodeBundle,
+  loadGeneratedBundle,
+  type Definition,
+  type Layer,
+  type Timing,
+} from '../../model/definition.ts'
 import type { LayoutAxes, LayoutDeclaration } from '../../model/layout.ts'
 import fixture from '../../../../../fixtures/layout-config.json'
+import { deriveLayout } from './layout-resolution.ts'
 
 const full: LayoutAxes = { x: true, y: true, width: true, height: true }
 const position: LayoutAxes = { x: true, y: true, width: false, height: false }
@@ -400,6 +409,33 @@ describe('layout declaration cascade', () => {
     expect(directional).toEqual(update.layout)
     expect(later[0].timing).toEqual(spring)
     expect(later[0].timingSource?.transition).toBeUndefined()
+  })
+
+  it('applies directional layout timing over the selected generated layer program', () => {
+    const when = { kind: 'boolean', value: true } as const
+    const source = definition(layer('base', full, spring), {
+      ...layer('phase', position),
+      initialState: 'off',
+      states: [
+        { name: 'off', targets: [] },
+        { name: 'on', targets: [] },
+      ],
+      transitions: [{ from: 'off', to: 'on', when, transition: { timing: instant, targets: [] } }],
+    })
+    const definitions = [source]
+    const {
+      definitions: [prepared],
+    } = loadGeneratedBundle(
+      JSON.stringify({ schemaVersion: 3, definitions }),
+      ...prepareLayerProgram(definitions),
+      [[definitionRecords(definitions).indexOf(when), true]],
+    )
+
+    const update = resolveLiveLayers(prepared, {}, new Map(), true, undefined, deriveLayout)
+    const later = resolveLiveLayers(prepared, {}, update.states, true, undefined, deriveLayout)
+
+    expect(update.layout?.[0]).toMatchObject({ axes: position, timing: instant })
+    expect(later.layout?.[0]).toMatchObject({ axes: position, timing: spring })
   })
 
   it.each([

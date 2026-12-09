@@ -1,5 +1,5 @@
-import { selectedLayerProgram } from './compiled-layers.ts'
-import { declarationTargets, hasDefinitionFacts } from '../model/targets.ts'
+import { compiledDefinitionFacts, selectedLayerProgram } from './compiled-layers.ts'
+import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import {
@@ -194,7 +194,7 @@ export function resolveLayers(
     transitions,
     values,
     derive,
-    hasDefinitionFacts(definition),
+    compiledDefinitionFacts(definition) !== undefined,
   )
 }
 

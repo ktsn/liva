@@ -63,7 +63,7 @@ export type { LayoutAxes } from './model/layout.ts'
 
 export {
   definitionRecords,
-  registerLayerProgram,
+  isExpressionRecord,
   type LayerTable,
   type LetTable,
   type TargetRows,

@@ -10,7 +10,6 @@ import {
   evaluateScalar,
   finite,
   loadGeneratedBundle,
-  registerLayerProgram,
   type Definition,
   type Expression,
 } from '@liva/runtime'
@@ -25,7 +24,7 @@ describe('generated playback program', () => {
     expect(emitLayerProgram([], new Map())).toBeUndefined()
   })
 
-  it('registers frozen declaration, expression and let records after serialization', () => {
+  it('loads declaration, expression and let records into a frozen bundle', () => {
     const authored = `motion fade(enabled: boolean, duration: number) {
       let visible = !waiting
       let waiting = timeout(when: enabled, duration: 10)
@@ -46,14 +45,16 @@ describe('generated playback program', () => {
     const emitted = emitLayerProgram(definitions, folded)!
     const json = JSON.stringify({ schemaVersion: 3, definitions })
     decodeBundle(json)
-    const bundle = loadGeneratedBundle(json)
+    const loaded: ReturnType<typeof loadGeneratedBundle>[] = []
     const globals = Object.fromEntries(
       standardFeatures.map((feature) => [`${feature.id}Feature`, feature]),
     )
-    runInNewContext(emitted.register, {
+    runInNewContext(`loadGeneratedBundle(json,${emitted.tables})`, {
       ...globals,
-      bundle,
-      registerLayerProgram,
+      json,
+      loadGeneratedBundle: (...args: Parameters<typeof loadGeneratedBundle>) => {
+        loaded.push(loadGeneratedBundle(...args))
+      },
       evaluateLocal,
       evaluateBuiltinReference,
       evaluatedArguments,
@@ -61,12 +62,13 @@ describe('generated playback program', () => {
       evaluateScalar,
       finite,
     })
+    const [bundle] = loaded
     const records = definitionRecords(bundle.definitions)
     expect(records).toContain(bundle.definitions[0].layers[1].states![1])
-    expect(emitted.register).toContain('evaluateLocal')
-    expect(emitted.register).toContain('evaluateReactive')
-    expect(emitted.register).toContain('evaluateBuiltinReference')
-    expect(emitted.register).toContain('tweenFeature.scope()')
+    expect(emitted.tables).toContain('evaluateLocal')
+    expect(emitted.tables).toContain('evaluateReactive')
+    expect(emitted.tables).toContain('evaluateBuiltinReference')
+    expect(emitted.tables).toContain('tweenFeature.scope()')
     expect(Object.isFrozen(records.at(-1))).toBe(true)
   })
 
@@ -80,8 +82,8 @@ describe('generated playback program', () => {
     )
     expect(diagnostics).toEqual([])
     const program = emitLayerProgram(definitions, staticTiming(definitions))!
-    expect(program.register).toContain('"durationMs":100')
-    expect(program.register).not.toMatch(
+    expect(program.tables).toContain('"durationMs":100')
+    expect(program.tables).not.toMatch(
       /tweenFeature|Number\(evaluateScalar|evaluateBuiltinReference/,
     )
   })

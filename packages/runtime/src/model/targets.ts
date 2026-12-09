@@ -1,3 +1,4 @@
+import { compiledDefinitionFacts } from '../composition/compiled-layers.ts'
 import { isCssProperty } from './definition.ts'
 import type { Declaration, Definition, Property, Expression, Target } from './definition.ts'
 
@@ -36,8 +37,6 @@ export interface DefinitionFacts {
   readonly controllers: readonly ControllerDeclaration[]
 }
 
-const compiledFacts = new WeakMap<Definition, DefinitionFacts | null>()
-
 export function collectDefinitionFacts(definition: Definition): DefinitionFacts {
   const names = new Set([ROOT_TARGET])
   const required = new Set<string>()
@@ -58,24 +57,8 @@ export function collectDefinitionFacts(definition: Definition): DefinitionFacts 
   return { names: [...names], required: [...required], projected, controllers }
 }
 
-export function hasDefinitionFacts(definition: Definition) {
-  return !!compiledFacts.get(definition)
-}
-
-export function expectDefinitionFacts(definition: Definition) {
-  compiledFacts.set(definition, null)
-}
-
-export function retainDefinitionFacts(definition: Definition, facts: DefinitionFacts) {
-  compiledFacts.set(definition, facts)
-}
-
 export function definitionFacts(definition: Definition): DefinitionFacts {
-  const facts = compiledFacts.get(definition)
-
-  if (facts === null) throw new Error('Missing compiled Liva definition facts')
-
-  return facts ?? collectDefinitionFacts(definition)
+  return compiledDefinitionFacts(definition) ?? collectDefinitionFacts(definition)
 }
 
 /** Target-valued names in Motion scope, including names declared in inactive states. */

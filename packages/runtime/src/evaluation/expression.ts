@@ -1,3 +1,4 @@
+import { compiledExpression } from '../composition/compiled-layers.ts'
 import {
   targetTiming,
   timingProvider,
@@ -26,6 +27,7 @@ import type {
 export type VariableValues = Readonly<Record<string, RuntimeValue>>
 
 // Scopes carry their selected implementations without exposing them as Motion values.
+// oxlint-disable-next-line liva/no-module-mutable-state -- Expression evaluation recovers selected builtins by the identity of the variable values.
 const scopedBuiltins = new WeakMap<VariableValues, EvaluationBuiltins>()
 
 export function withBuiltins(values: VariableValues, builtins: EvaluationBuiltins): VariableValues {
@@ -49,21 +51,14 @@ export type ExpressionEvaluator = (
   invoke?: InvokeCall,
 ) => RuntimeValue
 
-const staticValues = new WeakMap<Expression, RuntimeValue>()
-
-export function registerStaticValue(expression: Expression, value: RuntimeValue) {
-  staticValues.set(expression, value)
-}
-
-const generatedExpressions = new WeakMap<Expression, ExpressionEvaluator>()
+// oxlint-disable-next-line liva/no-module-mutable-state -- Standalone evaluation enables an interpreter shared by every evaluator in this module.
 let externalInterpreter: ExpressionEvaluator | undefined
+// oxlint-disable-next-line liva/no-module-mutable-state -- The installed standalone interpreter supplies timing conversion for module callers.
 let externalTiming: typeof timingValue | undefined
+// oxlint-disable-next-line liva/no-module-mutable-state -- The installed standalone interpreter supplies easing conversion for module callers.
 let externalEasing: typeof easingCss | undefined
+// oxlint-disable-next-line liva/no-module-mutable-state -- The installed standalone interpreter attaches evaluation scopes for module callers.
 let externalScope: typeof withBuiltins | undefined
-
-export function registerExpression(expression: Expression, operation: ExpressionEvaluator) {
-  generatedExpressions.set(expression, operation)
-}
 
 export function enableExternalInterpreter() {
   if (!externalInterpreter) {
@@ -102,9 +97,10 @@ export function evaluate(
   values: VariableValues,
   invoke?: InvokeCall,
 ): RuntimeValue {
-  const known = staticValues.get(expression)
-  if (known !== undefined) return known
-  const operation = generatedExpressions.get(expression) ?? externalInterpreter
+  const prepared = compiledExpression(expression)
+  if (prepared !== undefined && typeof prepared !== 'function') return prepared
+
+  const operation = prepared ?? externalInterpreter
   if (!operation) throw new Error('Missing generated Liva expression')
   return operation(expression, values, invoke)
 }

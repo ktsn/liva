@@ -11,7 +11,7 @@ import { prepareLetBindingNodes } from '../evaluation/let-bindings.ts'
 import { collectDefinitionFacts } from '../model/targets.ts'
 
 /** Plans data-only sources. The browser still selects layers and evaluates their expressions. */
-export function prepareLayerProgram(definitions: readonly Definition[], serialized = true) {
+export function prepareLayerProgram(definitions: readonly Definition[]) {
   const records = new Map(definitionRecords(definitions).map((record, index) => [record, index]))
   const orders = new Map<Declaration, number>()
   for (const definition of definitions)
@@ -53,9 +53,7 @@ export function prepareLayerProgram(definitions: readonly Definition[], serializ
       projected,
       controllers.map(({ target, property }) => [target, records.get(property)!]),
     ])
-    // Typed definitions can share call objects between bindings. Their graph
-    // assigns distinct call identities when it prepares the binding order.
-    if (serialized && definition.letBindings?.length) {
+    if (definition.letBindings?.length) {
       lets.push([
         records.get(definition)!,
         prepareLetBindingNodes(definition.letBindings).map(({ definition: binding }) =>
