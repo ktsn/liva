@@ -117,15 +117,18 @@ describe('timeout', () => {
 
   it('suppresses a stale callback even if the host already queued it', () => {
     const scheduled = vi.spyOn(globalThis, 'setTimeout')
-    const timer = timeout({ when: true, duration: 100 })
+    const duration = 100
+    const timer = timeout({ when: true, duration })
     const publish =
       vi.fn<(value: import('../../evaluation/reactive-value.ts').RuntimeValue) => void>()
     timer.bind(new Map(), publish)
     const callback = scheduled.mock.calls[0]?.[0]
 
-    timer.prepareUpdate({ when: false, duration: 100 }).commit()
-
     if (typeof callback !== 'function') throw new Error('Expected scheduled callback')
+
+    timer.prepareUpdate({ when: false, duration }).commit()
+    vi.advanceTimersByTime(duration)
+
     callback()
 
     expect(timer.value).toBe(false)
