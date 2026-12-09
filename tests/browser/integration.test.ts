@@ -317,7 +317,7 @@ test('generated Presence preserves authored local components and directives', as
   await expect(setup).toHaveAttribute('data-authored', 'true')
 })
 
-test('projects a sibling from its retained position when local Presence removes the leave DOM', async ({
+test('reflows a static sibling immediately when local Presence removes the leave DOM', async ({
   page,
 }) => {
   await page.goto(`${base}/tests/feature-layout.html`)
@@ -355,12 +355,11 @@ test('projects a sibling from its retained position when local Presence removes 
 
   await observation.dispose()
 
-  // Capture precedes removal, then the renderer compensates from the previous
-  // geometry in the same microtask checkpoint, before the first painted frame.
-  expect(handoff).toEqual({ top: before, projected: true })
+  expect(handoff.top).toBeLessThan(before)
+  expect(handoff.projected).toBe(false)
   await expect(departing).toHaveCount(0)
   await expect(survivor).toHaveCSS('transform', 'none')
-  expect(await top()).toBeLessThan(before)
+  expect(await top()).toBe(handoff.top)
 })
 
 hmrTest(

@@ -60,6 +60,7 @@ export class PresenceExecution {
     | 'values'
     | 'layerResolution'
     | 'disposed'
+    | 'bindingInterrupted'
     | 'motion'
     | 'motionChanged'
     | 'receivers'
@@ -92,6 +93,7 @@ export class PresenceExecution {
       | 'values'
       | 'layerResolution'
       | 'disposed'
+      | 'bindingInterrupted'
       | 'motion'
       | 'motionChanged'
       | 'receivers'
@@ -434,7 +436,11 @@ export class PresenceExecution {
       this.#host.restore(this.#operations.size > 0, elements)
 
       const facts = this.#host.presentationFacts()
-      const changed = changedLayerProperties(previous, this.#host.layerResolution)
+      // An ending operation still owns its terminal styles. While a binding
+      // change is incomplete, the ordinary receivers can describe an old binding.
+      const changed = this.#host.bindingInterrupted
+        ? []
+        : [...changedLayerProperties(previous, this.#host.layerResolution)]
       const presence = this.presenceLayers(
         this.#host.layerResolution,
         this.#host.values,
@@ -445,7 +451,7 @@ export class PresenceExecution {
         for (const receiver of facts.receivers) {
           if (
             !elements.has(this.#host.receiver(receiver.id).element) &&
-            ![...changed].some((key) => layerPropertyMatchesTarget(key, receiver.target))
+            !changed.some((key) => layerPropertyMatchesTarget(key, receiver.target))
           )
             continue
 

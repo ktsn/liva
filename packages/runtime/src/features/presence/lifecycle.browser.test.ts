@@ -245,6 +245,38 @@ describe('lifecycle effects', () => {
     expect(element.style.opacity).toBe('0.7')
   })
 
+  it('finishes an enter while a change to its Motion bindings waits for retry', async () => {
+    const { element, instance, session, errors } = setup('enter', {
+      kind: 'tween',
+      durationMs: 10_000,
+      easing: 'linear',
+    })
+    const label = document.createElement('span')
+    const entries = [
+      ['box', element],
+      ['label', label],
+    ] as const
+    const cause = new Error('Could not restore styles during binding change')
+
+    session.initialize()
+    session.play()
+    const [animation] = element.getAnimations()
+    vi.spyOn(element.style, 'cssText', 'set').mockImplementationOnce(() => {
+      throw cause
+    })
+
+    expect(() => instance.executor.bind(entries)).toThrow(cause)
+    expect(element.getAnimations()).toContain(animation)
+
+    animation.finish()
+    expect(await session.finished).toBe('completed')
+    expect(element.getAnimations()).toEqual([])
+    expect(errors).toEqual([])
+
+    instance.executor.bind(entries)
+    expect(element.style.opacity).toBe('1')
+  })
+
   it('settles zero-duration work and rejects invalid animation timing', async () => {
     const zero = setup('enter', { kind: 'tween', durationMs: 0, easing: 'linear' })
 

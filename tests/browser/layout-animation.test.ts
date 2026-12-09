@@ -25,9 +25,17 @@ async function settled(page: Page) {
     .poll(() =>
       page
         .getByRole('list', { name: 'Topics' })
-        .evaluate((list) => list.getAnimations({ subtree: true }).length),
+        .evaluate(
+          (list) =>
+            list.getAnimations({ subtree: true }).length === 0 &&
+            [
+              ...list.querySelectorAll<HTMLElement>(
+                '[data-topic], .topic-card, .topic-content, .topic-details',
+              ),
+            ].every((element) => element.style.transform === ''),
+        ),
     )
-    .toBe(0)
+    .toBe(true)
 }
 
 async function order(page: Page) {
@@ -37,16 +45,25 @@ async function order(page: Page) {
 }
 
 test.describe('layout transitions consumer', () => {
-  test('preserves keyed card state, DOM identity and keyboard focus through reorder', async ({
+  test('animates keyed reorder and preserves card state, DOM identity and keyboard focus', async ({
     page,
   }) => {
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
+    const reverse = page.getByRole('button', { name: 'Reverse order', exact: true })
     await toggle.click()
     await settled(page)
     const cards = await page.getByRole('listitem').elementHandles()
 
-    await page.getByRole('button', { name: 'Reverse order', exact: true }).click()
+    const sorting = page.waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
+          (element) => element.style.transform,
+        ).length > 1,
+      undefined,
+      { timeout: 1_000 },
+    )
+    await Promise.all([sorting, reverse.click()])
     await settled(page)
 
     expect(await order(page)).toEqual(['table', 'walk', 'garden'])
@@ -63,19 +80,68 @@ test.describe('layout transitions consumer', () => {
     await expect(page.getByRole('status')).toHaveText(`${garden} moved to position 1 of 3.`)
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
-    await page.getByRole('button', { name: 'Reverse order', exact: true }).click()
-    await settled(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await reverse.click()
 
     expect(await order(page)).toEqual(['walk', 'table', 'garden'])
+    expect(
+      await page
+        .getByRole('listitem')
+        .evaluateAll((items) =>
+          items.every((item) => item instanceof HTMLElement && item.style.transform === ''),
+        ),
+    ).toBe(true)
     expect(errors).toEqual([])
   })
 
-  test('reverses expansion while active and retains content until the actual leave ends', async ({
-    page,
-  }) => {
+  test('collapses the card while its details fade out', async ({ page }) => {
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
-    const card = page.locator('[data-topic="garden"]')
+    const card = page.locator('[data-topic="garden"] .topic-card')
+    const details = page.locator('#topic-details-garden')
+    const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
+
+    await toggle.click()
+    await settled(page)
+    const open = await card.evaluate((node) => node.getBoundingClientRect().height)
+
+    const overlapping = page.waitForFunction(
+      ({ closedHeight, openHeight }) => {
+        const topic = document.querySelector('[data-topic="garden"] .topic-card')
+        const content = document.getElementById('topic-details-garden')
+        const paragraph = content?.querySelector('p')
+        if (!topic || !content || !paragraph) return false
+
+        const height = topic.getBoundingClientRect().height
+        const style = getComputedStyle(content)
+        const opacity = Number(style.opacity)
+        const { left, top, width } = paragraph.getBoundingClientRect()
+
+        return (
+          height < openHeight &&
+          height > closedHeight &&
+          style.position === 'absolute' &&
+          opacity > 0 &&
+          opacity < 1 &&
+          document.elementFromPoint(left + width / 2, top + 2) === paragraph
+        )
+      },
+      { closedHeight: closed, openHeight: open },
+      { timeout: 1_000 },
+    )
+    await Promise.all([overlapping, toggle.click()])
+
+    await expect(details).not.toBeAttached()
+    await settled(page)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(await card.evaluate((node) => node.getBoundingClientRect().height)).toBe(closed)
+    expect(errors).toEqual([])
+  })
+
+  test('retains details until leave ends when closed during expansion', async ({ page }) => {
+    const errors = await openDemo(page)
+    const toggle = page.getByRole('button', { name: garden, exact: true })
+    const card = page.locator('[data-topic="garden"] .topic-card')
     const details = page.locator('#topic-details-garden')
     const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
 

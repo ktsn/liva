@@ -25,12 +25,10 @@ export class PresenceBindings {
 
   private readonly roots: FeatureAppContext['roots']
   readonly #reconcile: () => void
-  readonly #beforeRemoval: () => void
 
-  constructor(roots: FeatureAppContext['roots'], reconcile: () => void, beforeRemoval: () => void) {
+  constructor(roots: FeatureAppContext['roots'], reconcile: () => void) {
     this.roots = roots
     this.#reconcile = reconcile
-    this.#beforeRemoval = beforeRemoval
   }
 
   #findRoot(target: Owner) {
@@ -86,7 +84,6 @@ export class PresenceBindings {
       this.targets.set(element, target)
 
       for (const entry of target.entries) {
-        entry.beforeMutation = this.#beforeRemoval
         entry.targets.add(target.registration)
       }
     }
@@ -131,7 +128,6 @@ export class PresenceBindings {
       },
       () => {
         for (const entry of target.entries) {
-          entry.beforeMutation = this.#beforeRemoval
           entry.targets.delete(target.registration)
           queueMicrotask(() => entry.snapshots.delete(target.registration))
         }

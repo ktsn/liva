@@ -15,7 +15,6 @@ export interface PresenceTarget {
 
 /** Host entry passed with a compiled target so Presence can register and retain its captures. */
 export interface PresenceBindingEntry {
-  beforeMutation?: () => void
   readonly targets: Set<PresenceTarget>
   readonly snapshots: Map<PresenceTarget, PresenceCapture>
   /** Whether the host entry still owns a session, including interruption during removal. */

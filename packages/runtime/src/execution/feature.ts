@@ -18,7 +18,6 @@ export interface FeatureScope {
 }
 
 export type Cleanup = () => void
-export type DomMutation = 'host-update' | 'retained-node-removal'
 export type MotionInputs = Record<string, unknown> | undefined
 
 export interface FeatureRoot {
@@ -39,14 +38,10 @@ export interface FeatureTarget {
 export interface FeatureAppContext {
   readonly roots: ReadonlyMap<HTMLElement, FeatureRoot>
   readonly reconcile: () => void
-  readonly beforeDomMutation: (reason: DomMutation) => void
   readonly report: (diagnostic: RuntimeDiagnostic) => void
 }
 
 export interface AppFeature {
-  beforeDomMutation?(reason: DomMutation): void
-  /** Runs after the host finishes assigning DOM nodes for the current update. */
-  afterDomMutation?(): void
   bindTarget?(target: FeatureTarget): Cleanup | void
   beforeUnbindTarget?(element: HTMLElement): void
   /** Undefined defers to DOM ancestry. An empty result waits for a root on the same route. */
@@ -99,6 +94,11 @@ export interface MotionEvaluation {
 
 export interface MotionFeature extends MotionHooks {
   bindRoot?(root: FeatureRoot): Cleanup | void
+  /**
+   * Runs before Vue patches an existing Motion root. afterPatch queues work
+   * after that flush's directive updates and binding reconciliation.
+   */
+  beforeUpdateRoot?(root: FeatureRoot, afterPatch: (callback: () => void) => void): void
   beforeUnbindRoot?(root: FeatureRoot): void
   inspect?(runtime: ResolvedMotionRuntime): RuntimeInspection
   readonly resolvePresentation?: (input: LivePresentationInput) => LayerResolution

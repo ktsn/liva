@@ -70,6 +70,9 @@ export type ActiveTrack = TrackPlan & {
 /** Binding validity is retained until rebinding or an explicit definition refresh. */
 type BindingStatus = 'unbound' | 'ready' | 'missing' | 'duplicate'
 
+/** Release progress and the original reconnect operation for a retryable binding change. */
+type BindingChange = { reconnect?: () => void }
+
 /** Preparing previews suppress live restoration; completed previews also survive reduced-motion changes. */
 type PresentationMode = 'live' | 'preparing-preview' | 'preview'
 
@@ -244,6 +247,7 @@ export class BrowserExecutor {
     this.#presentationSession = session
   }
   #bindingStatus: BindingStatus = 'unbound'
+  #bindingChange?: BindingChange
   disposed = false
   private attached = false
   motion!: MediaQueryList
@@ -331,6 +335,11 @@ export class BrowserExecutor {
 
   get suspended() {
     return this.#bindingStatus !== 'ready'
+  }
+
+  /** Whether the receiver indexes can still describe a partially completed rebind. */
+  get bindingInterrupted() {
+    return this.#bindingStatus === 'unbound' && this.#bindingChange !== undefined
   }
 
   /**
@@ -863,6 +872,45 @@ export class BrowserExecutor {
     resume?.()
   }
 
+  #beginBindingChange() {
+    return (this.#bindingChange ??= {})
+  }
+
+  #releaseBinding(change: BindingChange) {
+    this.releaseGeometry()
+    this.endTransientPresentation()
+    this.environment?.invalidateBinding()
+
+    this.releaseBindings()
+    const reconnect = this.environment?.clearBindings()
+    change.reconnect ??= reconnect
+    this.propertyMotion.reset()
+    this.dirtyProperties.clear()
+    this.cancel(false)
+    this.restore(this.#hasRetainedPresentation())
+
+    this.#bindingStatus = 'unbound'
+  }
+
+  /** Invalidates an attached executor after a failed bind and leaves it eligible for retry. */
+  interruptBinding() {
+    this.#beginBindingChange()
+    this.#bindingStatus = 'unbound'
+    this.presentationContextChanged()
+  }
+
+  /** Checks whether a binding plan can keep the current live presentation. */
+  hasCurrentBinding(entries: readonly (readonly [string, HTMLElement])[]) {
+    return (
+      !this.suspended &&
+      !this.#bindingChange &&
+      entries.length === [...this.targetReceivers.values()].flat().length &&
+      entries.every(([key, value]) =>
+        this.targetReceivers.get(key)?.some((receiver) => receiver.element === value),
+      )
+    )
+  }
+
   bind(entries: readonly (readonly [string, HTMLElement])[]) {
     if (this.disposed) return
 
@@ -879,42 +927,34 @@ export class BrowserExecutor {
     }
 
     const status = this.#resolveBindingStatus(this.definition, next, next.size !== entries.length)
-    const unchanged =
-      status === 'ready' &&
-      !this.suspended &&
-      entries.length === [...this.targetReceivers.values()].flat().length &&
-      entries.every(([key, value]) =>
-        this.targetReceivers.get(key)?.some((receiver) => receiver.element === value),
-      )
+    if (status === 'ready' && this.hasCurrentBinding(entries)) return
 
-    if (unchanged) return
+    const change = this.#beginBindingChange()
 
-    this.releaseGeometry()
-    this.endTransientPresentation()
-    this.environment?.invalidateBinding()
+    try {
+      this.#releaseBinding(change)
 
-    const previousInputs = JSON.stringify(this.values)
+      // Installing receivers can partially acquire resources before an error.
+      // A retry must release them even when the receiver identities match.
+      this.#replaceReceivers(next)
+      this.#bindingStatus = status
+      this.presentationContextChanged()
 
-    this.releaseBindings()
-    this.environment?.clearBindings()
-    this.propertyMotion.reset()
-    this.dirtyProperties.clear()
-    this.cancel(false)
-    this.restore(this.#hasRetainedPresentation())
-    this.#replaceReceivers(next)
+      change.reconnect?.()
 
-    this.#bindingStatus = status
-    this.presentationContextChanged()
+      if (this.suspended) {
+        this.report({
+          code: 'runtime.targets',
+          message: status === 'duplicate' ? 'Duplicate target binding' : 'Missing target binding',
+        })
+      } else {
+        this.environment?.reconcile()
+      }
 
-    this.environment?.rebound(previousInputs !== JSON.stringify(this.values))
-
-    if (this.suspended) {
-      this.report({
-        code: 'runtime.targets',
-        message: status === 'duplicate' ? 'Duplicate target binding' : 'Missing target binding',
-      })
-    } else {
-      this.environment?.reconcile()
+      this.#bindingChange = undefined
+    } catch (error) {
+      this.#bindingStatus = 'unbound'
+      throw error
     }
   }
 
@@ -1127,6 +1167,7 @@ export class BrowserExecutor {
       () => this.#hooks.dispose?.(),
       () => {
         this.dirtyProperties.clear()
+        this.#bindingChange = undefined
         this.targetReceivers.clear()
         this.pruneReceivers()
         // Detached execution retains accepted data, never Runtime callbacks.

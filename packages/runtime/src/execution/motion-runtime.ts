@@ -40,7 +40,9 @@ export class ResolvedMotionRuntime {
   readonly #evaluation?: MotionEvaluation
   #resolution: LayerResolution
   readonly #events = new Map<string, boolean>()
-  #revision = 0
+  #bindingRevision = 0
+  #stateEvaluationRevision = 0
+  #pendingInputResolution?: LayerResolution
   #applying = false
   #scheduled = false
   private disposed = false
@@ -116,9 +118,13 @@ export class ResolvedMotionRuntime {
     values: () => this.values,
     invalidateBinding: () => this.#invalidateBinding(),
     clearBindings: () => this.#clearBindings(),
-    rebound: (advance: boolean) => this.#rebound(advance),
     acceptPresentation: (resolution: LayerResolution) => {
       this.#resolution = resolution
+
+      if (this.#pendingInputResolution === resolution) {
+        this.#pendingInputResolution = undefined
+        this.#stateEvaluationRevision++
+      }
     },
     reconcile: () => this.#reconcilePresentation(),
     motionChanged: () => this.#applyObservedPlan(planMotionChange),
@@ -126,7 +132,7 @@ export class ResolvedMotionRuntime {
   }
 
   #invalidateBinding() {
-    this.#revision++
+    this.#bindingRevision++
     this.#queue.length = 0
   }
 
@@ -162,6 +168,8 @@ export class ResolvedMotionRuntime {
   }
 
   #clearBindings() {
+    const stateRevision = this.#stateEvaluationRevision
+    const previousInputs = JSON.stringify(this.values)
     this.#evaluation?.unbind()
 
     try {
@@ -169,6 +177,12 @@ export class ResolvedMotionRuntime {
     } catch (error) {
       this.report({ code: 'runtime.expression', message: String(error), error })
     }
+
+    const changed = previousInputs !== JSON.stringify(this.values)
+
+    // Presence can refresh the cascade while rebinding is pending. Only an
+    // accepted state evaluation consumes the pending transition.
+    return () => this.#rebound(changed && this.#stateEvaluationRevision === stateRevision)
   }
 
   #rebound(advance: boolean) {
@@ -178,6 +192,8 @@ export class ResolvedMotionRuntime {
       this.#resolution.states,
       advance,
     )
+    if (advance) this.#stateEvaluationRevision++
+
     this.#execution.initialize(this.#resolution)
 
     if (!this.#execution.bindingFacts.suspended) this.#connectBindings()
@@ -265,7 +281,7 @@ export class ResolvedMotionRuntime {
 
   #applyTransaction(values: VariableValues, notification?: ReactiveNotification) {
     const previous = this.values
-    const revision = this.#revision
+    const bindingRevision = this.#bindingRevision
 
     try {
       this.#execution.endTransientPresentation()
@@ -291,7 +307,7 @@ export class ResolvedMotionRuntime {
       this.values = values
       this.#evaluateEvents()
 
-      if (this.disposed || revision !== this.#revision) return
+      if (this.disposed || bindingRevision !== this.#bindingRevision) return
 
       const time = notification?.time ?? performance.now()
       this.#execution.preparePresentation(time)
@@ -306,7 +322,15 @@ export class ResolvedMotionRuntime {
   }
 
   #applyPresentation(previous: LayerResolution, next: LayerResolution) {
-    this.#execution.present(previous, next, this.values)
+    // The executor can fail before accepting this plan. Only its acceptance
+    // callback records that the input's state evaluation took effect.
+    this.#pendingInputResolution = next
+
+    try {
+      this.#execution.present(previous, next, this.values)
+    } finally {
+      this.#pendingInputResolution = undefined
+    }
   }
 
   /** Presence ownership changes can reacquire a controller without waiting for another input. */

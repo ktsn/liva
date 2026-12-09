@@ -16,7 +16,6 @@ export function testAppContext(
   return {
     roots: new Map(),
     reconcile: () => {},
-    beforeDomMutation: () => {},
     report,
   }
 }

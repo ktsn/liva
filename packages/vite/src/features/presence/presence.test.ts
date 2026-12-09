@@ -151,9 +151,9 @@ it.each([
   expect(() => plan(template)).toThrow(message)
 })
 
-it('keeps unowned targets and non-lifecycle targets unchanged', () => {
+it('keeps targets under an unknown Motion and non-lifecycle targets unchanged', () => {
   const result = plan(
-    '<div v-liva-target:body /><div v-liva:unknown><span v-liva-target:body /></div><div v-liva:panel><span v-liva-target:unrelated /></div>',
+    '<div v-liva:unknown><span v-liva-target:body /></div><div v-liva:panel><span v-liva-target:unrelated /></div>',
   )
 
   expect(result.boundaries).toEqual([])

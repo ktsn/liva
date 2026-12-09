@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { assembleRuntime } from '../../__test__/helpers/assembly.ts'
 import type { Definition } from '../../model/definition.ts'
+import { registerLayoutRead } from '../../layout/layout-scheduler.ts'
 import { LayoutCoordinator } from './layout-coordinator.ts'
 
 const cleanups: (() => void)[] = []
@@ -69,8 +70,6 @@ function fixture(
   assembly.executor.bind([['self', root], ...(options.bindings ?? [])])
   const coordinator = new LayoutCoordinator((error) => failures.push(error))
   const release = coordinator.register(assembly.layout)
-  coordinator.begin()
-  coordinator.finish()
   cleanups.push(() => {
     coordinator.dispose()
     assembly.runtime.dispose()
@@ -78,7 +77,7 @@ function fixture(
   })
 
   function resize(width: number) {
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
     root.style.width = `${width}px`
     coordinator.finish()
   }
@@ -87,6 +86,108 @@ function fixture(
 }
 
 describe('LayoutCoordinator failure and registration ownership', () => {
+  it('retains the first before-shape when one participant begins again in the same transaction', () => {
+    const { root, assembly, coordinator } = fixture()
+    const read = vi.spyOn(root, 'getBoundingClientRect')
+
+    coordinator.begin(assembly.layout)
+    root.style.width = '150px'
+    read.mockClear()
+    coordinator.begin(assembly.layout)
+
+    expect(read).not.toHaveBeenCalled()
+
+    root.style.width = '200px'
+    coordinator.finish()
+
+    expect(root.getBoundingClientRect().width).toBeCloseTo(100)
+  })
+
+  it('keeps an active before-shape installed during synchronous observer registration', () => {
+    const { root, assembly, coordinator, resize } = fixture()
+    resize(200)
+    frame(250)
+    coordinator.begin(assembly.layout)
+
+    let measured = 0
+    const release = registerLayoutRead(
+      root.ownerDocument,
+      () => {
+        measured = root.getBoundingClientRect().width
+        return () => {}
+      },
+      [root],
+    )
+    cleanups.push(release)
+
+    expect(measured).toBeCloseTo(125)
+    root.style.width = '300px'
+    coordinator.finish()
+
+    expect(root.getBoundingClientRect().width).toBeCloseTo(125)
+  })
+
+  it('settles a receiver that loses its box during background observation', () => {
+    const { root, resize, failures } = fixture()
+    resize(200)
+    expect(root.style.transform).not.toBe('')
+
+    root.style.display = 'none'
+    window.dispatchEvent(new Event('resize'))
+    frame(250)
+
+    expect(root.style.transform).toBe('')
+    expect(root.getAnimations()).toEqual([])
+    expect(failures).toEqual([])
+  })
+
+  it('finishes a pending capture when its only named receiver unbinds', () => {
+    const root = document.createElement('div')
+    const card = document.createElement('div')
+    card.style.cssText = 'width:100px;height:40px'
+    root.append(card)
+    const source: Definition = {
+      name: 'list',
+      layers: [
+        {
+          name: 'base',
+          targets: [
+            {
+              name: 'card',
+              properties: [
+                {
+                  kind: 'layout',
+                  name: '$layout',
+                  axes: { x: true, y: true, width: true, height: true },
+                  timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      leave: { targets: [] },
+    }
+    const { assembly, coordinator, failures } = fixture({
+      source,
+      element: root,
+      bindings: [['card', card]],
+    })
+    coordinator.begin(assembly.layout)
+    card.style.width = '200px'
+    coordinator.finish()
+    expect(card.style.transform).not.toBe('')
+
+    coordinator.begin(assembly.layout)
+    card.remove()
+    assembly.executor.bind([['self', root]])
+    coordinator.finish()
+
+    expect(card.style.transform).toBe('')
+    expect(card.getAnimations()).toEqual([])
+    expect(failures).toEqual([])
+  })
+
   it('stops animating a layout participant when it is unregistered', () => {
     const { root, assembly, release } = fixture()
     release()
@@ -97,7 +198,7 @@ describe('LayoutCoordinator failure and registration ownership', () => {
     const unregister = coordinator.register(assembly.layout)
     cleanups.push(() => coordinator.dispose())
 
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
     root.style.width = '200px'
     coordinator.finish()
 
@@ -110,15 +211,15 @@ describe('LayoutCoordinator failure and registration ownership', () => {
   })
 
   it('ignores a captured transaction completion delivered after disposal', () => {
-    const { coordinator, root, resize, failures } = fixture()
+    const { coordinator, root, assembly, resize, failures } = fixture()
     resize(200)
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
     root.style.width = '300px'
 
     coordinator.dispose()
     const read = vi.spyOn(root, 'getBoundingClientRect')
     coordinator.finish()
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
 
     expect(read).not.toHaveBeenCalled()
     expect(root.style.transform).toBe('')
@@ -128,9 +229,9 @@ describe('LayoutCoordinator failure and registration ownership', () => {
   })
 
   it('propagates destination capture failure, releases generated output and can accept a later transaction', () => {
-    const { coordinator, root, failures, resize } = fixture()
+    const { coordinator, root, assembly, failures, resize } = fixture()
     resize(200)
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
     root.style.width = '300px'
     const cause = new Error('Destination capture failed')
     vi.spyOn(root, 'getBoundingClientRect').mockImplementationOnce(() => {
@@ -174,7 +275,7 @@ describe('LayoutCoordinator failure and registration ownership', () => {
   })
 
   it('releases an active registration without affecting the remaining app lifetime', () => {
-    const { root, coordinator, release, resize, failures } = fixture()
+    const { root, coordinator, assembly, release, resize, failures } = fixture()
     resize(200)
     expect(root.style.transform).not.toBe('')
 
@@ -182,7 +283,7 @@ describe('LayoutCoordinator failure and registration ownership', () => {
 
     expect(callbacks.size).toBe(0)
     expect(root.style.transform).toBe('')
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
     coordinator.finish()
     frame(1000)
     expect(root.style.transform).toBe('')
@@ -279,9 +380,9 @@ describe('LayoutCoordinator failure and registration ownership', () => {
         },
       ],
     }
-    const { coordinator, failures } = fixture({ source, element: root, bindings })
+    const { coordinator, assembly, failures } = fixture({ source, element: root, bindings })
 
-    coordinator.begin()
+    coordinator.begin(assembly.layout)
     for (const element of elements) element.style.width = '200px'
     coordinator.finish()
 

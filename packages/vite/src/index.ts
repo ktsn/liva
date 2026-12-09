@@ -26,7 +26,7 @@ type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
 const editorClient = 'virtual:liva-editor'
 
 function transformPresence(source: string, file: string, definitions: readonly Definition[]) {
-  return definitions.some(hasLifecycle)
+  return source.includes('v-liva-target') || definitions.some(hasLifecycle)
     ? planPresence(source, file, definitions)
     : { code: source, map: null }
 }
@@ -237,7 +237,7 @@ export default function liva(): [Plugin, Plugin] {
           return []
         }
         // Preserve the previous definition and loader together if the updated
-        // template cannot install its authored lifecycle boundaries.
+        // template has invalid target ownership or lifecycle boundaries.
         transformPresence(source, context.file, snapshot.result.definitions)
 
         if (rejectedPresence.has(context.file)) {

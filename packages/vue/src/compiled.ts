@@ -1,10 +1,12 @@
 import {
+  isVNode,
   nextTick,
   type App,
   type ComponentCustomOptions,
   type DirectiveBinding,
   type ObjectDirective,
   type ObjectPlugin,
+  type VNode,
 } from 'vue'
 import {
   MotionRuntime,
@@ -19,7 +21,6 @@ import {
   type AppFeature,
   type Cleanup,
   type Definition,
-  type DomMutation,
   type Feature,
   type FeatureRoot,
   type MotionFeature,
@@ -75,11 +76,19 @@ interface RootBinding extends FeatureRoot {
   readonly hooks: readonly MotionFeature[]
   readonly cleanups: Cleanup[]
   readonly observation?: RootObservation
+  vnode: VNode
+}
+
+interface NamedTargetBinding {
+  readonly name: string
+  readonly owner: object
+  registration?: TargetRegistration
 }
 
 interface TargetRegistration {
   readonly hooks: readonly AppFeature[]
   readonly cleanups: readonly Cleanup[]
+  readonly owner: object
 }
 
 export interface LivaOptions {
@@ -190,17 +199,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           if (!disposed) action(...args)
         }
       const roots = new Map<HTMLElement, RootBinding>()
-      const targets = new Map<
-        HTMLElement,
-        {
-          name: string
-          owner: object
-          registration?: TargetRegistration
-        }
-      >()
+      const targets = new Map<HTMLElement, NamedTargetBinding>()
       const report = options.onDiagnostic ?? console.warn
       const appHooks = new Map<Feature, AppFeature>()
-      const rootTargets = new WeakMap<HTMLElement, TargetRegistration>()
+      const rootTargets = new WeakMap<object, TargetRegistration>()
 
       const rollbackInitialization = (cleanups: readonly Cleanup[]) => {
         try {
@@ -210,93 +212,123 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }
       }
 
-      let domFlushScheduled = false
-      const scheduleDomFlush = () => {
-        if (
-          domFlushScheduled ||
-          ![...appHooks.values()].some((hook) => typeof hook.afterDomMutation === 'function')
-        )
-          return
+      let bindingsDirty = false
 
-        domFlushScheduled = true
-        void nextTick().then(
-          whileActive(() => {
-            domFlushScheduled = false
-
-            try {
-              releaseResources(
-                [...appHooks.values()].map((hooks) => () => hooks.afterDomMutation?.()),
-              )
-            } catch (error) {
-              report({ code: 'vue.dom-mutation', message: String(error), error })
-            }
-          }),
-        )
+      const afterPatch = (callback: () => void) => {
+        void nextTick().then(whileActive(callback))
       }
 
-      const beforeDomMutation = whileActive((reason: DomMutation) => {
+      const reconcileReported = () => {
         try {
-          releaseResources(
-            [...appHooks.values()].map((hooks) => () => hooks.beforeDomMutation?.(reason)),
-          )
-        } finally {
-          scheduleDomFlush()
+          reconcileNow()
+        } catch (error) {
+          report({ code: 'vue.binding', message: String(error), error })
         }
-      })
-
-      const beforeMutation = () => beforeDomMutation('host-update')
-      app.mixin({
-        beforeMount: beforeMutation,
-        beforeUpdate: beforeMutation,
-        beforeUnmount: beforeMutation,
-      })
-      app.onUnmount(() => {
-        disposed = true
-        releaseResources([...appHooks.values()].map((hooks) => () => hooks.dispose?.()))
-      })
-
-      let scheduled = false
+      }
 
       const reconcileNow = whileActive(() => {
+        // Leave a failed binding eligible for the next directive update.
+        bindingsDirty = true
         const bindings = new Map<RootBinding, [string, HTMLElement][]>()
+        const ordinary = new Map<object, Map<VNode['el'], [string, HTMLElement]>>()
 
         for (const root of roots.values()) {
           bindings.set(root, [])
         }
 
         for (const [element, target] of targets) {
-          const resolved = [...appHooks.values()]
+          const route = [...appHooks.values()]
             .map((hooks) => hooks.resolveRoot?.(element))
             .find((result) => result !== undefined)
-          let root = resolved?.root
 
-          if (!resolved) {
-            let parent: HTMLElement | null = element
-            while (parent && !roots.has(parent)) parent = parent.parentElement
-            root = parent ? roots.get(parent) : undefined
+          if (!route) {
+            let named = ordinary.get(target.owner)
+            if (!named) {
+              named = new Map()
+              ordinary.set(target.owner, named)
+            }
+
+            named.set(element, [target.name, element])
+            continue
           }
 
-          const record = root && roots.get(root.root)
+          const root = route.root && roots.get(route.root.root)
+          if (root?.owner === target.owner) bindings.get(root)!.push([target.name, element])
+        }
 
-          if (record && record.owner === target.owner) {
-            bindings.get(record)!.push([target.name, element])
+        for (const [root, named] of bindings) {
+          const declared = ordinary.get(root.owner)
+          if (!declared) continue
+
+          // VNodes preserve Teleport's declared parent. A component boundary
+          // may render a slot, but only its author can supply a named target.
+          const visit = (vnode: VNode) => {
+            if (typeof vnode.type === 'string') {
+              const element = vnode.el
+              const registration = element && rootTargets.get(element)
+              if (element !== root.root && registration?.owner === root.owner) return
+
+              const binding = declared.get(element)
+              if (binding) named.push(binding)
+            }
+
+            const branch = vnode.component?.subTree ?? vnode.suspense?.activeBranch
+            if (branch) visit(branch)
+            else if (Array.isArray(vnode.children)) {
+              vnode.children.forEach((child) => isVNode(child) && visit(child))
+            }
+          }
+
+          visit(root.vnode)
+        }
+
+        const failed: RootBinding[] = []
+        const errors: unknown[] = []
+
+        for (const [root, named] of bindings) {
+          const entries = rootTargetBindings(root.root, named)
+          if (root.executor.hasCurrentBinding(entries)) continue
+
+          try {
+            root.executor.bind(entries)
+          } catch (error) {
+            errors.push(error)
+            failed.push(root)
           }
         }
 
-        for (const [root, entries] of bindings) {
-          root.executor.bind(rootTargetBindings(root.root, entries))
+        if (errors.length) {
+          // Prevent unfinished executors from using stale receivers in either the
+          // pending layout transaction or the next playback frame.
+          releaseResources([
+            ...errors.map((error) => () => {
+              throw error
+            }),
+            ...failed.map((root) => whileActive(() => root.executor.interruptBinding())),
+          ])
         }
+
+        bindingsDirty = false
       })
 
-      const reconcile = () => {
-        if (scheduled) return
-        scheduled = true
+      let bindingFlushScheduled = false
 
-        queueMicrotask(() => {
-          scheduled = false
-          reconcileNow()
-        })
+      const reconcile = () => {
+        if (bindingFlushScheduled) return
+        bindingFlushScheduled = true
+
+        queueMicrotask(
+          whileActive(() => {
+            bindingFlushScheduled = false
+            reconcileReported()
+          }),
+        )
       }
+
+      app.onUnmount(() => {
+        disposed = true
+        releaseResources([...appHooks.values()].map((hooks) => () => hooks.dispose?.()))
+      })
 
       const installFeature = (feature: Feature) => {
         let installed = appHooks.get(feature)
@@ -305,21 +337,11 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           const hooks = feature.setupApp({
             roots,
             reconcile: reconcileNow,
-            beforeDomMutation,
             report,
           })
 
-          try {
-            // The first root may be created after the enclosing beforeMount.
-            hooks.beforeDomMutation?.('host-update')
-          } catch (error) {
-            rollbackInitialization([() => hooks.dispose?.()])
-            throw error
-          }
-
           installed = hooks
           appHooks.set(feature, hooks)
-          scheduleDomFlush()
         }
 
         return installed
@@ -358,7 +380,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           throw error
         }
 
-        return { hooks: registered, cleanups } satisfies TargetRegistration
+        return { hooks: registered, cleanups, owner } satisfies TargetRegistration
       }
 
       const unbindFeatureTarget = (element: HTMLElement) => {
@@ -378,7 +400,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         ])
       }
 
-      const mount = (element: HTMLElement, binding: DirectiveBinding) => {
+      const mount = (element: HTMLElement, binding: DirectiveBinding, vnode: VNode) => {
         const owner = binding.instance
         const component: ComponentCustomOptions | undefined = owner?.$options
         const definition = component?.livaDefinitions?.find((d) => d.name === binding.arg)
@@ -431,6 +453,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
             observation,
             hooks,
             cleanups,
+            vnode,
           }
 
           for (const hook of hooks) {
@@ -490,30 +513,44 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       }
 
       const rootDirective: ObjectDirective<HTMLElement, MotionInputs> = {
-        created: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
-          bindRootTarget(element, binding)
-          mount(element, binding)
-        }),
+        created: whileActive(
+          (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            bindRootTarget(element, binding)
+            mount(element, binding, vnode)
+          },
+        ),
         ...(prepare && {
           // Vue has assigned attributes and children by the mounted hook.
           mounted: whileActive((element) => roots.get(element)?.observation?.mounted()),
         }),
-        updated: whileActive((element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
-          const record = roots.get(element)
+        beforeUpdate: whileActive(
+          (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            const record = roots.get(element)
+            if (!record || record.definition.name !== binding.arg) return
 
-          if (!record || record.definition.name !== binding.arg) {
-            unmount(element)
-            bindRootTarget(element, binding)
-            mount(element, binding)
-            roots.get(element)?.observation?.mounted()
-            return
-          }
+            record.vnode = vnode
+            releaseResources(
+              record.hooks.map((hook) => () => hook.beforeUpdateRoot?.(record, afterPatch)),
+            )
+          },
+        ),
+        updated: whileActive(
+          (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            const record = roots.get(element)
 
-          const value = motionInputs(binding)
-          record.runtime.updateParameters(value ?? {})
+            if (!record || record.definition.name !== binding.arg) {
+              unmount(element)
+              bindRootTarget(element, binding)
+              mount(element, binding, vnode)
+              roots.get(element)?.observation?.mounted()
+              return
+            }
 
-          reconcile()
-        }),
+            const value = motionInputs(binding)
+            record.runtime.updateParameters(value ?? {})
+            if (bindingsDirty) reconcile()
+          },
+        ),
         beforeUnmount(element) {
           releaseResources([() => unbindFeatureTarget(element), () => unmount(element)])
         },
@@ -524,8 +561,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         const previous = targets.get(element)
 
         if (previous && previous.name === name && previous.owner === owner) {
-          reconcile()
-
+          if (bindingsDirty) reconcile()
           return
         }
 
@@ -542,6 +578,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       app.directive('liva', rootDirective)
       app.directive('liva-target', {
         created: whileActive(bindTarget),
+        mounted: reconcile,
         updated: whileActive(bindTarget),
         beforeUnmount(element: HTMLElement) {
           releaseResources([

@@ -287,6 +287,21 @@ it('reports presence ownership conflicts with the source location', async () => 
   await expect(call('transform', conflict, file)).rejects.toThrow('Vue Transition conflicts')
 })
 
+it('requires a named target to be declared inside its Motion even without lifecycle animation', async () => {
+  const { call } = hooks()
+  const misplaced = `<template>
+  <div id="destination" v-liva:fade />
+  <Teleport to="#destination"><span v-liva-target:box /></Teleport>
+</template>
+<liva>motion fade { layer base { box { opacity: 1 } } }</liva>`
+
+  await writeFile(file, misplaced)
+
+  await expect(call('transform', misplaced, file)).rejects.toThrow(
+    'Place v-liva-target on a Motion root or inside it in the same template.',
+  )
+})
+
 it('does not invent a fallback compilation for an initially invalid development source', async () => {
   const { call } = hooks()
 
