@@ -25,16 +25,40 @@ distinct properties when mixing the two forms. Multiple blocks for one target
 are allowed, but a repeated target/property in the same scope is an error,
 including a value and a track for the same property.
 
+### Target ownership
+
 Bind a named target with `v-liva-target:name`, such as `v-liva-target:icon`.
-Place the directive on a Motion root or inside it in the same component's
-template or render tree. The nearest enclosing Motion root owns the target.
-Moving a target with Teleport preserves that owner. Ordinary targets bind one
-element. Lifecycle targets can bind multiple keyed elements as described under
-[Vue presence support](vue.md#vue-presence-support). Missing or
-duplicate required targets suspend the instance and report a diagnostic.
-Read-only measurement targets may be absent. Removal cancels a target's
-animations. Rebinding applies the current composition without replaying
-previous animations.
+Declare it on a Motion root or inside one in the same Vue component. The closest
+`v-liva` on or around the target in the template or render function owns it.
+For slot content, find the root in the component that supplies the content.
+
+Teleport preserves that owner when it moves the target. Here, `panel` owns
+`label` even when Vue renders the span under `body`.
+
+```vue
+<template>
+  <section v-liva:panel>
+    <Teleport to="body">
+      <span v-liva-target:label>Panel status</span>
+    </Teleport>
+  </section>
+</template>
+
+<liva lang="liva">
+motion panel {
+  layer base { label { opacity: 0.8 } }
+}
+</liva>
+```
+
+If a target has no Motion root in its template, Vite reports a compile error.
+In a handwritten render function, a target in that position stays unbound.
+
+Ordinary targets bind one element. Lifecycle targets can bind multiple keyed
+elements. Missing or duplicate required targets suspend the instance and report
+a diagnostic. Read-only measurement targets may be absent. Removal cancels a
+target's animations. Rebinding applies the current composition without replaying
+previous animations. See [Vue presence support](vue.md#vue-presence-support).
 
 ## Target groups
 
