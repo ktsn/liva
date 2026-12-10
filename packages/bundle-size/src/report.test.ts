@@ -157,7 +157,7 @@ describe('PR reporting', () => {
 
       assert(comment.startsWith(marker))
       expect(comment).toContain('| Feature | Minified | gzip | brotli |')
-      expect(comment).toContain('| Measure + Layout | 0.10 / 0.10 KB (+0.00%) |')
+      expect(comment).toContain('| Layout | 0.10 / 0.10 KB (+0.00%) |')
       expect(comment).toContain('| Full | 0.10 / 0.10 KB (+0.00%) |')
     }
   })

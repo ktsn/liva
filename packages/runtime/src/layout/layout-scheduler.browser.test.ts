@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { registerLayoutRead, trackLayoutAnimation } from './layout-scheduler.ts'
 import { BrowserExecutor, MotionRuntime, type Definition } from '../index.ts'
-import { measure } from '../features/measure/measure.ts'
 
 const cleanups: (() => void)[] = []
 
@@ -45,13 +44,13 @@ describe('shared layout scheduling', () => {
     await settled()
     order.length = 0
     change = true
-    root.className = 'changed'
+    window.dispatchEvent(new Event('resize'))
 
     await frame()
 
     expect(order).toEqual(['read first', 'read second', 'publish first', 'publish second'])
 
-    await frame()
+    await settled()
 
     expect(order.slice(4)).toEqual(['read first', 'read second', 'publish first', 'publish second'])
   })
@@ -75,22 +74,29 @@ describe('shared layout scheduling', () => {
         unsubscribe()
       }
 
-      const source = measure({ target: { name: 'self' } })
-      cleanups.push(source.bind(new Map([['self', root]]), () => {}))
+      let width = 0
+      cleanups.push(
+        registerLayoutRead(document, () => {
+          const next = root.getBoundingClientRect().width
+
+          return () => {
+            width = next
+          }
+        }, [root]),
+      )
 
       await settled()
-      const before = source.value
+      const before = width
 
       await settled()
 
-      expect(source.value).not.toBe(before)
-      expect(source.value).toMatchObject({ attached: true })
+      expect(width).toBeGreaterThan(before)
 
       animation.finish()
 
       await settled()
 
-      expect(source.value).toMatchObject({ width: 200 })
+      expect(width).toBe(200)
     },
   )
 
@@ -143,32 +149,26 @@ describe('shared layout scheduling', () => {
     await animation.ready
     animation.currentTime = 200
 
-    const observer = measure({ target: { name: 'target' }, relativeTo: { name: 'reference' } })
+    let currentY = 0
     cleanups.push(
-      observer.bind(
-        new Map([
-          ['target', target],
-          ['reference', container],
-        ]),
-        () => {},
-      ),
-    )
-    const sample = () => {
-      const value = observer.value
-      if (typeof value !== 'object') throw new Error('Expected measured bounds')
+      registerLayoutRead(document, () => {
+        const y = target.getBoundingClientRect().top - container.getBoundingClientRect().top
 
-      return Number(value.y)
-    }
+        return () => {
+          currentY = y
+        }
+      }, [target]),
+    )
 
     await settled()
-    const early = sample()
+    const early = currentY
     animation.currentTime = 650
     await settled()
-    const late = sample()
+    const late = currentY
 
     expect(early).toBeGreaterThan(20)
     expect(late).toBeGreaterThan(early + 30)
-    expect(observer.value).toMatchObject({ width: 64, height: 20 })
+    expect(target.getBoundingClientRect()).toMatchObject({ width: 64, height: 20 })
     expect(animation.playState).toBe('running')
     expect(errors).toEqual([])
   })
@@ -282,51 +282,8 @@ describe('shared layout scheduling', () => {
     expect(listen.mock.calls.length).toBe(previous)
   })
 
-  it('detects removed style attributes in another document realm', async () => {
-    const iframe = document.createElement('iframe')
-    const loaded = new Promise<void>((resolve) => {
-      iframe.addEventListener('load', () => resolve(), { once: true })
-    })
-
-    document.body.append(iframe)
-    cleanups.push(() => iframe.remove())
-
-    await loaded
-
-    const otherDocument = iframe.contentDocument
-    const otherWindow = iframe.contentWindow
-
-    if (!otherDocument || !otherWindow) throw new Error('Expected same-origin iframe document')
-
-    const target = otherDocument.createElement('div')
-    target.setAttribute('style', 'width:100px')
-    otherDocument.body.append(target)
-
-    let publications = 0
-    cleanups.push(
-      registerLayoutRead(
-        otherDocument,
-        () => () => {
-          publications++
-        },
-        // Observe only mutations so ResizeObserver cannot mask a missed attribute removal.
-        [],
-      ),
-    )
-
-    await settled(otherWindow)
-
-    const before = publications
-
-    target.removeAttribute('style')
-
-    await settled(otherWindow)
-
-    expect(publications).toBe(before + 1)
-  })
-
   it('tracks registered custom-property animations that move an unmeasured sibling', async () => {
-    const property = `--measure-space-${crypto.randomUUID()}`
+    const property = `--scheduler-space-${crypto.randomUUID()}`
     CSS.registerProperty({
       name: property,
       syntax: '<length>',
@@ -342,19 +299,18 @@ describe('shared layout scheduling', () => {
     root.append(sibling, target)
     document.body.append(root)
     cleanups.push(() => root.remove())
-    const source = measure({ target: { name: 'target' } })
+    let y = 0
     cleanups.push(
-      source.bind(
-        new Map([
-          ['self', root],
-          ['target', target],
-        ]),
-        () => {},
-      ),
+      registerLayoutRead(document, () => {
+        const top = target.getBoundingClientRect().top
+
+        return () => {
+          y = top
+        }
+      }, [target]),
     )
-    const initial = source.value
-    if (typeof initial !== 'object' || typeof initial.y !== 'number')
-      throw new Error('Expected bounds')
+    const initial = y
+
     const animation = sibling.animate([{ [property]: '0px' }, { [property]: '100px' }], {
       duration: 200,
       fill: 'both',
@@ -364,12 +320,12 @@ describe('shared layout scheduling', () => {
 
     await settled()
 
-    expect(source.value).not.toEqual(initial)
+    expect(y).toBeGreaterThan(initial)
 
     animation.finish()
 
     await settled()
 
-    expect(source.value).toMatchObject({ y: initial.y + 100, attached: true })
+    expect(y).toBe(initial + 100)
   })
 })

@@ -36,7 +36,8 @@ async function readTransformedFixture(page: Page, styles: Record<string, string>
   await page.goto('/tests/browser/')
 
   return page.evaluate(async (appliedStyles) => {
-    const { readLayoutBounds } = await import('../../packages/runtime/src/layout/layout-bounds.ts')
+    const { readLayoutBounds } =
+      await import('../../packages/runtime/src/__test__/helpers/layout-bounds.ts')
     const root = document.createElement('div')
     root.style.cssText =
       'position:relative;box-sizing:border-box;width:320.5px;height:240.25px;border:3px solid;padding:16.5px;'
@@ -59,12 +60,10 @@ async function readTransformedFixture(page: Page, styles: Record<string, string>
           element.style.setProperty(name, value)
         }
         const css = root.outerHTML
-        const reasons: string[] = []
 
         samples.push({
           ancestor: element === root,
-          bounds: readLayoutBounds(target, root, (reason) => reasons.push(reason)),
-          reasons,
+          bounds: readLayoutBounds(target, root),
           preserved: css === root.outerHTML,
         })
 
@@ -86,55 +85,48 @@ for (const transformCase of transforms) {
     // A 0.01 ancestor scale amplifies viewport quantization by 100 on inversion.
     // Ordinary transforms retain a quarter-pixel tolerance, including WebKit's
     // observed quarter-pixel rounding at exact half-turns and double reflections.
-    for (const { bounds, reasons, preserved, ancestor } of samples) {
+    for (const { bounds, preserved, ancestor } of samples) {
       const tolerance = ancestor ? (transformCase.tolerance ?? 0.25) : 0.25
 
       expect(Math.abs(bounds.x - 16.5)).toBeLessThanOrEqual(tolerance)
       expect(Math.abs(bounds.y - 16.5)).toBeLessThanOrEqual(tolerance)
       expect(bounds).toMatchObject({ width: 120.25, height: 35.5, attached: true })
-      expect(reasons).toEqual([])
       expect(preserved).toBe(true)
     }
   })
 }
 
-const unsupportedTransforms: (TransformCase & { reason: string })[] = [
+const unsupportedTransforms: TransformCase[] = [
   ...['0px 0px', '20% 80%', '10px 15px'].map((origin) => ({
     name: `content-box pivot ${origin}`,
     styles: { 'transform-box': 'content-box', 'transform-origin': origin, rotate: '30deg' },
-    reason: 'content-box transform origins',
   })),
   {
     name: 'fill-box scaling',
     styles: { 'transform-box': 'fill-box', scale: '2 .5' },
-    reason: 'content-box transform origins',
   },
   {
     name: 'stroke-box percentage translation',
     styles: { 'transform-box': 'stroke-box', translate: '50% 25%' },
-    reason: 'stroke-box transforms',
   },
   {
     name: 'unresolved calc translation',
     styles: { translate: 'calc(50% + 10px) 0px' },
-    reason: 'two-dimensional numeric transforms',
   },
   ...['matrix(1, 2, 2, 4, 0, 0)', 'scaleX(0)', 'scaleY(0)', 'scale(.000001)'].map((transform) => ({
     name: `singular ${transform}`,
     styles: { transform },
-    reason: 'singular transform',
   })),
 ]
 
 for (const transformCase of unsupportedTransforms) {
-  test(`layout bounds diagnose ${transformCase.name} without publishing invalid positions`, async ({
+  test(`layout bounds reject ${transformCase.name} without returning invalid positions`, async ({
     page,
   }) => {
     const samples = await readTransformedFixture(page, transformCase.styles)
 
-    for (const { bounds, reasons, preserved } of samples) {
+    for (const { bounds, preserved } of samples) {
       expect(bounds).toEqual({ x: 0, y: 0, width: 0, height: 0, attached: false })
-      expect(reasons).toEqual([expect.stringContaining(transformCase.reason)])
       expect(preserved).toBe(true)
     }
   })

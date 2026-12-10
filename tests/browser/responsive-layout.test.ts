@@ -1,12 +1,10 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
 
-test('measured tabs initialize without animation and follow unequal responsive labels', async ({
-  page,
-}) => {
+test('anchored tabs animate between unequal labels and follow wrapped tabs', async ({ page }) => {
   await page.goto(`${base}/layout-bounds`)
-  const indicator = page.locator('.measured-indicator')
+  const indicator = page.locator('.layout-indicator')
   const tabs = page.getByRole('group', { name: 'View' })
   const first = tabs.getByRole('button', { name: 'Overview', exact: true })
   const second = tabs.getByRole('button', { name: 'Activity and updates', exact: true })
@@ -21,10 +19,16 @@ test('measured tabs initialize without animation and follow unequal responsive l
 
   await expect(second).toHaveAttribute('aria-pressed', 'true')
   await expect
+    .poll(() => indicator.evaluate((element) => element.getAnimations().length))
+    .toBeGreaterThan(0)
+  await expect
     .poll(async () => (await indicator.boundingBox())?.width)
     .toBeCloseTo((await second.boundingBox())?.width ?? 0, 1)
 
-  await page.setViewportSize({ width: 600, height: 800 })
+  await page.setViewportSize({ width: 280, height: 800 })
+  await expect
+    .poll(async () => (await second.boundingBox())?.y)
+    .toBeGreaterThan((await first.boundingBox())?.y ?? 0)
 
   await expect
     .poll(async () => {
@@ -33,67 +37,69 @@ test('measured tabs initialize without animation and follow unequal responsive l
 
       return (
         Math.abs((box?.x ?? 0) - (button?.x ?? 0)) +
+        Math.abs((box?.y ?? 0) - (button?.y ?? 0)) +
         Math.abs((box?.width ?? 0) - (button?.width ?? 0))
       )
     })
     .toBeLessThan(0.2)
 })
 
-test('natural inner content updates expansion and interrupted collapse begins at the displayed height', async ({
-  page,
-}) => {
-  await page.goto(`${base}/layout-bounds`)
-  const shell = page.locator('.measured-shell')
-  const inner = page.locator('.measured-inner')
-  const toggle = page.getByRole('button', { name: 'Expand details', exact: true })
-  const explanation = page.getByRole('paragraph').filter({ hasText: 'The shell follows' })
-
-  await expect(shell).toHaveCSS('block-size', '0px')
-  await expect(explanation).toHaveCount(0)
-
-  await toggle.click()
-
-  await expect(explanation).toHaveCount(1)
-
-  await expect
-    .poll(async () => (await shell.boundingBox())?.height)
-    .toBeCloseTo((await inner.boundingBox())?.height ?? 0, 1)
-
-  await page.getByRole('button', { name: 'More content', exact: true }).click()
-
+async function disclosureMidpoint(shell: Locator) {
   await expect
     .poll(() => shell.evaluate((element) => element.getAnimations().length))
     .toBeGreaterThan(0)
 
-  const midpoint = await shell.evaluate((element) => {
-    const animation = element.getAnimations()[0]
-    if (!animation) throw new Error('Expected content resize animation')
+  return shell.evaluate((element) => {
+    const [animation] = element.getAnimations()
+    const duration = animation?.effect?.getComputedTiming().activeDuration
+    if (typeof duration !== 'number') throw new Error('Expected a timed disclosure transition')
 
     animation.pause()
-    animation.currentTime = 150
-
-    return parseFloat(getComputedStyle(element).blockSize)
-  })
-
-  await page.getByRole('button', { name: 'Collapse details', exact: true }).click()
-
-  const start = await shell.evaluate((element) => {
-    const animation = element.getAnimations()[0]
-    if (!animation) throw new Error('Expected collapse animation')
-
-    // Compare rendered heights so logical/physical property normalization does not
-    // affect the continuity check at the start of the interrupted transition.
-    animation.pause()
-    animation.currentTime = 0
-    const height = parseFloat(getComputedStyle(element).blockSize)
-    animation.play()
+    animation.currentTime = duration / 2
+    const height = element.getBoundingClientRect().height
+    animation.finish()
 
     return height
   })
-  expect(start).toBeCloseTo(midpoint, 1)
+}
+
+test('the expansion panel animates in both directions and follows natural content', async ({
+  page,
+}) => {
+  await page.goto(`${base}/layout-bounds`)
+  const shell = page.locator('.layout-shell')
+  const inner = page.locator('.layout-inner')
+  const toggle = page.getByRole('button', { name: 'Expand details', exact: true })
+
   await expect(shell).toHaveCSS('block-size', '0px')
-  await expect(inner).toContainText('Changing content or viewport width')
-  await expect(explanation).toHaveCount(0)
+  await expect(shell).toHaveAttribute('inert', '')
+
+  await toggle.click()
+
+  await expect(shell).not.toHaveAttribute('inert')
+  const opening = await disclosureMidpoint(shell)
+  expect(opening).toBeGreaterThan(0)
+  expect(opening).toBeLessThan((await inner.boundingBox())?.height ?? 0)
+  await expect
+    .poll(async () => (await shell.boundingBox())?.height)
+    .toBeCloseTo((await inner.boundingBox())?.height ?? 0, 1)
+
+  const initial = await shell.evaluate((element) => element.getBoundingClientRect().height)
+  await page.getByRole('button', { name: 'More content', exact: true }).click()
+  await page.setViewportSize({ width: 280, height: 800 })
+
+  await expect.poll(async () => (await shell.boundingBox())?.height).toBeGreaterThan(initial)
+  await expect
+    .poll(async () => (await shell.boundingBox())?.height)
+    .toBeCloseTo((await inner.boundingBox())?.height ?? 0, 1)
+
+  await page.getByRole('button', { name: 'Collapse details', exact: true }).click()
+
+  await expect(shell).toHaveAttribute('inert', '')
+  const closing = await disclosureMidpoint(shell)
+  expect(closing).toBeGreaterThan(0)
+  expect(closing).toBeLessThan((await inner.boundingBox())?.height ?? 0)
+  await expect(shell).toHaveCSS('block-size', '0px')
 })
 
 for (const intermediaryPosition of ['static', 'relative'] as const) {
@@ -103,7 +109,7 @@ for (const intermediaryPosition of ['static', 'relative'] as const) {
     await page.goto('/tests/browser/')
     const result = await page.evaluate(async (position) => {
       const { readLayoutBounds } =
-        await import('../../packages/runtime/src/layout/layout-bounds.ts')
+        await import('../../packages/runtime/src/__test__/helpers/layout-bounds.ts')
 
       const root = document.createElement('div')
       root.style.cssText =

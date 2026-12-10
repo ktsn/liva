@@ -1,7 +1,6 @@
 import { ProjectionReadBatch } from '../features/layout/projection-read.ts'
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { readLayoutBounds, missingBounds } from './layout-bounds.ts'
-import { measure } from '../features/measure/measure.ts'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { readLayoutBounds, missingBounds } from '../__test__/helpers/layout-bounds.ts'
 
 const cleanups: (() => void)[] = []
 
@@ -17,12 +16,6 @@ function fixture() {
   cleanups.push(() => root.remove())
 
   return { root, target }
-}
-
-async function settle() {
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  )
 }
 
 afterEach(() => {
@@ -54,14 +47,10 @@ describe('untransformed layout bounds', () => {
     (transform) => {
       const { root, target } = fixture()
       target.style.cssText += `padding:3px 5px 9px 15px;transform-box:content-box;transform-origin:20% 80%;${transform};`
-      const reasons: string[] = []
 
-      const bounds = readLayoutBounds(target, root, (reason) => reasons.push(reason))
+      const bounds = readLayoutBounds(target, root)
 
       expect(bounds).toBe(missingBounds)
-      expect(reasons).toEqual([
-        'measure cannot resolve content-box transform origins for rotation, scale, or skew',
-      ])
     },
   )
 
@@ -87,15 +76,13 @@ describe('untransformed layout bounds', () => {
     },
   )
 
-  it('diagnoses unresolved calc translation without publishing non-finite bounds', () => {
+  it('rejects unresolved calc translation without returning non-finite bounds', () => {
     const { root, target } = fixture()
     target.style.translate = 'calc(50% + 10px) 0px'
-    const reasons: string[] = []
 
-    const bounds = readLayoutBounds(target, root, (reason) => reasons.push(reason))
+    const bounds = readLayoutBounds(target, root)
 
     expect(bounds).toBe(missingBounds)
-    expect(reasons).toEqual(['measure supports two-dimensional numeric transforms'])
   })
 
   it('uses fractional border boxes relative to the reference padding origin', () => {
@@ -265,204 +252,5 @@ describe('untransformed layout bounds', () => {
 
     target.style.position = 'sticky'
     expect(readLayoutBounds(target, root)).toBe(missingBounds)
-  })
-})
-
-describe('reactive layout measurements', () => {
-  it('initializes synchronously and detects sibling-induced position changes', async () => {
-    const { root, target } = fixture()
-    const sibling = document.createElement('div')
-    sibling.style.height = '20px'
-    root.prepend(sibling)
-    const source = measure({ target: { name: 'item' } })
-    let notifications = 0
-    const cleanup = source.bind(
-      new Map([
-        ['self', root],
-        ['item', target],
-      ]),
-      () => {
-        notifications++
-      },
-    )
-    cleanups.push(cleanup)
-
-    expect(source.value).toMatchObject({ x: 16.5, y: 36.5, attached: true })
-
-    await settle()
-    const previous = notifications
-    sibling.style.height = '40px'
-    sibling.textContent = 'Changed content'
-
-    await settle()
-
-    expect(source.value).toMatchObject({ y: 56.5 })
-    expect(notifications).toBe(previous + 1)
-  })
-
-  it('suppresses unchanged and transform/scroll-only updates and stops on cleanup', async () => {
-    const { root, target } = fixture()
-    const source = measure({ target: { name: 'item' } })
-    let notifications = 0
-    const cleanup = source.bind(
-      new Map([
-        ['self', root],
-        ['item', target],
-      ]),
-      () => {
-        notifications++
-      },
-    )
-    cleanups.push(cleanup)
-
-    await settle()
-    const previous = notifications
-    target.style.translate = '40px 20px'
-    root.scrollTop = 10
-
-    await settle()
-
-    expect(notifications).toBe(previous)
-
-    target.style.width = '140.5px'
-
-    await settle()
-
-    expect(source.value).toMatchObject({ width: 140.5 })
-    const updated = notifications
-    cleanup()
-    target.style.width = '160px'
-
-    await settle()
-
-    expect(notifications).toBe(updated)
-  })
-  it('publishes absence and reattachment, using explicit target/reference aliases', async () => {
-    const { root, target } = fixture()
-    const source = measure({ target: { name: 'item' }, relativeTo: { name: 'root' } })
-    const bindings = new Map([
-      ['root', root],
-      ['item', target],
-    ])
-    let notifications = 0
-    const cleanup = source.bind(bindings, () => {
-      notifications++
-    })
-    cleanups.push(cleanup)
-
-    target.remove()
-
-    await settle()
-
-    expect(source.value).toBe(missingBounds)
-
-    root.append(target)
-
-    await settle()
-
-    expect(source.value).toMatchObject({ attached: true, width: 120.25 })
-    expect(notifications).toBe(2)
-
-    cleanup()
-
-    expect(source.value).toBe(missingBounds)
-  })
-
-  it('falls back when a named target is absent while the root remains bound', () => {
-    const { root } = fixture()
-    const source = measure({ target: { name: 'absent' } })
-    cleanups.push(source.bind(new Map([['self', root]]), () => {}))
-
-    expect(source.value).toBe(missingBounds)
-  })
-  it('diagnoses unsupported geometry once and recovers when it becomes readable', async () => {
-    const { root, target } = fixture()
-    target.style.rotate = 'x 30deg'
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const source = measure({ target: { name: 'item' } })
-    cleanups.push(() => warning.mockRestore())
-    cleanups.push(
-      source.bind(
-        new Map([
-          ['self', root],
-          ['item', target],
-        ]),
-        () => {},
-      ),
-    )
-
-    expect(source.value).toBe(missingBounds)
-    expect(warning).toHaveBeenCalledTimes(1)
-
-    target.style.width = '140px'
-
-    await settle()
-
-    expect(warning).toHaveBeenCalledTimes(1)
-
-    target.style.rotate = 'none'
-    target.style.width = '150px'
-
-    await settle()
-
-    expect(source.value).toMatchObject({ width: 150, attached: true })
-  })
-
-  it('cancels queued publication notifications when another registration removes it', async () => {
-    const { root, target } = fixture()
-    const source = measure({ target: { name: 'item' } })
-    let notifications = 0
-    const cleanup = source.bind(
-      new Map([
-        ['self', root],
-        ['item', target],
-      ]),
-      () => {
-        notifications++
-      },
-    )
-    cleanups.push(cleanup)
-    const { registerLayoutRead } = await import('./layout-scheduler.ts')
-    let cancel = false
-    cleanups.push(
-      registerLayoutRead(
-        document,
-        () => () => {
-          if (cancel) cleanup()
-        },
-        [root],
-      ),
-    )
-
-    await settle()
-    target.style.width = '150px'
-    cancel = true
-
-    await settle()
-
-    expect(notifications).toBe(0)
-    expect(source.value).toBe(missingBounds)
-  })
-
-  it('updates when inline layout styles are removed', async () => {
-    const { root, target } = fixture()
-    const source = measure({ target: { name: 'item' } })
-    cleanups.push(
-      source.bind(
-        new Map([
-          ['self', root],
-          ['item', target],
-        ]),
-        () => {},
-      ),
-    )
-
-    await settle()
-
-    target.removeAttribute('style')
-
-    await settle()
-
-    expect(source.value).toMatchObject({ width: 281.5, attached: true })
   })
 })

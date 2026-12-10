@@ -199,7 +199,6 @@ async function generatedPlayback(page: Page, entry: 'generated' | 'custom') {
     const replay = page.getByRole('button', { name: 'Replay', exact: true })
     const toggle = page.getByRole('button', { name: 'Toggle playback' })
 
-    await expect(replay).toHaveCSS('--observed-width', '68px')
     await expect(replay).toHaveCSS('--state', 'off')
 
     await toggle.click()

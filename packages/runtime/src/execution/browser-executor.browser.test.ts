@@ -67,7 +67,6 @@ it('keeps authored inline styles after a generated write resets the style attrib
 
   element.style.opacity = '0.7'
   expect(history.current().opacity).toBe('0.7')
-  history.dispose()
 })
 
 it('refreshes layout from the committed composition when its internal selection is absent', () => {

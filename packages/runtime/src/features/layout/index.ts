@@ -49,6 +49,7 @@ export const layoutFeature = {
 
     return {
       dispose: () => coordinator.dispose(),
+      updateTargetStyle: (element, patch) => coordinator.updateTemplateStyle(element, patch),
       setupMotion(motion: MotionContext) {
         const hooks = setupLayoutMotion(motion)
 

@@ -4,6 +4,7 @@ import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
 import { LayoutStyleBaseline } from './layout-style-baseline.ts'
 import {
+  changeLayoutStyleSource,
   ownLayoutStyleSource,
   readLayoutStyleObservations,
   layoutStyleSourceTimes,
@@ -19,7 +20,6 @@ import { resolveSelectedLayout } from './layout-resolution.ts'
 import type { LayoutCandidate } from './layout-participant.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { definitionFacts } from '../../model/targets.ts'
-import { observeLayoutInline, writeLayoutStyle } from '../../layout/layout-scheduler.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
 
@@ -82,10 +82,25 @@ export class LayoutExecution {
 
   private write(element: HTMLElement, property: string, value: string) {
     writeOwnedStyle(this.#layoutOwned, element, property, value, 'important', {
-      observe: observeLayoutInline,
-      mutate: (action) => writeLayoutStyle(element, action),
+      exclusive: true,
       reorder: property !== 'transform',
     })
+  }
+
+  layoutTemplateStyle(element: HTMLElement, patch: (source: string) => string) {
+    const owned = this.#layoutOwned.get(element)
+    const output = this.#layoutEffects.get(element)
+
+    if (!owned || output?.transform === undefined) return
+
+    if (owned.history.updateTemplate(patch)) changeLayoutStyleSource(element)
+
+    // Vue may have replaced the inline correction during its patch. Reapply
+    // the current sample, leaving the trajectory and geometry scheduler alone.
+    this.write(element, 'transform', output.transform)
+
+    for (const [property, value] of output.constraints ?? []) this.write(element, property, value)
+    for (const [property, value] of output.correction) this.write(element, property, value)
   }
 
   writeOrdinary(element: HTMLElement, property: string, write: () => void) {
@@ -93,7 +108,10 @@ export class LayoutExecution {
 
     if (projection && isLayoutStyleProperty(property)) {
       observeLayoutStyles([element], () => {
+        const owned = this.#layoutOwned.get(element)
+        const before = element.style.cssText
         write()
+        owned?.history.updateAuthored(before, element.style.cssText)
         this.#readPaintSource(element, projection)
       })
 
@@ -237,23 +255,23 @@ export class LayoutExecution {
 
   /**
    * Temporary projection overrides CSS at important priority. Ordinary style writes
-   * and generated output use the same ownership/rebase implementation, with separate
-   * lifetimes so release reveals current CSS, including intervening inline edits.
+   * and generated output use the same ownership implementation. For generated
+   * declarations, Vue updates the restoration value through the template hook.
    * Optional constraints are fixed used CSS lengths captured from the natural box:
    * they retain destination padding/text layout when an absolute containing block
    * changes. Undefined transform releases all temporary properties and native output.
    */
   #restoreInline(element: HTMLElement) {
     const owned = this.#layoutOwned.get(element)
-    if (owned)
-      writeLayoutStyle(element, () => {
-        element.style.cssText = owned.history.current().cssText
-      })
+    if (owned) {
+      element.style.cssText = owned.history.current().cssText
+      owned.history.didWrite()
+    }
+
     return owned
   }
 
   #dropInline(element: HTMLElement, owned = this.#layoutOwned.get(element)) {
-    owned?.history.dispose()
     if (this.#layoutOwned.get(element) === owned) this.#layoutOwned.delete(element)
   }
 
@@ -425,12 +443,11 @@ export class LayoutExecution {
     try {
       const source = owned.history.current()
       output.effect.setKeyframes(projectionFrames(transform, output.constraints))
-      writeLayoutStyle(element, () => {
-        element.style.cssText = source.cssText
-      })
+      element.style.cssText = source.cssText
+
       // Preserve all geometry declarations with their existing important priority.
       for (const [property, value] of [['transform', transform], ...(output.constraints ?? [])])
-        writeLayoutStyle(element, () => element.style.setProperty(property, value, 'important'))
+        element.style.setProperty(property, value, 'important')
     } catch (error) {
       releaseResources([
         () => {
@@ -438,6 +455,8 @@ export class LayoutExecution {
         },
         restore,
       ])
+    } finally {
+      owned.history.didWrite()
     }
 
     return restore

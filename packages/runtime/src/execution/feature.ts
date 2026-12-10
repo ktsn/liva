@@ -45,6 +45,8 @@ export interface FeatureAppContext {
 export interface AppFeature {
   bindTarget?(target: FeatureTarget): Cleanup | void
   beforeUnbindTarget?(element: HTMLElement): void
+  /** Applies Vue's inline-style patch to detached authored CSS after the VNode update. */
+  updateTargetStyle?(element: HTMLElement, patch: (source: string) => string): void
   /** Undefined defers to DOM ancestry. An empty result waits for a root on the same route. */
   resolveRoot?(element: HTMLElement): { readonly root?: FeatureRoot } | undefined
   setupMotion?(context: MotionContext): MotionFeature

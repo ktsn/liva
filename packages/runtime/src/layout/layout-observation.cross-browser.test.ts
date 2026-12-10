@@ -1,7 +1,7 @@
 import { ProjectionReadBatch } from '../features/layout/projection-read.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { missingBounds } from './layout-bounds.ts'
-import { observeLayoutInline, registerLayoutRead, writeLayoutStyle } from './layout-scheduler.ts'
+import { missingBounds, readLayoutBounds } from '../__test__/helpers/layout-bounds.ts'
+import { registerLayoutRead } from './layout-scheduler.ts'
 
 const cleanups: (() => void)[] = []
 
@@ -44,78 +44,6 @@ function fixture() {
 }
 
 describe('geometry read phases', () => {
-  it('applies startup writes before a fresh document acquires its first geometry owner', () => {
-    const iframe = document.createElement('iframe')
-    document.body.append(iframe)
-    cleanups.push(() => iframe.remove())
-    // Appended same-origin about:blank has an initialized document synchronously.
-    const childDocument = iframe.contentDocument!
-    const root = childDocument.createElement('div')
-    childDocument.body.append(root)
-    writeLayoutStyle(root, () => {
-      root.style.cssText = 'width:200px;height:30px;'
-    })
-    let width = 0
-
-    cleanups.push(
-      registerLayoutRead(
-        childDocument,
-        (batch) => {
-          const next = batch.bounds(root, root)
-          return () => {
-            width = next.width
-          }
-        },
-        [root],
-      ),
-    )
-
-    expect(width).toBe(200)
-  })
-
-  it('keeps a shared element subscription until its last reader releases it', () => {
-    const { root } = fixture()
-    const firstChange = vi.fn<(change: unknown) => void>()
-    const nextChange = vi.fn<(change: unknown) => void>()
-    const first = observeLayoutInline(root, firstChange)
-    const next = observeLayoutInline(root, nextChange)
-    cleanups.push(next.dispose)
-
-    root.style.color = 'red'
-    next.flush()
-
-    expect(firstChange).toHaveBeenCalledTimes(1)
-    expect(nextChange).toHaveBeenCalledTimes(1)
-
-    first.dispose()
-    root.style.color = 'blue'
-    next.flush()
-
-    expect(firstChange).toHaveBeenCalledTimes(1)
-    expect(nextChange).toHaveBeenCalledTimes(2)
-    expect(nextChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ after: root.getAttribute('style'), generated: false }),
-    )
-  })
-
-  it('keeps replacement inline observation alive after an obsolete cleanup repeats', () => {
-    const { root } = fixture()
-    const old = vi.fn<(change: unknown) => void>()
-    const current = vi.fn<(change: unknown) => void>()
-    const first = observeLayoutInline(root, old)
-    first.dispose()
-    const second = observeLayoutInline(root, current)
-    cleanups.push(second.dispose)
-
-    first.dispose()
-    root.style.color = 'red'
-    second.flush()
-
-    expect(old).not.toHaveBeenCalled()
-    expect(current).toHaveBeenCalledTimes(1)
-    expect(current).toHaveBeenCalledWith(expect.objectContaining({ generated: false }))
-  })
-
   it('shares ancestor reads and retains numeric frames independently of later DOM mutations', () => {
     const { root, target } = fixture()
     root.style.transform = 'rotate(25deg)'
@@ -125,7 +53,7 @@ describe('geometry read phases', () => {
     const snapshot = batch.projection(target)
     if (!snapshot) throw new Error('Expected supported affine snapshot')
 
-    expect(batch.bounds(target, root).width).toBe(120.25)
+    expect(readLayoutBounds(target, root, batch).width).toBe(120.25)
     expect(read).toHaveBeenCalledTimes(1)
     const styles = vi.spyOn(window, 'getComputedStyle')
     target.style.width = '240px'
@@ -141,20 +69,16 @@ describe('geometry read phases', () => {
     read.mockRestore()
   })
 
-  it('reports cached unsupported geometry independently to each consumer', () => {
+  it('caches unsupported geometry across reads in the same phase', () => {
     const { root, target } = fixture()
     root.style.position = 'sticky'
     const batch = new ProjectionReadBatch()
-    const first: string[] = []
-    const second: string[] = []
     const styles = vi.spyOn(window, 'getComputedStyle')
 
-    expect(batch.bounds(target, root, (reason) => first.push(reason))).toBe(missingBounds)
+    expect(batch.chain(target)).toBeUndefined()
     const reads = styles.mock.calls.length
-    expect(batch.bounds(target, root, (reason) => second.push(reason))).toBe(missingBounds)
+    expect(batch.chain(target)).toBeUndefined()
     expect(styles).toHaveBeenCalledTimes(reads)
-    expect(second).toEqual(first)
-    expect(first).toHaveLength(1)
     styles.mockRestore()
   })
 
@@ -162,46 +86,55 @@ describe('geometry read phases', () => {
     const { root, target } = fixture()
     const batch = new ProjectionReadBatch()
 
-    expect(batch.bounds(root, target)).toBe(missingBounds)
+    expect(readLayoutBounds(root, target, batch)).toBe(missingBounds)
     target.style.display = 'none'
     expect(batch.projection(target)).toBeUndefined()
     root.remove()
-    expect(batch.bounds(target, root)).toBe(missingBounds)
+    expect(readLayoutBounds(target, root, batch)).toBe(missingBounds)
     expect(batch.projection(target)).toBeUndefined()
   })
 })
 
 describe('shared layout projection observation', () => {
-  it('excludes exact generated writes while preserving interleaved external edits', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
-    cleanups.push(() => root.remove())
-    let reads = 0
-    cleanups.push(
-      registerLayoutRead(
-        document,
-        () => {
-          reads++
-          return () => {}
-        },
-        [root],
-        { visual: true },
-      ),
-    )
-    await initialResize(root)
-    await settled()
-    const before = reads
+  it('ignores unrelated mutations during observation and still reads after resource load', async () => {
+    const { root, target } = fixture()
+    const sibling = document.createElement('div')
+    root.prepend(sibling)
+    const positions: number[] = []
+    const release = registerLayoutRead(document, () => {
+      const top = target.getBoundingClientRect().top
 
-    writeLayoutStyle(root, () => root.style.setProperty('transform', 'scale(2)', 'important'))
-    writeLayoutStyle(root, () => root.style.setProperty('border-radius', '12px', 'important'))
+      return () => {
+        positions.push(top)
+      }
+    }, [target])
+    cleanups.push(release)
+    await initialResize(target)
     await settled()
-    expect(reads).toBe(before)
+    const initial = positions.at(-1)
+    if (initial === undefined) throw new Error('Expected initial projection position')
 
-    writeLayoutStyle(root, () => root.style.setProperty('transform', 'scale(3)', 'important'))
-    root.style.transform = 'rotate(20deg)'
-    writeLayoutStyle(root, () => root.style.setProperty('transform', 'scale(4)', 'important'))
+    sibling.textContent = 'An unrelated sibling moves the target'
+    sibling.className = 'unrelated'
+    const image = document.createElement('img')
+    sibling.append(image)
+
     await settled()
-    expect(reads).toBe(before + 1)
+
+    expect(target.getBoundingClientRect().top).toBeGreaterThan(initial)
+    expect(positions.at(-1)).toBe(initial)
+
+    const observed = positions.length
+    image.dispatchEvent(new Event('load'))
+    await settled()
+
+    expect(positions.slice(observed)).toEqual([target.getBoundingClientRect().top])
+
+    release()
+    image.dispatchEvent(new Event('load'))
+    await settled()
+
+    expect(positions).toHaveLength(observed + 1)
   })
 
   it('shares one geometry cache across registered consumers in a flush', async () => {
@@ -218,7 +151,7 @@ describe('shared layout projection observation', () => {
         registerLayoutRead(
           document,
           (batch) => {
-            batch.bounds(root, root)
+            batch.chain(root)
             return () => publish?.()
           },
           [root],
@@ -230,7 +163,7 @@ describe('shared layout projection observation', () => {
     const published = new Promise<void>((resolve) => {
       publish = resolve
     })
-    root.className = 'changed'
+    window.dispatchEvent(new Event('resize'))
     await published
 
     expect(read).toHaveBeenCalledTimes(1)
@@ -362,33 +295,6 @@ describe('shared layout projection observation', () => {
     raf.mockRestore()
   })
 
-  it('recognizes generated removal of the final visual inline declaration', async () => {
-    const root = document.createElement('div')
-    root.style.transform = 'rotate(20deg)'
-    document.body.append(root)
-    cleanups.push(() => root.remove())
-    let reads = 0
-    cleanups.push(
-      registerLayoutRead(
-        document,
-        () => {
-          reads++
-          return () => {}
-        },
-        [root],
-        { visual: true },
-      ),
-    )
-    await initialResize(root)
-    await settled()
-    const initial = reads
-
-    writeLayoutStyle(root, () => root.removeAttribute('style'))
-    await settled()
-
-    expect(root.getAttribute('style')).toBeNull()
-    expect(reads).toBe(initial)
-  })
   it('does not publish a captured value after another owner unregisters it', () => {
     const raf = vi.spyOn(window, 'requestAnimationFrame')
     const published: string[] = []

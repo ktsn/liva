@@ -428,7 +428,7 @@ describe('Executor layout paint correction', () => {
     expect(actual.errors).toEqual([])
   })
 
-  it('restores a current important shorthand/corner cascade while retaining fixed geometry', () => {
+  it('restores a template important shorthand/corner cascade while retaining fixed geometry', () => {
     const actual = setup()
     const source = setup()
     const constraints = new Map([
@@ -445,6 +445,8 @@ describe('Executor layout paint correction', () => {
       root.style.setProperty('border-top-left-radius', '22px 28px', 'important')
       root.style.setProperty('box-shadow', 'inset rgb(20, 40, 60) -3px 5px 0px -1px', 'important')
     }
+    actual.assembly.layout.layoutTemplateStyle(actual.root, () => source.root.style.cssText)
+
     const receiver = actual.assembly.executor.presentationFacts().receivers[0].id
     const observed = actual.assembly.executor.observeDisplayed([
       { receiver, property: 'border-radius' },

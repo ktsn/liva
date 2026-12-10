@@ -177,7 +177,7 @@ describe('measurement results', () => {
       '| Feature | Minified | gzip | brotli |',
       '| --- | ---: | ---: | ---: |',
       '| Core | 142.67 / 62.42 KB (-56.25%) | 0.08 / 0.06 KB (-33.33%) | 0.07 / 0.07 KB (+0.00%) |',
-      ...['Spring', 'Controller', 'Measure + Layout', 'Presence', 'Full'].map(
+      ...['Spring', 'Controller', 'Layout', 'Presence', 'Full'].map(
         (name) =>
           `| ${name} | 0.10 / 0.10 KB (+0.00%) | 0.08 / 0.08 KB (+0.00%) | 0.07 / 0.07 KB (+0.00%) |`,
       ),

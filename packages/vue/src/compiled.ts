@@ -1,6 +1,7 @@
 import {
   isVNode,
   nextTick,
+  patchProp,
   type App,
   type ComponentCustomOptions,
   type DirectiveBinding,
@@ -90,6 +91,11 @@ interface TargetRegistration {
   readonly cleanups: readonly Cleanup[]
   readonly owner: object
 }
+
+// Vue's optimized STYLE patch reapplies object styles. FULL_PROPS compares values
+// by identity, including when the previous VNode requires a full prop diff.
+const vueStylePatch = 4
+const vueFullPropsPatch = 16
 
 export interface LivaOptions {
   /**
@@ -216,6 +222,32 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 
       const afterPatch = (callback: () => void) => {
         void nextTick().then(whileActive(callback))
+      }
+
+      const updateTargetStyle = (element: HTMLElement, vnode: VNode, previous: VNode) => {
+        const before = previous.props?.style
+        const after = vnode.props?.style
+        const flags = vnode.patchFlag | (previous.patchFlag & vueFullPropsPatch)
+        const reappliesObject =
+          after &&
+          typeof after === 'object' &&
+          (flags & (vueStylePatch | vueFullPropsPatch)) === vueStylePatch
+
+        if (before === after && !reappliesObject) return
+
+        const patch = (source: string) => {
+          // Apply the same Vue patch to the retained source. CSSOM can reject a
+          // new declaration and leave its previous authored value in place.
+          const sample = element.ownerDocument.createElement('div')
+          sample.style.cssText = source
+          patchProp(sample, 'style', before, after)
+
+          return sample.style.cssText
+        }
+
+        releaseResources(
+          [...appHooks.values()].map((hooks) => () => hooks.updateTargetStyle?.(element, patch)),
+        )
       }
 
       const reconcileReported = () => {
@@ -535,7 +567,13 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           },
         ),
         updated: whileActive(
-          (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+          (
+            element: HTMLElement,
+            binding: DirectiveBinding<MotionInputs>,
+            vnode: VNode,
+            previous: VNode,
+          ) => {
+            updateTargetStyle(element, vnode, previous)
             const record = roots.get(element)
 
             if (!record || record.definition.name !== binding.arg) {
@@ -579,7 +617,13 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       app.directive('liva-target', {
         created: whileActive(bindTarget),
         mounted: reconcile,
-        updated: whileActive(bindTarget),
+        updated: whileActive(
+          (element: HTMLElement, binding: DirectiveBinding, vnode: VNode, previous: VNode) => {
+            if (!roots.has(element)) updateTargetStyle(element, vnode, previous)
+
+            bindTarget(element, binding)
+          },
+        ),
         beforeUnmount(element: HTMLElement) {
           releaseResources([
             () => unbindFeatureTarget(element),

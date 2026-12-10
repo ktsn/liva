@@ -60,10 +60,6 @@
       "types": "./dist/features/link/index.d.ts",
       "default": "./dist/features/link/index.js"
     },
-    "./features/measure": {
-      "types": "./dist/features/measure/index.d.ts",
-      "default": "./dist/features/measure/index.js"
-    },
     "./features/presence": {
       "types": "./dist/features/presence/index.d.ts",
       "default": "./dist/features/presence/index.js"

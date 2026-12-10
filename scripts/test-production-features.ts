@@ -14,7 +14,7 @@ const layoutWritePhase = '/runtime/dist/features/layout/layout-write-phase.js'
 
 const optional = {
   reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
-  builtins: ['drag', 'interaction', 'link', 'measure', 'timeout'].flatMap(builtinModules),
+  builtins: ['drag', 'interaction', 'link', 'timeout'].flatMap(builtinModules),
   presence: [
     '/runtime/dist/execution/presence-contracts.js',
     ...featureModules(
@@ -64,24 +64,17 @@ const variants: Record<string, Variant> = {
     preserveSymlinks: true,
     entry: 'compiled',
   },
-  'measure without projection': {
+  'layout with two reactive functions': {
     motion: `motion fade(active: boolean) {
-      let bounds = measure(target: button)
-      layer base { button { opacity: \${bounds.width / 1000} } }
-    }`,
-    includes: [...optional.reactive, ...builtinModules('measure'), '/layout-bounds.js'],
-  },
-  'measure and layout with two reactive functions': {
-    motion: `motion fade(active: boolean) {
-      let bounds = measure(target: button)
+      let ui = interaction(target: button)
       let expired = timeout(when: active, duration: 200)
-      layer base { button { $layout: position; opacity: \${bounds.width / 1000} } }
-      layer complete when expired { button { opacity: 1 } }
+      layer base { button { $layout: position; opacity: 0.5 } }
+      layer complete when expired && ui.hover { button { opacity: 1 } }
     }`,
     includes: [
       ...optional.reactive,
       ...optional.layout,
-      ...builtinModules('measure'),
+      ...builtinModules('interaction'),
       ...builtinModules('timeout'),
     ],
   },

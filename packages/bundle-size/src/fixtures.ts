@@ -12,10 +12,6 @@ const link = `
     button { translate := link(input: 10, component: "x") }
   }
 `
-const measure = `
-  let bounds = measure(target: button)
-  layer measured { button { --button-width: \${bounds.width}px } }
-`
 const layout = `
   layer projected { button { $layout: position } }
 `
@@ -50,11 +46,12 @@ const easings = `
 export const featureFixtures = {
   spring: { label: 'Spring', motion: spring },
   controller: { label: 'Controller', motion: link },
-  'measure-layout': { label: 'Measure + Layout', motion: measure + layout },
+  // The default-branch PR reporter validates these keys against artifact schema 2.
+  'measure-layout': { label: 'Layout', motion: layout },
   presence: { label: 'Presence', motion: presence, presence: true },
   full: {
     label: 'Full',
-    motion: spring + link + measure + layout + presence + sources + easings,
+    motion: spring + link + layout + presence + sources + easings,
     presence: true,
   },
 } satisfies Record<string, FeatureFixture & { label: string }>

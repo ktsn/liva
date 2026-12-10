@@ -1,7 +1,6 @@
 mod drag;
 mod interaction;
 mod link;
-mod measure;
 mod timeout;
 mod timing;
 
@@ -34,7 +33,6 @@ pub struct Signature {
 
 pub fn functions() -> impl Iterator<Item = &'static Function> {
     [
-        &measure::MEASURE,
         &timeout::TIMEOUT,
         &drag::DRAG,
         &link::LINK,

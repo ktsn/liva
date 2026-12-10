@@ -56,7 +56,7 @@ function computedProperties(element: HTMLElement, properties: readonly string[])
 }
 
 describe('Executor temporary layout ownership', () => {
-  it('rebases temporary important output through the ordinary style writer and preserves current inline CSS', () => {
+  it('restores the original transform and preserves unrelated inline edits', () => {
     const { assembly, targets, errors } = setup(layoutDefinition(), { active: true })
     const root = targets.get('self')!
     root.style.setProperty('transform', 'rotate(20deg)', 'important')
@@ -72,7 +72,7 @@ describe('Executor temporary layout ownership', () => {
 
     assembly.layout.layoutTransform(root, undefined)
 
-    expect(root.style.transform).toBe('rotate(35deg)')
+    expect(root.style.transform).toBe('rotate(20deg)')
     expect(root.style.getPropertyPriority('transform')).toBe('important')
     expect(root.style.width).toBe('200px')
     expect(errors).toEqual([])
@@ -162,7 +162,7 @@ describe('Executor temporary layout ownership', () => {
     ).toBe(true)
   })
 
-  it('owns fixed logical constraints with the transform and releases to current important CSS', () => {
+  it('owns fixed logical constraints and restores their original inline values', () => {
     const { assembly, targets, errors } = setup(layoutDefinition(), { active: false })
     const root = targets.get('self')!
     root.style.cssText =
@@ -187,9 +187,9 @@ describe('Executor temporary layout ownership', () => {
     assembly.layout.layoutCleanup()
 
     expect(root.style.minInlineSize).toBe('80px')
-    expect(root.style.maxInlineSize).toBe('300px')
+    expect(root.style.maxInlineSize).toBe('500px')
     expect(root.style.getPropertyPriority('max-inline-size')).toBe('important')
-    expect(getComputedStyle(root).width).toBe('300px')
+    expect(getComputedStyle(root).width).toBe('400px')
     expect(root.style.width).toBe('400px')
     expect(root.style.height).toBe('100px')
     expect(root.getAnimations()).toEqual([])
@@ -280,7 +280,7 @@ describe('Executor temporary layout ownership', () => {
       ),
     ),
   )(
-    'preserves the native order of external shorthand and logical declarations: %j',
+    'preserves the native order of template shorthand and logical declarations: %j',
     ({ logicalFirst, writingMode, variable }) => {
       const { assembly, targets } = setup(layoutDefinition(), { active: false })
       const root = targets.get('self')!
@@ -311,6 +311,7 @@ describe('Executor temporary layout ownership', () => {
 
       apply(root)
       apply(native)
+      assembly.layout.layoutTemplateStyle(root, () => native.style.cssText)
       assembly.layout.layoutCleanup()
 
       const properties = [
@@ -334,7 +335,7 @@ describe('Executor temporary layout ownership', () => {
   )
 
   it.each(['remove', 'attribute', 'clear', 'remove-attribute'] as const)(
-    'retains authored deletion and explicit declaration order during %s updates',
+    'retains template deletion and explicit declaration order during %s updates',
     (mode) => {
       const { assembly, targets } = setup(layoutDefinition(), { active: false })
       const root = targets.get('self')!
@@ -357,6 +358,7 @@ describe('Executor temporary layout ownership', () => {
 
       apply(root)
       apply(native)
+      assembly.layout.layoutTemplateStyle(root, () => native.style.cssText)
       assembly.layout.layoutCleanup()
 
       const properties = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'color']
@@ -402,10 +404,9 @@ describe('Executor temporary layout ownership', () => {
       ]),
     )
 
-    for (const element of [root, native]) {
-      element.style.setProperty('padding-inline-end', '7%', 'important')
-      element.style.cssText += ';color:green;'
-    }
+    root.style.setProperty('padding-inline-end', '7%', 'important')
+    root.style.cssText += ';color:green;'
+    native.style.cssText += ';color:green;'
     assembly.layout.layoutCleanup()
 
     const properties = ['padding-left', 'padding-right', 'color']
@@ -414,7 +415,7 @@ describe('Executor temporary layout ownership', () => {
     expect(root.getAnimations()).toEqual([])
   })
 
-  it('retries an ordered source replay after a native metadata failure without losing edits', () => {
+  it('retries an unrelated inline edit after a native metadata failure', () => {
     const { assembly, targets } = setup(layoutDefinition(), { active: false })
     const root = targets.get('self')!
     root.style.cssText = 'width:200px;height:100px;'
@@ -422,10 +423,8 @@ describe('Executor temporary layout ownership', () => {
     native.style.cssText = root.style.cssText
     harness.append(native)
     assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
-    for (const element of [root, native]) {
-      element.style.setProperty('padding', '9% 4%', 'important')
-      element.style.setProperty('padding-inline-end', '7%', 'important')
-    }
+    root.style.color = 'green'
+    native.style.color = 'green'
     const cause = new Error('Native source replay failed once')
     // Retain the native method only for explicit .call(this) below.
     // eslint-disable-next-line typescript/unbound-method
@@ -438,8 +437,8 @@ describe('Executor temporary layout ownership', () => {
           !failed &&
           this !== root.style &&
           this !== native.style &&
-          property === 'padding-inline-end' &&
-          value === '7%'
+          property === 'color' &&
+          value === 'green'
         ) {
           failed = true
           throw cause
@@ -451,8 +450,8 @@ describe('Executor temporary layout ownership', () => {
     assembly.layout.layoutCleanup()
 
     expect(failed).toBe(true)
-    expect(computedProperties(root, ['padding-left', 'padding-right'])).toEqual(
-      computedProperties(native, ['padding-left', 'padding-right']),
+    expect(computedProperties(root, ['padding-left', 'padding-right', 'color'])).toEqual(
+      computedProperties(native, ['padding-left', 'padding-right', 'color']),
     )
     expect(root.getAnimations()).toEqual([])
     fail.mockRestore()
@@ -477,6 +476,7 @@ describe('Executor temporary layout ownership', () => {
       element.style.setProperty('padding', '9% 4%', 'important')
       element.style.setProperty('padding-inline-end', '7%', 'important')
     }
+    assembly.layout.layoutTemplateStyle(root, () => native.style.cssText)
     assembly.layout.layoutCleanup()
 
     expect(computedProperties(root, ['padding-left', 'padding-right'])).toEqual(

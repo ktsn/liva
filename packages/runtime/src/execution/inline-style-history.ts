@@ -50,40 +50,20 @@ function stableNames(before: readonly string[], after: readonly string[]): Reado
   return stable
 }
 
-/**
- * Retains authored inline declaration order independently of generated slots.
- * Native mutation records are replayed in order into a detached CSS declaration
- * block; the browser retains shorthand/var/priority semantics. No CSS values are
- * interpreted, no layout is read, and no source DOM API is intercepted.
- */
-export type ObserveInline = (
-  element: HTMLElement,
-  listen: (change: { before: string; after: string; generated: boolean }) => void,
-) => { flush(): void; dispose(): void }
-
+/** Restores authored declaration values, priorities and order after temporary CSS writes. */
 export class InlineStyleHistory {
   #source: CSSStyleDeclaration
-  readonly #subscription?: ReturnType<ObserveInline>
   #last: string
-  readonly #pending: {
-    before: string
-    after: string
-    written: InlineValues
-  }[] = []
-
   readonly #element: HTMLElement
   readonly #written: InlineValues
+  readonly #exclusive: boolean
 
-  constructor(element: HTMLElement, written: InlineValues, observe?: ObserveInline) {
+  constructor(element: HTMLElement, written: InlineValues, exclusive = false) {
     this.#element = element
     this.#written = written
+    this.#exclusive = exclusive
     this.#source = this.#parse(element.style.cssText)
     this.#last = element.getAttribute('style') ?? ''
-    this.#subscription = observe?.(element, ({ before, after, generated }) => {
-      if (!generated && before !== after)
-        this.#pending.push({ before, after, written: new Map(this.#written) })
-      this.#last = after
-    })
   }
 
   #parse(css: string) {
@@ -93,10 +73,10 @@ export class InlineStyleHistory {
     return style
   }
 
-  #exposed(css: string, written: InlineValues) {
+  #exposed(css: string, written: InlineValues | undefined) {
     const style = this.#parse(css)
     const matches: string[] = []
-    for (const [name, entry] of written) {
+    for (const [name, entry] of written ?? []) {
       const writtenName = entry.pending?.name ?? name
       const { value, priority } = entry.pending ?? entry
       if (
@@ -111,10 +91,14 @@ export class InlineStyleHistory {
     return style
   }
 
-  private change(beforeCss: string, afterCss: string, written: InlineValues) {
-    // Commit only after every native CSSOM operation succeeds. A failed replay
-    // retains the ordered event for recovery rather than a partial/stale baseline.
-    const source = this.#parse(this.#source.cssText)
+  private change(
+    beforeCss: string,
+    afterCss: string,
+    written: InlineValues | undefined,
+    baseline = this.#source.cssText,
+  ) {
+    // Build separately so a failed CSSOM operation leaves the baseline available for retry.
+    const source = this.#parse(baseline)
     const before = this.#parse(beforeCss)
     const after = this.#parse(afterCss)
     const beforeNames = Array.from(before)
@@ -200,31 +184,56 @@ export class InlineStyleHistory {
     this.#source = source
   }
 
-  current(): CSSStyleDeclaration {
-    this.#subscription?.flush()
-    const current = this.#element.getAttribute('style') ?? ''
-    // Detached retained elements no longer belong to the document observer.
-    if (current !== this.#last) {
-      this.#pending.push({ before: this.#last, after: current, written: new Map(this.#written) })
-      this.#last = current
+  #withoutOwned(css: string) {
+    const style = this.#parse(css)
+
+    for (const [name, entry] of this.#written) {
+      style.removeProperty(entry.pending?.name ?? name)
     }
 
-    while (this.#pending.length > 0) {
-      const entry = this.#pending[0]
-      this.change(entry.before, entry.after, entry.written)
-      this.#pending.shift()
+    return style.cssText
+  }
+
+  current(): CSSStyleDeclaration {
+    const current = this.#element.getAttribute('style') ?? ''
+
+    if (current !== this.#last) {
+      if (this.#exclusive) {
+        // DOM edits can update unrelated declarations while projection owns its slots.
+        this.change(this.#withoutOwned(this.#last), this.#withoutOwned(current), undefined)
+      } else {
+        this.change(this.#last, current, this.#written)
+      }
+
+      this.#last = current
     }
 
     return this.#source
   }
 
-  didWrite() {
-    if (!this.#subscription) this.#last = this.#element.getAttribute('style') ?? ''
+  /** Applies a known authored write even to declarations currently owned by projection. */
+  updateAuthored(before: string, after: string) {
+    this.current()
+
+    if (before !== after) this.change(before, after, undefined)
   }
 
-  dispose() {
-    if (!this.#subscription) return
-    this.current()
-    this.#subscription.dispose()
+  /** Rebases projection-owned declarations while preserving the DOM's unrelated styles. */
+  updateTemplate(patch: (source: string) => string) {
+    const before = this.#source.cssText
+    const after = patch(before)
+    const live = this.current().cssText
+
+    if (before !== after) {
+      // Vue's style patch precedes updated hooks. Merge unrelated DOM edits
+      // afterward so later logical or physical declarations keep precedence.
+      this.change(this.#withoutOwned(after), this.#withoutOwned(live), undefined, after)
+    }
+
+    return this.#source.cssText !== before
+  }
+
+  didWrite() {
+    this.#last = this.#element.getAttribute('style') ?? ''
   }
 }

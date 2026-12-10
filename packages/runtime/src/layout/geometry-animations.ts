@@ -2,7 +2,7 @@ import { documentLayout } from './document-layout.ts'
 import { registerPaintAnimation, trackLayoutStyleSource } from './style-observation.ts'
 import { isLayoutStyleProperty } from './style-properties.ts'
 
-export const visualProperties: ReadonlySet<string> = new Set([
+const visualProperties: ReadonlySet<string> = new Set([
   'transform',
   'translate',
   'rotate',

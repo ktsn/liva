@@ -2,12 +2,14 @@
 import { nextTick, onMounted, onScopeDispose, ref, useTemplateRef } from 'vue'
 
 const frame = useTemplateRef<HTMLElement>('frame')
+const frameHeight = ref(0)
 // Liva's instant --snap property indexes this keyboard/accessibility order.
 const snapNames = ['Closed', 'Half', 'Expanded'] as const
 const snap = ref(1)
 const command = ref(-1)
 const saved = ref(false)
 let observer: MutationObserver | undefined
+let resize: ResizeObserver | undefined
 const stops = [
   ['Botanical garden', 'A quiet path through the glasshouses and old trees.'],
   ['Riverside market', 'Fresh bread, seasonal produce, and a coffee by the water.'],
@@ -31,9 +33,18 @@ onMounted(() => {
 
   snap.value = currentSnap(getComputedStyle(element))
   observer.observe(element, { attributes: true, attributeFilter: ['style'] })
+
+  frameHeight.value = element.getBoundingClientRect().height
+  resize = new ResizeObserver(([entry]) => {
+    frameHeight.value = entry.borderBoxSize[0].blockSize
+  })
+  resize.observe(element, { box: 'border-box' })
 })
 
-onScopeDispose(() => observer?.disconnect())
+onScopeDispose(() => {
+  observer?.disconnect()
+  resize?.disconnect()
+})
 
 function preventHandleSelection(event: MouseEvent) {
   if (event.button !== 0) return
@@ -80,7 +91,12 @@ async function controlSheet(event: KeyboardEvent) {
     <h1 id="bottom-sheet-title">Bottom sheet</h1>
     <p class="sheet-instructions">Drag the handle, or focus it and use ↑ / ↓, Home, and End.</p>
 
-    <div ref="frame" v-liva:bottomSheet="{ command }" class="sheet-frame" data-testid="sheet-frame">
+    <div
+      ref="frame"
+      v-liva:bottomSheet="{ command, frameHeight }"
+      class="sheet-frame"
+      data-testid="sheet-frame"
+    >
       <div class="sheet-background">
         <span class="sheet-eyebrow">A day outside</span>
         <h2 class="sheet-heading">Find your<br />next stop.</h2>
@@ -347,17 +363,16 @@ async function controlSheet(event: KeyboardEvent) {
 </style>
 
 <liva lang="liva">
-motion bottomSheet(command: number) {
+motion bottomSheet(command: number, frameHeight: number) {
   let headerHeight = 56
-  let bounds = measure(target: self)
   let pointer = drag(target: handle)
   let movement = link(input: pointer.offset.y)
 
   // All positions are CSS pixels down from the frame's top. Controller velocity
   // is pixels per millisecond; 200ms is this demo's release projection policy.
-  let closedY = bounds.height - headerHeight
-  let halfY = bounds.height * 0.5
-  let expandedY = bounds.height * 0.1
+  let closedY = frameHeight - headerHeight
+  let halfY = frameHeight * 0.5
+  let expandedY = frameHeight * 0.1
   let projectedY = movement.value + movement.velocity * 200
   let closedMidpoint = (closedY + halfY) / 2
   let expandedMidpoint = (halfY + expandedY) / 2
@@ -403,6 +418,10 @@ motion bottomSheet(command: number) {
       transition expanded -> half when projectedY <= closedMidpoint
       transition expanded -> expanded when projectedY <= expandedMidpoint
     }
+  }
+
+  layer awaitingFrame when frameHeight == 0 {
+    sheet { inset-block-start: 50% @instant }
   }
 
   layer dragging when pointer.active {
