@@ -48,9 +48,8 @@ async function expectSnap(page: Page, snap: number) {
 
   await expect(handle).toHaveAttribute('aria-valuenow', String(snap))
   await expect(handle).toHaveAttribute('aria-valuetext', names[snap])
-  // Measurements coalesce on the next animation frame after a resize. Wait for
-  // the actual destination as well as effect completion, rather than mistaking
-  // the gap before measurement publication for an already settled animation.
+  // ResizeObserver and Vue deliver the new frame height asynchronously. Wait
+  // for both the destination and animation completion.
   await expect
     .poll(async () => {
       const bounds = await geometry(page)

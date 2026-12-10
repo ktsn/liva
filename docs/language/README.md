@@ -9,7 +9,7 @@ for changes between them. Vue owns the elements and application state.
 - [Animation timing and keyframes](animation.md) for decorators, easing, and spring momentum.
 - [Reactive inputs and property controllers](interaction.md) for browser input, timers, and drag release.
 - [Vue lifecycle and events](vue.md) for element presence and events sent to Vue.
-- [Layout measurement and animation](layout.md) for `measure()` and `$layout`.
+- [Layout animation](layout.md) for `$layout`.
 
 ## A motion in Vue
 

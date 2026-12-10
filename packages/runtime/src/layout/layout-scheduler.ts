@@ -1,6 +1,4 @@
-import { getOrAdd } from '../evaluation/map.ts'
-import { visualProperties } from './geometry-animations.ts'
-import { documentLayout, existingDocumentLayout } from './document-layout.ts'
+import { documentLayout } from './document-layout.ts'
 import { LayoutReadBatch } from './layout-bounds.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 
@@ -8,10 +6,8 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 type Registration = {
   /**
    * Reads geometry and returns a callback that publishes the captured snapshot.
-   * The scheduler completes every read before invoking any publication callback;
-   * change notifications run in a later microtask, after all snapshots are installed.
-   * This prevents notification-driven DOM updates from affecting subsequent reads
-   * in the same batch, and lets consumers observe the complete batch of snapshots.
+   * The scheduler completes every read before invoking any publication callback
+   * so projection updates cannot affect subsequent reads in the same batch.
    */
   readonly read: (batch: LayoutReadBatch) => () => void
   readonly options: LayoutReadOptions
@@ -20,8 +16,6 @@ type Registration = {
 
 /** Browser owner hooks for a shared observation phase. Initialization failures still throw. */
 export interface LayoutReadOptions {
-  /** Include external visual-property edits when a retained projection basis depends on them. */
-  readonly visual?: boolean
   /** Skip synchronous initialization when the caller already captured the current geometry. */
   readonly initial?: false
   /** Remove temporary output before any reader; restore only after all reads/publications. */
@@ -30,29 +24,13 @@ export interface LayoutReadOptions {
   readonly onError?: (error: unknown) => void
 }
 
-type InlineChange = { readonly before: string; readonly after: string; readonly generated: boolean }
-type InlineObserver = (change: InlineChange) => void
-
-function layoutStyle(css: string, document: Document): string {
-  const style = document.createElement('div').style
-  style.cssText = css
-
-  for (const property of visualProperties) style.removeProperty(property)
-
-  return style.cssText
-}
-
 export class LayoutScheduler {
-  readonly #generated = new Map<Element, { before: string; after: string }[]>()
   readonly #registrations = new Set<Registration>()
-  readonly #inlineObservers = new Map<Element, Set<InlineObserver>>()
   readonly #observed = new Map<HTMLElement, number>()
   private readonly resize: ResizeObserver
-  readonly #mutations: MutationObserver
   #frame: number | undefined
   readonly #view: Window
   private disposed = false
-  #inlineNotification = false
 
   readonly #document: Document
   readonly #layout: ReturnType<typeof documentLayout>
@@ -65,100 +43,10 @@ export class LayoutScheduler {
 
     this.#view = view
     this.resize = new ResizeObserver(this.invalidate)
-    this.#mutations = new MutationObserver((records) => this.#changed(records, false))
-    this.#mutations.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeOldValue: true,
-    })
     view.addEventListener('resize', this.invalidate)
     document.addEventListener('load', this.invalidate, true)
     document.fonts.addEventListener('loadingdone', this.invalidate)
     document.fonts.addEventListener('loadingerror', this.invalidate)
-  }
-
-  #changed = (records: MutationRecord[], synchronous: boolean) => {
-    // Recover each exact new value from its following old-value record, so an
-    // external edit between two generated writes is never suppressed with them.
-    const following = new Map<Element, string>()
-    const styles = new Map<MutationRecord, { element: Element; before: string; after: string }>()
-
-    for (const record of records.toReversed()) {
-      if (record.type !== 'attributes' || record.attributeName !== 'style') continue
-
-      // Attribute mutation targets are Elements, also across document realms.
-      // eslint-disable-next-line typescript/no-unsafe-type-assertion
-      const element = record.target as Element
-      const after = following.get(element) ?? element.getAttribute('style') ?? ''
-      const before = record.oldValue ?? ''
-      styles.set(record, { element, before, after })
-      following.set(element, before)
-    }
-
-    const visual = [...this.#registrations].some((registration) => registration.options.visual)
-    let changed = false
-    for (const record of records) {
-      const style = styles.get(record)
-      if (!style) {
-        changed = true
-        continue
-      }
-
-      const writes = this.#generated.get(style.element)
-      const index =
-        writes?.findIndex(
-          (write) => write.before === style.before && write.after === style.after,
-        ) ?? -1
-      const generated = writes !== undefined && index >= 0
-      if (generated) writes.splice(index, 1)
-
-      for (const observe of this.#inlineObservers.get(style.element) ?? [])
-        observe({ ...style, generated })
-      if (
-        !generated &&
-        (visual
-          ? style.before !== style.after
-          : layoutStyle(style.before, this.#document) !== layoutStyle(style.after, this.#document))
-      )
-        changed = true
-    }
-    this.#generated.clear()
-    if (changed && synchronous) {
-      // takeRecords supplies source order immediately, but must not advance
-      // geometry notifications into the middle of an ongoing write transaction.
-      if (!this.#inlineNotification) {
-        this.#inlineNotification = true
-        queueMicrotask(() => {
-          this.#inlineNotification = false
-          this.invalidate()
-        })
-      }
-    } else if (changed) this.invalidate()
-  }
-
-  observeInline(element: HTMLElement, observe: InlineObserver) {
-    this.#flushInline()
-    const observers = getOrAdd(this.#inlineObservers, element, () => new Set())
-    observers.add(observe)
-    let active = true
-
-    return {
-      flush: () => this.#flushInline(),
-      dispose: () => {
-        if (!active) return
-        this.#flushInline()
-        active = false
-        observers.delete(observe)
-        if (observers.size === 0) this.#inlineObservers.delete(element)
-        if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()
-      },
-    }
-  }
-
-  #flushInline() {
-    this.#changed(this.#mutations.takeRecords(), true)
   }
 
   invalidate = () => {
@@ -251,7 +139,7 @@ export class LayoutScheduler {
       if (options.initial !== false) this.batch([registration], registration)
     } catch (error) {
       this.#registrations.delete(registration)
-      if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()
+      if (this.#registrations.size === 0) this.dispose()
 
       throw new Error('Initial layout measurement failed', { cause: error })
     }
@@ -279,50 +167,20 @@ export class LayoutScheduler {
         }
       }
 
-      if (this.#registrations.size === 0 && this.#inlineObservers.size === 0) this.dispose()
+      if (this.#registrations.size === 0) this.dispose()
     }
-  }
-
-  write(element: HTMLElement, action: () => void) {
-    const before = element.getAttribute('style') ?? ''
-    releaseResources([
-      action,
-      () => {
-        const after = element.getAttribute('style') ?? ''
-        if (before === after || !this.#document.documentElement.contains(element)) return
-
-        const writes = this.#generated.get(element) ?? []
-        writes.push({ before, after })
-        this.#generated.set(element, writes)
-      },
-    ])
   }
 
   private dispose() {
     this.disposed = true
     if (this.#frame !== undefined) this.#view.cancelAnimationFrame(this.#frame)
     this.resize.disconnect()
-    this.#mutations.disconnect()
-    this.#generated.clear()
     this.#view.removeEventListener('resize', this.invalidate)
     this.#document.removeEventListener('load', this.invalidate, true)
     this.#document.fonts.removeEventListener('loadingdone', this.invalidate)
     this.#document.fonts.removeEventListener('loadingerror', this.invalidate)
     this.#layout.scheduler = undefined
   }
-}
-
-/**
- * Ordered inline mutation history for the existing temporary style owner. Uses
- * the same document observer as geometry. flush() consumes pending native records
- * synchronously before an owner rewrites/releases; it never reads layout or polls.
- */
-export function observeLayoutInline(element: HTMLElement, observe: InlineObserver) {
-  const document = element.ownerDocument
-  const layout = documentLayout(document)
-  const scheduler = (layout.scheduler ??= new LayoutScheduler(document, layout))
-
-  return scheduler.observeInline(element, observe)
 }
 
 export function registerLayoutRead(
@@ -342,10 +200,3 @@ export function registerLayoutRead(
 }
 
 export { trackLayoutAnimation } from './geometry-animations.ts'
-
-/** Executor-owned temporary output, excluded from external-layout invalidation. */
-export function writeLayoutStyle(element: HTMLElement, action: () => void) {
-  const scheduler = existingDocumentLayout(element.ownerDocument)?.scheduler
-  if (scheduler) scheduler.write(element, action)
-  else action()
-}

@@ -36,7 +36,8 @@ async function readTransformedFixture(page: Page, styles: Record<string, string>
   await page.goto('/tests/browser/')
 
   return page.evaluate(async (appliedStyles) => {
-    const { readLayoutBounds } = await import('../../packages/runtime/src/layout/layout-bounds.ts')
+    const { readLayoutBounds } =
+      await import('../../packages/runtime/src/__test__/helpers/layout-bounds.ts')
     const root = document.createElement('div')
     root.style.cssText =
       'position:relative;box-sizing:border-box;width:320.5px;height:240.25px;border:3px solid;padding:16.5px;'
@@ -59,12 +60,10 @@ async function readTransformedFixture(page: Page, styles: Record<string, string>
           element.style.setProperty(name, value)
         }
         const css = root.outerHTML
-        const reasons: string[] = []
 
         samples.push({
           ancestor: element === root,
-          bounds: readLayoutBounds(target, root, (reason) => reasons.push(reason)),
-          reasons,
+          bounds: readLayoutBounds(target, root),
           preserved: css === root.outerHTML,
         })
 
@@ -86,56 +85,111 @@ for (const transformCase of transforms) {
     // A 0.01 ancestor scale amplifies viewport quantization by 100 on inversion.
     // Ordinary transforms retain a quarter-pixel tolerance, including WebKit's
     // observed quarter-pixel rounding at exact half-turns and double reflections.
-    for (const { bounds, reasons, preserved, ancestor } of samples) {
+    for (const { bounds, preserved, ancestor } of samples) {
       const tolerance = ancestor ? (transformCase.tolerance ?? 0.25) : 0.25
 
       expect(Math.abs(bounds.x - 16.5)).toBeLessThanOrEqual(tolerance)
       expect(Math.abs(bounds.y - 16.5)).toBeLessThanOrEqual(tolerance)
       expect(bounds).toMatchObject({ width: 120.25, height: 35.5, attached: true })
-      expect(reasons).toEqual([])
       expect(preserved).toBe(true)
     }
   })
 }
 
-const unsupportedTransforms: (TransformCase & { reason: string })[] = [
+const unsupportedTransforms: TransformCase[] = [
   ...['0px 0px', '20% 80%', '10px 15px'].map((origin) => ({
     name: `content-box pivot ${origin}`,
     styles: { 'transform-box': 'content-box', 'transform-origin': origin, rotate: '30deg' },
-    reason: 'content-box transform origins',
   })),
   {
     name: 'fill-box scaling',
     styles: { 'transform-box': 'fill-box', scale: '2 .5' },
-    reason: 'content-box transform origins',
   },
   {
     name: 'stroke-box percentage translation',
     styles: { 'transform-box': 'stroke-box', translate: '50% 25%' },
-    reason: 'stroke-box transforms',
   },
   {
     name: 'unresolved calc translation',
     styles: { translate: 'calc(50% + 10px) 0px' },
-    reason: 'two-dimensional numeric transforms',
   },
   ...['matrix(1, 2, 2, 4, 0, 0)', 'scaleX(0)', 'scaleY(0)', 'scale(.000001)'].map((transform) => ({
     name: `singular ${transform}`,
     styles: { transform },
-    reason: 'singular transform',
   })),
 ]
 
 for (const transformCase of unsupportedTransforms) {
-  test(`layout bounds diagnose ${transformCase.name} without publishing invalid positions`, async ({
+  test(`layout bounds reject ${transformCase.name} without returning invalid positions`, async ({
     page,
   }) => {
     const samples = await readTransformedFixture(page, transformCase.styles)
 
-    for (const { bounds, reasons, preserved } of samples) {
+    for (const { bounds, preserved } of samples) {
       expect(bounds).toEqual({ x: 0, y: 0, width: 0, height: 0, attached: false })
-      expect(reasons).toEqual([expect.stringContaining(transformCase.reason)])
       expect(preserved).toBe(true)
     }
+  })
+}
+
+for (const intermediaryPosition of ['static', 'relative'] as const) {
+  test(`fractional bounds survive affine transforms and scrolling through a ${intermediaryPosition} ancestor`, async ({
+    page,
+  }) => {
+    await page.goto('/tests/browser/')
+    const result = await page.evaluate(async (position) => {
+      const { readLayoutBounds } =
+        await import('../../packages/runtime/src/__test__/helpers/layout-bounds.ts')
+
+      const root = document.createElement('div')
+      root.style.cssText =
+        'position:relative;box-sizing:border-box;width:320.5px;height:240.25px;border:3px solid;padding:16.5px;overflow:auto;'
+      const middle = document.createElement('div')
+      middle.style.cssText = `position:${position};width:180.25px;height:120.5px;padding:7.25px;border:1px solid;overflow:auto;`
+      const target = document.createElement('div')
+      target.style.cssText =
+        'position:absolute;box-sizing:border-box;left:60.25px;top:40.5px;width:120.25px;height:35.5px;'
+      const spacer = document.createElement('div')
+      spacer.style.cssText = 'width:800px;height:800px;'
+      middle.append(target, spacer)
+      root.append(middle)
+      document.body.append(root)
+
+      try {
+        const references = [root, middle, target]
+        const before = references.map((reference) => readLayoutBounds(target, reference))
+
+        root.style.transform = 'translate(13.25px, -4.5px) rotate(23deg) scale(-.7, 1.3)'
+
+        if (position === 'relative') middle.style.transform = 'rotate(-11deg) scale(1.1, .9)'
+
+        target.style.translate = '50% 4.25px'
+        target.style.transform = 'skew(12deg, -7deg) scale(-.7, 1.1)'
+        target.style.transformOrigin = '-15.25px 120%'
+        root.scrollTop = 30
+        middle.scrollTop = 40
+        middle.scrollLeft = 20
+
+        const authoredStyles = root.outerHTML
+
+        const after = references.map((reference) => readLayoutBounds(target, reference))
+
+        return { before, after, preservedStyles: root.outerHTML === authoredStyles }
+      } finally {
+        root.remove()
+      }
+    }, intermediaryPosition)
+
+    for (const [index, bounds] of result.after.entries()) {
+      const baseline = result.before[index]
+
+      // Fractional results remain useful despite engine-specific transform serialization precision.
+      expect(Math.abs(bounds.x - baseline.x)).toBeLessThan(0.25)
+      expect(Math.abs(bounds.y - baseline.y)).toBeLessThan(0.25)
+      expect(bounds).toMatchObject({ width: 120.25, height: 35.5, attached: true })
+    }
+
+    expect(result.after[2]).toMatchObject({ x: 0, y: 0 })
+    expect(result.preservedStyles).toBe(true)
   })
 }

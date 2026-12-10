@@ -428,42 +428,6 @@ describe('Executor layout paint correction', () => {
     expect(actual.errors).toEqual([])
   })
 
-  it('restores a current important shorthand/corner cascade while retaining fixed geometry', () => {
-    const actual = setup()
-    const source = setup()
-    const constraints = new Map([
-      ['padding-inline-end', '20px'],
-      ['min-inline-size', '200px'],
-      ['max-inline-size', '200px'],
-    ] as const)
-    project(actual.assembly, actual.root)
-    actual.assembly.layout.layoutTransform(actual.root, 'scale(.5,.25)', constraints)
-    const before = actual.root.getBoundingClientRect()
-
-    for (const { root } of [actual, source]) {
-      root.style.setProperty('border-radius', '14px 18px / 20px 24px', 'important')
-      root.style.setProperty('border-top-left-radius', '22px 28px', 'important')
-      root.style.setProperty('box-shadow', 'inset rgb(20, 40, 60) -3px 5px 0px -1px', 'important')
-    }
-    const receiver = actual.assembly.executor.presentationFacts().receivers[0].id
-    const observed = actual.assembly.executor.observeDisplayed([
-      { receiver, property: 'border-radius' },
-      { receiver, property: 'box-shadow' },
-    ])
-
-    expect(observed.map(({ value }) => value)).toEqual([
-      getComputedStyle(source.root).borderRadius,
-      getComputedStyle(source.root).boxShadow,
-    ])
-    expect(actual.root.getBoundingClientRect().width).toBe(before.width)
-    expect(actual.root.style.minInlineSize).toBe('200px')
-    expect(actual.root.style.paddingInlineEnd).toBe('20px')
-    actual.assembly.layout.layoutCleanup()
-    expect(values(actual.root)).toEqual(values(source.root))
-    expect(actual.root.style.getPropertyPriority('border-top-left-radius')).toBe('important')
-    expect(actual.root.getAnimations()).toEqual([])
-  })
-
   it.each([false, true])(
     'samples inherited source paint across runtimes with projected parent %s',
     async (projectParent) => {

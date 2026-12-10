@@ -981,11 +981,9 @@ export class LayoutCoordinator {
       },
       elements,
       {
-        visual: true,
         initial: false,
         prepare: () => {
-          // A synchronous measure registration can run while Vue is patching.
-          // Keep the displayed before-state owned until that transaction commits.
+          // Keep the displayed before-state owned until the Vue transaction commits.
           if (this.#captures.size) return undefined
 
           this.#release()

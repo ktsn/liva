@@ -1,22 +1,6 @@
 import { getOrAdd } from '../evaluation/map.ts'
 import { boxSize } from '../motion/box-size.ts'
 
-export type LayoutBounds = Readonly<{
-  x: number
-  y: number
-  width: number
-  height: number
-  attached: boolean
-}>
-
-export const missingBounds: LayoutBounds = Object.freeze({
-  x: 0,
-  y: 0,
-  width: 0,
-  height: 0,
-  attached: false,
-})
-
 export type Box = BoxModel & { linear: DOMMatrix; center: DOMPoint }
 
 type BoxModel = {
@@ -52,14 +36,11 @@ function length(value: string, reference: number): number {
   return parseFloat(value)
 }
 
-function box(element: HTMLElement, unsupported: (reason: string) => void): BoxModel | undefined {
+function box(element: HTMLElement): BoxModel | undefined {
   const style = getComputedStyle(element)
 
-  const boxes = element.getClientRects().length
-  if (boxes === 0) return undefined
-
   if (
-    boxes !== 1 ||
+    element.getClientRects().length !== 1 ||
     element.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
     style.display === 'inline' ||
     style.position === 'fixed' ||
@@ -67,26 +48,17 @@ function box(element: HTMLElement, unsupported: (reason: string) => void): BoxMo
     style.perspective !== 'none' ||
     (style.zoom !== '1' && style.zoom !== 'normal')
   ) {
-    unsupported(
-      'measure requires single-box HTML layout without fixed/sticky positioning, zoom, or perspective',
-    )
     return undefined
   }
 
   const width = boxSize(style, 'width')
   const height = boxSize(style, 'height')
 
-  if (!Number.isFinite(width) || !Number.isFinite(height)) {
-    unsupported('measure cannot resolve numeric border-box dimensions')
-    return undefined
-  }
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined
 
   // Engines disagree on percentage transforms for stroke-box on HTML elements.
   // Reject it explicitly rather than silently choosing one engine's reference size.
-  if (style.transformBox === 'stroke-box') {
-    unsupported('measure does not support stroke-box transforms on HTML elements')
-    return undefined
-  }
+  if (style.transformBox === 'stroke-box') return undefined
 
   // For HTML layout boxes, fill-box uses the content box and view-box uses the
   // border box. Percentage translations resolve against this reference box.
@@ -98,18 +70,12 @@ function box(element: HTMLElement, unsupported: (reason: string) => void): BoxMo
 
   if (style.translate !== 'none') {
     const parts = style.translate.split(/\s+/)
-    if (parts.length > 2) {
-      unsupported('measure supports two-dimensional numeric transforms')
-      return undefined
-    }
+    if (parts.length > 2) return undefined
     own.translateSelf(length(parts[0], referenceWidth), length(parts[1] ?? '0', referenceHeight))
   }
 
   if (style.rotate !== 'none') {
-    if (!/^[+-]?[\d.]+deg$/.test(style.rotate)) {
-      unsupported('measure supports two-dimensional rotation')
-      return undefined
-    }
+    if (!/^[+-]?[\d.]+deg$/.test(style.rotate)) return undefined
     // CSSOM normalizes computed angles (including authored rad/grad/turn) to degrees.
     const degrees = parseFloat(style.rotate)
     own.rotateSelf(degrees)
@@ -117,19 +83,13 @@ function box(element: HTMLElement, unsupported: (reason: string) => void): BoxMo
 
   if (style.scale !== 'none') {
     const parts = style.scale.split(/\s+/).map(Number)
-    if (parts.length > 2) {
-      unsupported('measure supports two-dimensional numeric transforms')
-      return undefined
-    }
+    if (parts.length > 2) return undefined
     own.scaleSelf(parts[0], parts[1] ?? parts[0])
   }
 
   const independent = DOMMatrix.fromMatrix(own)
   if (style.transform !== 'none') own.multiplySelf(new DOMMatrix(style.transform))
-  if (!own.is2D) {
-    unsupported('measure does not support three-dimensional transforms')
-    return undefined
-  }
+  if (!own.is2D) return undefined
 
   // Engines can resolve percentage origins against border-box dimensions even when
   // content-box is used for rendering, discarding whether the authored value was
@@ -140,7 +100,6 @@ function box(element: HTMLElement, unsupported: (reason: string) => void): BoxMo
     (referenceWidth !== width || referenceHeight !== height) &&
     (own.a !== 1 || own.b !== 0 || own.c !== 0 || own.d !== 1)
   ) {
-    unsupported('measure cannot resolve content-box transform origins for rotation, scale, or skew')
     return undefined
   }
 
@@ -188,42 +147,6 @@ function relativeOffset(child: Box, parent: Box): { x: number; y: number } {
   }
 }
 
-/**
- * Reads fractional, physical CSS-pixel bounds before transforms and scrolling.
- * Dimensions include the target's padding and border; x/y are measured from the
- * reference's padding-box origin. The reference must be the target or an ancestor.
- * Measuring the target relative to itself returns x=y=0.
- *
- * The target and its full ancestor chain must use supported single-box HTML layout.
- * Unsupported conditions are:
- * - Non-HTML elements (including SVG), inline display, or multiple box fragments.
- * - Fixed/sticky positioning, perspective, 3D transforms, or non-default CSS zoom.
- * - Singular or numerically collapsed cumulative transforms.
- * - HTML transform-box: stroke-box.
- * - Content/fill-box rotation, scaling, or skew when content and border dimensions
- *   differ, because the rendered transform-origin cannot be determined reliably.
- *   Translation-only content/fill-box transforms remain supported.
- * - Unresolvable numeric dimensions or transform expressions, such as a translate
- *   value that retains calc() instead of resolving to supported numeric components.
- * - A reference that is neither the target nor an ancestor.
- *
- * Missing, disconnected, boxless (including display:none), or unsupported geometry
- * returns missingBounds: zero coordinates/dimensions and attached=false. Unsupported
- * conditions additionally call unsupported with their reason; normal absence does
- * not. Visibility:hidden and zero-size boxes remain measurable when otherwise
- * supported. Very small invertible scales can amplify browser rounding errors.
- * This function only reads geometry; observation and publication belong to the caller.
- */
-export function readLayoutBounds(
-  target: HTMLElement | undefined,
-  reference: HTMLElement | undefined,
-  unsupported: (reason: string) => void = () => {},
-): LayoutBounds {
-  if (!target || !reference) return missingBounds
-
-  return new LayoutReadBatch(unsupported).bounds(target, reference)
-}
-
 /** One read-only phase. Discard this cache before any DOM/style mutation. */
 export class LayoutReadBatch {
   readonly #boxes = new Map<
@@ -232,16 +155,9 @@ export class LayoutReadBatch {
       model?: BoxModel
       linear?: DOMMatrix
       value?: Box
-      reason?: string
     }
   >()
   readonly #offsets = new Map<HTMLElement, { x: number; y: number }>()
-
-  readonly #unsupported: (reason: string) => void
-
-  constructor(unsupported: (reason: string) => void = () => {}) {
-    this.#unsupported = unsupported
-  }
 
   /** Later readers must start fresh after an observation-owned DOM/style write. */
   invalidate() {
@@ -258,30 +174,24 @@ export class LayoutReadBatch {
   /** Caches the model and cumulative transform before rects are required. */
   inspect(element: HTMLElement) {
     return getOrAdd(this.#boxes, element, () => {
-      let reason: string | undefined
-      const model = box(element, (diagnostic) => {
-        reason = diagnostic
-      })
-      if (!model) return { reason }
+      const model = box(element)
+      if (!model) return {}
 
       const parent = element.parentElement
       const parentLinear = parent ? this.#boxes.get(parent)?.linear : new DOMMatrix()
       const linear = parentLinear?.multiply(model.own)
       if (!linear) return { model }
-      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10)
-        return { model, reason: 'measure cannot resolve a singular transform' }
+      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) return { model }
       return { model, linear }
     })
   }
 
-  chain(target: HTMLElement, unsupported = this.#unsupported): Box[] | undefined {
+  chain(target: HTMLElement): Box[] | undefined {
     const boxes: Box[] = []
     for (const element of layoutAncestors(target)) {
       const entry = this.inspect(element)
-      if (!entry.linear) {
-        if (entry.reason) unsupported(entry.reason)
-        return undefined
-      }
+      if (!entry.linear) return undefined
+
       if (!entry.value) {
         const rect = element.getBoundingClientRect()
         entry.value = {
@@ -321,46 +231,5 @@ export class LayoutReadBatch {
     }
 
     return links
-  }
-
-  bounds(
-    target: HTMLElement,
-    reference: HTMLElement,
-    unsupported = this.#unsupported,
-  ): LayoutBounds {
-    if (!target.isConnected || !reference.isConnected) return missingBounds
-
-    if (!reference.contains(target)) {
-      unsupported('measure relativeTo must be the target or an ancestor')
-      return missingBounds
-    }
-
-    const boxes = this.chain(target, unsupported)
-    if (!boxes) return missingBounds
-
-    // Walk from target back to reference, accumulating untransformed parent/child offsets.
-    // The validated chain includes both elements; self-measurement skips the loop.
-    const measured = boxes[boxes.length - 1]
-    const referenceIndex = boxes.findIndex((entry) => entry.element === reference)
-    let x = 0
-    let y = 0
-    for (const link of this.links(boxes, referenceIndex)) {
-      x += link.x
-      y += link.y
-    }
-
-    // The accumulated offsets use border origins. Shift into the reference's padding
-    // box by removing its border, except when self-measurement must remain at zero.
-    if (target !== reference) {
-      const origin = boxes[referenceIndex]
-      x -= parseFloat(origin.style.borderLeftWidth)
-      y -= parseFloat(origin.style.borderTopWidth)
-    }
-
-    // Publish a value snapshot; dimensions come directly from the untransformed target
-    // box rather than from its potentially rotated or scaled viewport rectangle. No
-    // integer rounding is applied; browser geometry and transform precision can still
-    // introduce small numeric errors.
-    return Object.freeze({ x, y, width: measured.width, height: measured.height, attached: true })
   }
 }

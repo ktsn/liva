@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { readLayoutBounds } from '../../layout/layout-bounds.ts'
+import { readLayoutBounds } from '../../__test__/helpers/layout-bounds.ts'
 import {
   multiplyProjection,
   inverseProjection,

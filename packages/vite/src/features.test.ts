@@ -17,15 +17,15 @@ describe('compiled feature imports', () => {
   it('shares a reactive dependency across built-in calls in one production motion', () => {
     const motions = definitions(`
       motion track(active: boolean) {
-        let bounds = measure(target: self)
+        let ui = interaction(target: self)
         let elapsed = timeout(when: active, duration: 20)
-        layer base { --width: \${bounds.width}px }
-        layer ready when elapsed { opacity: 1 }
+        layer base { opacity: 0 }
+        layer ready when elapsed && ui.hover { opacity: 1 }
       }
     `)
     const generated = emitFeatures(motions, staticTiming(motions))
 
-    expect(generated.motions).toContain('[reactiveFeature, measureFeature, timeoutFeature]')
+    expect(generated.motions).toContain('[reactiveFeature, interactionFeature, timeoutFeature]')
     expect(generated.imports.match(/import \{ reactiveFeature \}/g)).toHaveLength(1)
   })
 
@@ -155,16 +155,16 @@ describe('compiled feature imports', () => {
       definitions(`
       motion motion {
         let instant = tween(duration: 25)
-        let metrics = measure(target: easeOut)
+        let ui = interaction(target: easeOut)
 
         @instant
-        layer base { easeOut { opacity: \${metrics.width / 1000} } }
+        layer base when ui.hover { easeOut { opacity: 0.5 } }
       }
     `),
     )
 
     expect(generated.imports).toContain('import { tweenFeature }')
-    expect(generated.imports).toContain('import { measureFeature }')
+    expect(generated.imports).toContain('import { interactionFeature }')
     expect(generated.imports).not.toContain('instantFeature')
     expect(generated.imports).not.toContain('easeOutFeature')
   })

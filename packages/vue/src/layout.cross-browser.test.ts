@@ -17,6 +17,7 @@ import {
   ref,
   resolveDirective,
   renderSlot,
+  vShow,
   withCtx,
   withDirectives,
   type App,
@@ -33,8 +34,7 @@ import {
 import { type LivaOptions, type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, PresenceEntry } from './presence.ts'
-import { measure } from '../../runtime/src/features/measure/measure.ts'
-import { readLayoutBounds } from '../../runtime/src/layout/layout-bounds.ts'
+import { readLayoutBounds } from '../../runtime/src/__test__/helpers/layout-bounds.ts'
 
 const all: LayoutAxes = { x: true, y: true, width: true, height: true }
 const apps: App[] = []
@@ -111,32 +111,32 @@ function orderStates(when: Expression): Layer {
   }
 }
 
-const whenMeasurementDetached: Expression = {
+const whenUnfocused: Expression = {
   kind: 'binary',
   operator: '&&',
   left: { kind: 'reference', path: ['enabled'] },
   right: {
     kind: 'unary',
     operator: '!',
-    operand: { kind: 'reference', path: ['bounds', 'attached'] },
+    operand: { kind: 'reference', path: ['status', 'focus'] },
   },
 }
 
-function measureDrivenState(name: string): Definition {
+function focusDrivenState(name: string): Definition {
   return {
     name,
     parameters: [{ name: 'enabled', type: 'boolean' }],
     letBindings: [
       {
-        name: 'bounds',
+        name: 'status',
         initializer: {
           kind: 'call',
-          function: 'measure',
+          function: 'interaction',
           arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
         },
       },
     ],
-    layers: [orderStates(whenMeasurementDetached)],
+    layers: [orderStates(whenUnfocused)],
   }
 }
 
@@ -303,6 +303,220 @@ afterEach(async () => {
 })
 
 describe('Vue coordinated layout projection', () => {
+  it('keeps v-show in control of display when template styles change during projection', async () => {
+    const width = ref(100)
+    const shown = ref(true)
+    const { host, errors } = await mount(
+      motionComponent(definition(), ({ root }) =>
+        root(
+          withDirectives(
+            h('div', {
+              'data-item': '',
+              style: {
+                width: `${width.value}px`,
+                height: '40px',
+                display: shown.value ? 'block' : 'grid',
+              },
+            }),
+            [[vShow, shown.value]],
+          ),
+        ),
+      ),
+    )
+    const box = element(host)
+
+    width.value = 200
+    await flush()
+    expect(box.style.transform).toMatch(/^matrix\(/)
+
+    shown.value = false
+    await flush()
+
+    expect(box.style.transform).toBe('')
+    expect(box.style.display).toBe('none')
+    expect(getComputedStyle(box).display).toBe('none')
+    expect(errors).toEqual([])
+  })
+
+  it('drops template transform updates on a projected root with a named alias', async () => {
+    const width = ref(100)
+    const transform = ref('rotate(5deg)')
+    const { host, errors } = await mount(
+      motionComponent(definition(), ({ root, target }) =>
+        target(
+          root(
+            h('div', {
+              'data-item': '',
+              style: { width: `${width.value}px`, height: '40px', transform: transform.value },
+            }),
+          ),
+          'box',
+        ),
+      ),
+    )
+    const box = element(host)
+
+    width.value = 200
+    await flush()
+    frame(250)
+    expect(box.style.transform).toMatch(/^matrix\(/)
+
+    transform.value = 'rotate(10deg)'
+    await flush()
+    expect(box.style.transform).toMatch(/^matrix\(/)
+
+    frame(1000)
+
+    expect(box.style.transform).toBe('rotate(5deg)')
+
+    transform.value = 'rotate(15deg)'
+    await flush()
+
+    expect(box.style.transform).toBe('rotate(15deg)')
+    expect(errors).toEqual([])
+  })
+
+  it.each(['update', 'remove'])(
+    'drops a named target style %s for projected properties',
+    async (mode) => {
+      const width = ref(100)
+      const authored = ref<{ transform?: string; borderRadius?: string; color?: string }>({
+        transform: 'rotate(5deg)',
+        borderRadius: '8px',
+      })
+      const source = definition()
+      const layout = {
+        ...source,
+        layers: source.layers.map((layer) => ({
+          ...layer,
+          targets: layer.targets.map((target) => ({ ...target, name: 'box' })),
+        })),
+      }
+      const Slot = defineComponent({
+        setup:
+          (_, { slots }) =>
+          () =>
+            slots.default?.(),
+      })
+      const { host, errors } = await mount(
+        motionComponent(layout, ({ root, target }) => {
+          const size = `${width.value}px`
+
+          return root(
+            h('section', [
+              h(Slot, null, {
+                default: withCtx(() =>
+                  target(
+                    h('div', {
+                      'data-item': '',
+                      style: { width: size, height: '40px', ...authored.value },
+                    }),
+                    'box',
+                  ),
+                ),
+              }),
+            ]),
+          )
+        }),
+      )
+      const box = element(host)
+
+      width.value = 200
+      await flush()
+      frame(250)
+      expect(box.style.transform).toMatch(/^matrix\(/)
+      expect(box.style.getPropertyPriority('border-top-left-radius')).toBe('important')
+      const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+
+      authored.value =
+        mode === 'update'
+          ? { transform: 'rotate(10deg)', borderRadius: '16px', color: 'blue' }
+          : { color: 'blue' }
+      await flush()
+
+      expect(begin).not.toHaveBeenCalled()
+
+      frame(750)
+
+      expect(box.style.transform).toBe('rotate(5deg)')
+      expect(box.style.borderRadius).toBe('8px')
+      expect(box.style.color).toBe('blue')
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('preserves an unowned logical corner radius written during projection', async () => {
+    const width = ref(100)
+    const changed = ref(false)
+    const source = definition()
+    const layout = {
+      ...source,
+      layers: source.layers.map((layer) => ({
+        ...layer,
+        targets: layer.targets.map((target) => ({ ...target, name: 'box' })),
+      })),
+    }
+    const Slot = defineComponent({
+      setup:
+        (_, { slots }) =>
+        () =>
+          slots.default?.(),
+    })
+    const { host, errors } = await mount(
+      motionComponent(layout, ({ root, target }) => {
+        const size = `${width.value}px`
+        const box = (projected: boolean) =>
+          h('div', {
+            'data-box': projected ? 'projected' : 'native',
+            class: 'radius-source',
+            style: {
+              width: size,
+              height: '40px',
+              borderTopLeftRadius: changed.value ? '16px' : '',
+            },
+            onVnodeUpdated(vnode: VNode) {
+              if (changed.value && vnode.el instanceof HTMLElement)
+                vnode.el.style.borderStartStartRadius = '24px'
+            },
+          })
+
+        return root(
+          h('section', [
+            h(
+              'style',
+              '.radius-source { direction: ltr; writing-mode: horizontal-tb; border-radius: 8px }',
+            ),
+            h(Slot, null, {
+              default: withCtx(() => [target(box(true), 'box'), box(false)]),
+            }),
+          ]),
+        )
+      }),
+    )
+    const projected = element(host, '[data-box="projected"]')
+    const native = element(host, '[data-box="native"]')
+
+    width.value = 200
+    await flush()
+    frame(250)
+    expect(projected.style.transform).toMatch(/^matrix\(/)
+    expect(projected.style.getPropertyPriority('border-top-left-radius')).toBe('important')
+
+    changed.value = true
+    await flush()
+    expect(getComputedStyle(native).borderTopLeftRadius).toBe('24px')
+
+    frame(750)
+
+    expect(projected.style.transform).toBe('')
+    expect(projected.style.borderTopLeftRadius).toBe('')
+    expect(projected.style.borderStartStartRadius).toBe('24px')
+    expect(getComputedStyle(projected).borderTopLeftRadius).toBe(
+      getComputedStyle(native).borderTopLeftRadius,
+    )
+    expect(errors).toEqual([])
+  })
+
   it.each([false, true])(
     'refreshes current %s-important CSS paint while keeping the layout clock',
     async (important) => {
@@ -1296,7 +1510,7 @@ describe('Vue coordinated layout projection', () => {
     },
   )
 
-  it('keeps absolute percentage children visually stable and measure() in the natural containing block', async () => {
+  it('keeps absolute percentage children visually stable during projection', async () => {
     const expanded = ref(false)
     const source: Definition = {
       ...definition(),
@@ -1361,63 +1575,29 @@ describe('Vue coordinated layout projection', () => {
         ),
       ),
     )
-    const reference = element(host, '[data-reference]')
     const parent = element(host)
     const child = element(host, '[data-child]')
-    const twin = reference.cloneNode(true)
-    if (!(twin instanceof HTMLElement)) throw new Error('Expected HTML twin')
-    host.append(twin)
-    const twinChild = element(twin, '[data-child]')
-    const expected = readLayoutBounds(twinChild, twin)
     const displayed = corners(child)
-    const read = measure({ target: { name: 'child' } })
-    const release = read.bind(
-      new Map([
-        ['self', reference],
-        ['child', child],
-      ]),
-      () => {},
-    )
-    let releaseLate: (() => void) | undefined
 
-    try {
-      expanded.value = true
+    expanded.value = true
+    await flush()
+    expect(parent.style.transform).not.toBe('')
+    expect(child.style.transform).not.toBe('')
+    expect(getComputedStyle(child).width).toBe('200px')
+
+    for (const elapsed of [0, 500, 500]) {
+      frame(elapsed)
       await flush()
-      expect(parent.style.transform).not.toBe('')
-      expect(child.style.transform).not.toBe('')
-      // Generated transforms establish a different actual containing block. The
-      // public reactive geometry must still describe the untransformed twin.
-      expect(getComputedStyle(child).width).toBe('200px')
-      const late = measure({ target: { name: 'child' } })
-      releaseLate = late.bind(
-        new Map([
-          ['self', reference],
-          ['child', child],
-        ]),
-        () => {},
-      )
-      expect(late.value).toEqual(expected)
-
-      for (const elapsed of [0, 500, 500]) {
-        frame(elapsed)
-        await flush()
-        expect(read.value).toEqual(expected)
-        expect(late.value).toEqual(expected)
-        corners(child).forEach((point, index) => {
-          expect(point.x).toBeCloseTo(displayed[index].x, 3)
-          expect(point.y).toBeCloseTo(displayed[index].y, 3)
-        })
-      }
-
-      expect(parent.style.transform).toBe('')
-      expect(child.style.transform).toBe('')
-      expect(getComputedStyle(child).width).toBe('200px')
-      expect(errors).toEqual([])
-    } finally {
-      releaseLate?.()
-      release()
-      twin.remove()
+      corners(child).forEach((point, index) => {
+        expect(point.x).toBeCloseTo(displayed[index].x, 3)
+        expect(point.y).toBeCloseTo(displayed[index].y, 3)
+      })
     }
+
+    expect(parent.style.transform).toBe('')
+    expect(child.style.transform).toBe('')
+    expect(getComputedStyle(child).width).toBe('200px')
+    expect(errors).toEqual([])
   })
 
   it.each(
@@ -1523,14 +1703,6 @@ describe('Vue coordinated layout projection', () => {
           height: rect.height,
         }))
       }
-      const read = measure({ target: { name: 'child' } })
-      const releaseMeasure = read.bind(
-        new Map([
-          ['self', reference],
-          ['child', child],
-        ]),
-        () => {},
-      )
       const write = vi.spyOn(child.style, 'setProperty')
 
       try {
@@ -1551,7 +1723,6 @@ describe('Vue coordinated layout projection', () => {
           expect(child.style.height).toBe('50%')
           expect(getComputedStyle(child).inlineSize).toBe(getComputedStyle(nativeChild).inlineSize)
           expect(getComputedStyle(child).blockSize).toBe(getComputedStyle(nativeChild).blockSize)
-          expect(read.value).toEqual(readLayoutBounds(nativeChild, twin))
           const actual = fragments(child)
           const expected = fragments(nativeChild)
           expect(actual).toHaveLength(expected.length)
@@ -1590,7 +1761,6 @@ describe('Vue coordinated layout projection', () => {
         expect(errors).toEqual([])
       } finally {
         write.mockRestore()
-        releaseMeasure()
         twin.remove()
       }
     },
@@ -1682,10 +1852,11 @@ describe('Vue coordinated layout projection', () => {
         host.append(style)
         child.classList.add(`liva-external-${change}`)
         // The generated important constraint masks this class from ResizeObserver.
-        // Mutation invalidation must read the underlying natural CSS before settling.
+        // A supported signal lets the scheduler read the underlying natural CSS.
       }
       expect(getComputedStyle(child).inlineSize).toBe('200px')
       await flush()
+      window.dispatchEvent(new Event('resize'))
       frame(0)
 
       expect(parent.style.transform).toBe('')
@@ -1938,11 +2109,11 @@ describe('Vue coordinated layout projection', () => {
     const added = ref(false)
     const retry = ref(0)
     const { host, errors } = await mount(
-      motionComponent(measureDrivenState('item'), ({ root, target }) =>
+      motionComponent(focusDrivenState('item'), ({ root, target }) =>
         root(
           h(
             'section',
-            { 'data-item': '', 'data-retry': retry.value },
+            { 'data-item': '', 'data-retry': retry.value, tabindex: -1 },
             added.value ? [target(h('span'), 'label')] : [],
           ),
           { enabled: added.value },
@@ -1950,6 +2121,9 @@ describe('Vue coordinated layout projection', () => {
       ),
     )
     const item = element(host)
+    item.focus()
+    await flush()
+
     const cause = new Error('Rebound state could not write CSS')
     const write = vi.spyOn(item.style, 'setProperty').mockImplementationOnce(() => {
       throw cause
@@ -3490,14 +3664,6 @@ describe('Vue coordinated layout projection', () => {
       twinParent.style.width = '300px'
       twinParent.className = initialTransform ? 'liva-cb-natural' : 'liva-cb-transform'
       const expected = readLayoutBounds(twinChild, twin)
-      const read = measure({ target: { name: 'child' } })
-      const release = read.bind(
-        new Map([
-          ['self', reference],
-          ['child', child],
-        ]),
-        () => {},
-      )
 
       try {
         width.value = 300
@@ -3515,7 +3681,6 @@ describe('Vue coordinated layout projection', () => {
         })
         frame(0)
         await flush()
-        expect(read.value).toEqual(expected)
         frame(750)
         expect(parent.style.transform).toBe('')
         const desiredWidth = oldWidth + (expected.width - oldWidth) * 0.75
@@ -3561,7 +3726,6 @@ describe('Vue coordinated layout projection', () => {
         expect(readLayoutBounds(child, reference)).toEqual(expected)
         expect(errors).toEqual([])
       } finally {
-        release()
         twin.remove()
       }
     },

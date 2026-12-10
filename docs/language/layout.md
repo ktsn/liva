@@ -1,86 +1,28 @@
-# Layout measurement and animation
+# Layout animation
 
 [Language specification](README.md)
 
-Read element geometry with `measure()` and animate Vue-driven layout changes
-with `$layout`.
+Animate Vue-driven layout changes with `$layout`.
 
-## Reactive layout bounds
+## Supported geometry
 
-Use `measure(target: label, relativeTo: self)` to read the layout of a target
-relative to itself or an ancestor. `relativeTo` defaults to the Motion root.
-The result is a reactive record in fractional physical CSS pixels.
-
-| Member               | Meaning                                                                 |
-| -------------------- | ----------------------------------------------------------------------- |
-| `x` and `y`          | Position from the reference padding-box origin, just inside its border. |
-| `width` and `height` | Target border-box dimensions.                                           |
-| `attached`           | Whether the target and reference provide supported layout geometry.     |
-
-X increases rightward and Y downward, including in RTL. Measuring a target
-relative to itself gives `x = y = 0`.
-
-Use an empty target block to declare a read-only measurement target. It may be
-absent without suspending the motion.
-
-```liva
-motion underline {
-  let bounds = measure(target: label)
-
-  layer base {
-    label {}
-    indicator {
-      translate: ${bounds.x}px ${bounds.y}px
-      width: ${bounds.width}px
-    }
-  }
-}
-```
-
-Place the indicator in a compatible containing block. To use the measured width
-directly, give the indicator `box-sizing: border-box` or convert the width
-in application code. For expansion animations, measure naturally sized inner
-content and animate its surrounding shell. A feedback loop can occur if you
-measure an element's width and set its width to the measured value plus 10 px.
-
-### Supported geometry
-
-Measurements remove the effects of scrolling and supported 2D transforms,
-including transforms on ancestors. The supported layout is ordinary single-box
-HTML. Missing, disconnected, `display: none`, and unsupported boxes return zero
-for all dimensions and positions and `attached: false`. `visibility: hidden`
-and genuine zero-size boxes are measurable.
+Projection reads scroll-neutral layout boxes and accounts for supported 2D
+transforms on ancestors. The supported layout is ordinary single-box HTML.
+Missing, disconnected, `display: none`, and unsupported boxes settle immediately.
+`visibility: hidden` and genuine zero-size boxes still provide geometry.
 
 Fragmented inline boxes, SVG, sticky or fixed positioning, CSS zoom, perspective,
 3D transforms, and unresolved transforms are unsupported. Percentage
 `translate` uses content dimensions for HTML `content-box` and `fill-box`
-and border dimensions for `border-box` and `view-box`. Returned dimensions are
-always border-box dimensions. HTML `stroke-box` transforms are unsupported
+and border dimensions for `border-box` and `view-box`. Projection sizes use
+border-box dimensions. HTML `stroke-box` transforms are unsupported
 because browsers disagree on their percentage reference sizes. Content- or
 fill-box rotation, scale, and skew are unsupported when content and border boxes
 differ because browser-computed styles can lose the percentage origin needed to
-recover the pivot. These cases report a diagnostic and return `attached: false`.
+recover the pivot. These cases settle immediately.
 Translation alone works in content and fill boxes. Retained `calc()`
 expressions that cannot be decoded are unsupported. Very small invertible
 scales can amplify browser rounding even when the returned values are fractional.
-
-### Measurement updates
-
-The first measurement is synchronous at binding and is available before the
-initial presentation settles. Later invalidations coalesce into one animation-frame
-pass. Liva completes all reads before publishing changed snapshots. Writes
-triggered by publication can schedule a read for a later frame.
-
-Document structure, text, attribute changes, target and reference size changes,
-window resizes, and load or font completion can trigger new reads. Liva-managed
-CSS animations that change layout update measurements while they run. Scrolling
-or transforms alone leave layout coordinates unchanged. Automatic `$layout`
-transform output does not start a read on every frame.
-
-Third-party animations, direct CSSOM edits, and arbitrary script writes may leave
-the measurement stale until a supported invalidation. Writes after a read can
-therefore briefly leave JavaScript and the rendered box out of sync. Continuous
-polling is unavailable.
 
 ## Layout configuration
 
@@ -151,9 +93,11 @@ An effective Liva `transform` declaration, including `transform: none`, disables
 automatic projection and child compensation on that target. While projection
 owns a target, it overrides its ordinary CSS transform. For example, a stylesheet
 rotation can disappear during the layout animation and return when it finishes.
-Release reveals the current CSS, including edits made during playback. A CSS
-transition on a temporarily corrected property can be interrupted. Unrelated CSS
-and unprojected ancestors keep their ordinary ownership.
+When projection releases a property, Liva restores its original inline
+declaration. Vue template changes and direct DOM writes to a temporarily
+owned declaration are discarded. This applies to roots and named targets,
+including named targets whose Vue styles update independently. Unrelated
+declarations keep their ordinary ownership.
 
 Changing a hidden target transform alone does not restart its layout motion.
 Changes to the natural containing block of absolute descendants still count as
@@ -176,15 +120,17 @@ origin, border edges, and velocity into the new destination using current timing
 Disabling layout or dropping an axis releases its correction. Reduced motion
 settles immediately.
 
-Projection uses the [measurement geometry contract](#supported-geometry),
+Projection uses the [supported geometry](#supported-geometry),
 including its single-box HTML scope, 2D transforms, and scroll-neutral coordinates.
 Singular or unsupported geometry settles. Browser rounding can affect the
-recovered positions and sizes. `measure()` keeps reporting the untransformed
-destination even if the generated transform temporarily changes an absolute
-child's containing block. Liva may temporarily fix a participating absolute
+recovered positions and sizes. Liva may temporarily fix a participating absolute
 child's used logical padding and min/max sizes to preserve its destination text
 layout. These adjustments honor writing mode and box sizing and are released
 with the transform.
+
+Only active projections recheck their geometry in response to supported signals,
+such as receiver or viewport resize, and resource or font loading. A position-only
+move from an unrelated DOM edit can go undetected until a supported signal fires.
 
 See the runnable [layout example](../../playground/src/pages/layout-animation.vue).
 
@@ -193,8 +139,9 @@ See the runnable [layout example](../../playground/src/pages/layout-animation.vu
 Liva corrects corner radii and box shadows against current, uncorrected CSS
 values, including values animated by Liva. Participating children use their
 cumulative generated distortion. Radius percentages use the destination border
-box. Source CSS edits refresh the correction, while already-running Liva effects
-keep their timing. Third-party effects update at the usual observation points.
+box. Updates to Vue-bound inline styles and Liva paint effects refresh the
+correction while running Liva effects keep their timing. Paint changes from other
+sources can go undetected until a supported observation signal fires.
 
 Corner correction preserves the ellipse's local radii under axis scaling before
 the browser's overlap reduction. Shear can still distort corners. Shadow offsets

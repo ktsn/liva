@@ -32,7 +32,6 @@ function togglePlayback() {
 
 <liva lang="liva">
 motion playback(active: boolean, duration: number, offset: number) {
-  let bounds = measure(target: button)
   let pointer = drag(target: button)
   let ui = interaction(target: button)
   let elapsed = timeout(when: active, duration: 50)
@@ -44,7 +43,6 @@ motion playback(active: boolean, duration: number, offset: number) {
       opacity: 0.3
       translate: 0px
       border-radius: 2px
-      --observed-width: ${bounds.width}px
     }
   }
   layer layout-size {

@@ -1,5 +1,5 @@
 import { propertyRule } from '../motion/property-rules.ts'
-import { InlineStyleHistory, type ObserveInline } from './inline-style-history.ts'
+import { InlineStyleHistory } from './inline-style-history.ts'
 
 export type PendingValue = { name: string; value: string; priority: string }
 export type InlineValue = { value: string; priority: string; pending?: PendingValue }
@@ -24,7 +24,7 @@ export type OwnedElement = {
 
 /**
  * Owns one inline declaration and rebases its restoration baseline on external CSS edits.
- * Temporary owners can provide mutation tracking and an independent declaration history.
+ * Exclusive owners preserve their baseline for declarations they temporarily control.
  */
 export function writeOwnedStyle(
   ownership: Map<HTMLElement, OwnedElement>,
@@ -33,8 +33,7 @@ export function writeOwnedStyle(
   value: string,
   priority: string,
   options: {
-    readonly observe?: ObserveInline
-    readonly mutate?: (action: () => void) => void
+    readonly exclusive?: boolean
     readonly reorder?: boolean
   } = {},
 ) {
@@ -44,23 +43,23 @@ export function writeOwnedStyle(
 
   if (!owned) {
     const written = new Map<string, InlineValue>()
-    owned = { written, history: new InlineStyleHistory(element, written, options.observe) }
+    owned = {
+      written,
+      history: new InlineStyleHistory(element, written, options.exclusive ?? false),
+    }
     ownership.set(element, owned)
   }
 
   const beforeCss = element.style.cssText
-  const mutate = options.mutate ?? ((action: () => void) => action())
 
   try {
     if (propertyRule(property)?.kind === 'length' || options.reorder) {
       // Keep logical/physical aliases in cascade order. Temporary logical size
-      // constraints also follow current physical min/max declarations. Record
-      // every actual mutation separately so intermediate own writes cannot look
-      // like external layout changes to the shared MutationObserver.
-      mutate(() => element.style.removeProperty(property))
+      // constraints also follow current physical min/max declarations.
+      element.style.removeProperty(property)
     }
 
-    mutate(() => element.style.setProperty(property, value, priority))
+    element.style.setProperty(property, value, priority)
   } finally {
     owned.history.didWrite()
   }
@@ -82,6 +81,7 @@ export function writeOwnedStyle(
 
     if (
       pendingNames.has(name) ||
+      (options.exclusive && name === property) ||
       previous?.value !== next?.value ||
       previous?.priority !== next?.priority
     ) {

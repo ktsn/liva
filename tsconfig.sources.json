@@ -16,7 +16,6 @@
       "@liva/runtime/features/layout": ["./packages/runtime/src/features/layout/index.ts"],
       "@liva/runtime/features/linear": ["./packages/runtime/src/features/linear.ts"],
       "@liva/runtime/features/link": ["./packages/runtime/src/features/link/index.ts"],
-      "@liva/runtime/features/measure": ["./packages/runtime/src/features/measure/index.ts"],
       "@liva/runtime/features/presence": ["./packages/runtime/src/features/presence/index.ts"],
       "@liva/runtime/features/preview": ["./packages/runtime/src/features/preview/index.ts"],
       "@liva/runtime/features/reactive": ["./packages/runtime/src/features/reactive/index.ts"],
