@@ -201,8 +201,8 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2)
       '@vizejs/vite-plugin':
-        specifier: 0.849.0
-        version: 0.849.0(rolldown@1.4.0)(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2))(vite@8.4.2(@types/node@26.6.11))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
+        specifier: 0.857.0
+        version: 0.857.0(rolldown@1.4.0)(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2))(vite@8.4.2(@types/node@26.6.11))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
       typescript:
         specifier: 7.1.0-dev.20261202.1
         version: 7.1.0-dev.20261202.1
@@ -279,8 +279,8 @@ importers:
         specifier: workspace:*
         version: link:../packages/vite
       '@vizejs/vite-plugin':
-        specifier: 0.849.0
-        version: 0.849.0(rolldown@1.4.0)(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2))(vite@8.4.2(@types/node@26.6.11))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
+        specifier: 0.857.0
+        version: 0.857.0(rolldown@1.4.0)(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2))(vite@8.4.2(@types/node@26.6.11))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
       vite-plus:
         specifier: 1.9.0
         version: 1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2)
@@ -1060,22 +1060,16 @@ packages:
   '@vitest/utils@5.1.2':
     resolution: {integrity: sha512-SledZ6XVTrtJlEs3ecDbuFWddjmc4QFCs1biOOaLjZGn6EHRwZuTJxgRN8KjHEb6a79XRIEdH9BtbFFXVelQKQ==}
 
-  '@vizejs/native-darwin-arm64@0.849.0':
-    resolution: {integrity: sha512-P1dFY6ObMXUYeR8GB8LQxw7qpPxrmH8VBi4743LTVZA9AVcYKBQdKOozjwOhfU8cc6bir9zZtrQrmaUNCGWM+Q==}
-    engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [darwin]
-
   '@vizejs/native-darwin-arm64@0.853.0':
     resolution: {integrity: sha512-ivOLsPPKS9E9+7B8jrsx8WES93I1sml2CkPSdOwxY5EG1KDvCPoVZje7kcCAXLPLyIeRBm0FCmca/k/jdJHHuQ==}
     engines: {node: '>=22'}
     cpu: [arm64]
     os: [darwin]
 
-  '@vizejs/native-darwin-x64@0.849.0':
-    resolution: {integrity: sha512-XlpkMAIWMOaYb9Ld1iV92WrFoivkrG0QkoCeFgPXOmybAyhLXOXHD3GkS++Q6D0IgumIpOep00RnbgbZzyrL9w==}
+  '@vizejs/native-darwin-arm64@0.857.0':
+    resolution: {integrity: sha512-xnK1Rej4IgEjAHB8itIzMpj2VJIx4xDskVXqpEufnibHYAO1xGtHPcUu1NlLvWND+bgBnCBMyD/p+K9gC7i+Ew==}
     engines: {node: '>=22'}
-    cpu: [x64]
+    cpu: [arm64]
     os: [darwin]
 
   '@vizejs/native-darwin-x64@0.853.0':
@@ -1084,12 +1078,11 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@vizejs/native-linux-arm64-gnu@0.849.0':
-    resolution: {integrity: sha512-QOFWbNEbCfZbHnVbaMTAJxkyfhZw7hXtNxaXM4CaXoppKTx9kZ5hSxA3JKYqtsGx01ZLHWWZhpQz1iy4QFoTUQ==}
+  '@vizejs/native-darwin-x64@0.857.0':
+    resolution: {integrity: sha512-Oz6HPeJ42wAoZ0zC+lAtiodd3xrKm9A4tNVU1wkvBvehS4gCEjpz+P8SQY+N/Z3e0IRcGfrLTEyZXy5ZjwdOQw==}
     engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
+    cpu: [x64]
+    os: [darwin]
 
   '@vizejs/native-linux-arm64-gnu@0.853.0':
     resolution: {integrity: sha512-FlncjLdfskChkhwz7mShk0XdYqSZvapLNuP6Z/DwMd2D9TxCLjzhgII9XhJcj3yws1Y+CokSaNmLMw6sokgKYA==}
@@ -1098,12 +1091,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@vizejs/native-linux-arm64-musl@0.849.0':
-    resolution: {integrity: sha512-f2p6jbmU6t72FtvcNrc4WNvNyGVFcIJanEviWr6ORJu8KT9ODeQGpWBW8hmV1x9oB/aW2hqwGpozlPAZ+ZIDMg==}
+  '@vizejs/native-linux-arm64-gnu@0.857.0':
+    resolution: {integrity: sha512-wAjAOPUdYrXpUn6TC9aczjbb9qj9ioBqWuKl1JOdpeXnUMmjuA5CYz5FXDwTluttpLGseLsoFk8ZnWjjGset7Q==}
     engines: {node: '>=22'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@vizejs/native-linux-arm64-musl@0.853.0':
     resolution: {integrity: sha512-9X+bn2uD5/aJFEhl+nzPusBe+sCZceUOR2z94kl8wctIYB+v2IEqPbCDSl//08EHx3sa3FCjJtKygWZAPn8QGg==}
@@ -1112,12 +1105,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@vizejs/native-linux-x64-gnu@0.849.0':
-    resolution: {integrity: sha512-rfbswwMECIu7xoDDxt9C45d4MmJU/eVx4Bxyfzf5e1O/ZABioJou5iU6GzavygkRK83gQnJxUzgEqgRMUBllEQ==}
+  '@vizejs/native-linux-arm64-musl@0.857.0':
+    resolution: {integrity: sha512-mbSGE+OddZhd/SHbtEU04m1MDWxHn8MwyyYsYjLgOkeE7YXjTPn6iGWqr7sOdUm7pBx4SxOBaJk0cU/eU0yp2A==}
     engines: {node: '>=22'}
-    cpu: [x64]
+    cpu: [arm64]
     os: [linux]
-    libc: [glibc]
+    libc: [musl]
 
   '@vizejs/native-linux-x64-gnu@0.853.0':
     resolution: {integrity: sha512-MZM7kxvdoq9I/7noJDOXR6lhQt4riKf9gRLicXrd3gFTXbzusJRlfQxr67+BbX6AdsCMEbkQBI1dzcGAbNp2fA==}
@@ -1126,12 +1119,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@vizejs/native-linux-x64-musl@0.849.0':
-    resolution: {integrity: sha512-DvunESX8zRATuPvj2bWiI+BwiUI8Ojm/xWee8Y1YUpywCBY4DjWFUiEwNbKOcZmZc4Cxb+fjh3Q5Vi7jA/BMgA==}
+  '@vizejs/native-linux-x64-gnu@0.857.0':
+    resolution: {integrity: sha512-AotBLXc5Ej/93gdTy7z6GMA7Dpwg1q3XchNz2Ql9a51HpT2JdixndjPwoYIKaDHUbLBUpBtbkdc1KqvSAxqQrw==}
     engines: {node: '>=22'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@vizejs/native-linux-x64-musl@0.853.0':
     resolution: {integrity: sha512-p8pWq4iCU/HDUEF/Q3gOCb2BKPcOEQ8eRecl1GiBK3ONGuo3V8bE0QgQG6B+L600F+NyNs4P/iDoC0jn/UjJ3Q==}
@@ -1140,11 +1133,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@vizejs/native-win32-arm64-msvc@0.849.0':
-    resolution: {integrity: sha512-uromAq3eseayH+ddV32lOQCl96eJ9DlHIcRbx4mdhHJ5FPDoKpnP4XK2daiPv6u1UG2oGoVuwxUSKfO4GdzCUA==}
+  '@vizejs/native-linux-x64-musl@0.857.0':
+    resolution: {integrity: sha512-lsxMEjFALu9/ZAmqEAu2ofltwRC3v4mW/sR2NzpLTORrHWhAxG2KQajWycuQKn/KprdQO3VqqVO4opgZ8fiSDw==}
     engines: {node: '>=22'}
-    cpu: [arm64]
-    os: [win32]
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
 
   '@vizejs/native-win32-arm64-msvc@0.853.0':
     resolution: {integrity: sha512-LOQoIRVUOR3Bak+vmvZIvRH5+9/3Tps7O8d7cGEyccyNAdU/EGqRxo0snZrQHWL0TQx4w/3i75LXKtGmAuSiTw==}
@@ -1152,10 +1146,10 @@ packages:
     cpu: [arm64]
     os: [win32]
 
-  '@vizejs/native-win32-x64-msvc@0.849.0':
-    resolution: {integrity: sha512-MSENkOZnpuTctJF8pTbkVMKZwIMPV7kKqJm//cJYWxt4eOdmG8sbliDfHYhXxwQankyv2o19glXazq3Ap1IBeA==}
+  '@vizejs/native-win32-arm64-msvc@0.857.0':
+    resolution: {integrity: sha512-PFit+FWtcUaJilZu5TP7p3DgWASCnMdRKBT8kdutUnqAg4bzV9ITqvdD/nowhrZZH2LgbjeAEFPh66/I42pYjg==}
     engines: {node: '>=22'}
-    cpu: [x64]
+    cpu: [arm64]
     os: [win32]
 
   '@vizejs/native-win32-x64-msvc@0.853.0':
@@ -1164,16 +1158,22 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@vizejs/native@0.849.0':
-    resolution: {integrity: sha512-ZXltBSbQWsPCCzdCm32YuKYZPYfUR34+xFIL64x8n9jT8dFTLWdtKfBWHY2nw8/y47UfVAHEG+VxnX5rDX6zzQ==}
+  '@vizejs/native-win32-x64-msvc@0.857.0':
+    resolution: {integrity: sha512-AAbOn2danS8F66s2X0bvLc5V0qa9IgoY50YA3QYzbB735pjOgwEP1I5M14hgIbRH7LxJSCp65/WlFsv5HRRh5w==}
     engines: {node: '>=22'}
+    cpu: [x64]
+    os: [win32]
 
   '@vizejs/native@0.853.0':
     resolution: {integrity: sha512-HbbIQtuMj6Wk7Bb9XgX8hIMcaW/bIaGtAbuZW6OsKVcdzB4ys/orh5ypIdmvDsdWV7iigbIb2rMlMH8mAeJh6Q==}
     engines: {node: '>=22'}
 
-  '@vizejs/unplugin@0.849.0':
-    resolution: {integrity: sha512-NA+qO2djgJJanDmreLRxtFcF+81E2BaSYSNtJQToVZrmtEFI3Kd5GqQI0UMWOJylpcbU20iHQMko17pjLwUNLw==}
+  '@vizejs/native@0.857.0':
+    resolution: {integrity: sha512-cXmf9/H4O5wC8bPPQtJJSMwQTQT9TWZ/LYR8633A3xDPxcVuTpDTkuScY8Z6w/oUMwaqnP+OZdgWl8MuyXTmxg==}
+    engines: {node: '>=22'}
+
+  '@vizejs/unplugin@0.857.0':
+    resolution: {integrity: sha512-9V8wQ0ebOO+fFsvdapWByheksRnc7ZAFXG/dFZ4l/8O/EHuxX3xxQW9QVXZr5nRGoSqB3DwrkwdmLhpTzIBdGQ==}
     engines: {node: '>=22'}
     peerDependencies:
       webpack: ^4.46.0 || ^5.0.0
@@ -1181,8 +1181,8 @@ packages:
       webpack:
         optional: true
 
-  '@vizejs/vite-plugin@0.849.0':
-    resolution: {integrity: sha512-nZLYA8PdPlPkRpqtrbWknDc6BBw9ageRdiFQmj1YvQujz5/03BcqyXM/ot7DEJCL1zc5XlIpSNSjfiB0qOHn3w==}
+  '@vizejs/vite-plugin@0.857.0':
+    resolution: {integrity: sha512-/yJZvknICaALH194j6YBn8pixYzbDJaXdqEpfcX/W/kDnj9yHbVJgy6T3x4oHx7iIjFNPj1l/yX3ouCHpmy65w==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -1923,8 +1923,8 @@ packages:
       jsdom:
         optional: true
 
-  vize@0.849.0:
-    resolution: {integrity: sha512-7OLg1/9iGbbjj8n3ibQRilN94C5TmJFdCOsQ9/Qu6ZLTfUguNDFDMMNhTkiy3nfq8UDxk9C0W4ZAYOtVftimnQ==}
+  vize@0.853.0:
+    resolution: {integrity: sha512-SOootiqrCkhmMZHRoZDCS5xYpnggw2Pl2VH14iCpPBvLYq40l01IciS1MFav3U9zrbB/c+pdJVxqzZmvjvlPOw==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -1936,8 +1936,8 @@ packages:
       vue:
         optional: true
 
-  vize@0.853.0:
-    resolution: {integrity: sha512-SOootiqrCkhmMZHRoZDCS5xYpnggw2Pl2VH14iCpPBvLYq40l01IciS1MFav3U9zrbB/c+pdJVxqzZmvjvlPOw==}
+  vize@0.857.0:
+    resolution: {integrity: sha512-rTdcd0bAraiT6Aw8IKokWfeUuDdXGpDdtVuQLW8OaKKFIFQ4q3xEQWhATV56O1iUyARwry8vXitBADmRCH/8lQ==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -2565,64 +2565,53 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.1
 
-  '@vizejs/native-darwin-arm64@0.849.0':
-    optional: true
-
   '@vizejs/native-darwin-arm64@0.853.0':
     optional: true
 
-  '@vizejs/native-darwin-x64@0.849.0':
+  '@vizejs/native-darwin-arm64@0.857.0':
     optional: true
 
   '@vizejs/native-darwin-x64@0.853.0':
     optional: true
 
-  '@vizejs/native-linux-arm64-gnu@0.849.0':
+  '@vizejs/native-darwin-x64@0.857.0':
     optional: true
 
   '@vizejs/native-linux-arm64-gnu@0.853.0':
     optional: true
 
-  '@vizejs/native-linux-arm64-musl@0.849.0':
+  '@vizejs/native-linux-arm64-gnu@0.857.0':
     optional: true
 
   '@vizejs/native-linux-arm64-musl@0.853.0':
     optional: true
 
-  '@vizejs/native-linux-x64-gnu@0.849.0':
+  '@vizejs/native-linux-arm64-musl@0.857.0':
     optional: true
 
   '@vizejs/native-linux-x64-gnu@0.853.0':
     optional: true
 
-  '@vizejs/native-linux-x64-musl@0.849.0':
+  '@vizejs/native-linux-x64-gnu@0.857.0':
     optional: true
 
   '@vizejs/native-linux-x64-musl@0.853.0':
     optional: true
 
-  '@vizejs/native-win32-arm64-msvc@0.849.0':
+  '@vizejs/native-linux-x64-musl@0.857.0':
     optional: true
 
   '@vizejs/native-win32-arm64-msvc@0.853.0':
     optional: true
 
-  '@vizejs/native-win32-x64-msvc@0.849.0':
+  '@vizejs/native-win32-arm64-msvc@0.857.0':
     optional: true
 
   '@vizejs/native-win32-x64-msvc@0.853.0':
     optional: true
 
-  '@vizejs/native@0.849.0':
-    optionalDependencies:
-      '@vizejs/native-darwin-arm64': 0.849.0
-      '@vizejs/native-darwin-x64': 0.849.0
-      '@vizejs/native-linux-arm64-gnu': 0.849.0
-      '@vizejs/native-linux-arm64-musl': 0.849.0
-      '@vizejs/native-linux-x64-gnu': 0.849.0
-      '@vizejs/native-linux-x64-musl': 0.849.0
-      '@vizejs/native-win32-arm64-msvc': 0.849.0
-      '@vizejs/native-win32-x64-msvc': 0.849.0
+  '@vizejs/native-win32-x64-msvc@0.857.0':
+    optional: true
 
   '@vizejs/native@0.853.0':
     optionalDependencies:
@@ -2635,9 +2624,20 @@ snapshots:
       '@vizejs/native-win32-arm64-msvc': 0.853.0
       '@vizejs/native-win32-x64-msvc': 0.853.0
 
-  '@vizejs/unplugin@0.849.0(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11))':
+  '@vizejs/native@0.857.0':
+    optionalDependencies:
+      '@vizejs/native-darwin-arm64': 0.857.0
+      '@vizejs/native-darwin-x64': 0.857.0
+      '@vizejs/native-linux-arm64-gnu': 0.857.0
+      '@vizejs/native-linux-arm64-musl': 0.857.0
+      '@vizejs/native-linux-x64-gnu': 0.857.0
+      '@vizejs/native-linux-x64-musl': 0.857.0
+      '@vizejs/native-win32-arm64-msvc': 0.857.0
+      '@vizejs/native-win32-x64-msvc': 0.857.0
+
+  '@vizejs/unplugin@0.857.0(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11))':
     dependencies:
-      '@vizejs/native': 0.849.0
+      '@vizejs/native': 0.857.0
       oxc-transform: 0.157.0
       unplugin: 3.7.0(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11))
     transitivePeerDependencies:
@@ -2651,16 +2651,16 @@ snapshots:
       - unloader
       - vite
 
-  '@vizejs/vite-plugin@0.849.0(rolldown@1.4.0)(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2))(vite@8.4.2(@types/node@26.6.11))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))':
+  '@vizejs/vite-plugin@0.857.0(rolldown@1.4.0)(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2))(vite@8.4.2(@types/node@26.6.11))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      '@vizejs/native': 0.849.0
-      '@vizejs/unplugin': 0.849.0(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11))
+      '@vizejs/native': 0.857.0
+      '@vizejs/unplugin': 0.857.0(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11))
       jsonc-parser: 3.3.1
       picomatch: 4.0.7
       tinyglobby: 0.2.17
       vite: 8.4.2(@types/node@26.6.11)
-      vize: 0.849.0(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
+      vize: 0.857.0(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
     optionalDependencies:
       vite-plus: 1.9.0(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.65.2)(typescript@7.1.0-dev.20261202.1)(vite@8.4.2(@types/node@26.6.11))(vitest@5.1.2)
     transitivePeerDependencies:
@@ -3349,9 +3349,9 @@ snapshots:
       - '@vitest/browser'
       - msw
 
-  vize@0.849.0(vue@3.5.47(typescript@7.1.0-dev.20261202.1)):
+  vize@0.853.0(vue@3.5.47(typescript@7.1.0-dev.20261202.1)):
     dependencies:
-      '@vizejs/native': 0.849.0
+      '@vizejs/native': 0.853.0
       oxc-transform: 0.157.0
     optionalDependencies:
       '@typescript/typescript-darwin-arm64': 7.0.2
@@ -3362,9 +3362,9 @@ snapshots:
       '@typescript/typescript-win32-x64': 7.0.2
       vue: 3.5.47(typescript@7.1.0-dev.20261202.1)
 
-  vize@0.853.0(vue@3.5.47(typescript@7.1.0-dev.20261202.1)):
+  vize@0.857.0(vue@3.5.47(typescript@7.1.0-dev.20261202.1)):
     dependencies:
-      '@vizejs/native': 0.853.0
+      '@vizejs/native': 0.857.0
       oxc-transform: 0.157.0
     optionalDependencies:
       '@typescript/typescript-darwin-arm64': 7.0.2

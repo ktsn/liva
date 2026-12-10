@@ -23,7 +23,7 @@
     "@types/node": "26.6.11",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "@vizejs/vite-plugin": "0.849.0",
+    "@vizejs/vite-plugin": "0.857.0",
     "typescript": "7.1.0-dev.20261202.1",
     "vite-plus": "1.9.0",
     "vize": "0.853.0"
