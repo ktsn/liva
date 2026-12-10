@@ -14,7 +14,6 @@ import {
   h,
   nextTick,
   openBlock,
-  reactive,
   ref,
   resolveDirective,
   renderSlot,
@@ -339,7 +338,7 @@ describe('Vue coordinated layout projection', () => {
     expect(errors).toEqual([])
   })
 
-  it('restores the latest template transform on a root with a named alias', async () => {
+  it('drops template transform updates on a projected root with a named alias', async () => {
     const width = ref(100)
     const transform = ref('rotate(5deg)')
     const { host, errors } = await mount(
@@ -361,96 +360,92 @@ describe('Vue coordinated layout projection', () => {
     await flush()
     frame(250)
     expect(box.style.transform).toMatch(/^matrix\(/)
+
     transform.value = 'rotate(10deg)'
     await flush()
-    box.style.transform = 'rotate(45deg)'
+    expect(box.style.transform).toMatch(/^matrix\(/)
 
     frame(1000)
 
-    expect(box.style.transform).toBe('rotate(10deg)')
+    expect(box.style.transform).toBe('rotate(5deg)')
+
+    transform.value = 'rotate(15deg)'
+    await flush()
+
+    expect(box.style.transform).toBe('rotate(15deg)')
     expect(errors).toEqual([])
   })
 
-  it.each([
-    { mode: 'update', expected: 'rotate(10deg)', radius: '16px' },
-    { mode: 'rejected value', expected: 'rotate(5deg)', radius: '8px' },
-    { mode: 'remove', expected: '', radius: '' },
-    { mode: 'DOM only', expected: 'rotate(5deg)', radius: '8px' },
-  ])('restores named target template styles after $mode during projection', async (scenario) => {
-    const width = ref(100)
-    const authored = ref<{ transform?: string; borderRadius?: string }>({
-      transform: 'rotate(5deg)',
-      borderRadius: '8px',
-    })
-    const source = definition()
-    const layout = {
-      ...source,
-      layers: source.layers.map((layer) => ({
-        ...layer,
-        targets: layer.targets.map((target) => ({ ...target, name: 'box' })),
-      })),
-    }
-    const Slot = defineComponent({
-      setup:
-        (_, { slots }) =>
-        () =>
-          slots.default?.(),
-    })
-    const { host, errors } = await mount(
-      motionComponent(layout, ({ root, target }) => {
-        const size = `${width.value}px`
+  it.each(['update', 'remove'])(
+    'drops a named target style %s for projected properties',
+    async (mode) => {
+      const width = ref(100)
+      const authored = ref<{ transform?: string; borderRadius?: string; color?: string }>({
+        transform: 'rotate(5deg)',
+        borderRadius: '8px',
+      })
+      const source = definition()
+      const layout = {
+        ...source,
+        layers: source.layers.map((layer) => ({
+          ...layer,
+          targets: layer.targets.map((target) => ({ ...target, name: 'box' })),
+        })),
+      }
+      const Slot = defineComponent({
+        setup:
+          (_, { slots }) =>
+          () =>
+            slots.default?.(),
+      })
+      const { host, errors } = await mount(
+        motionComponent(layout, ({ root, target }) => {
+          const size = `${width.value}px`
 
-        return root(
-          h('section', [
-            h(Slot, null, {
-              default: withCtx(() =>
-                target(
-                  h('div', {
-                    'data-item': '',
-                    style: { width: size, height: '40px', ...authored.value },
-                  }),
-                  'box',
+          return root(
+            h('section', [
+              h(Slot, null, {
+                default: withCtx(() =>
+                  target(
+                    h('div', {
+                      'data-item': '',
+                      style: { width: size, height: '40px', ...authored.value },
+                    }),
+                    'box',
+                  ),
                 ),
-              ),
-            }),
-          ]),
-        )
-      }),
-    )
-    const box = element(host)
+              }),
+            ]),
+          )
+        }),
+      )
+      const box = element(host)
 
-    width.value = 200
-    await flush()
-    frame(250)
-    const projected = box.style.transform
-    expect(projected).toMatch(/^matrix\(/)
-    const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
+      width.value = 200
+      await flush()
+      frame(250)
+      expect(box.style.transform).toMatch(/^matrix\(/)
+      expect(box.style.getPropertyPriority('border-top-left-radius')).toBe('important')
+      const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
 
-    if (scenario.mode === 'update') {
-      authored.value = { transform: 'rotate(10deg)', borderRadius: '16px' }
-    } else if (scenario.mode === 'rejected value') {
-      authored.value = { transform: 'invalid-transform', borderRadius: '8px' }
-    } else if (scenario.mode === 'remove') {
-      authored.value = {}
-    }
+      authored.value =
+        mode === 'update'
+          ? { transform: 'rotate(10deg)', borderRadius: '16px', color: 'blue' }
+          : { color: 'blue' }
+      await flush()
 
-    await flush()
+      expect(begin).not.toHaveBeenCalled()
 
-    expect(begin).not.toHaveBeenCalled()
-    expect(box.style.transform).toBe(projected)
+      frame(750)
 
-    box.style.transform = 'rotate(45deg)'
-    box.style.borderRadius = '99px'
-    box.style.color = 'blue'
-    frame(750)
+      expect(box.style.transform).toBe('rotate(5deg)')
+      expect(box.style.borderRadius).toBe('8px')
+      expect(box.style.color).toBe('blue')
+      expect(errors).toEqual([])
+    },
+  )
 
-    expect(box.style.transform).toBe(scenario.expected)
-    expect(box.style.borderRadius).toBe(scenario.radius)
-    expect(box.style.color).toBe('blue')
-    expect(errors).toEqual([])
-  })
-
-  it('restores a logical corner radius written after Vue patches its physical alias', async () => {
+  it('preserves an unowned logical corner radius written during projection', async () => {
     const width = ref(100)
     const changed = ref(false)
     const source = definition()
@@ -514,87 +509,13 @@ describe('Vue coordinated layout projection', () => {
     frame(750)
 
     expect(projected.style.transform).toBe('')
-    expect(projected.style.borderTopLeftRadius).toBe('16px')
+    expect(projected.style.borderTopLeftRadius).toBe('')
     expect(projected.style.borderStartStartRadius).toBe('24px')
     expect(getComputedStyle(projected).borderTopLeftRadius).toBe(
       getComputedStyle(native).borderTopLeftRadius,
     )
     expect(errors).toEqual([])
   })
-
-  it.each([false, true])(
-    'keeps correction when Vue reapplies the same style object (mutated=%s)',
-    async (mutated) => {
-      const width = ref(100)
-      const tick = ref(0)
-      const original = { width: '100%', height: '40px', transform: 'rotate(5deg)' }
-      const style = mutated ? reactive(original) : original
-      const source = definition()
-      const layout = {
-        ...source,
-        layers: source.layers.map((layer) => ({
-          ...layer,
-          targets: layer.targets.map((target) => ({ ...target, name: 'box' })),
-        })),
-      }
-      const Slot = defineComponent({
-        setup:
-          (_, { slots }) =>
-          () =>
-            slots.default?.(),
-      })
-      const { host, errors } = await mount(
-        motionComponent(layout, ({ root, target }) =>
-          root(
-            h('section', { style: { width: `${width.value}px` } }, [
-              h(Slot, null, {
-                default: withCtx(() => {
-                  openBlock()
-
-                  // Match a compiled element with dynamic style and data bindings.
-                  return target(
-                    createElementBlock(
-                      'div',
-                      {
-                        'data-item': '',
-                        'data-tick': tick.value,
-                        style,
-                      },
-                      null,
-                      12,
-                      ['data-tick'],
-                    ),
-                    'box',
-                  )
-                }),
-              }),
-            ]),
-          ),
-        ),
-      )
-      const box = element(host)
-
-      width.value = 200
-      await flush()
-      frame(250)
-      const projected = box.style.transform
-      expect(projected).toMatch(/^matrix\(/)
-      const begin = vi.spyOn(LayoutCoordinator.prototype, 'begin')
-
-      if (mutated) style.transform = 'rotate(15deg)'
-      tick.value++
-      await flush()
-
-      expect(box.dataset.tick).toBe('1')
-      expect(begin).not.toHaveBeenCalled()
-      expect(box.style.transform).toBe(projected)
-
-      frame(750)
-
-      expect(box.style.transform).toBe(mutated ? 'rotate(15deg)' : 'rotate(5deg)')
-      expect(errors).toEqual([])
-    },
-  )
 
   it.each([false, true])(
     'refreshes current %s-important CSS paint while keeping the layout clock',

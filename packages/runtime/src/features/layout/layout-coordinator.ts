@@ -323,10 +323,6 @@ export class LayoutCoordinator {
     }
   }
 
-  updateTemplateStyle(element: HTMLElement, patch: (source: string) => string) {
-    this.#motions.get(element)?.candidate.participant.layoutTemplateStyle(element, patch)
-  }
-
   /** Captures one registered Motion at most once until finish. Returns whether it is pending. */
   begin(participant: LayoutParticipant): boolean {
     try {

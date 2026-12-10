@@ -4,7 +4,6 @@ import { observeLayoutStyles } from '../../layout/style-observation.ts'
 import type { ActiveTrack } from '../../execution/browser-executor.ts'
 import { LayoutStyleBaseline } from './layout-style-baseline.ts'
 import {
-  changeLayoutStyleSource,
   ownLayoutStyleSource,
   readLayoutStyleObservations,
   layoutStyleSourceTimes,
@@ -85,22 +84,6 @@ export class LayoutExecution {
       exclusive: true,
       reorder: property !== 'transform',
     })
-  }
-
-  layoutTemplateStyle(element: HTMLElement, patch: (source: string) => string) {
-    const owned = this.#layoutOwned.get(element)
-    const output = this.#layoutEffects.get(element)
-
-    if (!owned || output?.transform === undefined) return
-
-    if (owned.history.updateTemplate(patch)) changeLayoutStyleSource(element)
-
-    // Vue may have replaced the inline correction during its patch. Reapply
-    // the current sample, leaving the trajectory and geometry scheduler alone.
-    this.write(element, 'transform', output.transform)
-
-    for (const [property, value] of output.constraints ?? []) this.write(element, property, value)
-    for (const [property, value] of output.correction) this.write(element, property, value)
   }
 
   writeOrdinary(element: HTMLElement, property: string, write: () => void) {
@@ -255,8 +238,7 @@ export class LayoutExecution {
 
   /**
    * Temporary projection overrides CSS at important priority. Ordinary style writes
-   * and generated output use the same ownership implementation. For generated
-   * declarations, Vue updates the restoration value through the template hook.
+   * and generated output use the same ownership implementation.
    * Optional constraints are fixed used CSS lengths captured from the natural box:
    * they retain destination padding/text layout when an absolute containing block
    * changes. Undefined transform releases all temporary properties and native output.

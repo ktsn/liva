@@ -24,7 +24,7 @@ export type OwnedElement = {
 
 /**
  * Owns one inline declaration and rebases its restoration baseline on external CSS edits.
- * Exclusive owners preserve only explicit template changes to their declarations.
+ * Exclusive owners preserve their baseline for declarations they temporarily control.
  */
 export function writeOwnedStyle(
   ownership: Map<HTMLElement, OwnedElement>,

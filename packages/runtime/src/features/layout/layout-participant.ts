@@ -40,8 +40,6 @@ export interface LayoutParticipant {
     width: number,
     height: number,
   ): LayoutStyleObservation | undefined
-  /** Applies the integration's CSS patch to the authored inline baseline. */
-  layoutTemplateStyle(element: HTMLElement, patch: (source: string) => string): void
   /** Synchronous observation-only overrides; returned cleanup restores the current outer owner. */
   layoutMeasure(element: HTMLElement, properties: ReadonlyMap<string, string>): () => void
   /** Temporarily removes generated transforms and constraints to read natural layout. */

@@ -91,14 +91,9 @@ export class InlineStyleHistory {
     return style
   }
 
-  private change(
-    beforeCss: string,
-    afterCss: string,
-    written: InlineValues | undefined,
-    baseline = this.#source.cssText,
-  ) {
+  private change(beforeCss: string, afterCss: string, written: InlineValues | undefined) {
     // Build separately so a failed CSSOM operation leaves the baseline available for retry.
-    const source = this.#parse(baseline)
+    const source = this.#parse(this.#source.cssText)
     const before = this.#parse(beforeCss)
     const after = this.#parse(afterCss)
     const beforeNames = Array.from(before)
@@ -216,21 +211,6 @@ export class InlineStyleHistory {
     this.current()
 
     if (before !== after) this.change(before, after, undefined)
-  }
-
-  /** Rebases projection-owned declarations while preserving the DOM's unrelated styles. */
-  updateTemplate(patch: (source: string) => string) {
-    const before = this.#source.cssText
-    const after = patch(before)
-    const live = this.current().cssText
-
-    if (before !== after) {
-      // Vue's style patch precedes updated hooks. Merge unrelated DOM edits
-      // afterward so later logical or physical declarations keep precedence.
-      this.change(this.#withoutOwned(after), this.#withoutOwned(live), undefined, after)
-    }
-
-    return this.#source.cssText !== before
   }
 
   didWrite() {

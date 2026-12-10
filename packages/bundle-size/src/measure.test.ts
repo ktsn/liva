@@ -289,7 +289,7 @@ describe('production measurement', () => {
       bytes: { definitions: Buffer.byteLength('{"definitions":[{"label":"é"}]}') },
     })
     expect(Object.keys(result.features)).toStrictEqual(Object.keys(featureFixtures))
-    expect(writeFile).toHaveBeenCalledWith('/output/measure-layout/bundle.js', expect.any(Buffer))
+    expect(writeFile).toHaveBeenCalledWith('/output/layout/bundle.js', expect.any(Buffer))
   })
 
   it('names the failed feature and preserves its build error before publishing worker results', async () => {

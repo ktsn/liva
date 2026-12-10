@@ -46,8 +46,7 @@ const easings = `
 export const featureFixtures = {
   spring: { label: 'Spring', motion: spring },
   controller: { label: 'Controller', motion: link },
-  // The default-branch PR reporter validates these keys against artifact schema 2.
-  'measure-layout': { label: 'Layout', motion: layout },
+  layout: { label: 'Layout', motion: layout },
   presence: { label: 'Presence', motion: presence, presence: true },
   full: {
     label: 'Full',

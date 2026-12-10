@@ -93,10 +93,9 @@ An effective Liva `transform` declaration, including `transform: none`, disables
 automatic projection and child compensation on that target. While projection
 owns a target, it overrides its ordinary CSS transform. For example, a stylesheet
 rotation can disappear during the layout animation and return when it finishes.
-When projection releases a property, Liva restores the original inline declaration
-or the latest value from the Vue template. Removing a template declaration clears
-its inline value on release. Direct DOM writes to temporarily owned properties
-do not supply restoration values. These rules apply to roots and named targets,
+When projection releases a property, Liva restores its original inline
+declaration. Vue template changes and direct DOM writes to a temporarily
+owned declaration are discarded. This applies to roots and named targets,
 including named targets whose Vue styles update independently. Unrelated
 declarations keep their ordinary ownership.
 
