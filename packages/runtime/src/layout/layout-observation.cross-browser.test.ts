@@ -137,6 +137,40 @@ describe('shared layout projection observation', () => {
     expect(positions).toHaveLength(observed + 1)
   })
 
+  it('removes the document load capture listener only after the last reader releases', () => {
+    const addListener = vi.spyOn(document, 'addEventListener')
+    const removeListener = vi.spyOn(document, 'removeEventListener')
+    cleanups.push(
+      () => addListener.mockRestore(),
+      () => removeListener.mockRestore(),
+    )
+
+    const releaseFirst = registerLayoutRead(document, () => () => {}, [])
+    const releaseLast = registerLayoutRead(document, () => () => {}, [])
+    cleanups.push(releaseFirst, releaseLast)
+
+    const [registration] = addListener.mock.calls.filter(([type]) => type === 'load')
+    if (!registration) throw new Error('Expected a document load listener')
+
+    const [, listener, options] = registration
+    const capture = expect.toSatisfy(
+      (options?: boolean | EventListenerOptions) =>
+        options === true || (typeof options === 'object' && options.capture === true),
+    )
+    expect(options).toEqual(capture)
+    cleanups.push(() => document.removeEventListener('load', listener, true))
+
+    releaseFirst()
+
+    expect(removeListener.mock.calls.filter(([type]) => type === 'load')).toHaveLength(0)
+
+    releaseLast()
+
+    expect(removeListener.mock.calls.filter(([type]) => type === 'load')).toEqual([
+      ['load', listener, capture],
+    ])
+  })
+
   it('shares one geometry cache across registered consumers in a flush', async () => {
     const root = document.createElement('div')
     root.style.cssText = 'width:100px;height:20px'

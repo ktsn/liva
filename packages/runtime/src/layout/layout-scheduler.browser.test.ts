@@ -58,45 +58,60 @@ describe('shared layout scheduling', () => {
   it.each([false, true])(
     'tracks effects started before subscription after scheduler restart=%s',
     async (restart) => {
-      const root = document.createElement('div')
-      root.style.cssText = 'width:100px;height:20px;'
-      document.body.append(root)
-      cleanups.push(() => root.remove())
-      const animation = root.animate([{ width: '100px' }, { width: '200px' }], {
+      const container = document.createElement('div')
+      const spacer = document.createElement('div')
+      const target = document.createElement('div')
+      target.style.cssText = 'inline-size:100px;block-size:20px;'
+      container.append(spacer, target)
+      document.body.append(container)
+      cleanups.push(() => container.remove())
+
+      const animation = spacer.animate([{ height: '20px' }, { height: '120px' }], {
         duration: 1000,
         fill: 'both',
       })
-      trackLayoutAnimation(root, 'width', animation)
       cleanups.push(() => animation.cancel())
 
+      // Keep the effect running while the test controls its progress.
+      animation.playbackRate = 0
+      await animation.ready
+      trackLayoutAnimation(spacer, 'height', animation)
+
       if (restart) {
-        const unsubscribe = registerLayoutRead(document, () => () => {}, [root])
+        const unsubscribe = registerLayoutRead(document, () => () => {}, [])
         unsubscribe()
       }
 
-      let width = 0
+      let offset = 0
+      // Even a fixed-size target gets an initial ResizeObserver notification.
+      // Leave the observation list empty so only the tracked effect starts the frame loop.
       cleanups.push(
         registerLayoutRead(document, () => {
-          const next = root.getBoundingClientRect().width
+          const next = target.getBoundingClientRect().top - container.getBoundingClientRect().top
 
           return () => {
-            width = next
+            offset = next
           }
-        }, [root]),
+        }, []),
       )
 
       await settled()
-      const before = width
+
+      expect(offset).toBe(20)
+      expect(animation.playState).toBe('running')
+
+      animation.currentTime = 500
 
       await settled()
 
-      expect(width).toBeGreaterThan(before)
+      expect(offset).toBe(70)
 
+      animation.playbackRate = 1
       animation.finish()
 
       await settled()
 
-      expect(width).toBe(200)
+      expect(offset).toBe(120)
     },
   )
 
