@@ -6,6 +6,7 @@ import {
   measured,
   type BundleSize,
   type Bytes,
+  type CommonResult,
   type Comparison,
   type Context,
   type MeasuredSide,
@@ -234,7 +235,7 @@ export function validateResult(value: unknown): Comparison {
 
   const base = decodeSide(result.base, result.schema, specification.node)
   const head = decodeSide(result.head, result.schema, specification.node)
-  const common: Pick<Comparison, 'schema' | 'specification' | 'context'> = {
+  const common: CommonResult = {
     schema: result.schema,
     specification,
     context,

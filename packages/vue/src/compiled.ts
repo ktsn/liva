@@ -91,14 +91,17 @@ interface TargetRegistration {
   readonly owner: object
 }
 
-export interface LivaOptions {
+interface DiagnosticOptions {
+  onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
+}
+
+export interface LivaOptions extends DiagnosticOptions {
   /**
    * Extracts an optional opaque source identity before Runtime construction.
    * A thrown error reports vue.initialization and aborts assembly. Development
    * integration reads compiler mappings here; production needs no source metadata.
    */
   source?: (component: ComponentCustomOptions) => string | undefined
-  onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
   observe?: (event: 'mount' | 'update' | 'unmount', instance: InstanceBinding) => void
 }
 
@@ -184,7 +187,7 @@ export function createGeneratedLivaPlugin(): ObjectPlugin {
 }
 
 function createPlugin<Runtime extends ResolvedMotionRuntime>(
-  options: Pick<LivaOptions, 'onDiagnostic'>,
+  options: DiagnosticOptions,
   features: ResolveComponentFeatures<Runtime>,
   prepare?: PrepareObservation<Runtime>,
 ): ObjectPlugin {

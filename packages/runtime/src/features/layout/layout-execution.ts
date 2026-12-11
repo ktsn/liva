@@ -22,42 +22,28 @@ import { definitionFacts } from '../../model/targets.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { writeOwnedStyle, type OwnedElement } from '../../execution/style-ownership.ts'
 
+type LayoutHost = Pick<
+  BrowserExecutor,
+  | 'disposed'
+  | 'bindingInterrupted'
+  | 'definition'
+  | 'values'
+  | 'layerResolution'
+  | 'targetReceivers'
+  | 'lifecycleOwns'
+  | 'active'
+  | 'suspended'
+  | 'presentationMode'
+  | 'motion'
+  | 'playback'
+>
+
 export class LayoutExecution {
   onLayoutChange?: () => void
 
-  readonly #host: Pick<
-    BrowserExecutor,
-    | 'disposed'
-    | 'bindingInterrupted'
-    | 'definition'
-    | 'values'
-    | 'layerResolution'
-    | 'targetReceivers'
-    | 'lifecycleOwns'
-    | 'active'
-    | 'suspended'
-    | 'presentationMode'
-    | 'motion'
-    | 'playback'
-  >
+  readonly #host: LayoutHost
 
-  constructor(
-    host: Pick<
-      BrowserExecutor,
-      | 'disposed'
-      | 'bindingInterrupted'
-      | 'definition'
-      | 'values'
-      | 'layerResolution'
-      | 'targetReceivers'
-      | 'lifecycleOwns'
-      | 'active'
-      | 'suspended'
-      | 'presentationMode'
-      | 'motion'
-      | 'playback'
-    >,
-  ) {
+  constructor(host: LayoutHost) {
     this.#host = host
   }
 

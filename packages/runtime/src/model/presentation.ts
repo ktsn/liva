@@ -20,9 +20,9 @@ export interface RenderedProperty {
 }
 
 /** Fully evaluated CSS values for one presentation. */
-export interface RenderedState {
+export interface RenderedState<Property extends RenderedProperty = RenderedProperty> {
   readonly name: string
-  readonly targets: readonly Target<RenderedProperty>[]
+  readonly targets: readonly Target<Property>[]
 }
 
 /** Logical declaration identity, distinct from receiver-specific canonical addresses. */

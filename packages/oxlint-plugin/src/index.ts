@@ -1,7 +1,11 @@
 import { definePlugin } from 'vite-plus/lint/plugins'
+import { noInlinePickOrOmit } from './rules/no-inline-pick-or-omit.ts'
 import { noModuleMutableState } from './rules/no-module-mutable-state.ts'
 
 export default definePlugin({
   meta: { name: 'liva' },
-  rules: { 'no-module-mutable-state': noModuleMutableState },
+  rules: {
+    'no-inline-pick-or-omit': noInlinePickOrOmit,
+    'no-module-mutable-state': noModuleMutableState,
+  },
 })

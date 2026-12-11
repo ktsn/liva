@@ -1,4 +1,8 @@
-import type { EvaluatedLayer, LayerResolution, LayerSelectionInput } from '../composition/layers.ts'
+import type {
+  DeriveLayerResolution,
+  EvaluatedLayer,
+  LayerResolution,
+} from '../composition/layers.ts'
 import type { Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
@@ -183,7 +187,7 @@ export interface Feature {
   /** Contributes lexical constants and callable names to this Motion's evaluation scope. */
   scope?(): Partial<FeatureScope>
 
-  readonly derive?: (input: LayerSelectionInput) => Partial<Pick<LayerResolution, 'layout'>>
+  readonly derive?: DeriveLayerResolution
   /** Creates state for one app using the host's root registry and DOM-update hooks. */
   setupApp?(context: FeatureAppContext): AppFeature
 }

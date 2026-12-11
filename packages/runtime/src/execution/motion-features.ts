@@ -1,6 +1,10 @@
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import type { MotionHooks } from './feature.ts'
-import type { LayerResolution, LayerSelectionInput } from '../composition/layers.ts'
+import type {
+  LayerLayoutResolution,
+  LayerResolution,
+  LayerSelectionInput,
+} from '../composition/layers.ts'
 import type {
   AppFeature,
   Feature,
@@ -51,7 +55,7 @@ export function deriveLayers(features: MotionFeatures) {
   const hooks = features.flatMap((feature) => feature.derive ?? [])
 
   return (input: LayerSelectionInput) => {
-    const result: Partial<Pick<LayerResolution, 'layout'>> = {}
+    const result: LayerLayoutResolution = {}
 
     for (const derive of hooks) Object.assign(result, derive(input))
 

@@ -47,7 +47,7 @@ export interface Failure {
   error: string
 }
 export type SideResult = MeasuredSide | Failure
-interface CommonResult {
+export interface CommonResult {
   schema: 1 | 2
   specification: Specification
   context: Context | null

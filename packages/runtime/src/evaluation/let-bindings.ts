@@ -17,8 +17,11 @@ export function targetValues(definition: Definition): VariableValues {
   return Object.fromEntries([...names].map((name) => [name, Object.freeze({ name })]))
 }
 
-export type LetBindingNode = {
+export interface OrderedLetBinding {
   readonly definition: LetBinding
+}
+
+export interface LetBindingNode extends OrderedLetBinding {
   readonly callSites: ReadonlyMap<CallExpression, CallExpression>
 }
 
@@ -34,7 +37,7 @@ export interface CallEvaluation {
  */
 export class LetBindingGraph {
   readonly #bindings: readonly LetBinding[]
-  readonly #ordered: readonly (Pick<LetBindingNode, 'definition'> & Partial<LetBindingNode>)[]
+  readonly #ordered: readonly (OrderedLetBinding & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
   readonly #mode: EvaluationMode
   #nodes?: readonly LetBindingNode[]

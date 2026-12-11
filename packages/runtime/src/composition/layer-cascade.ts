@@ -36,11 +36,18 @@ export interface TimingSource extends LayerSelection {
   readonly declaration: TimingDeclaration
 }
 
-export interface CascadedProperty<Value, ResolvedTiming, D extends Declaration = Property> {
+interface CascadedValue<Value, D extends Declaration> {
   readonly name: string
   readonly value: Value
   readonly source: DeclarationSource<D>
   readonly declarations: readonly DeclarationSource<D>[]
+}
+
+export interface CascadedProperty<
+  Value,
+  ResolvedTiming,
+  D extends Declaration = Property,
+> extends CascadedValue<Value, D> {
   readonly timing?: ResolvedTiming
 }
 
@@ -200,7 +207,7 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
         const previous = properties.get(name)
         const timing = provider ? mapTiming(provider) : undefined
 
-        cascadeProperty<Omit<CascadedProperty<Value, ResolvedTiming, D>, 'timing'>, ResolvedTiming>(
+        cascadeProperty<CascadedValue<Value, D>, ResolvedTiming>(
           properties,
           name,
           {

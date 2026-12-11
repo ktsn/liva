@@ -8,7 +8,7 @@ import { layerPropertyKey } from '../../model/presentation.ts'
 import { evaluateLifecycleTrack } from '../../execution/lifecycle.ts'
 import {
   planDeclarationTakeovers,
-  type ReceiverAddresses,
+  type ReceiverDeclarationAddresses,
 } from '../../execution/presentation-planner.ts'
 import type { PresencePhase } from '../../execution/presence-contracts.ts'
 
@@ -42,7 +42,7 @@ export interface PresenceOwnership {
   readonly phase: PresencePhase
   readonly playing: boolean
   readonly interrupted: ReadonlySet<string>
-  readonly receivers: readonly Pick<ReceiverAddresses, 'id' | 'target' | 'addresses'>[]
+  readonly receivers: readonly ReceiverDeclarationAddresses[]
 }
 
 /**
