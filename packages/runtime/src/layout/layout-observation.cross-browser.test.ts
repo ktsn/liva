@@ -152,12 +152,12 @@ describe('shared layout projection observation', () => {
     const [registration] = addListener.mock.calls.filter(([type]) => type === 'load')
     if (!registration) throw new Error('Expected a document load listener')
 
-    const [, listener, options] = registration
+    const [, listener, registrationOptions] = registration
     const capture = expect.toSatisfy(
       (options?: boolean | EventListenerOptions) =>
         options === true || (typeof options === 'object' && options.capture === true),
     )
-    expect(options).toEqual(capture)
+    expect(registrationOptions).toEqual(capture)
     cleanups.push(() => document.removeEventListener('load', listener, true))
 
     releaseFirst()
