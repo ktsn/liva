@@ -10,7 +10,7 @@ import {
   type LayerTrackTemplate,
   type LayerResolution,
 } from '../composition/layers.ts'
-import type { ResolvedTrack } from '../composition/resolve.ts'
+import type { ResolvedTrack, TrackIdentity } from '../composition/resolve.ts'
 import type { Definition } from '../model/definition.ts'
 import type { SpringPlayback } from '../motion/spring-playback.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
@@ -270,7 +270,7 @@ export type EffectId = symbol
 export interface ActiveEffectMetadata {
   readonly id: EffectId
   readonly sourceProperty: string
-  readonly track: Pick<ResolvedTrack, 'owner' | 'target' | 'property'>
+  readonly track: TrackIdentity
 }
 
 /** Receiver identities; no browser objects cross this boundary. */
@@ -279,8 +279,12 @@ export interface ReceiverFacts {
   readonly target: string
 }
 
-export interface ReceiverAddresses extends ReceiverFacts {
+/** Canonical declaration addresses observed for one receiver. */
+export interface ReceiverDeclarationAddresses extends ReceiverFacts {
   readonly addresses: DeclarationAddresses
+}
+
+export interface ReceiverAddresses extends ReceiverDeclarationAddresses {
   /** Effective controller declarations after receiver-scoped evaluated layers compose. */
   readonly bindings?: readonly string[]
   /** Controller property names needing lower ordinary values during scoped ownership; empty when none. */

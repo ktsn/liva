@@ -29,7 +29,7 @@ export function prepareObservation(options: LivaOptions): PrepareObservation<Mot
         ?.inspect?.(runtime)
       if (!options.observe) return undefined
 
-      const binding: Omit<InstanceBinding, 'label'> & { label: string } = {
+      const binding = {
         label: definition.name,
         source,
         runtime,
@@ -44,7 +44,7 @@ export function prepareObservation(options: LivaOptions): PrepareObservation<Mot
 
           return { top, bottom, left, right, width, height }
         },
-      }
+      } satisfies InstanceBinding
 
       return {
         mounted() {

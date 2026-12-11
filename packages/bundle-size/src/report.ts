@@ -32,7 +32,9 @@ export function verifyContext(result: Comparison, run: Run, pr: PullRequest, rep
   assert.equal(result.head.sha, pr.head.sha)
 }
 
-export function runIdentity(run: Pick<Run, 'display_title'>) {
+type WorkflowRunTitle = Pick<Run, 'display_title'>
+
+export function runIdentity(run: WorkflowRunTitle) {
   const match = /^Bundle size PR #([1-9][0-9]*) to (.+)$/.exec(run.display_title || '')
 
   return match && { pr: Number(match[1]), baseBranch: match[2] }

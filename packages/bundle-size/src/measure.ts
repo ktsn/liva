@@ -57,11 +57,11 @@ export function sizes(bytes: Buffer, definition: string): Bytes {
   }
 }
 
+type BuildApi = Pick<typeof import('vite-plus'), 'build' | 'version' | 'rolldownVersion'>
+
 // Revisions must expose these established callable APIs. Their return/behavior contracts
 // are checked by the build and output inspection, not substituted from head.
-function isBuildApi(
-  value: unknown,
-): value is Pick<typeof import('vite-plus'), 'build' | 'version' | 'rolldownVersion'> {
+function isBuildApi(value: unknown): value is BuildApi {
   const module = object(value)
 
   return (

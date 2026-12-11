@@ -3,8 +3,10 @@ import type { EvaluatedLayer, LayerResolution } from '../composition/layers.ts'
 import type { ReceiverAddresses } from './presentation-planner.ts'
 import { propertyAddresses } from '../motion/property-codec.ts'
 
+type ReceiverDeclarationHost = Pick<BrowserExecutor, 'presentationFacts' | 'receiver' | 'project'>
+
 export function observeReceiverDeclarations(
-  host: Pick<BrowserExecutor, 'presentationFacts' | 'receiver' | 'project'>,
+  host: ReceiverDeclarationHost,
   resolution: LayerResolution,
   targets: ReadonlySet<string>,
   overlays: readonly EvaluatedLayer[] = [],

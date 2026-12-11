@@ -1,7 +1,7 @@
 import type { ExpressionEvaluator } from '../evaluation/expression.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import type { DefinitionFacts } from '../model/targets.ts'
-import type { LetBindingNode } from '../evaluation/let-bindings.ts'
+import type { OrderedLetBinding } from '../evaluation/let-bindings.ts'
 import type {
   Declaration,
   Definition,
@@ -48,7 +48,7 @@ const expressionKinds = /* @__PURE__ */ new Set<unknown>([
   'binary',
 ])
 
-type PreparedLetProgram = readonly Pick<LetBindingNode, 'definition'>[]
+type PreparedLetProgram = readonly OrderedLetBinding[]
 type ExpressionProgram = ExpressionEvaluator | RuntimeValue
 
 export type LetTable = readonly [definition: number, bindings: readonly number[]]

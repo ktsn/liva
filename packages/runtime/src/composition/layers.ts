@@ -9,7 +9,7 @@ import {
   transitionPropertySources,
   type LayerSelection,
 } from './layer-cascade.ts'
-import { normalizeFrames, type ResolvedTrack } from './resolve.ts'
+import { normalizeFrames, type TrackPlayback, type ResolvedTrack } from './resolve.ts'
 import {
   isCssProperty,
   type Definition,
@@ -87,12 +87,15 @@ export interface CompositionTransition {
   readonly index: number
 }
 
-export interface LayerResolution {
+export interface LayerLayoutResolution {
   /**
    * Settings for this resolved update, including its temporary directional timing.
    * These never enter CSS presentation/tracks; Runtime.layout reads persistent timing.
    */
   readonly layout?: readonly ResolvedLayoutConfiguration[]
+}
+
+export interface LayerResolution extends LayerLayoutResolution {
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
   readonly selection?: readonly LayerSelection[]
@@ -101,9 +104,7 @@ export interface LayerResolution {
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
   readonly transitions: ReadonlyMap<string, GuardedTransition>
-  readonly presentation: Omit<RenderedState, 'targets'> & {
-    readonly targets: readonly Target<LayerProperty>[]
-  }
+  readonly presentation: RenderedState<LayerProperty>
 }
 
 export function layerTargets(definition: Definition): readonly Target<Property>[] {
@@ -120,9 +121,7 @@ export interface LayerSelectionInput {
   readonly prepared: boolean
 }
 
-export type DeriveLayerResolution = (
-  input: LayerSelectionInput,
-) => Partial<Pick<LayerResolution, 'layout'>>
+export type DeriveLayerResolution = (input: LayerSelectionInput) => LayerLayoutResolution
 
 /** Advances an accepted stateful layer under the same guard and event ordering. */
 function selectStatefulLayer(
@@ -415,7 +414,7 @@ export function changedLayerProperties(
 }
 
 /** A selected track whose omitted starting endpoint still requires a displayed observation. */
-export interface LayerTrackTemplate extends Omit<ResolvedTrack, 'keyframes'> {
+export interface LayerTrackTemplate extends TrackPlayback {
   readonly keyframes?: readonly RenderedFrame[]
   readonly validateFrames: boolean
 }

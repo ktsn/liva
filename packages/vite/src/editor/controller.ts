@@ -7,8 +7,11 @@ import type {
 } from '@liva/runtime'
 import type { EditorReply, EditorRequest, Edit, Inspection } from './communication/protocol.ts'
 
-export type EditorBinding = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'> & {
-  readonly runtime: Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
+type EditorInstanceDetails = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'>
+type EditorRuntime = Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
+
+export type EditorBinding = EditorInstanceDetails & {
+  readonly runtime: EditorRuntime
   readonly inspection: RuntimeInspection
 }
 

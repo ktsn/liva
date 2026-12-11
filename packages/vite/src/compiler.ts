@@ -24,10 +24,14 @@ export interface Compilation {
   diagnostics: Diagnostic[]
   mappings?: Record<string, Mapping>
 }
-export interface SourceSnapshot {
+interface SourceCoordinates {
   source: string
-  block: string
+  /** UTF-8 byte offset of the start of the Liva block within the SFC. */
   blockStart: number
+}
+
+export interface SourceSnapshot extends SourceCoordinates {
+  block: string
   hash: string
   result: Compilation
 }
@@ -61,10 +65,7 @@ export function compileSfc(source: string, filename: string, development: boolea
   }
 }
 
-export function diagnosticLocation(
-  snapshot: Pick<SourceSnapshot, 'source' | 'blockStart'>,
-  diagnostic: Diagnostic,
-) {
+export function diagnosticLocation(snapshot: SourceCoordinates, diagnostic: Diagnostic) {
   const before = Buffer.from(snapshot.source)
     .subarray(0, snapshot.blockStart + diagnostic.range.start)
     .toString()

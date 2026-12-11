@@ -14,10 +14,12 @@ export type ControllerState = {
   active: boolean
 }
 
-export class ControllersExecution {
-  readonly #host: Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>
+type ControllerHost = Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>
 
-  constructor(host: Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>) {
+export class ControllersExecution {
+  readonly #host: ControllerHost
+
+  constructor(host: ControllerHost) {
     this.#host = host
   }
 

@@ -1,20 +1,27 @@
 import type { Timing } from '../model/definition.ts'
 import type { RenderedFrame } from '../model/presentation.ts'
 
-export interface ResolvedTrack {
+export interface TrackIdentity {
+  readonly target: string
+  readonly property: string
   /** Effective evaluated declaration identity, retained across canonical expansion. */
   readonly owner?: string
+}
+
+/** Playback settings shared by selected track templates and completed tracks. */
+export interface TrackPlayback extends TrackIdentity {
   /** Authored declaration identity retained when a scoped layer is normalized to components. */
   readonly sourceProperty?: string
   readonly sourceDestination?: string
   readonly directionalOwner?: string
   readonly ownerState?: string
   readonly implicitStart?: boolean
-  readonly target: string
-  readonly property: string
   readonly timing: Timing
-  readonly keyframes: readonly RenderedFrame[]
   readonly destinationValue: string
+}
+
+export interface ResolvedTrack extends TrackPlayback {
+  readonly keyframes: readonly RenderedFrame[]
 }
 
 /** Adds omitted endpoints and easing. Standalone playback sorts and validates authored offsets. */

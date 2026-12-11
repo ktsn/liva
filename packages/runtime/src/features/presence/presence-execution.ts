@@ -50,72 +50,42 @@ export type PresenceState = {
   playing: boolean
 }
 
-export class PresenceExecution {
-  readonly #host: Pick<
-    BrowserExecutor,
-    | 'report'
-    | 'representativeTargets'
-    | 'withStyleSources'
-    | 'definition'
-    | 'values'
-    | 'layerResolution'
-    | 'disposed'
-    | 'bindingInterrupted'
-    | 'motion'
-    | 'motionChanged'
-    | 'receivers'
-    | 'nextReceiverId'
-    | 'environment'
-    | 'write'
-    | 'present'
-    | 'active'
-    | 'presentationMode'
-    | 'retireEffects'
-    | 'restore'
-    | 'presentationFacts'
-    | 'receiver'
-    | 'applyWrites'
-    | 'project'
-    | 'dirtyProperties'
-    | 'presented'
-    | 'pruneReceivers'
-    | 'clearReferenceFrame'
-    | 'targetReceivers'
-  >
+type PresenceHost = Pick<
+  BrowserExecutor,
+  | 'report'
+  | 'representativeTargets'
+  | 'withStyleSources'
+  | 'definition'
+  | 'values'
+  | 'layerResolution'
+  | 'disposed'
+  | 'bindingInterrupted'
+  | 'motion'
+  | 'motionChanged'
+  | 'receivers'
+  | 'nextReceiverId'
+  | 'environment'
+  | 'write'
+  | 'present'
+  | 'active'
+  | 'presentationMode'
+  | 'retireEffects'
+  | 'restore'
+  | 'presentationFacts'
+  | 'receiver'
+  | 'applyWrites'
+  | 'project'
+  | 'dirtyProperties'
+  | 'presented'
+  | 'pruneReceivers'
+  | 'clearReferenceFrame'
+  | 'targetReceivers'
+>
 
-  constructor(
-    host: Pick<
-      BrowserExecutor,
-      | 'report'
-      | 'representativeTargets'
-      | 'withStyleSources'
-      | 'definition'
-      | 'values'
-      | 'layerResolution'
-      | 'disposed'
-      | 'bindingInterrupted'
-      | 'motion'
-      | 'motionChanged'
-      | 'receivers'
-      | 'nextReceiverId'
-      | 'environment'
-      | 'write'
-      | 'present'
-      | 'active'
-      | 'presentationMode'
-      | 'retireEffects'
-      | 'restore'
-      | 'presentationFacts'
-      | 'receiver'
-      | 'applyWrites'
-      | 'project'
-      | 'dirtyProperties'
-      | 'presented'
-      | 'pruneReceivers'
-      | 'clearReferenceFrame'
-      | 'targetReceivers'
-    >,
-  ) {
+export class PresenceExecution {
+  readonly #host: PresenceHost
+
+  constructor(host: PresenceHost) {
     this.#host = host
   }
 

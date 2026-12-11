@@ -11,6 +11,11 @@ import {
 
 type PhysicalFrame = Readonly<{ box: ProjectionBox; frame: ProjectionMatrix }>
 
+interface InheritedProjectionFrame {
+  readonly cumulative: ProjectionMatrix
+  readonly frame: PhysicalFrame
+}
+
 /**
  * Converts a fresh displayed child's frame into retained physical edge state when
  * it first participates under a projected parent. Frames share one scroll-neutral
@@ -23,11 +28,9 @@ type PhysicalFrame = Readonly<{ box: ProjectionBox; frame: ProjectionMatrix }>
  */
 export function captureInheritedVector(
   visual: PhysicalFrame,
-  parent: Readonly<{
-    cumulative: ProjectionMatrix
-    frame: PhysicalFrame
-    sample: (timeMs: number) => ProjectionVectorState
-  }>,
+  parent: InheritedProjectionFrame & {
+    readonly sample: (timeMs: number) => ProjectionVectorState
+  },
   timeMs: number,
 ): ProjectionVectorState | undefined {
   const inverse = inverseProjection(parent.cumulative)
@@ -58,7 +61,7 @@ export function captureInheritedVector(
 
 export function captureInheritedProjection(
   visual: PhysicalFrame,
-  parent: Omit<Parameters<typeof captureInheritedVector>[1], 'sample'> & {
+  parent: InheritedProjectionFrame & {
     sample(timeMs: number): ProjectionShapeState
   },
   timeMs: number,

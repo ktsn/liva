@@ -2,6 +2,7 @@ import type { Composition, LayerResolution } from '../composition/layers.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
+import type { BrowserExecutor } from './browser-executor.ts'
 import type {
   PresentationFacts,
   PresentationPlan,
@@ -161,11 +162,15 @@ export interface ExecutionPort {
   dispose(): void
 }
 
+type InspectionPresentationPort = Pick<
+  ExecutionPort,
+  'bindingFacts' | 'presentationFacts' | 'applyPlan'
+>
+type InspectionReceiverPort = Pick<BrowserExecutor, 'receiver' | 'project'>
+
 /** Browser capabilities used only by isolated inspection/preview coordination. */
 export interface InspectionExecutionPort
-  extends
-    Pick<ExecutionPort, 'bindingFacts' | 'presentationFacts' | 'applyPlan'>,
-    Pick<import('./browser-executor.ts').BrowserExecutor, 'receiver' | 'project'> {
+  extends InspectionPresentationPort, InspectionReceiverPort {
   /**
    * Browser CSS normalization only; ownership and interruption are decided by the planner.
    * Omitted declarations give each source its own scope, as required by lifecycle previews.
