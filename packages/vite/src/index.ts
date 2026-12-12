@@ -19,7 +19,7 @@ import {
 } from './compiler.ts'
 
 const pluginEntry = fileURLToPath(import.meta.url)
-const editorEntry = normalizePath(fileURLToPath(new URL('./editor.js', import.meta.url)))
+const editorEntry = normalizePath(fileURLToPath(import.meta.resolve('@liva/editor')))
 const compiledVue = '@liva/vue/compiled'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>

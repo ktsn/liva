@@ -1,8 +1,8 @@
-import { builtinValues } from '../../../runtime/src/full-resolution.ts'
+import { builtinValues } from '../../runtime/src/full-resolution.ts'
 import { resolveComposition, type Definition } from '@liva/runtime'
-import { renderTransition as render } from '../../../runtime/src/evaluation/expression.ts'
+import { renderTransition as render } from '../../runtime/src/evaluation/expression.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { compile } from '../compiler.ts'
+import { compile } from '../../vite/src/compiler.ts'
 import { readFileSync } from 'node:fs'
 import {
   compositionTimelineTracks,
@@ -12,7 +12,7 @@ import {
 } from './timeline.ts'
 
 const definition = compile(
-  readFileSync(new URL('../../../../fixtures/toggle.liv', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../fixtures/toggle.liv', import.meta.url), 'utf8'),
   true,
 ).definitions[0]
 
@@ -49,7 +49,7 @@ describe('timeline coordinates and inheritance', () => {
 
 it('contains spring solver failures within the affected track', () => {
   const source = readFileSync(
-    new URL('../../../../fixtures/toggle.liv', import.meta.url),
+    new URL('../../../fixtures/toggle.liv', import.meta.url),
     'utf8',
   ).replace('damping: 20', 'damping: 0.000001')
   const compiled = compile(source, true)

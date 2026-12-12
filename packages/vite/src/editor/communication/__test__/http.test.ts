@@ -6,7 +6,7 @@ import { createServer, type ViteDevServer } from 'vite-plus'
 import { EditorService } from '../server.ts'
 import { request as httpRequest } from 'node:http'
 import { createConnection } from 'node:net'
-import { createEditorTransport } from '../client.ts'
+import { createEditorTransport } from '../../../../../editor/src/communication/client.ts'
 
 let root: string
 let server: ViteDevServer

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { compileSfc } from '../../packages/vite/src/compiler.ts'
-import type { EditorController } from '../../packages/vite/src/editor/controller.ts'
+import type { EditorController } from '../../packages/editor/src/controller.ts'
 
 declare global {
   interface Window {
@@ -72,7 +72,7 @@ test('loads the prebuilt editor with its shadow-root styles', async ({ page }) =
   await page.addScriptTag({
     type: 'module',
     content: `
-      import { createDevPlugin } from '/packages/vite/dist/editor.js'
+      import { createDevPlugin } from '/packages/editor/dist/browser/editor.js'
       createDevPlugin('unused', undefined)
     `,
   })
@@ -829,7 +829,7 @@ test(
 )
 
 test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
-  const componentRoot = '../../packages/vite/src/editor/components/'
+  const componentRoot = '../../packages/editor/src/components/'
   const cases = [
     {
       name: 'parent template',

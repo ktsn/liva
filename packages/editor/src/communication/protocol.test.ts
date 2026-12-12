@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import fixture from '../../../../../fixtures/toggle.json'
+import fixture from '../../../../fixtures/toggle.json'
 import { isEditorReply, isEditorRequest } from './protocol.ts'
 
 const request = { action: 'preview', sourceId: 'source', definition: 'toggle' }

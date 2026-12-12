@@ -1,6 +1,6 @@
 import { assert, expect, it, vi } from 'vite-plus/test'
 import { createApp, defineComponent, h, nextTick, resolveDirective, withDirectives } from 'vue'
-import fixture from '../../../../fixtures/toggle.json'
+import fixture from '../../../fixtures/toggle.json'
 import { decodeBundle } from '@liva/runtime'
 import { easeInFeature } from '@liva/runtime/features/ease-in'
 import { easeInOutFeature } from '@liva/runtime/features/ease-in-out'
@@ -15,7 +15,7 @@ it('mounts the development editor and observes real component lifetimes', async 
   const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
   const plugin = createDevPlugin('session', import.meta.hot)
   const registered = customElements.get('liva-motion-editor')
-  const url = new URL('/packages/vite/src/editor/ui.ts?registration', window.location.href).href
+  const url = new URL('/packages/editor/src/ui.ts?registration', window.location.href).href
 
   await import(/* @vite-ignore */ url)
 

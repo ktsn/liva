@@ -2,13 +2,13 @@ import {
   assembleRuntime,
   nativeEffects,
   type RuntimeAssembly,
-} from '../../../../runtime/src/__test__/helpers/assembly.ts'
+} from '../../../runtime/src/__test__/helpers/assembly.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { cdp, userEvent } from 'vite-plus/test/browser'
 import type { CDPSession } from '@vitest/browser-playwright'
 import { createApp, nextTick, type App } from 'vue'
 import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva/runtime'
-import fixture from '../../../../../fixtures/toggle.json'
+import fixture from '../../../../fixtures/toggle.json'
 import EditorPanel from '../components/EditorPanel.ce.vue'
 import TimingControls from '../components/TimingControls.ce.vue'
 import type { Definition, Timing } from '@liva/runtime'

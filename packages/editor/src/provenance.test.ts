@@ -1,6 +1,6 @@
 import { resolveComposition, resolveLayerTracks } from '@liva/runtime'
 import { describe, expect, it } from 'vite-plus/test'
-import { compile } from '../compiler.ts'
+import { compile } from '../../vite/src/compiler.ts'
 import {
   trackProvenance,
   lifecycleProvenance,

@@ -14,9 +14,10 @@
     }
   },
   "scripts": {
-    "build": "vp pack && vp build"
+    "build": "vp pack"
   },
   "dependencies": {
+    "@liva/editor": "workspace:*",
     "@liva/runtime": "workspace:*",
     "@liva/vue": "workspace:*",
     "@vue/compiler-core": "^3.5.44",
