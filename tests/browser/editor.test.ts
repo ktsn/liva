@@ -849,21 +849,21 @@ test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
 
+      await open(page)
+      await track(page, 'thumb', 'scale')
+      await page.getByLabel('Track duration', { exact: true }).fill('700')
+      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+      await expectMessage(page, 'Previewing')
+
+      const selected = await page.getByLabel('Preview instance').inputValue()
+      const draft = await application(page).evaluate(() =>
+        JSON.stringify(window.__LIVA_EDITOR__!.draft),
+      )
+      await page.evaluate(() => {
+        document.documentElement.dataset.hmrDocument = 'original'
+      })
+
       try {
-        await open(page)
-        await track(page, 'thumb', 'scale')
-        await page.getByLabel('Track duration', { exact: true }).fill('700')
-        await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-        await expectMessage(page, 'Previewing')
-
-        const selected = await page.getByLabel('Preview instance').inputValue()
-        const draft = await application(page).evaluate(() =>
-          JSON.stringify(window.__LIVA_EDITOR__!.draft),
-        )
-        await page.evaluate(() => {
-          document.documentElement.dataset.hmrDocument = 'original'
-        })
-
         await writeFile(sourceFile, original.replace(entry.from, entry.to))
 
         if ('label' in entry) {
@@ -891,6 +891,10 @@ test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
         expect(errors).toEqual([])
       } finally {
         await writeFile(sourceFile, original)
+
+        // The next case reads this label from the same dev server's template cache.
+        if (entry.name === 'parent template')
+          await expect(page.getByRole(entry.role, { name: entry.from, exact: true })).toBeVisible()
       }
     })
   }

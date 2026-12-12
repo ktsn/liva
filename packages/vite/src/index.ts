@@ -19,14 +19,12 @@ import {
   type SourceSnapshot,
 } from './compiler.ts'
 
-const editorUrl = import.meta.resolve('@liva/editor')
-
-function asset(file: string) {
-  return JSON.stringify(normalizePath(fileURLToPath(new URL(file, editorUrl))))
+function editorAsset(id: string) {
+  return normalizePath(fileURLToPath(import.meta.resolve(id)))
 }
 
 const pluginEntry = fileURLToPath(import.meta.url)
-const editorEntry = normalizePath(fileURLToPath(editorUrl))
+const editorEntry = editorAsset('@liva/editor/client')
 const compiledVue = '@liva/vue/compiled'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
@@ -199,7 +197,10 @@ export default function liva(): [Plugin, Plugin] {
     },
     load(id) {
       if (id === '\0liva:workspace') {
-        return `import ${asset('./workspace.css')}; import ${asset('./workspace.js')};`
+        const style = editorAsset('@liva/editor/workspace.css')
+        const workspace = editorAsset('@liva/editor/workspace')
+
+        return `import ${JSON.stringify(style)}; import ${JSON.stringify(workspace)};`
       }
 
       if (id === '\0liva:vue-plugin' && editor) {

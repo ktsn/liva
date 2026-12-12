@@ -7,7 +7,9 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./dist/browser/editor.js",
+    "./client": "./dist/browser/client.js",
+    "./workspace": "./dist/browser/workspace.js",
+    "./workspace.css": "./dist/browser/workspace.css",
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "default": "./dist/protocol.js"

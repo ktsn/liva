@@ -81,6 +81,7 @@ onScopeDispose(disconnect)
       <button type="submit">Go</button>
       <span v-if="invalid" role="alert">Enter a same-origin application URL.</span>
     </form>
+    <!-- oxlint-disable-next-line vue/no-unsandboxed-iframe -- The preview runs the user's trusted same-origin app with its normal browser capabilities. -->
     <iframe
       ref="frame"
       data-liva-preview

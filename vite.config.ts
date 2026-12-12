@@ -177,14 +177,5 @@ export default defineConfig({
         security: 'error',
       },
     },
-    entries: [
-      {
-        files: ['packages/editor/src/components/Workspace.vue'],
-        linter: {
-          // The preview runs the user's trusted same-origin app with its normal browser capabilities.
-          rules: { 'vue/no-unsandboxed-iframe': 'off' },
-        },
-      },
-    ],
   },
 })

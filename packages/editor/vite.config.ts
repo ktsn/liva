@@ -14,7 +14,7 @@ export default defineConfig(
     build: {
       outDir: 'dist/browser',
       lib: {
-        entry: { editor: 'src/client.ts', workspace: 'src/ui.ts' },
+        entry: { client: 'src/client.ts', workspace: 'src/workspace.ts' },
         formats: ['es'],
         fileName: (_, name) => name + '.js',
         cssFileName: 'workspace',

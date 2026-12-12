@@ -13,7 +13,7 @@ it('opens the requested application and tracks same-document changes', async () 
   document.body.append(host)
 
   try {
-    await import('../ui.ts')
+    await import('../workspace.ts')
     const frame = host.querySelector('iframe')!
     const input = host.querySelector('input')!
 

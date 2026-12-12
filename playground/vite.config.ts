@@ -86,7 +86,7 @@ export default defineConfig(
           ...sourceAliases.filter(({ find }) => !find.test('@liva/vue')),
           {
             find: 'virtual:liva-workspace',
-            replacement: fileURLToPath(new URL('ui.ts', editorRoot)),
+            replacement: fileURLToPath(new URL('workspace.ts', editorRoot)),
           },
           {
             find: 'virtual:liva-editor',
