@@ -35,13 +35,6 @@ same-origin path in the address bar or bookmark a page such as
 Select an instance to edit its timeline and preview changes. Reloading the
 application discards unsaved edits.
 
-In **Responsive** mode, resizing the inspector or timeline also resizes the
-application. Drag a preview edge or corner, enter CSS pixel dimensions, or
-choose a preset to switch to **Fixed** mode. Use **Fit** to see the whole
-viewport or select a zoom percentage to inspect details without changing
-layout. The editor remembers viewport, zoom, and panel sizes for this origin.
-Playback speed and looping reset on reload.
-
 **Save to source** updates the component's `<liva>` block and synchronizes shared
 instances through HMR, which may reload Vue state. Saves retain original files in
 `.liva-backups/`; avoid running source formatters concurrently. The editor requires
