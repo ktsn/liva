@@ -26,6 +26,7 @@ import CompositionSelectors from './CompositionSelectors.vue'
 import { copyComposition, compatibleTransition, selectTransition } from '../compositions.ts'
 
 const props = defineProps<{
+  timelineHost?: HTMLElement | null
   inspection: Inspection
   controller: EditorController
   active: boolean
@@ -468,6 +469,12 @@ async function discard() {
   }
 }
 
+const releaseViewport = props.controller.onResize(() => {
+  stop()
+  triggerRef(selectedInspection)
+  props.controller.refreshPreview(time.value)
+})
+
 const unsubscribe = props.controller.subscribe(() => {
   triggerRef(selectedInspection)
   if (!props.controller.previewActive) {
@@ -478,6 +485,7 @@ const unsubscribe = props.controller.subscribe(() => {
 })
 
 onScopeDispose(() => {
+  releaseViewport()
   timelineObserver?.disconnect()
   unsubscribe()
   stop()
@@ -498,149 +506,153 @@ onScopeDispose(() => {
     @transition="chooseTransition"
   />
   <p v-if="timelineResult.error" role="alert">{{ String(timelineResult.error) }}</p>
-  <div class="toolbar">
+  <Teleport :to="timelineHost" :disabled="!timelineHost">
+    <div class="playback">
+      <div class="toolbar">
 
-    <button
-      :disabled="
-        busy || stale || !!timelineResult.error || tracks.some((track) => track.diagnostic)
-      "
-      @click="play"
-    >
-      {{ playing ? 'Pause' : 'Play' }}
-    </button>
-    <label class="speed-control">Speed
-      <select
-        aria-label="Speed"
-        class="speed-select"
-        :value="speed"
-        @change="changeSpeed(Number(($event.target as HTMLSelectElement).value))"
-      >
-        <option v-for="rate in [0.1, 0.25, 0.5, 1]" :key="rate" :value="rate">{{ rate }}×</option>
-      </select>
-    </label>
-    <button class="loop-toggle" :aria-pressed="loop" @click="toggleLoop">↻ Loop</button>
-    <button :disabled="stale" @click="seek(0)">To start</button>
-    <button @click="endPreview">End preview</button>
-    <span aria-label="Playback time" class="readout" role="timer"
-    >{{ Math.round(time) }} / {{ Math.round(duration) }} ms</span>
-    <div aria-label="Timeline zoom" class="zoom-controls" role="group">
-      <button aria-label="Zoom out timeline" @click="changeZoom(zoom / 1.25)">−</button>
-      <input
-        aria-label="Timeline zoom level"
-        class="zoom-slider"
-        type="range"
-        :min="Math.min(-4, Math.log2(zoom))"
-        :max="Math.max(4, Math.log2(zoom))"
-        step="0.01"
-        :value="Math.log2(zoom)"
-        @input="changeZoom(2 ** Number(($event.target as HTMLInputElement).value))"
-      />
-      <button aria-label="Zoom in timeline" @click="changeZoom(zoom * 1.25)">+</button>
-    </div>
-    <div class="actions">
-      <button @click="discard">Discard changes</button><button
-        :disabled="stale || !controller.draft.length"
-        @click="save"
-      >Save to source</button>
-    </div>
-  </div>
-  <div class="workspace">
-    <div
-      ref="timeline"
-      aria-label="Animation timeline"
-      role="region"
-      :class="{ panning: pan }"
-      class="timeline"
-      :style="{
-        '--timeline-label-width': `${timelineLabelWidth}px`,
-        '--scroll-left': `${horizontalScroll}px`,
-        '--playhead': `${(time / extent) * 100}%`,
-        '--grid-step': `${(tickInterval / extent) * 100}%`,
-      }"
-      @lostpointercapture="endPan"
-      @pointercancel="endPan"
-      @pointerdown="beginPan"
-      @pointerleave="endPan"
-      @pointermove="movePan"
-      @pointerup="endPan"
-      @scroll="horizontalScroll = ($event.target as HTMLElement).scrollLeft"
-    >
-      <div
-        class="timeline-content"
-        data-testid="timeline-content"
-        :style="{
-          width: `calc(var(--timeline-label-width) + (100% - var(--timeline-label-width)) * ${(Math.max(1, zoom) * extent) / baseExtent})`,
-        }"
-      >
-        <div class="ruler">
-          <span>Targets / properties</span>
-          <div ref="rulerLane" class="ruler-lane" data-testid="timeline-ruler-lane">
-            <div class="ticks">
-              <span
-                v-for="tick in ticks"
-                :key="tick"
-                data-testid="timeline-tick"
-                :style="{ left: `${(tick / extent) * 100}%` }"
-              >{{ tick }}</span>
-            </div>
-            <span aria-hidden="true" class="playhead-marker" />
-            <input
-              aria-label="Playhead"
-              min="0"
-              type="range"
-              :max="extent"
-              step="1"
-              :value="time"
-              :disabled="stale || !!timelineResult.error"
-              @input="seek(Number(($event.target as HTMLInputElement).value))"
-            />
-          </div>
-        </div>
-        <template v-for="target in targets" :key="target">
-          <button
-            class="target-row"
-            :aria-expanded="expanded.includes(target)"
-            :aria-label="`Toggle ${target} tracks`"
-            @click="expanded = expanded.includes(target)
-              ? expanded.filter((item) => item !== target)
-              : [...expanded, target]"
+        <button
+          :disabled="
+            busy || stale || !!timelineResult.error || tracks.some((track) => track.diagnostic)
+          "
+          @click="play"
+        >
+          {{ playing ? 'Pause' : 'Play' }}
+        </button>
+        <label class="speed-control">Speed
+          <select
+            aria-label="Speed"
+            class="speed-select"
+            :value="speed"
+            @change="changeSpeed(Number(($event.target as HTMLSelectElement).value))"
           >
-            <span class="target-name"
-            >{{ expanded.includes(target) ? '▾' : '▸' }} {{ target }}</span>
-            <span aria-hidden="true" class="summary">
-              <span
-                v-for="(mark, index) in tracks
+            <option v-for="rate in [0.1, 0.25, 0.5, 1]" :key="rate" :value="rate"
+            >{{ rate }}×</option>
+          </select>
+        </label>
+        <button class="loop-toggle" :aria-pressed="loop" @click="toggleLoop">↻ Loop</button>
+        <button :disabled="stale" @click="seek(0)">To start</button>
+        <button @click="endPreview">End preview</button>
+        <span aria-label="Playback time" class="readout" role="timer"
+        >{{ Math.round(time) }} / {{ Math.round(duration) }} ms</span>
+        <div aria-label="Timeline zoom" class="zoom-controls" role="group">
+          <button aria-label="Zoom out timeline" @click="changeZoom(zoom / 1.25)">−</button>
+          <input
+            aria-label="Timeline zoom level"
+            class="zoom-slider"
+            type="range"
+            :min="Math.min(-4, Math.log2(zoom))"
+            :max="Math.max(4, Math.log2(zoom))"
+            step="0.01"
+            :value="Math.log2(zoom)"
+            @input="changeZoom(2 ** Number(($event.target as HTMLInputElement).value))"
+          />
+          <button aria-label="Zoom in timeline" @click="changeZoom(zoom * 1.25)">+</button>
+        </div>
+        <div class="actions">
+          <button @click="discard">Discard changes</button><button
+            :disabled="stale || !controller.draft.length"
+            @click="save"
+          >Save to source</button>
+        </div>
+      </div>
+
+      <div
+        ref="timeline"
+        aria-label="Animation timeline"
+        role="region"
+        :class="{ panning: pan }"
+        class="timeline"
+        :style="{
+          '--timeline-label-width': `${timelineLabelWidth}px`,
+          '--scroll-left': `${horizontalScroll}px`,
+          '--playhead': `${(time / extent) * 100}%`,
+          '--grid-step': `${(tickInterval / extent) * 100}%`,
+        }"
+        @lostpointercapture="endPan"
+        @pointercancel="endPan"
+        @pointerdown="beginPan"
+        @pointerleave="endPan"
+        @pointermove="movePan"
+        @pointerup="endPan"
+        @scroll="horizontalScroll = ($event.target as HTMLElement).scrollLeft"
+      >
+        <div
+          class="timeline-content"
+          data-testid="timeline-content"
+          :style="{
+            width: `calc(var(--timeline-label-width) + (100% - var(--timeline-label-width)) * ${(Math.max(1, zoom) * extent) / baseExtent})`,
+          }"
+        >
+          <div class="ruler">
+            <span>Targets / properties</span>
+            <div ref="rulerLane" class="ruler-lane" data-testid="timeline-ruler-lane">
+              <div class="ticks">
+                <span
+                  v-for="tick in ticks"
+                  :key="tick"
+                  data-testid="timeline-tick"
+                  :style="{ left: `${(tick / extent) * 100}%` }"
+                >{{ tick }}</span>
+              </div>
+              <span aria-hidden="true" class="playhead-marker" />
+              <input
+                aria-label="Playhead"
+                min="0"
+                type="range"
+                :max="extent"
+                step="1"
+                :value="time"
+                :disabled="stale || !!timelineResult.error"
+                @input="seek(Number(($event.target as HTMLInputElement).value))"
+              />
+            </div>
+          </div>
+          <template v-for="target in targets" :key="target">
+            <button
+              class="target-row"
+              :aria-expanded="expanded.includes(target)"
+              :aria-label="`Toggle ${target} tracks`"
+              @click="expanded = expanded.includes(target)
+                ? expanded.filter((item) => item !== target)
+                : [...expanded, target]"
+            >
+              <span class="target-name"
+              >{{ expanded.includes(target) ? '▾' : '▸' }} {{ target }}</span>
+              <span aria-hidden="true" class="summary">
+                <span
+                  v-for="(mark, index) in tracks
                   .filter((track) => track.target === target)
                   .flatMap((track) => track.frames.map((frame) => frame.offset * track.duration))"
-                :key="index"
-                :style="{ left: `${(mark / extent) * 100}%` }"
-              />
-            </span>
-          </button>
-          <template v-if="expanded.includes(target)"><TimelineRow
-              v-for="track in tracks.filter((track) => track.target === target)"
-              :key="track.path"
-              :track="track"
-              :extent="extent"
-              :selected="selection === track ? selected?.offset : undefined"
-              @select="choose(track, $event)"
-            /></template>
-        </template>
-        <div aria-hidden="true" class="playhead-overlay"><span /></div>
+                  :key="index"
+                  :style="{ left: `${(mark / extent) * 100}%` }"
+                />
+              </span>
+            </button>
+            <template v-if="expanded.includes(target)"><TimelineRow
+                v-for="track in tracks.filter((track) => track.target === target)"
+                :key="track.path"
+                :track="track"
+                :extent="extent"
+                :selected="selection === track ? selected?.offset : undefined"
+                @select="choose(track, $event)"
+              /></template>
+          </template>
+          <div aria-hidden="true" class="playhead-overlay"><span /></div>
+        </div>
       </div>
     </div>
-    <CompositionInspector
-      v-if="selection"
-      :track="selection"
-      :provenance="selectionProvenance!"
-      :offset="selected?.offset"
-      :pending="selected?.pending"
-      @add="add(selection!, time / selection!.duration)"
-      @edit="editComposition"
-      @error="report"
-    />
-    <aside v-else class="empty">Select a property or keyframe to edit its settings.</aside>
-  </div>
+  </Teleport>
+  <CompositionInspector
+    v-if="selection"
+    :track="selection"
+    :provenance="selectionProvenance!"
+    :offset="selected?.offset"
+    :pending="selected?.pending"
+    @add="add(selection!, time / selection!.duration)"
+    @edit="editComposition"
+    @error="report"
+  />
+  <aside v-else class="empty">Select a property or keyframe to edit its settings.</aside>
 </template>
 
 <style scoped>
@@ -677,10 +689,10 @@ onScopeDispose(() => {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
-.workspace {
+.playback {
   display: grid;
-  grid-template-columns: minmax(460px, 1fr) 270px;
-  height: min(380px, 45vh);
+  grid-template-rows: auto minmax(80px, 1fr);
+  block-size: 100%;
 }
 .timeline {
   overflow: auto;
@@ -872,14 +884,5 @@ onScopeDispose(() => {
   color: var(--liva-text-muted);
   font-size: 11px;
   padding: 14px;
-}
-.empty {
-  border-left: 1px solid var(--liva-border-panel);
-}
-@media (max-width: 760px) {
-  .workspace {
-    grid-template-columns: minmax(380px, 1fr) 230px;
-    overflow: auto;
-  }
 }
 </style>

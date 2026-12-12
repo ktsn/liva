@@ -395,6 +395,29 @@ describe('editor selection and saves', () => {
     controller.seek(10)
   })
 
+  it('ends the preview if the new viewport cannot be captured', async () => {
+    const { controller, first } = await setup(async (request) => ({
+      ...reply,
+      sequence: request.sequence,
+    }))
+    await controller.previewComposition(from, to)
+    const failure = new Error('Layout unavailable')
+    first.inspection.previewComposition.mockImplementation(() => {
+      throw failure
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      controller.refreshPreview(100)
+
+      expect(controller.previewActive).toBe(false)
+      expect(first.preview.end).toHaveBeenCalled()
+      expect(log).toHaveBeenCalledWith('[Liva editor]', failure)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it('reports runtime preview rejection and ignores stale inspection replies', async () => {
     const { controller, first } = await setup(async (request) => ({
       ...reply,

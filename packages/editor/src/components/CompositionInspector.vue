@@ -71,7 +71,14 @@ function locationLabel(path?: string) {
 }
 
 watch(
-  () => [props.track, props.provenance, props.offset, props.pending],
+  // Re-inspecting layout rebuilds track objects without changing the editable source.
+  [
+    () => props.track.path,
+    editingPath,
+    () => props.provenance.fields,
+    () => props.offset,
+    () => props.pending,
+  ],
   () => {
     sourceValue.value = valueSource.value?.text ?? ''
     frameValue.value =
@@ -185,7 +192,11 @@ function saveFrame() {
       <p aria-label="Timing editing location" class="location">{{
         locationLabel(provenance.timingDestination)
       }}</p>
-      <TimingControls :timing="track.timing" @apply="replaceTiming" />
+      <TimingControls
+        :key="provenance.timingDestination"
+        :timing="track.timing"
+        @apply="replaceTiming"
+      />
       <button
         v-if="provenance.localTiming"
         type="button"
@@ -215,7 +226,7 @@ function saveFrame() {
 .inspector {
   padding: 14px;
   overflow: auto;
-  border-inline-start: 1px solid var(--liva-border-panel);
+  border-block-start: 1px solid var(--liva-border-panel);
   background: var(--liva-surface-inspector);
 }
 .location {

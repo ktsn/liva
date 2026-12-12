@@ -5,7 +5,10 @@ import EditorForm from './EditorForm.vue'
 
 defineOptions({ inheritAttrs: false })
 
-const { controller } = defineProps<{ controller: EditorController }>()
+const { controller } = defineProps<{
+  controller: EditorController
+  timelineHost?: HTMLElement | null
+}>()
 const inspectionVersion = ref(0)
 
 function snapshot() {
@@ -78,6 +81,7 @@ onScopeDispose(() => {
       :key="inspectionVersion"
       :inspection="state.inspection"
       :controller="controller"
+      :timeline-host="timelineHost"
       :active="state.active"
       :stale="state.stale"
     />
@@ -90,7 +94,7 @@ onScopeDispose(() => {
   overflow: auto;
 }
 .instance {
-  inline-size: min(450px, 70vw);
+  inline-size: 100%;
 }
 .top {
   padding: 10px 14px;

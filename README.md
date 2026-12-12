@@ -34,6 +34,7 @@ same-origin path in the address bar or bookmark a page such as
 `/__liva/?url=/toggle`. The application runs inside the editor's iframe.
 Select an instance to edit its timeline and preview changes. Reloading the
 application discards unsaved edits.
+
 **Save to source** updates the component's `<liva>` block and synchronizes shared
 instances through HMR, which may reload Vue state. Saves retain original files in
 `.liva-backups/`; avoid running source formatters concurrently. The editor requires

@@ -32,7 +32,12 @@ export class EditorController {
   playbackSpeed = 1
   playbackLoop = false
   previewActive = false
-  private preview?: PreviewOperation
+  private preview?: {
+    composition: string
+    operation: PreviewOperation
+    create: () => PreviewOperation
+  }
+  private recaptureResize?: () => boolean
   private sequence = 0
   private revision = 0
   private saving = false
@@ -100,13 +105,22 @@ export class EditorController {
         if (this.selected === entry) {
           this.sequence++
           this.previewActive = false
-          this.preview?.end()
+          this.preview?.operation.end()
           this.preview = undefined
         }
       } else if (this.selected === entry && this.inspection) {
+        // A real state transition supersedes the preview even during a resize.
+        if (
+          this.preview &&
+          this.recaptureResize &&
+          this.preview.composition === JSON.stringify(entry.binding.runtime.composition) &&
+          this.recaptureResize()
+        )
+          return
+
         // Input updates invalidate a preview, but a pending source inspection
         // still describes this binding and must be allowed to finish.
-        this.preview?.end()
+        this.preview?.operation.end()
         this.preview = undefined
         this.previewActive = false
         this.sequence++
@@ -165,7 +179,57 @@ export class EditorController {
   seek(time: number) {
     if (!this.previewActive || !Number.isFinite(time)) return
 
-    this.preview?.seek(time)
+    this.preview?.operation.seek(time)
+  }
+
+  /** Listen in the application window. CSS zoom never resizes this viewport. */
+  onResize(listener: () => void) {
+    let width = window.innerWidth
+    let height = window.innerHeight
+    let timer: number
+
+    // Application ResizeObservers can update inputs on either side of the
+    // resize event. Compare against the last completed rendering step.
+    this.recaptureResize = () => {
+      if (width === window.innerWidth && height === window.innerHeight) return false
+
+      listener()
+      return true
+    }
+
+    const resize = (event: Event) => {
+      if (event.target !== window) return
+
+      const { innerWidth, innerHeight } = window
+
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        width = innerWidth
+        height = innerHeight
+      }, 0)
+      listener()
+    }
+
+    window.addEventListener('resize', resize)
+
+    return () => {
+      window.removeEventListener('resize', resize)
+      window.clearTimeout(timer)
+      this.recaptureResize = undefined
+    }
+  }
+
+  /** Recapture layout from the last compiled candidate without resubmitting the draft. */
+  refreshPreview(time: number) {
+    if (!this.previewActive || !this.preview) return
+
+    try {
+      this.preview.operation = this.preview.create()
+      this.seek(time)
+    } catch (error) {
+      this.endPreview()
+      this.report(error)
+    }
   }
 
   async previewComposition(
@@ -202,9 +266,15 @@ export class EditorController {
       return undefined
 
     this.previewActive = false
-    this.preview = phase
-      ? selected.binding.inspection.previewLifecycle(phase, to, reply.definition)
-      : selected.binding.inspection.previewComposition(from, to, transitions, reply.definition)
+    const create = () =>
+      phase
+        ? selected.binding.inspection.previewLifecycle(phase, to, reply.definition)
+        : selected.binding.inspection.previewComposition(from, to, transitions, reply.definition)
+    this.preview = {
+      composition: JSON.stringify(selected.binding.runtime.composition),
+      operation: create(),
+      create,
+    }
     this.previewActive = true
     this.message = 'Previewing this instance only. Source is unchanged.'
     this.notify()
@@ -220,7 +290,7 @@ export class EditorController {
 
   private restoreSelected() {
     this.previewActive = false
-    this.preview?.end()
+    this.preview?.operation.end()
     this.preview = undefined
   }
 

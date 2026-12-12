@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, nextTick, shallowReactive, type App } from 'vue'
 import type { Timing } from '@liva/runtime'
 import type { Edit } from '../communication/protocol.ts'
 import type { TrackProvenance } from '../provenance.ts'
@@ -211,6 +211,20 @@ describe('composition source inspector', () => {
       ])
     },
   )
+
+  it('resets pending timing when switching to another destination with identical timing', async () => {
+    const source = shallowReactive({ ...provenance })
+    setup({ provenance: source })
+
+    await input('Track duration', '456')
+
+    source.timingDestination = 'sample/layer/base/state/active/target/body/property/opacity'
+    await nextTick()
+
+    expect(host!.querySelector<HTMLInputElement>('[aria-label="Track duration"]')!.value).toBe(
+      '200',
+    )
+  })
 
   it('preserves the timing expression until the user applies a replacement', async () => {
     const { edits } = setup()
