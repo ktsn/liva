@@ -105,7 +105,7 @@ function different(name: string) {
   block-size: auto;
 }
 .composition-state {
-  inline-size: 140px;
+  inline-size: 100%;
   max-inline-size: 100%;
 }
 .composition-difference {

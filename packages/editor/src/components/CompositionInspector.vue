@@ -71,7 +71,14 @@ function locationLabel(path?: string) {
 }
 
 watch(
-  () => [props.track, props.provenance, props.offset, props.pending],
+  // Re-inspecting layout rebuilds track objects without changing the editable source.
+  [
+    () => props.track.path,
+    editingPath,
+    () => props.provenance.fields,
+    () => props.offset,
+    () => props.pending,
+  ],
   () => {
     sourceValue.value = valueSource.value?.text ?? ''
     frameValue.value =
@@ -215,7 +222,7 @@ function saveFrame() {
 .inspector {
   padding: 14px;
   overflow: auto;
-  border-inline-start: 1px solid var(--liva-border-panel);
+  border-block-start: 1px solid var(--liva-border-panel);
   background: var(--liva-surface-inspector);
 }
 .location {

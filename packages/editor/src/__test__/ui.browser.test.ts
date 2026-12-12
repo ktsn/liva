@@ -1728,3 +1728,76 @@ it('scrolls the application only for offscreen manual selections', async () => {
     scroll.mockRestore()
   }
 })
+
+it('pauses and restores the playhead when the application viewport changes', async () => {
+  const { controller } = await setupEditor()
+  window.dispatchEvent(new Event('resize'))
+
+  await input('To toggle state', 'on')
+  await input('Playhead', '100')
+  await click('Play')
+  window.dispatchEvent(new Event('resize'))
+  await tick()
+
+  expect(button('Play')).toBeDefined()
+  expect(controller.previewActive).toBe(true)
+  expect(selectValue('Playhead')).toBe('100')
+})
+
+it('recaptures layout updates before and after the resize event until the viewport settles', async () => {
+  const { controller } = await setupEditor()
+  await click('Play')
+  const binding = controller.selected!.binding
+  const capture = vi.spyOn(binding.inspection, 'previewComposition')
+
+  vi.stubGlobal('innerWidth', window.innerWidth - 100)
+
+  try {
+    controller.observe('update', binding)
+    expect(capture).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new Event('resize'))
+    controller.observe('update', binding)
+    expect(capture).toHaveBeenCalledTimes(3)
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    controller.observe('update', binding)
+    expect(controller.previewActive).toBe(false)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('lets state transitions supersede the preview during a viewport change', async () => {
+  const { controller } = await setupEditor()
+  await click('Play')
+
+  vi.stubGlobal('innerHeight', window.innerHeight - 100)
+
+  try {
+    window.dispatchEvent(new Event('resize'))
+    runtime!.runtime.updateParameters({ mode: 'on' })
+    controller.observe('update', controller.selected!.binding)
+
+    expect(controller.previewActive).toBe(false)
+    expect(runtime!.runtime.composition.states.toggle).toBe('on')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps playback running when a descendant emits resize', async () => {
+  const { controller } = await setupEditor()
+  await click('Play')
+  const capture = vi.spyOn(controller.selected!.binding.inspection, 'previewComposition')
+  const video = document.createElement('video')
+  host!.append(video)
+
+  video.dispatchEvent(new Event('resize'))
+  video.dispatchEvent(new Event('resize', { bubbles: true }))
+  await tick()
+
+  expect(button('Pause')).toBeDefined()
+  expect(capture).not.toHaveBeenCalled()
+})

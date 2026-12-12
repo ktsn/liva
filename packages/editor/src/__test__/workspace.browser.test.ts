@@ -1,6 +1,6 @@
-import { createApp, nextTick } from 'vue'
+import { createApp, nextTick, type App } from 'vue'
 import Workspace from '../components/Workspace.vue'
-import { expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 it('opens the requested application and tracks same-document changes', async () => {
   const original = location.href
@@ -79,4 +79,138 @@ it('defaults to the application root when the editor URL has no target', () => {
   expect(host.querySelector('iframe')?.src).toBe(location.origin + '/')
 
   app.unmount()
+})
+
+function press(field: HTMLElement, key: string) {
+  field.dispatchEvent(new KeyboardEvent('keydown', { key }))
+}
+
+describe('workspace sizing', () => {
+  let host: HTMLElement
+  let app: App
+
+  function mount() {
+    host = document.createElement('div')
+    document.body.append(host)
+    app = createApp(Workspace, { editor: new URL('/__liva/?url=/__liva/', location.origin) })
+    app.mount(host)
+  }
+
+  afterEach(() => {
+    app.unmount()
+    host.remove()
+    vi.restoreAllMocks()
+    localStorage.removeItem('liva.workspace')
+  })
+
+  function control(label: string) {
+    const field = host.querySelector<HTMLInputElement | HTMLSelectElement>(
+      `[aria-label="${label}"]`,
+    )
+    if (!field) throw new Error('Missing ' + label)
+
+    return field
+  }
+
+  async function change(label: string, value: string) {
+    const field = control(label)
+    field.value = value
+    field.dispatchEvent(new Event('change'))
+    await nextTick()
+  }
+
+  it('switches modes, rejects invalid dimensions and restores the fixed size and zoom', async () => {
+    mount()
+    await expect.poll(() => Number(control('Viewport width').value)).toBeGreaterThan(1)
+    const initial = control('Viewport width').value
+
+    await change('Viewport mode', 'fixed')
+    expect(control('Viewport width').value).toBe(initial)
+
+    await change('Viewport mode', '1')
+    await change('Viewport width', '0')
+    expect(control('Viewport width').value).toBe('390')
+
+    await change('Viewport height', '600')
+    await change('Viewport zoom', '75')
+    app.unmount()
+    host.remove()
+    mount()
+
+    expect(control('Viewport height').value).toBe('600')
+    expect(control('Viewport zoom').value).toBe('75')
+    expect(host.querySelector('iframe')?.style.transform).toBe('scale(0.75)')
+
+    await change('Viewport mode', 'responsive')
+    await expect.poll(() => control('Viewport width').value).toBe(initial)
+  })
+
+  it('adjusts panels and viewport with the keyboard and pointer capture', async () => {
+    mount()
+    await change('Viewport mode', '1')
+    await change('Viewport zoom', '100')
+    const width = control('Resize viewport width')
+    const height = control('Resize viewport height')
+    const corner = control('Resize viewport')
+    const inspector = control('Resize inspector')
+    const timeline = control('Resize timeline')
+
+    press(width, 'ArrowRight')
+    await nextTick()
+    press(height, 'ArrowUp')
+    press(height, 'ArrowLeft')
+    press(inspector, 'ArrowLeft')
+    press(timeline, 'ArrowUp')
+    await nextTick()
+
+    expect(control('Viewport width').value).toBe('392')
+    expect(control('Viewport height').value).toBe('842')
+    const shell = host.querySelector('main')!
+    expect(shell.style.getPropertyValue('--inspector')).toBe('342px')
+    expect(shell.style.getPropertyValue('--timeline')).toBe('247px')
+
+    for (const handle of [width, height, corner]) {
+      const capture = vi.spyOn(handle, 'setPointerCapture').mockImplementation(() => {})
+      vi.spyOn(handle, 'hasPointerCapture').mockImplementation(() => capture.mock.calls.length > 0)
+      handle.dispatchEvent(new PointerEvent('pointermove', { clientX: 100 }))
+      handle.dispatchEvent(new PointerEvent('pointerdown', { button: 2 }))
+      handle.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true }))
+      handle.dispatchEvent(new PointerEvent('pointermove', { clientX: 4, clientY: 5 }))
+      await nextTick()
+    }
+
+    expect(control('Viewport width').value).toBe('400')
+    expect(control('Viewport height').value).toBe('852')
+
+    for (const handle of [inspector, timeline]) {
+      vi.spyOn(handle, 'setPointerCapture').mockImplementation(() => {})
+      vi.spyOn(handle, 'hasPointerCapture').mockReturnValue(true)
+      handle.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true }))
+      handle.dispatchEvent(new PointerEvent('pointermove', { clientX: 10.5, clientY: 10.5 }))
+      await nextTick()
+    }
+
+    app.unmount()
+    host.remove()
+    mount()
+    const restored = host.querySelector('main')!
+    expect(restored.style.getPropertyValue('--inspector')).toBe('332px')
+    expect(restored.style.getPropertyValue('--timeline')).toBe('237px')
+    expect(control('Viewport width').value).toBe('400')
+  })
+
+  it('remains usable when storage is corrupted or unavailable', async () => {
+    localStorage.setItem('liva.workspace', '{')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mount()
+    expect(control('Viewport mode').value).toBe('responsive')
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage disabled')
+    })
+    await change('Viewport width', '800')
+
+    expect(control('Viewport width').value).toBe('800')
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
 })
