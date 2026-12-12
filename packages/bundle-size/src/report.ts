@@ -97,9 +97,13 @@ export async function report(api: Api, event: unknown, repository: string) {
   assert.equal(run.repository.full_name, repository)
   assert.equal(run.status, 'completed')
 
-  if (run.run_attempt !== number(notification.run_attempt)) return 'stale attempt'
+  if (run.run_attempt !== number(notification.run_attempt)) {
+    return 'stale attempt'
+  }
 
-  if (run.conclusion === 'skipped') return 'irrelevant edit'
+  if (run.conclusion === 'skipped') {
+    return 'irrelevant edit'
+  }
 
   const identity = runIdentity(run)
 
@@ -120,8 +124,9 @@ export async function report(api: Api, event: unknown, repository: string) {
 
   assert.equal(pr.base.repo.full_name, repository)
 
-  if (!matchesRun(run, pr) || pr.base.ref !== identity.baseBranch || pr.state !== 'open')
+  if (!matchesRun(run, pr) || pr.base.ref !== identity.baseBranch || pr.state !== 'open') {
     return 'superseded or closed PR'
+  }
 
   let result: Comparison | null = null
   let artifactError: unknown
@@ -187,8 +192,9 @@ export async function report(api: Api, event: unknown, repository: string) {
     latest(),
   ])
 
-  if (!isCurrent(run, currentRun, latestRun, currentPr) || currentPr.base.ref !== pr.base.ref)
+  if (!isCurrent(run, currentRun, latestRun, currentPr) || currentPr.base.ref !== pr.base.ref) {
     return 'stale result'
+  }
 
   const body = formatComment(result, {
     repository,
@@ -204,8 +210,9 @@ export async function report(api: Api, event: unknown, repository: string) {
     await api(`/issues/${pr.number}/comments`, { method: 'POST', body: { body } })
   }
 
-  if (artifactError)
+  if (artifactError) {
     throw new Error('Result artifact rejected; failure comment posted', { cause: artifactError })
+  }
 
   return result ? result.status : 'failure'
 }
@@ -315,4 +322,6 @@ export async function main() {
   )
 }
 
-if (process.argv[1] === import.meta.filename) await main()
+if (process.argv[1] === import.meta.filename) {
+  await main()
+}

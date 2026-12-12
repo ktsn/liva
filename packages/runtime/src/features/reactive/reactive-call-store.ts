@@ -51,8 +51,13 @@ type SubscriptionBinding = {
  */
 export class ReactiveCallStore {
   #builtin(name: string, args: FunctionArguments): FunctionResult {
-    if (typeof this.#builtins === 'function') return this.#builtins(name, args)
-    if (!Object.hasOwn(this.#builtins, name)) throw new Error(`Unknown function: ${name}`)
+    if (typeof this.#builtins === 'function') {
+      return this.#builtins(name, args)
+    }
+
+    if (!Object.hasOwn(this.#builtins, name)) {
+      throw new Error(`Unknown function: ${name}`)
+    }
 
     return this.#builtins[name](args)
   }
@@ -70,7 +75,9 @@ export class ReactiveCallStore {
   }[] = []
 
   #notify = (notification?: ReactiveNotification) => {
-    if (!this.binding) return
+    if (!this.binding) {
+      return
+    }
 
     if (!this.#evaluating && !this.#eventNotificationQueued) {
       this.binding.update(notification)
@@ -79,8 +86,11 @@ export class ReactiveCallStore {
 
     // Binding and commit may publish synchronously. Reentry here would expose only
     // part of the candidate state, so wait until the store leaves the current phase.
-    if (notification?.event) this.#eventNotifications.push({ binding: this.binding, notification })
-    else this.#notificationPending = true
+    if (notification?.event) {
+      this.#eventNotifications.push({ binding: this.binding, notification })
+    } else {
+      this.#notificationPending = true
+    }
   }
 
   #flushNotifications() {
@@ -95,7 +105,9 @@ export class ReactiveCallStore {
           // Keep the queue owned through delivery. Synchronous publications made
           // after scheduling or during a callback must follow this entire batch.
           for (const { binding, notification } of pending) {
-            if (this.binding === binding) binding.update(notification)
+            if (this.binding === binding) {
+              binding.update(notification)
+            }
           }
         } finally {
           this.#eventNotificationQueued = false
@@ -104,10 +116,16 @@ export class ReactiveCallStore {
       })
     }
 
-    if (!this.#notificationPending) return
+    if (!this.#notificationPending) {
+      return
+    }
 
     this.#notificationPending = false
-    if (this.#notificationQueued) return
+
+    if (this.#notificationQueued) {
+      return
+    }
+
     this.#notificationQueued = true
 
     // Several updates can finish before this task runs; one notification reads their
@@ -138,7 +156,10 @@ export class ReactiveCallStore {
 
     for (const [candidate, previous] of sites) {
       const site = this.#calls.get(previous)
-      if (site) next.#calls.set(candidate, site)
+
+      if (site) {
+        next.#calls.set(candidate, site)
+      }
     }
 
     next.#borrowed = next.#calls.size > 0
@@ -154,8 +175,13 @@ export class ReactiveCallStore {
    * Notifications emitted during evaluation are deferred until it finishes.
    */
   evaluate<T>(read: (evaluation: CallEvaluation) => T, notification?: ReactiveNotification): T {
-    if (this.disposed) throw new Error('Cannot evaluate a disposed let graph')
-    if (this.#evaluating) throw new Error('Cannot reenter a let evaluation')
+    if (this.disposed) {
+      throw new Error('Cannot evaluate a disposed let graph')
+    }
+
+    if (this.#evaluating) {
+      throw new Error('Cannot reenter a let evaluation')
+    }
 
     // Isolate candidate caches and snapshots while the callback evaluates and validates
     // the whole graph. Notifications cannot reenter until this transaction finishes.
@@ -187,7 +213,10 @@ export class ReactiveCallStore {
 
       // Initial caches belong to a live graph until its caller accepts the candidate.
       // Never update or dispose these borrowed instances during initial evaluation.
-      if (!this.#borrowed) disposeCalls(removed, active)
+      if (!this.#borrowed) {
+        disposeCalls(removed, active)
+      }
+
       this.#borrowed = false
 
       return value
@@ -223,7 +252,9 @@ export class ReactiveCallStore {
    * Further evaluation throws; queued notifications no longer reach the binding.
    */
   dispose(retained?: ReactiveCallStore) {
-    if (this.disposed) return
+    if (this.disposed) {
+      return
+    }
 
     this.disposed = true
 
@@ -244,7 +275,10 @@ export class ReactiveCallStore {
 
   #updateSubscriptions(results: ReadonlySet<FunctionResult>) {
     const binding = this.binding
-    if (!binding) return
+
+    if (!binding) {
+      return
+    }
 
     const active = new Set([...results].filter(isReactiveSubscription))
     const added = new Map<ReactiveSubscription, SubscriptionConnection>()
@@ -260,7 +294,9 @@ export class ReactiveCallStore {
           try {
             cleanup = binding.connect(subscription, (value, notification) => {
               // Ignore callbacks retained by a removed subscription or an older binding.
-              if (!subscribed || this.binding !== binding) return
+              if (!subscribed || this.binding !== binding) {
+                return
+              }
 
               const snapshots = new Map<ReactiveSubscription, RuntimeValue>(notification?.snapshots)
               const time = notification?.time ?? performance.now()
@@ -268,8 +304,9 @@ export class ReactiveCallStore {
               // Capture all committed calls at one time before notifying the graph, so
               // event handling and dependent controllers consume the same input sample.
               for (const result of callResults(this.#calls)) {
-                if (isReactiveSubscription(result) && !snapshots.has(result))
+                if (isReactiveSubscription(result) && !snapshots.has(result)) {
                   snapshots.set(result, sourceSnapshot(result, { time }))
+                }
               }
 
               snapshots.set(subscription, value)
@@ -303,7 +340,10 @@ export class ReactiveCallStore {
     // registration first so retained calls can reconnect on a subsequent attempt.
     // Staged additions remain unowned until every old cleanup succeeds.
     const retired = [...binding.connections].filter(([subscription]) => !active.has(subscription))
-    for (const [subscription] of retired) binding.connections.delete(subscription)
+
+    for (const [subscription] of retired) {
+      binding.connections.delete(subscription)
+    }
 
     try {
       releaseConnections(retired.map(([, connection]) => connection))
@@ -311,8 +351,9 @@ export class ReactiveCallStore {
       this.#rejectConnections([...added.values()], error)
     }
 
-    for (const [subscription, connection] of added)
+    for (const [subscription, connection] of added) {
       binding.connections.set(subscription, connection)
+    }
   }
 
   #rejectConnections(connections: readonly SubscriptionConnection[], error: unknown): never {
@@ -370,7 +411,10 @@ export class ReactiveCallStore {
 
     return [
       () => {
-        if (this.binding === binding) this.binding = undefined
+        if (this.binding === binding) {
+          this.binding = undefined
+        }
+
         const cleanups = [...binding.connections.values()]
         binding.connections.clear()
 
@@ -382,7 +426,9 @@ export class ReactiveCallStore {
 
 /** Invalidates the whole retiring group before any backend can publish during cleanup. */
 function invalidateConnections(connections: readonly SubscriptionConnection[]): (() => void)[] {
-  for (const connection of connections) connection.invalidate()
+  for (const connection of connections) {
+    connection.invalidate()
+  }
 
   return connections.map((connection) => connection.cleanup)
 }
@@ -450,7 +496,9 @@ class PreparedCalls implements CallEvaluation {
       // borrowed calls also need new instances to keep the live store untouched.
       const result = this.#builtin(name, args)
 
-      if (isReactiveCall(result)) this.#created.add(result)
+      if (isReactiveCall(result)) {
+        this.#created.add(result)
+      }
 
       site = { name, args, result }
     }
@@ -461,15 +509,21 @@ class PreparedCalls implements CallEvaluation {
 
     // Repeated reads of a shared result use one snapshot, even if its live getter
     // changes. A prepared snapshot above takes precedence over the committed value.
-    if (!isReactiveSubscription(site.result)) return site.result
-    if (!this.#snapshots.has(site.result))
+    if (!isReactiveSubscription(site.result)) {
+      return site.result
+    }
+
+    if (!this.#snapshots.has(site.result)) {
       this.#snapshots.set(site.result, sourceSnapshot(site.result, this.#context))
+    }
 
     return this.#snapshots.get(site.result)!
   }
 
   commitUpdates() {
-    for (const update of this.#prepared) update.commit()
+    for (const update of this.#prepared) {
+      update.commit()
+    }
   }
 
   discard() {

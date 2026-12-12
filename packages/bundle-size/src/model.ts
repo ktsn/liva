@@ -86,10 +86,21 @@ function decodeMeasurement(result: Record<string, unknown>, node: string): Measu
   assert.equal(metadata.node, node)
   assert(matchesString(metadata.rustc, /^rustc [A-Za-z0-9 .()+-]{1,150}$/))
 
-  for (const name of ['wasmBindgen', 'packageManager', 'zlib', 'brotli', 'vite', 'rolldown', 'oxc'])
+  for (const name of [
+    'wasmBindgen',
+    'packageManager',
+    'zlib',
+    'brotli',
+    'vite',
+    'rolldown',
+    'oxc',
+  ]) {
     assert(matchesString(metadata[name], safe))
-  for (const name of ['lockfile', 'cargoLockfile', 'wasm'])
+  }
+
+  for (const name of ['lockfile', 'cargoLockfile', 'wasm']) {
     assert(matchesString(metadata[name], hash))
+  }
 
   const dependencies = object(metadata.dependencies)
   assert(Object.keys(dependencies).length > 0 && Object.keys(dependencies).length <= 100)
@@ -187,8 +198,10 @@ export function validateResult(value: unknown): Comparison {
   // Accept artifacts from runs started before the Node pin changed.
   assert(spec.node === node || spec.node === '26.13.1')
 
-  for (const [name, expected] of Object.entries(buildSettings))
+  for (const [name, expected] of Object.entries(buildSettings)) {
     assert.deepEqual(spec[name], expected)
+  }
+
   assert(matchesString(spec.fixture, hash) && matchesString(spec.harness, hash))
 
   const specification: Specification = {

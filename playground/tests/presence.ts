@@ -8,8 +8,13 @@ const app = createApp(Presence).use(
   createCompiledLivaPlugin({
     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     observe(event, record) {
-      if (event === 'mount') records.add(record)
-      if (event === 'unmount') records.delete(record)
+      if (event === 'mount') {
+        records.add(record)
+      }
+
+      if (event === 'unmount') {
+        records.delete(record)
+      }
     },
   }),
 )

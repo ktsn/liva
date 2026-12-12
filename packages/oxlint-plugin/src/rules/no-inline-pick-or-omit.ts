@@ -22,10 +22,15 @@ export const noInlinePickOrOmit = defineRule({
         qualifier = name.object
       }
 
-      if (identifier.type !== 'Identifier') return
+      if (identifier.type !== 'Identifier') {
+        return
+      }
 
       const utility = identifier.name
-      if (utility !== 'Pick' && utility !== 'Omit') return
+
+      if (utility !== 'Pick' && utility !== 'Omit') {
+        return
+      }
 
       if (qualifier && (qualifier.type !== 'Identifier' || qualifier.name !== 'globalThis')) {
         return

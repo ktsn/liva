@@ -16,7 +16,10 @@ describe('numeric property rules', () => {
     'preserves block-flow fallback for an unrecognized writing mode %j',
     (writingMode, expected) => {
       const rule = propertyRule('inset-block')
-      if (!rule) throw new Error('Expected inset-block support')
+
+      if (!rule) {
+        throw new Error('Expected inset-block support')
+      }
 
       expect(resolvePropertyComponents(rule, { writingMode, direction: 'ltr' })).toEqual(expected)
     },

@@ -25,7 +25,9 @@ export function isArrayOf<T>(value: unknown, check: (item: unknown) => item is T
 }
 
 function isTiming(value: unknown): value is Timing {
-  if (!isRecord(value)) return false
+  if (!isRecord(value)) {
+    return false
+  }
 
   switch (value.kind) {
     case 'tween':
@@ -48,7 +50,9 @@ function hasOnlyFields(value: Record<string, unknown>, fields: readonly string[]
 }
 
 function isCssValue(value: unknown): value is CssValue {
-  if (!isRecord(value)) return false
+  if (!isRecord(value)) {
+    return false
+  }
 
   switch (value.kind) {
     case 'literal':
@@ -65,7 +69,9 @@ function isCssValue(value: unknown): value is CssValue {
 }
 
 function isPropertyValue(value: unknown): value is PropertyValue {
-  if (!isRecord(value)) return false
+  if (!isRecord(value)) {
+    return false
+  }
 
   switch (value.kind) {
     case 'literal':
@@ -143,7 +149,9 @@ function isTransition(value: unknown, layoutTiming = true): value is Transition 
 }
 
 function isExpression(value: unknown, depth = 0): value is Expression {
-  if (!isRecord(value) || depth > 256) return false
+  if (!isRecord(value) || depth > 256) {
+    return false
+  }
 
   switch (value.kind) {
     case 'call':
@@ -226,7 +234,9 @@ function isStyleScope(value: unknown): value is State {
 }
 
 function isDeclaration(value: unknown): value is Declaration {
-  if (!isRecord(value)) return false
+  if (!isRecord(value)) {
+    return false
+  }
 
   const timing =
     (value.timing === undefined || isTiming(value.timing)) &&

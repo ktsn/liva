@@ -68,8 +68,9 @@ export function planPresenceExclusions(
             planDeclarationTakeovers(previous, next, receiver.target, receiver.addresses),
           )
 
-          for (const address of changed)
+          for (const address of changed) {
             excluded.add(presencePropertyKey(receiver.id, receiver.target, address))
+          }
         }
       }
 
@@ -94,8 +95,9 @@ export function resolvePresenceTrack(input: {
     input.addresses.every((address) =>
       input.excluded.has(presencePropertyKey(input.receiver, input.track.target, address)),
     )
-  )
+  ) {
     return undefined
+  }
 
   return evaluateLifecycleTrack(
     input.phase,
@@ -130,8 +132,9 @@ export function normalizePresenceLayers(input: {
       addresses.every((address) =>
         input.excluded.has(presencePropertyKey(input.receiver, track.target, address)),
       )
-    )
+    ) {
       return []
+    }
 
     const owner = `@presence:${input.operation}:${input.index}`
 

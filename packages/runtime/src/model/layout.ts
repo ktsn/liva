@@ -57,7 +57,9 @@ export interface ResolvedLayoutConfiguration {
 
 /** Checks serialized axes, rejecting missing axes and unsupported coordinate options. */
 export function isLayoutAxes(value: unknown): value is LayoutAxes {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
 
   const names = ['x', 'y', 'width', 'height']
   const entries = Object.entries(value)

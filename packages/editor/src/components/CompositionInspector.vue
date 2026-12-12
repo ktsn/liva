@@ -52,14 +52,22 @@ const editingPath = computed(() =>
 )
 
 function locationLabel(path?: string) {
-  if (!path) return 'External CSS'
+  if (!path) {
+    return 'External CSS'
+  }
 
   const [, kind, layer, scope, name] = path.split('/')
 
-  if (kind === 'enter' || kind === 'leave') return `Motion ${kind}`
+  if (kind === 'enter' || kind === 'leave') {
+    return `Motion ${kind}`
+  }
+
   const label = `Layer: ${layer}`
 
-  if (scope === 'state') return `${label} · State: ${name}`
+  if (scope === 'state') {
+    return `${label} · State: ${name}`
+  }
+
   if (scope === 'transition') {
     // Transition paths are produced only for the effective transition in provenance.
     const transition = props.provenance.transition!
@@ -127,8 +135,9 @@ function saveFrame() {
     { op: 'easing', path, value: frameEasing.value || undefined },
   ]
 
-  if (offset !== props.offset)
+  if (offset !== props.offset) {
     edits.push({ op: 'set', path: `${path}/offset`, value: `${offset * 100}%` })
+  }
 
   emit('edit', edits)
 }

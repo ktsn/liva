@@ -19,7 +19,9 @@ describe('corner correction', () => {
       { x: 4, y: 7 },
     ])
 
-    if (!corners) throw new Error('Expected decoded corners')
+    if (!corners) {
+      throw new Error('Expected decoded corners')
+    }
 
     expect(correctCornerRadii(corners, { x: 2, y: 0.5 })).toEqual([
       '10px 40px',
@@ -80,7 +82,9 @@ describe('shadow correction', () => {
       { x: 3, y: 6, blur: 0, spread: 0, inset: true, color: 'rgba(1, 2, 3, 0.5)' },
     ])
 
-    if (!shadows) throw new Error('Expected decoded shadows')
+    if (!shadows) {
+      throw new Error('Expected decoded shadows')
+    }
 
     expect(correctBoxShadows(shadows, { x: 4, y: 1 })).toBe(
       '2px -4px 6px 1px color-mix(in srgb, rgb(20, 30, 40) 50%, blue), inset 0.75px 6px 0px 0px rgba(1, 2, 3, 0.5)',
@@ -91,7 +95,9 @@ describe('shadow correction', () => {
   it('uses the geometric mean for unequal-axis blur and negative spread', () => {
     const shadows = decodeBoxShadows('black 2px 3px 8px -4px')
 
-    if (!shadows) throw new Error('Expected decoded shadows')
+    if (!shadows) {
+      throw new Error('Expected decoded shadows')
+    }
 
     expect(correctBoxShadows(shadows, { x: 4, y: 0.25 })).toBe('0.5px 12px 8px -4px black')
   })
@@ -122,7 +128,9 @@ describe('shadow correction', () => {
   ])('rejects collapsed/nonfinite scale: %j', (scale) => {
     const corners = decodeCornerRadii(['0', '0', '0', '0'], 100, 100)
 
-    if (!corners) throw new Error('Expected decoded corners')
+    if (!corners) {
+      throw new Error('Expected decoded corners')
+    }
 
     expect(correctCornerRadii(corners, scale)).toBeUndefined()
     expect(correctBoxShadows([], scale)).toBeUndefined()
@@ -132,7 +140,9 @@ describe('shadow correction', () => {
     const corners = decodeCornerRadii(['2px', '2px', '2px', '2px'], 100, 100)
     const shadows = decodeBoxShadows('2px 3px 4px black')
 
-    if (!corners || !shadows) throw new Error('Expected decoded styles')
+    if (!corners || !shadows) {
+      throw new Error('Expected decoded styles')
+    }
 
     expect(correctCornerRadii(corners, { x: 1e-308, y: 1 })).toBeUndefined()
     expect(correctCornerRadii(corners, { x: 1, y: 1e-308 })).toBeUndefined()
@@ -145,15 +155,21 @@ describe('affine style correction', () => {
     const matrix = { a: 2, b: 1, c: 1, d: 3, e: 100, f: -20 }
     const shadows = decodeBoxShadows('9px 7px 10px -5px black')
 
-    if (!shadows) throw new Error('Expected decoded shadows')
+    if (!shadows) {
+      throw new Error('Expected decoded shadows')
+    }
 
     const output = correctBoxShadows(shadows, matrix)
 
-    if (!output) throw new Error('Expected correction')
+    if (!output) {
+      throw new Error('Expected correction')
+    }
 
     const corrected = decodeBoxShadows(output)
 
-    if (!corrected) throw new Error('Expected corrected shadows')
+    if (!corrected) {
+      throw new Error('Expected corrected shadows')
+    }
 
     expect(corrected[0].x).toBeCloseTo(4, 12)
     expect(corrected[0].y).toBeCloseTo(1, 12)
@@ -166,7 +182,9 @@ describe('affine style correction', () => {
   it('uses local-axis magnitudes for the radius approximation under genuine shear', () => {
     const corners = decodeCornerRadii(['10px 20px', '0', '0', '0'], 100, 100)
 
-    if (!corners) throw new Error('Expected decoded corners')
+    if (!corners) {
+      throw new Error('Expected decoded corners')
+    }
 
     expect(correctCornerRadii(corners, { a: 3, b: 4, c: 0, d: 2, e: 0, f: 0 })?.[0]).toBe(
       '2px 10px',

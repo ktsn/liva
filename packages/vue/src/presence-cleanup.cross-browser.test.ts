@@ -20,9 +20,18 @@ const hosts: HTMLElement[] = []
 const animations: Animation[] = []
 
 afterEach(() => {
-  for (const app of apps.splice(0)) app.unmount()
-  for (const host of hosts.splice(0)) host.remove()
-  for (const animation of animations.splice(0)) animation.cancel()
+  for (const app of apps.splice(0)) {
+    app.unmount()
+  }
+
+  for (const host of hosts.splice(0)) {
+    host.remove()
+  }
+
+  for (const animation of animations.splice(0)) {
+    animation.cancel()
+  }
+
   vi.restoreAllMocks()
 })
 
@@ -54,7 +63,10 @@ async function mount(
 
 function element(host: HTMLElement, name: string) {
   const found = host.querySelector(`[data-presence="${name}"]`)
-  if (!(found instanceof HTMLElement)) throw new Error(`Missing ordinary receiver: ${name}`)
+
+  if (!(found instanceof HTMLElement)) {
+    throw new Error(`Missing ordinary receiver: ${name}`)
+  }
 
   return found
 }
@@ -91,7 +103,9 @@ describe('ordinary Presence capture teardown', () => {
         return () =>
           h(LivaPresenceBoundary, null, {
             default: ({ item }: { item: (key: string) => PresenceEntry }) => {
-              if (!shown.value) return null
+              if (!shown.value) {
+                return null
+              }
 
               const entry = item('recovering')
 
@@ -203,7 +217,10 @@ describe('ordinary Presence capture teardown', () => {
       const notificationCause = new Error('Unmount observer failed')
       let failNotification = notificationFails
       const main = await mount(component, (event, binding) => {
-        if (event === 'mount') bindings.add(binding)
+        if (event === 'mount') {
+          bindings.add(binding)
+        }
+
         if (event === 'unmount') {
           bindings.delete(binding)
           if (failNotification) {
@@ -238,8 +255,13 @@ describe('ordinary Presence capture teardown', () => {
       })
       const otherBindings = new Set<InstanceBinding>()
       const other = await mount(otherComponent, (event, binding) => {
-        if (event === 'mount') otherBindings.add(binding)
-        if (event === 'unmount') otherBindings.delete(binding)
+        if (event === 'mount') {
+          otherBindings.add(binding)
+        }
+
+        if (event === 'unmount') {
+          otherBindings.delete(binding)
+        }
       })
       const otherElement = element(other.host, 'other')
       const otherAnimation = otherElement.animate([{ opacity: '.2' }, { opacity: '.8' }], {

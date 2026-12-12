@@ -61,9 +61,17 @@ function timingField(fields: Inspection['fields'], path: string): DeclarationSou
 function scopePath(motion: string, source: TimingSource | PropertySource) {
   let path = `${motion}/layer/${source.layer.name}`
 
-  if (source.state) path += `/state/${source.state.name}`
-  if (source.target) path += `/target/${source.target.name}`
-  if (source.property) path += `/property/${source.property.name}`
+  if (source.state) {
+    path += `/state/${source.state.name}`
+  }
+
+  if (source.target) {
+    path += `/target/${source.target.name}`
+  }
+
+  if (source.property) {
+    path += `/property/${source.property.name}`
+  }
 
   return path
 }
@@ -253,7 +261,9 @@ export function typedEasingText(css: string): string {
     'step-end': 'stepEnd',
   }
 
-  if (Object.hasOwn(names, css)) return names[css]
+  if (Object.hasOwn(names, css)) {
+    return names[css]
+  }
 
   const bezier = /^cubic-bezier\(([^)]+)\)$/.exec(css)
 
@@ -264,7 +274,9 @@ export function typedEasingText(css: string): string {
 
   const steps = /^steps\((\d+),\s*([\w-]+)\)$/.exec(css)
 
-  if (steps) return `steps(count: ${steps[1]}, position: "${steps[2]}")`
+  if (steps) {
+    return `steps(count: ${steps[1]}, position: "${steps[2]}")`
+  }
 
   throw new Error('This easing has no typed representation. Edit the timing expression directly.')
 }
@@ -274,17 +286,26 @@ export function typedTimingText(
   bindings: readonly string[] = [],
 ): string {
   if (timing.kind === 'tween' && timing.durationMs === 0) {
-    if (!bindings.includes('instant')) return 'instant'
-    if (!bindings.includes('tween')) return 'tween(duration: 0)'
+    if (!bindings.includes('instant')) {
+      return 'instant'
+    }
+
+    if (!bindings.includes('tween')) {
+      return 'tween(duration: 0)'
+    }
 
     throw new Error(
       'Instant and tween are both shadowed in this motion. Edit the timing expression directly.',
     )
   }
-  if (timing.kind === 'tween')
+
+  if (timing.kind === 'tween') {
     return `tween(duration: ${timing.durationMs}, easing: ${typedEasingText(timing.easing)})`
-  if (timing.kind === 'spring-duration')
+  }
+
+  if (timing.kind === 'spring-duration') {
     return `spring(duration: ${timing.durationMs}, bounce: ${timing.bounce})`
+  }
 
   return `spring(stiffness: ${timing.stiffness}, damping: ${timing.damping}, mass: ${timing.mass})`
 }

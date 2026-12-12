@@ -52,7 +52,10 @@ async function expectMessage(page: Page, message: string) {
 
 async function seek(page: Page, time: number) {
   await page.getByLabel('Playhead').evaluate((element, position) => {
-    if (!(element instanceof HTMLInputElement)) throw new Error('Expected the playhead input')
+    if (!(element instanceof HTMLInputElement)) {
+      throw new Error('Expected the playhead input')
+    }
+
     element.value = String(position)
     element.dispatchEvent(new Event('input', { bubbles: true }))
   }, time)
@@ -61,7 +64,11 @@ async function seek(page: Page, time: number) {
 
 async function track(page: Page, target: string, property: string) {
   const toggle = page.getByRole('button', { name: `Toggle ${target} tracks` })
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click()
+  }
+
   await page.getByRole('button', { name: `Select ${target}.${property}`, exact: true }).click()
 }
 
@@ -540,7 +547,10 @@ test('editor rejects invalid sessions, origins, hosts and oversized requests', a
   await open(page)
 
   const token = await (await inspecting).headerValue('X-Liva-Session')
-  if (!token) throw new Error('The editor request did not include a session token')
+
+  if (!token) {
+    throw new Error('The editor request did not include a session token')
+  }
 
   const headers = { 'X-Liva-Session': token, Origin: base, 'Content-Type': 'application/json' }
   for (const invalid of [
@@ -586,7 +596,10 @@ test('selection, discard, ending preview and application updates invalidate pend
     .locator('option')
     .evaluateAll((elements) =>
       elements.map((option) => {
-        if (!(option instanceof HTMLOptionElement)) throw new Error('Expected an instance option')
+        if (!(option instanceof HTMLOptionElement)) {
+          throw new Error('Expected an instance option')
+        }
+
         return option.value
       }),
     )
@@ -609,9 +622,12 @@ test('selection, discard, ending preview and application updates invalidate pend
       const target = document.querySelector('iframe')!.contentDocument!
       const buttons = [...document.querySelectorAll('button')]
       buttons.find((button) => button.textContent?.trim() === 'Apply timing')!.click()
-      if (operation === 'end')
+
+      if (operation === 'end') {
         buttons.find((button) => button.textContent?.trim() === 'End preview')!.click()
-      else target.querySelector<HTMLButtonElement>('[aria-label="Product updates"]')!.click()
+      } else {
+        target.querySelector<HTMLButtonElement>('[aria-label="Product updates"]')!.click()
+      }
     }, action)
 
     // Allow an in-flight server reply to arrive after cancellation.
@@ -842,7 +858,10 @@ const editorHmrTest = test.extend<{ editorHmr: { source: URL; origin: string } }
       try {
         await server.listen()
         const origin = server.resolvedUrls?.local[0]
-        if (!origin) throw new Error('Expected the editor HMR server to listen on a local URL')
+
+        if (!origin) {
+          throw new Error('Expected the editor HMR server to listen on a local URL')
+        }
 
         await use({ source, origin: new URL(origin).origin })
       } finally {
@@ -915,13 +934,14 @@ editorHmrTest.describe('editor source HMR', () => {
           await expect(page.getByRole(entry.role, { name: entry.label, exact: true })).toBeVisible()
           await expect(page.getByLabel('Playhead')).toBeVisible()
         } else {
-          if (entry.name === 'styles')
+          if (entry.name === 'styles') {
             await expect(page.locator('.top')).toHaveCSS('padding-inline-start', '21px')
-          else
+          } else {
             await expect(page.getByRole('button', { name: 'Toggle thumb tracks' })).toHaveAttribute(
               'aria-expanded',
               'false',
             )
+          }
         }
 
         await expect(page.locator('.instance')).toHaveValue(selected)
@@ -975,8 +995,11 @@ test('previews an unsaved spring in a tween-only Motion and restores live playba
       function read() {
         const [animation] = element.getAnimations()
 
-        if (animation) resolve(animation.effect?.getTiming())
-        else requestAnimationFrame(read)
+        if (animation) {
+          resolve(animation.effect?.getTiming())
+        } else {
+          requestAnimationFrame(read)
+        }
       }
 
       requestAnimationFrame(read)

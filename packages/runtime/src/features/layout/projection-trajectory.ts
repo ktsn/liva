@@ -26,8 +26,9 @@ export function projectionTrajectory(
   tween?: ProjectionTweenSampler,
   solveSpring?: SpringPlayback['trajectory'],
 ): ProjectionTrajectory | undefined {
-  if (initial.every((value, index) => value === end[index] && velocity[index] === 0))
+  if (initial.every((value, index) => value === end[index] && velocity[index] === 0)) {
     return undefined
+  }
 
   let durationMs: number
   let sample: (milliseconds: number) => MotionSample
@@ -35,11 +36,17 @@ export function projectionTrajectory(
   if (timing.kind === 'tween') {
     durationMs = timing.durationMs
 
-    if (!Number.isFinite(durationMs) || durationMs < 0)
+    if (!Number.isFinite(durationMs) || durationMs < 0) {
       throw new Error('Invalid projection tween duration')
-    if (durationMs === 0) return undefined
-    if (!tween && timing.easing !== 'linear')
+    }
+
+    if (durationMs === 0) {
+      return undefined
+    }
+
+    if (!tween && timing.easing !== 'linear') {
       throw new Error('Projection tween requires a browser easing sampler')
+    }
 
     const progress =
       tween ?? ((elapsed: number) => ({ value: elapsed / durationMs, velocity: 1 / durationMs }))
@@ -47,8 +54,9 @@ export function projectionTrajectory(
     sample = (milliseconds) => {
       const current = progress(milliseconds)
 
-      if (![current.value, current.velocity].every(Number.isFinite))
+      if (![current.value, current.velocity].every(Number.isFinite)) {
         throw new Error('Projection tween sample must be finite')
+      }
 
       return {
         value: initial.map((value, index) => value + (end[index] - value) * current.value),
@@ -56,7 +64,9 @@ export function projectionTrajectory(
       }
     }
   } else {
-    if (!solveSpring) throw new Error('Missing projection spring capability')
+    if (!solveSpring) {
+      throw new Error('Missing projection spring capability')
+    }
 
     const spring = solveSpring(timing, initial, end, velocity)
     durationMs = spring.durationMs
@@ -66,9 +76,13 @@ export function projectionTrajectory(
   return {
     durationMs,
     sample(elapsedMs) {
-      if (!Number.isFinite(elapsedMs))
+      if (!Number.isFinite(elapsedMs)) {
         throw new Error('Projection time must be finite milliseconds')
-      if (elapsedMs >= durationMs) return { value: end, velocity: end.map(() => 0) }
+      }
+
+      if (elapsedMs >= durationMs) {
+        return { value: end, velocity: end.map(() => 0) }
+      }
 
       return sample(Math.max(0, elapsedMs))
     },

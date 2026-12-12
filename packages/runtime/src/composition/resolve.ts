@@ -33,7 +33,10 @@ export function normalizeFrames(
   validate: boolean,
 ): RenderedFrame[] {
   const frames = [...(explicitFrames ?? [])]
-  if (validate) frames.sort((a, b) => a.offset - b.offset)
+
+  if (validate) {
+    frames.sort((a, b) => a.offset - b.offset)
+  }
 
   if (
     validate &&

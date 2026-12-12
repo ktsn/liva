@@ -10,8 +10,13 @@ createApp(Lifecycle)
     createCompiledLivaPlugin({
       onDiagnostic: (d) => diagnostics.push(d),
       observe: (event, record) => {
-        if (event === 'mount') records.add(record)
-        if (event === 'unmount') records.delete(record)
+        if (event === 'mount') {
+          records.add(record)
+        }
+
+        if (event === 'unmount') {
+          records.delete(record)
+        }
       },
     }),
   )

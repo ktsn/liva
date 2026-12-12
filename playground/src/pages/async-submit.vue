@@ -6,7 +6,9 @@ const outcome = ref('success')
 let request: ReturnType<typeof setTimeout> | undefined
 
 function submit() {
-  if (status.value === 'loading') return
+  if (status.value === 'loading') {
+    return
+  }
 
   const result = outcome.value
   status.value = 'loading'

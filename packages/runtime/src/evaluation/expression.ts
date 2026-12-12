@@ -47,7 +47,10 @@ export function evaluate(
   }
 
   const scope = evaluationScope(values)
-  if (!scope) throw new Error('Missing generated Liva expression')
+
+  if (!scope) {
+    throw new Error('Missing generated Liva expression')
+  }
 
   return scope.evaluation.evaluate(expression, values, scope.builtins, invoke)
 }
@@ -57,7 +60,11 @@ function referencePath(path: readonly string[], value: RuntimeValue | undefined)
     const member = path[index]
     value = typeof value === 'object' && Object.hasOwn(value, member) ? value[member] : undefined
   }
-  if (value !== undefined) return value
+
+  if (value !== undefined) {
+    return value
+  }
+
   throw new Error(`Unknown variable reference: ${path.join('.')}`)
 }
 
@@ -86,7 +93,10 @@ export function evaluatedArguments(
 }
 
 export const evaluateReactive: ExpressionEvaluator = (node, values, invoke) => {
-  if (!invoke) throw new Error('Function call requires a let initializer context')
+  if (!invoke) {
+    throw new Error('Function call requires a let initializer context')
+  }
+
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
   return invoke(node as CallExpression, values)
 }
@@ -98,13 +108,18 @@ export function evaluateScalar(
 ): Scalar {
   const value = evaluate(expression, values, invoke)
 
-  if (typeof value === 'object') throw new Error('Expression requires a scalar value')
+  if (typeof value === 'object') {
+    throw new Error('Expression requires a scalar value')
+  }
 
   return value
 }
 
 export function finite(value: number): number {
-  if (!Number.isFinite(value)) throw new Error('Expression result must be finite')
+  if (!Number.isFinite(value)) {
+    throw new Error('Expression result must be finite')
+  }
+
   return value
 }
 
@@ -125,14 +140,18 @@ export function renderValue(value: CssValue, values: VariableValues): string {
 export function renderProperty(property: Property, values: VariableValues): RenderedProperty {
   const source = property.value
 
-  if (source.kind === 'binding')
+  if (source.kind === 'binding') {
     return { name: property.name, value: '', binding: source.expression }
+  }
 
   if (source.kind === 'keyframes') {
     const keyframes = source.frames.map((frame) => renderFrame(frame, values))
     const checked = evaluationScope(values) !== undefined
     const destination = checked ? keyframes.find((frame) => frame.offset === 1) : keyframes.at(-1)
-    if (checked && !destination) throw new Error('Style keyframes require a 100% destination')
+
+    if (checked && !destination) {
+      throw new Error('Style keyframes require a 100% destination')
+    }
 
     return { name: property.name, value: destination!.value, keyframes }
   }
@@ -152,7 +171,10 @@ export function renderFrame(frame: Frame, values: VariableValues): RenderedFrame
 }
 
 export function renderTiming(source: TimingDeclaration | undefined, values: VariableValues) {
-  if (!source?.timingExpression) return source?.timing
+  if (!source?.timingExpression) {
+    return source?.timing
+  }
+
   const value = evaluate(source.timingExpression, values)
   const scope = evaluationScope(values)
 

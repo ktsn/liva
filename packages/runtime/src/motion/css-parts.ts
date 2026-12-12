@@ -30,7 +30,10 @@ export function splitCss(value: string, delimiter: string | RegExp): string[] {
     }
 
     if (quote) {
-      if (character === quote) quote = ''
+      if (character === quote) {
+        quote = ''
+      }
+
       continue
     }
 
@@ -45,8 +48,13 @@ export function splitCss(value: string, delimiter: string | RegExp): string[] {
       continue
     }
 
-    if ('([{'.includes(character)) depth++
-    if (')]}'.includes(character)) depth--
+    if ('([{'.includes(character)) {
+      depth++
+    }
+
+    if (')]}'.includes(character)) {
+      depth--
+    }
 
     if (
       depth === 0 &&

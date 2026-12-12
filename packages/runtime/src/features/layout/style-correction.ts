@@ -48,20 +48,25 @@ export function decodeCornerRadii(
   if (
     values.length !== 4 ||
     ![width, height].every((value) => Number.isFinite(value) && value >= 0)
-  )
+  ) {
     return undefined
+  }
 
   const corners: Radius[] = []
 
   for (const value of values) {
     const parts = components(value.trim())
 
-    if (parts.length < 1 || parts.length > 2) return undefined
+    if (parts.length < 1 || parts.length > 2) {
+      return undefined
+    }
 
     const x = numeric(parts[0], width)
     const y = numeric(parts[1] ?? parts[0], height)
 
-    if (x === undefined || y === undefined || x < 0 || y < 0) return undefined
+    if (x === undefined || y === undefined || x < 0 || y < 0) {
+      return undefined
+    }
 
     corners.push({ x, y })
   }
@@ -88,7 +93,9 @@ export function decodeCornerRadii(
  * undefined. This is a computed snapshot decoder, not an authored CSS validator.
  */
 export function decodeBoxShadows(value: string): readonly BoxShadow[] | undefined {
-  if (value.trim() === 'none') return []
+  if (value.trim() === 'none') {
+    return []
+  }
 
   const shadows: BoxShadow[] = []
 
@@ -99,13 +106,17 @@ export function decodeBoxShadows(value: string): readonly BoxShadow[] | undefine
 
     for (const part of components(layer)) {
       if (part === 'inset') {
-        if (inset) return undefined
+        if (inset) {
+          return undefined
+        }
 
         inset = true
       } else if (/^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?(?:px)?$/.test(part)) {
         const length = numeric(part, 0)
 
-        if (length === undefined) return undefined
+        if (length === undefined) {
+          return undefined
+        }
 
         lengths.push(length)
       } else {
@@ -113,11 +124,15 @@ export function decodeBoxShadows(value: string): readonly BoxShadow[] | undefine
       }
     }
 
-    if (lengths.length < 2 || lengths.length > 4 || colors.length !== 1) return undefined
+    if (lengths.length < 2 || lengths.length > 4 || colors.length !== 1) {
+      return undefined
+    }
 
     const [x, y, blur = 0, spread = 0] = lengths
 
-    if (blur < 0) return undefined
+    if (blur < 0) {
+      return undefined
+    }
 
     shadows.push({ x, y, blur, spread, inset, color: colors[0] })
   }
@@ -131,11 +146,15 @@ function correctionBasis(correction: CorrectionTransform) {
       ? { a: correction.a, b: correction.b, c: correction.c, d: correction.d, e: 0, f: 0 }
       : { a: correction.x, b: 0, c: 0, d: correction.y, e: 0, f: 0 }
 
-  if (!('a' in correction) && (correction.x <= 0 || correction.y <= 0)) return undefined
+  if (!('a' in correction) && (correction.x <= 0 || correction.y <= 0)) {
+    return undefined
+  }
 
   const inverse = inverseProjection(matrix)
 
-  if (!inverse) return undefined
+  if (!inverse) {
+    return undefined
+  }
 
   return {
     inverse,
@@ -159,12 +178,15 @@ export function correctCornerRadii(
 ): readonly [string, string, string, string] | undefined {
   const scale = correctionBasis(correction)
 
-  if (!scale) return undefined
+  if (!scale) {
+    return undefined
+  }
 
   const corrected = radii.map(({ x, y }) => ({ x: x / scale.x, y: y / scale.y }))
 
-  if (!corrected.every((radius) => Number.isFinite(radius.x) && Number.isFinite(radius.y)))
+  if (!corrected.every((radius) => Number.isFinite(radius.x) && Number.isFinite(radius.y))) {
     return undefined
+  }
 
   const values = corrected.map(({ x, y }) => `${x}px ${y}px`)
 
@@ -188,7 +210,9 @@ export function correctBoxShadows(
 ): string | undefined {
   const scale = correctionBasis(correction)
 
-  if (!scale) return undefined
+  if (!scale) {
+    return undefined
+  }
 
   const corrected: string[] = []
 
@@ -200,7 +224,9 @@ export function correctBoxShadows(
       shadow.spread / scale.radial,
     ]
 
-    if (!lengths.every(Number.isFinite)) return undefined
+    if (!lengths.every(Number.isFinite)) {
+      return undefined
+    }
 
     corrected.push(
       `${shadow.inset ? 'inset ' : ''}${lengths.map((value) => `${value}px`).join(' ')} ${shadow.color}`,

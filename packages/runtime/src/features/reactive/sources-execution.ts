@@ -24,7 +24,9 @@ export class SourcesExecution {
     const cleanup = source.bind(new Map(this.#host.representativeTargets()), publish)
     let connected = true
     const disconnect = () => {
-      if (!connected) return
+      if (!connected) {
+        return
+      }
 
       connected = false
       this.#sourceCleanups.delete(disconnect)

@@ -28,7 +28,10 @@ export const LivaPresenceBoundary = defineComponent({
     const find = (element: Element) => [...retained].find((entry) => entry.element === element)
     const prepare = (element: Element, phase: 'enter' | 'leave') => {
       const entry = find(element)
-      if (!entry) return
+
+      if (!entry) {
+        return
+      }
 
       const captures = entry.capture(phase)
       const previous = entry.session
@@ -47,7 +50,10 @@ export const LivaPresenceBoundary = defineComponent({
       }
 
       const complete = (result: PresenceResult) => {
-        if (entry.session !== session) return
+        if (entry.session !== session) {
+          return
+        }
+
         entry.session = undefined
         try {
           if (
@@ -60,7 +66,9 @@ export const LivaPresenceBoundary = defineComponent({
         } finally {
           if (!props.persisted && !element.isConnected) {
             for (const [key, candidate] of entries) {
-              if (candidate === entry) entries.delete(key)
+              if (candidate === entry) {
+                entries.delete(key)
+              }
             }
             entry.dispose()
             retained.delete(entry)
@@ -73,7 +81,10 @@ export const LivaPresenceBoundary = defineComponent({
     const cancel = (element: Element) => find(element)?.cancel('superseded')
 
     onBeforeUnmount(() => {
-      for (const entry of retained) entry.dispose()
+      for (const entry of retained) {
+        entry.dispose()
+      }
+
       entries.clear()
       retained.clear()
     })

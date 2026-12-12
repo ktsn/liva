@@ -51,7 +51,9 @@ const cases = frames.flatMap((frame) =>
 function measured(box: ProjectionBox, frame: ProjectionMatrix) {
   const result = projectionShape(box, frame)
 
-  if (!result) throw new Error('Expected physical shape')
+  if (!result) {
+    throw new Error('Expected physical shape')
+  }
 
   return result
 }
@@ -59,7 +61,9 @@ function measured(box: ProjectionBox, frame: ProjectionMatrix) {
 function trajectory(start: ProjectionShapeState, end: ProjectionShape, timing: Timing = physics) {
   const result = projectionShapeMotion(start, end, all, timing)
 
-  if (result.kind !== 'motion') throw new Error('Expected shape motion')
+  if (result.kind !== 'motion') {
+    throw new Error('Expected shape motion')
+  }
 
   return result
 }
@@ -91,7 +95,9 @@ describe('signed size boundary in full-shape motion', () => {
         physics,
       )
 
-      if (legacy.kind !== 'motion') throw new Error('Expected legacy motion')
+      if (legacy.kind !== 'motion') {
+        throw new Error('Expected legacy motion')
+      }
 
       expect(projectionTransform(legacy.sample(220).box, to, frame).kind).toBe('settle')
       expect(projectionShapeTransform(sample.shape, to, frame)).toEqual({
@@ -192,7 +198,9 @@ describe('signed size boundary in full-shape motion', () => {
       () => ({ value: 2, velocity: 0 }),
     )
 
-    if (result.kind !== 'motion') throw new Error('Expected controlled tween')
+    if (result.kind !== 'motion') {
+      throw new Error('Expected controlled tween')
+    }
 
     const collapsed = result.sample(50)
 

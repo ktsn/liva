@@ -136,8 +136,9 @@ it('retains call handles for matching arguments and resolves changed target alia
     typeof first.movement !== 'object' ||
     typeof retained.movement !== 'object' ||
     typeof changed.movement !== 'object'
-  )
+  ) {
     throw new Error('Expected drag records')
+  }
 
   expect(retained.movement.offset).toBe(first.movement.offset)
   expect(changed.movement.offset).not.toBe(first.movement.offset)
@@ -317,7 +318,10 @@ it('reads retained subscriptions and recomputes dependent ordinary calls', () =>
   expect(invoke.mock.calls.map(([name]) => name)).toEqual(['observe', 'record', 'record'])
   expect(bind).toHaveBeenCalledTimes(1)
 
-  for (const dispose of cleanups) dispose()
+  for (const dispose of cleanups) {
+    dispose()
+  }
+
   expect(cleanup).toHaveBeenCalledTimes(1)
 })
 
@@ -352,7 +356,10 @@ it('switches between ordinary values and subscriptions based on each returned re
   expect(graph.evaluate({ enabled: false }).result).toBe(2)
   expect(cleanup).toHaveBeenCalledTimes(1)
 
-  for (const dispose of cleanups) dispose()
+  for (const dispose of cleanups) {
+    dispose()
+  }
+
   expect(cleanup).toHaveBeenCalledTimes(1)
 })
 
@@ -403,7 +410,10 @@ it('keeps subscription call sites distinct as logical branches become inactive',
   expect(invoke.mock.calls.map(([name]) => name)).toEqual(['first', 'second', 'second'])
   expect(secondBind).toHaveBeenCalledTimes(2)
 
-  for (const dispose of cleanups) dispose()
+  for (const dispose of cleanups) {
+    dispose()
+  }
+
   expect(secondCleanup).toHaveBeenCalledTimes(2)
 })
 
@@ -445,7 +455,9 @@ it('rolls back newly bound subscriptions when a later subscription cannot bind',
   vi.spyOn(functions, 'callBuiltin').mockImplementation((name) => ({
     value: true,
     bind() {
-      if (name === 'failing') throw new Error('Binding failed')
+      if (name === 'failing') {
+        throw new Error('Binding failed')
+      }
 
       active.add(name)
       return () => active.delete(name)
@@ -471,7 +483,9 @@ it('rolls back newly bound subscriptions when a later subscription cannot bind',
     failingValue: false,
   })
 
-  for (const cleanup of cleanups) cleanup()
+  for (const cleanup of cleanups) {
+    cleanup()
+  }
 })
 
 it('keeps the current binding active when an older binding is disposed twice', () => {
@@ -544,12 +558,16 @@ function eventGraphWithCommitNotifications() {
   )
   const notifications: ReactiveNotification[] = []
   const observe = (notification?: ReactiveNotification) => {
-    if (notification) notifications.push(notification)
+    if (notification) {
+      notifications.push(notification)
+    }
   }
   let cleanups = graph.bind(new Map(), observe)
 
   function unbind() {
-    for (const cleanup of cleanups) cleanup()
+    for (const cleanup of cleanups) {
+      cleanup()
+    }
 
     cleanups = []
   }
@@ -588,7 +606,9 @@ it.each(['deliver', 'unbind'] as const)(
 
     expect(binding.notifications).toEqual([])
 
-    if (mode === 'unbind') binding.unbind()
+    if (mode === 'unbind') {
+      binding.unbind()
+    }
 
     await Promise.resolve()
 
@@ -608,8 +628,13 @@ it.each(['deliver', 'rebind', 'dispose'] as const)(
     const binding = eventGraphWithCommitNotifications()
     binding.graph.evaluate({ offset: 1 })
 
-    if (mode === 'rebind') binding.rebind()
-    if (mode === 'dispose') binding.dispose()
+    if (mode === 'rebind') {
+      binding.rebind()
+    }
+
+    if (mode === 'dispose') {
+      binding.dispose()
+    }
 
     binding.publish(3)
 
@@ -642,7 +667,9 @@ it.each([
     const source: ReactiveSubscription = {
       value,
       bind(_targets, publish) {
-        if (name === 'first') bindingAttempt++
+        if (name === 'first') {
+          bindingAttempt++
+        }
 
         if (name === 'first' && revision === 0 && bindingAttempt === 1) {
           publishOrdinary = () => publish(value)
@@ -651,8 +678,9 @@ it.each([
         if (
           name === 'second' &&
           (revision === 1 || (phase === 'rebind with pending event' && bindingAttempt === 2))
-        )
+        ) {
           throw failure
+        }
 
         if (name === 'first' && (revision === 1 || phase.includes('pending event'))) {
           publish(value, {
@@ -679,12 +707,20 @@ it.each([
   const received: ReactiveNotification[] = []
   let ordinaryUpdates = 0
   const observe = (notification?: ReactiveNotification) => {
-    if (notification) received.push(notification)
-    else ordinaryUpdates++
+    if (notification) {
+      received.push(notification)
+    } else {
+      ordinaryUpdates++
+    }
   }
 
-  if (phase !== 'initial bind') graph.bind(new Map(), observe)
-  if (phase.includes('pending event')) publishOrdinary?.()
+  if (phase !== 'initial bind') {
+    graph.bind(new Map(), observe)
+  }
+
+  if (phase.includes('pending event')) {
+    publishOrdinary?.()
+  }
 
   const attempt =
     phase === 'initial bind' || phase === 'rebind with pending event'

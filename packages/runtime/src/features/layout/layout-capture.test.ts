@@ -20,13 +20,20 @@ const spring = projectionShapeMotion({ shape: initial, velocity: zero }, destina
 })
 
 function sample(time: number) {
-  if (spring.kind !== 'motion') throw new Error('Expected a size spring')
+  if (spring.kind !== 'motion') {
+    throw new Error('Expected a size spring')
+  }
+
   return spring.sample(time)
 }
 
 function childAt(time: number) {
   const output = projectionShapeTransform(sample(time).shape, frame.box, frame.frame)
-  if (output.kind !== 'projection') throw new Error('Expected a valid parent sample')
+
+  if (output.kind !== 'projection') {
+    throw new Error('Expected a valid parent sample')
+  }
+
   return {
     visual: { box: { x: 0, y: 0, width: 20, height: 10 }, frame: output.cumulative },
     parent: { frame, cumulative: output.cumulative, sample },
@@ -38,8 +45,12 @@ function crossing(low: number, high: number) {
   const invalid = sample(low).shape.invalidSize
   for (let index = 0; index < 50; index++) {
     const mid = (low + high) / 2
-    if (sample(mid).shape.invalidSize === invalid) low = mid
-    else high = mid
+
+    if (sample(mid).shape.invalidSize === invalid) {
+      low = mid
+    } else {
+      high = mid
+    }
   }
   return (low + high) / 2
 }

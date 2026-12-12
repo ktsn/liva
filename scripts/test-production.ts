@@ -42,7 +42,10 @@ async function inspect(directory: string): Promise<void> {
 function layoutReady(expanded: boolean) {
   const list = document.querySelector('[aria-label="Topics"]')
   const details = document.querySelector('#topic-details-garden')
-  if (!list || !!details !== expanded) return false
+
+  if (!list || !!details !== expanded) {
+    return false
+  }
 
   return (
     list.getAnimations({ subtree: true }).length === 0 &&
@@ -95,11 +98,13 @@ async function layoutPlayback(page: Page) {
       .evaluateAll((cards) => cards.map((card) => card.getAttribute('data-topic'))),
     ['table', 'walk', 'garden'],
   )
-  for (const receiver of receivers)
+
+  for (const receiver of receivers) {
     assert(
       await receiver.evaluate((element) => element.isConnected),
       'Reorder replaced a keyed receiver',
     )
+  }
 
   await garden.click()
   await page.waitForFunction(
@@ -145,11 +150,13 @@ async function layoutPlayback(page: Page) {
   await page.getByRole('switch', { name: 'Notifications' }).waitFor()
   await page.waitForFunction(() => document.getAnimations().length === 0)
 
-  for (const receiver of receivers)
+  for (const receiver of receivers) {
     assert(
       !(await receiver.evaluate((element) => element.isConnected)),
       'Removed route retained an old receiver',
     )
+  }
+
   await page.getByRole('link', { name: 'Layout transitions', exact: true }).click()
   await garden.waitFor()
   await settledLayout(page, false)
@@ -186,14 +193,19 @@ async function layoutPlayback(page: Page) {
 async function generatedPlayback(page: Page, entry: 'generated' | 'custom') {
   const diagnostics: string[] = []
   const capture = (message: ConsoleMessage) => {
-    if (message.type() === 'warning') diagnostics.push(message.text())
+    if (message.type() === 'warning') {
+      diagnostics.push(message.text())
+    }
   }
 
   page.on('console', capture)
 
   try {
     const url = new URL('/playback/tests/generated-playback.html', base)
-    if (entry === 'custom') url.searchParams.set('custom', '')
+
+    if (entry === 'custom') {
+      url.searchParams.set('custom', '')
+    }
 
     await page.goto(url.href)
     const replay = page.getByRole('button', { name: 'Replay', exact: true })
@@ -270,13 +282,20 @@ for (const mode of ['production', 'development']) {
 
     let ready = false
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (server.exitCode !== null) throw new Error(output)
+      if (server.exitCode !== null) {
+        throw new Error(output)
+      }
+
       try {
         ready = stripVTControlCharacters(output).includes(base) && (await fetch(base)).ok
       } catch {
         /* Wait for the preview listener. */
       }
-      if (ready) break
+
+      if (ready) {
+        break
+      }
+
       await new Promise((done) => setTimeout(done, 100))
     }
     assert(ready, `Preview did not start: ${output}`)

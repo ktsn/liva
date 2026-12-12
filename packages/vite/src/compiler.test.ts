@@ -85,7 +85,11 @@ it('preserves ordered writes to shared block decorators through the public WASM 
       ]
       const batch = apply(source, edits)
       let sequential = source
-      for (const edit of edits) sequential = apply(sequential, [edit]).source
+
+      for (const edit of edits) {
+        sequential = apply(sequential, [edit]).source
+      }
+
       expect(
         compileSfc(`<template><div /></template><liva>${batch.source}</liva>`, 'Batch.vue', false)
           .result.definitions,

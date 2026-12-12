@@ -86,7 +86,9 @@ describe('stable reactive calls', () => {
       const cleanup = new Error('Candidate cleanup failed')
       const secondCleanup = new Error('Second cleanup failed')
       const secondDispose = vi.fn<() => void>(() => {
-        if (secondFails) throw secondCleanup
+        if (secondFails) {
+          throw secondCleanup
+        }
       })
       let publish: (() => void) | undefined
       const source: ReactiveCall = {
@@ -222,7 +224,10 @@ describe('stable reactive calls', () => {
 
         return () => {
           closed.push(Number(source.value))
-          if (source.value === 1) throw failure
+
+          if (source.value === 1) {
+            throw failure
+          }
         }
       }, update)
 
@@ -251,7 +256,10 @@ describe('stable reactive calls', () => {
       prepareUpdate: () => ({ value: args.index, commit() {}, discard() {} }),
       dispose() {
         disposed.push(Number(args.index))
-        if (args.index === 2) throw failure
+
+        if (args.index === 2) {
+          throw failure
+        }
       },
     }))
     const live = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
@@ -315,7 +323,10 @@ describe('stable reactive calls', () => {
         const index = Number(source.value)
         // Even a connector that throws can retain its unaccepted publication capability.
         listeners.push({ index, publish: () => publish(index) })
-        if (failing && phase === 'rollback' && index === 3) throw primary
+
+        if (failing && phase === 'rollback' && index === 3) {
+          throw primary
+        }
 
         return () => {
           closed.push(index)
@@ -331,8 +342,13 @@ describe('stable reactive calls', () => {
             readsDuringCleanup.push(valueReads - before)
           }
 
-          if (failing && phase === 'retirement' && index === 0) throw primary
-          if (failing && index === (phase === 'rollback' ? 1 : 2)) throw secondary
+          if (failing && phase === 'retirement' && index === 0) {
+            throw primary
+          }
+
+          if (failing && index === (phase === 'rollback' ? 1 : 2)) {
+            throw secondary
+          }
         }
       }, update)
 
@@ -347,8 +363,9 @@ describe('stable reactive calls', () => {
 
         for (const listener of listeners.filter(
           (entry) => entry.index >= (phase === 'rollback' ? 1 : 2),
-        ))
+        )) {
           listener.publish()
+        }
 
         await Promise.resolve()
         await Promise.resolve()
@@ -385,7 +402,11 @@ describe('stable reactive calls', () => {
       input: 1,
     })
     const observer = counter.instances[1]
-    if (!observer) throw new Error('Expected a second call')
+
+    if (!observer) {
+      throw new Error('Expected a second call')
+    }
+
     const read = vi.fn<(context: { readonly time: number }) => RuntimeValue>(({ time }) =>
       Object.freeze({ input: time }),
     )
@@ -679,7 +700,9 @@ describe('stable reactive calls', () => {
     callbacks[1]?.()
     expect(notified).toHaveBeenCalledTimes(1)
 
-    for (const cleanup of [...first, ...second]) cleanup()
+    for (const cleanup of [...first, ...second]) {
+      cleanup()
+    }
 
     callbacks[1]?.()
     expect(notified).toHaveBeenCalledTimes(1)

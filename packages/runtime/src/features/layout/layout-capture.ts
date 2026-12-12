@@ -34,7 +34,10 @@ export function captureInheritedVector(
   timeMs: number,
 ): ProjectionVectorState | undefined {
   const inverse = inverseProjection(parent.cumulative)
-  if (!inverse) return undefined
+
+  if (!inverse) {
+    return undefined
+  }
 
   const base = multiplyProjection(inverse, visual.frame)
   const at = (milliseconds: number) => {
@@ -43,7 +46,10 @@ export function captureInheritedVector(
       parent.frame.box,
       parent.frame.frame,
     )
-    if (output.kind === 'settle') return undefined
+
+    if (output.kind === 'settle') {
+      return undefined
+    }
 
     const frame = multiplyProjection(output.cumulative, base)
     return projectVector({ ...visual.box, x: frame.e, y: frame.f }, frame)
@@ -51,7 +57,10 @@ export function captureInheritedVector(
   const shape = at(timeMs)
   const before = at(timeMs - 0.01)
   const after = at(timeMs + 0.01)
-  if (!shape || !before || !after) return undefined
+
+  if (!shape || !before || !after) {
+    return undefined
+  }
 
   return {
     shape,

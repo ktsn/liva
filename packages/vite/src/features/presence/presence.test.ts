@@ -63,7 +63,11 @@ it.each(['Transition', 'TransitionGroup', 'transition', 'transition-group'])(
     }
 
     expect(caught).toBeInstanceOf(PresenceError)
-    if (!(caught instanceof PresenceError)) throw new Error('Expected conflict')
+
+    if (!(caught instanceof PresenceError)) {
+      throw new Error('Expected conflict')
+    }
+
     expect(caught.message).toContain('Remove the Vue Transition')
     expect(caught.loc.line).toBe(2)
   },

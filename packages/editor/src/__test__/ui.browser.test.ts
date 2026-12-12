@@ -45,7 +45,9 @@ function button(text: string) {
     (element) => element.textContent?.trim() === text,
   )
 
-  if (!found) throw new Error(`Missing button: ${text}`)
+  if (!found) {
+    throw new Error(`Missing button: ${text}`)
+  }
 
   return found
 }
@@ -59,7 +61,9 @@ async function click(text: string) {
 async function input(label: string, value: string) {
   const field = host!.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)
 
-  if (!field) throw new Error(`Missing input: ${label}`)
+  if (!field) {
+    throw new Error(`Missing input: ${label}`)
+  }
 
   field.value = value
   field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
@@ -70,7 +74,9 @@ async function input(label: string, value: string) {
 function selectValue(label: string): string {
   const field = host?.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)
 
-  if (!field) throw new Error(`Missing select: ${label}`)
+  if (!field) {
+    throw new Error(`Missing select: ${label}`)
+  }
 
   return field.value
 }
@@ -290,7 +296,9 @@ it('reports preview, save and discard failures without discarding the draft', as
   const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
   let failure = ''
   const { controller } = await setupEditor(async (request) => {
-    if (failure) throw new Error(failure)
+    if (failure) {
+      throw new Error(failure)
+    }
 
     return { hash: 'original', definition, fields: toggleFields, sequence: request.sequence }
   })
@@ -896,7 +904,9 @@ it('selects duplicate transitions without changing other layers and clears incom
 
   const effect = nativeEffects(runtime!.executor)[0].effect
 
-  if (!(effect instanceof KeyframeEffect)) throw new Error('Expected a keyframe animation')
+  if (!(effect instanceof KeyframeEffect)) {
+    throw new Error('Expected a keyframe animation')
+  }
 
   expect(effect.getKeyframes()).toContainEqual(
     expect.objectContaining({ offset: 0.5, scale: '1.7' }),
@@ -1268,7 +1278,10 @@ function compositionSourceReply(request: EditorRequest): EditorReply {
 
   for (const edit of request.edits ?? []) {
     if (edit.op === 'set' && edit.path === `${path}/value`) {
-      if (!Number.isFinite(Number(edit.value))) throw new Error('Invalid opacity source value')
+      if (!Number.isFinite(Number(edit.value))) {
+        throw new Error('Invalid opacity source value')
+      }
+
       value = edit.value
     }
   }
@@ -1410,22 +1423,25 @@ async function setupCompositionFrames() {
     const property = candidate.layers[0].targets[0].properties[0]
 
     for (const edit of request.edits ?? []) {
-      if (edit.op === 'addFrame')
+      if (edit.op === 'addFrame') {
         property.value.frames.push({
           offset: (edit.offset * 100) / 100,
           value: { kind: 'literal', value: edit.value },
         })
-      else if (edit.op === 'removeFrame')
+      } else if (edit.op === 'removeFrame') {
         property.value.frames = property.value.frames.filter(
           (frame) => `${path}/frame/${frame.offset}` !== edit.path,
         )
-      else if (edit.op === 'set') {
+      } else if (edit.op === 'set') {
         const frame = property.value.frames.find((candidateFrame) =>
           edit.path.startsWith(`${path}/frame/${candidateFrame.offset}/`),
         )
 
-        if (frame && edit.path.endsWith('/offset')) frame.offset = parseFloat(edit.value) / 100
-        else if (frame) frame.value = { kind: 'literal', value: edit.value }
+        if (frame && edit.path.endsWith('/offset')) {
+          frame.offset = parseFloat(edit.value) / 100
+        } else if (frame) {
+          frame.value = { kind: 'literal', value: edit.value }
+        }
       }
     }
 
@@ -1626,7 +1642,9 @@ it('uses one composition baseline for lifecycle rows and isolated scrub-ready pl
 
   expect(hover).toBeInstanceOf(HTMLInputElement)
 
-  if (!hover) throw new Error('Missing baseline hover checkbox')
+  if (!hover) {
+    throw new Error('Missing baseline hover checkbox')
+  }
 
   hover.click()
 

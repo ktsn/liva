@@ -86,7 +86,9 @@ async function click(label: string) {
     (element) => element.textContent?.trim() === label,
   )
 
-  if (!button) throw new Error(`Missing button: ${label}`)
+  if (!button) {
+    throw new Error(`Missing button: ${label}`)
+  }
 
   button.click()
   await nextTick()

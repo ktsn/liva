@@ -94,8 +94,13 @@ async function frames() {
 }
 
 afterEach(() => {
-  for (const instance of instances.splice(0)) instance.runtime.dispose()
-  for (const element of elements.splice(0)) element.remove()
+  for (const instance of instances.splice(0)) {
+    instance.runtime.dispose()
+  }
+
+  for (const element of elements.splice(0)) {
+    element.remove()
+  }
 })
 
 describe('displayed momentum integration', () => {
@@ -206,7 +211,9 @@ describe('displayed momentum integration', () => {
     })
 
     try {
-      for (const animation of animations) animation.finish()
+      for (const animation of animations) {
+        animation.finish()
+      }
 
       await frames()
 
@@ -255,7 +262,9 @@ describe('displayed momentum integration', () => {
       instance.runtime.updateParameters({ enabled: true })
       const animations = [...nativeEffects(instance.executor)]
 
-      for (const animation of animations) animation.finish()
+      for (const animation of animations) {
+        animation.finish()
+      }
 
       await Promise.all(animations.map((animation) => animation.finished))
 
@@ -292,7 +301,9 @@ describe('displayed momentum integration', () => {
         animation.effect instanceof KeyframeEffect && animation.effect.target === element,
     )
 
-    if (!finished) throw new Error('Expected an animation for the receiving element')
+    if (!finished) {
+      throw new Error('Expected an animation for the receiving element')
+    }
 
     const writes = vi.spyOn(other.style, 'setProperty')
 
@@ -402,7 +413,11 @@ describe('displayed momentum integration', () => {
     expect(nativeEffects(instance.executor)).toHaveLength(3)
     expect(getComputedStyle(element).left).toBe('40px')
     const animations = [...nativeEffects(instance.executor)]
-    for (const animation of animations) animation.finish()
+
+    for (const animation of animations) {
+      animation.finish()
+    }
+
     await Promise.all(animations.map((animation) => animation.finished))
     await frames()
 

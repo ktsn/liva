@@ -100,7 +100,9 @@ function scopedSelection(enabled: readonly boolean[], kind: 'value' | 'expressio
 }
 
 function expectedTimingSource(selection: { layer: Layer; state: State }, winner: number) {
-  if (winner < 0) return undefined
+  if (winner < 0) {
+    return undefined
+  }
 
   const isState = winner < 3
   const scope = winner % 3
@@ -421,7 +423,11 @@ describe('resolveLayerCascade', () => {
           },
           () => {
             visited.push('timing')
-            if (stage === 'timing') throw failure
+
+            if (stage === 'timing') {
+              throw failure
+            }
+
             return tween
           },
         ),

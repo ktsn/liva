@@ -31,14 +31,17 @@ export function matchingCalls(
       !old ||
       JSON.stringify(node.definition.initializer) !== JSON.stringify(old.definition.initializer) ||
       candidateAddresses.get(name) !== previousAddresses.get(name)
-    )
+    ) {
       continue
+    }
 
     // Structurally identical initializers visit calls in the same order.
     const oldCalls = [...old.callSites.values()]
     let index = 0
 
-    for (const call of node.callSites.values()) calls.set(call, oldCalls[index++])
+    for (const call of node.callSites.values()) {
+      calls.set(call, oldCalls[index++])
+    }
   }
 
   return calls

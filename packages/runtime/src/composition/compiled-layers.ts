@@ -74,9 +74,17 @@ export function definitionRecords(root: unknown): object[] {
   const records: object[] = []
 
   function visit(value: unknown) {
-    if (value === null || typeof value !== 'object') return
-    if (!Array.isArray(value)) records.push(value)
-    for (const child of Object.values(value)) visit(child)
+    if (value === null || typeof value !== 'object') {
+      return
+    }
+
+    if (!Array.isArray(value)) {
+      records.push(value)
+    }
+
+    for (const child of Object.values(value)) {
+      visit(child)
+    }
   }
 
   visit(root)
@@ -96,14 +104,19 @@ export function attachPlaybackTables(
 
   function recordAt(index: number): object {
     const record = records[index]
-    if (!record) throw new Error(`Invalid compiled Liva record address: ${index}`)
+
+    if (!record) {
+      throw new Error(`Invalid compiled Liva record address: ${index}`)
+    }
 
     return record
   }
 
-  for (const [operation, sites] of expressions)
-    for (const site of sites)
+  for (const [operation, sites] of expressions) {
+    for (const site of sites) {
       Object.defineProperty(recordAt(site), expressionProgram, { value: operation })
+    }
+  }
 
   for (const [index, value] of constants) {
     Object.defineProperty(recordAt(index), expressionProgram, {
@@ -150,7 +163,10 @@ export function attachPlaybackTables(
   for (const [definition, rows] of bindings) {
     // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index addresses a definition in the validated IR.
     const { letBindings } = recordAt(definition) as Definition
-    if (!letBindings) throw new Error('Invalid compiled Liva let program')
+
+    if (!letBindings) {
+      throw new Error('Invalid compiled Liva let program')
+    }
 
     const value: PreparedLetProgram = rows.map((binding) => ({
       // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index addresses a let binding in the validated IR.
@@ -164,7 +180,10 @@ export function attachPlaybackTables(
 export function selectedLayerProgram(layer: Layer, state?: State) {
   const selector: (Layer | State) & { readonly [layerProgram]?: PreparedLayer } = state ?? layer
   const program = selector[layerProgram]
-  if (!program) throw new Error('Missing compiled Liva layer program')
+
+  if (!program) {
+    throw new Error('Missing compiled Liva layer program')
+  }
 
   return program
 }
@@ -193,23 +212,34 @@ export function isExpressionRecord(record: object): record is Expression {
 }
 
 function checkExpressions(value: unknown) {
-  if (value === null || typeof value !== 'object') return
+  if (value === null || typeof value !== 'object') {
+    return
+  }
 
   if (isExpressionRecord(value)) {
     const program = compiledExpression(value)
-    if (program === undefined) throw new Error('Missing generated Liva expression')
+
+    if (program === undefined) {
+      throw new Error('Missing generated Liva expression')
+    }
+
     // Descendants of a folded expression retain record addresses but are never evaluated.
-    if (typeof program !== 'function') return
+    if (typeof program !== 'function') {
+      return
+    }
   }
 
-  for (const child of Object.values(value)) checkExpressions(child)
+  for (const child of Object.values(value)) {
+    checkExpressions(child)
+  }
 }
 
 /** Rejects missing rows before any generated definition can reach playback. */
 export function validatePlaybackTables(bundle: DefinitionBundle) {
   for (const definition of bundle.definitions) {
-    if (!compiledDefinitionFacts(definition))
+    if (!compiledDefinitionFacts(definition)) {
       throw new Error('Missing compiled Liva definition facts')
+    }
 
     const { letBindings } = definition
     if (letBindings?.length && compiledLetProgram(letBindings)?.length !== letBindings.length) {

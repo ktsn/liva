@@ -6,7 +6,9 @@ import { registerLayoutRead } from './layout-scheduler.ts'
 const cleanups: (() => void)[] = []
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    cleanup()
+  }
 })
 
 async function frame(view: Window = window) {
@@ -51,7 +53,10 @@ describe('geometry read phases', () => {
     const batch = new ProjectionReadBatch()
     const read = vi.spyOn(root, 'getBoundingClientRect')
     const snapshot = batch.projection(target)
-    if (!snapshot) throw new Error('Expected supported affine snapshot')
+
+    if (!snapshot) {
+      throw new Error('Expected supported affine snapshot')
+    }
 
     expect(readLayoutBounds(target, root, batch).width).toBe(120.25)
     expect(read).toHaveBeenCalledTimes(1)
@@ -112,7 +117,10 @@ describe('shared layout projection observation', () => {
     await initialResize(target)
     await settled()
     const initial = positions.at(-1)
-    if (initial === undefined) throw new Error('Expected initial projection position')
+
+    if (initial === undefined) {
+      throw new Error('Expected initial projection position')
+    }
 
     sibling.textContent = 'An unrelated sibling moves the target'
     sibling.className = 'unrelated'
@@ -150,7 +158,10 @@ describe('shared layout projection observation', () => {
     cleanups.push(releaseFirst, releaseLast)
 
     const [registration] = addListener.mock.calls.filter(([type]) => type === 'load')
-    if (!registration) throw new Error('Expected a document load listener')
+
+    if (!registration) {
+      throw new Error('Expected a document load listener')
+    }
 
     const [, listener, registrationOptions] = registration
     const capture = expect.toSatisfy(
@@ -213,7 +224,10 @@ describe('shared layout projection observation', () => {
       let failing = false
       const step = (owner: string, name: string) => {
         order.push(`${owner}:${name}`)
-        if (failing && owner === 'first' && name === phase) throw cause
+
+        if (failing && owner === 'first' && name === phase) {
+          throw cause
+        }
       }
 
       for (const owner of ['first', 'second']) {
@@ -239,7 +253,10 @@ describe('shared layout projection observation', () => {
       failing = true
       window.dispatchEvent(new Event('resize'))
       const callback = raf.mock.calls.at(-1)?.[0]
-      if (!callback) throw new Error('Expected scheduled observation')
+
+      if (!callback) {
+        throw new Error('Expected scheduled observation')
+      }
 
       callback(performance.now())
 
@@ -271,7 +288,11 @@ describe('shared layout projection observation', () => {
     }
 
     expect(error).toBeInstanceOf(Error)
-    if (!(error instanceof Error)) throw new Error('Expected initialization failure')
+
+    if (!(error instanceof Error)) {
+      throw new Error('Expected initialization failure')
+    }
+
     expect(error.cause).toBe(cause)
     expect(reported).toEqual([])
   })
@@ -285,7 +306,10 @@ describe('shared layout projection observation', () => {
       registerLayoutRead(
         document,
         () => {
-          if (fail) throw cause
+          if (fail) {
+            throw cause
+          }
+
           return () => {}
         },
         [],
@@ -314,7 +338,11 @@ describe('shared layout projection observation', () => {
     order.length = 0
     window.dispatchEvent(new Event('resize'))
     const callback = raf.mock.calls.at(-1)?.[0]
-    if (!callback) throw new Error('Expected scheduled observation')
+
+    if (!callback) {
+      throw new Error('Expected scheduled observation')
+    }
+
     let caught: unknown
 
     try {
@@ -338,7 +366,9 @@ describe('shared layout projection observation', () => {
       registerLayoutRead(
         document,
         () => () => {
-          if (stop) remove()
+          if (stop) {
+            remove()
+          }
         },
         [],
       ),
@@ -355,7 +385,10 @@ describe('shared layout projection observation', () => {
     stop = true
     window.dispatchEvent(new Event('resize'))
     const callback = raf.mock.calls.at(-1)?.[0]
-    if (!callback) throw new Error('Expected shared observation')
+
+    if (!callback) {
+      throw new Error('Expected shared observation')
+    }
 
     callback(performance.now())
 

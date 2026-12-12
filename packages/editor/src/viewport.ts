@@ -97,9 +97,11 @@ export function useViewport(stage: Readonly<Ref<HTMLElement | null>>) {
   }
 
   function choose(value: string) {
-    if (value === 'responsive') settings.fixed = null
-    else if (value === 'fixed') settings.fixed = { ...viewport.value }
-    else {
+    if (value === 'responsive') {
+      settings.fixed = null
+    } else if (value === 'fixed') {
+      settings.fixed = { ...viewport.value }
+    } else {
       const [width, height] = presets[Number(value)]
       resize(width, height)
     }

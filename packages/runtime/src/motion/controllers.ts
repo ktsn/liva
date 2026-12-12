@@ -65,8 +65,9 @@ export function controllerSnapshot(
   controller: PropertyController,
   value: RuntimeValue,
 ): RuntimeValue {
-  if (typeof value !== 'object')
+  if (typeof value !== 'object') {
     throw new Error('Controller snapshots must expose readable records')
+  }
 
   return new ControllerSnapshot(controller, value)
 }
@@ -74,7 +75,10 @@ export function controllerSnapshot(
 /** Returns the snapshot's capability; ordinary, copied, or forged values throw. */
 export function propertyController(value: RuntimeValue): PropertyController {
   const controller = ControllerSnapshot.controller(value)
-  if (!controller) throw new Error('Property attachment requires a controller capability')
+
+  if (!controller) {
+    throw new Error('Property attachment requires a controller capability')
+  }
 
   return controller
 }

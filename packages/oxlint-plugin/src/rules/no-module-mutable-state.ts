@@ -24,7 +24,9 @@ const mutators = {
 }
 
 function isReadonlyType(type: ESTree.TSType | undefined) {
-  if (type?.type === 'TSTypeOperator') return type.operator === 'readonly'
+  if (type?.type === 'TSTypeOperator') {
+    return type.operator === 'readonly'
+  }
 
   return (
     type?.type === 'TSTypeReference' &&
@@ -50,11 +52,16 @@ function isExportReference({ identifier }: Reference) {
 /** Functions and instance field initializers may run after the module has loaded. */
 function isDeferred({ from }: Reference) {
   for (let scope: typeof from | null = from; scope; scope = scope.upper) {
-    if (scope.type === 'function') return true
+    if (scope.type === 'function') {
+      return true
+    }
 
     if (scope.type === 'class-field-initializer') {
       const field = scope.block.parent
-      if (field?.type === 'PropertyDefinition' && !field.static) return true
+
+      if (field?.type === 'PropertyDefinition' && !field.static) {
+        return true
+      }
     }
   }
 
@@ -69,7 +76,11 @@ function isDirectWrite({ identifier }: Reference, methods: ReadonlySet<string>) 
     receiver = receiver.parent
 
     const operation: ESTree.Node | null = receiver.parent
-    if (!operation) return false
+
+    if (!operation) {
+      return false
+    }
+
     if (
       (operation.type === 'AssignmentExpression' && operation.left === receiver) ||
       (operation.type === 'UpdateExpression' && operation.argument === receiver) ||
@@ -86,7 +97,11 @@ function isDirectWrite({ identifier }: Reference, methods: ReadonlySet<string>) 
       operation.callee === receiver
     ) {
       const { property } = receiver
-      if (!receiver.computed && property.type === 'Identifier') return methods.has(property.name)
+
+      if (!receiver.computed && property.type === 'Identifier') {
+        return methods.has(property.name)
+      }
+
       if (receiver.computed && property.type === 'Literal' && typeof property.value === 'string') {
         return methods.has(property.value)
       }
@@ -102,7 +117,9 @@ function hasSharedCollection(
   node: ESTree.VariableDeclarator,
   variable: Variable,
 ) {
-  if (node.id.type !== 'Identifier') return false
+  if (node.id.type !== 'Identifier') {
+    return false
+  }
 
   let exposedType = node.id.typeAnnotation?.typeAnnotation
   let init = node.init
@@ -131,7 +148,11 @@ function hasSharedCollection(
     source.isGlobalReference(init.callee)
   ) {
     const { name } = init.callee
-    if (name === 'WeakMap' || name === 'WeakSet') return true
+
+    if (name === 'WeakMap' || name === 'WeakSet') {
+      return true
+    }
+
     if (name !== 'Map' && name !== 'Set' && name !== 'Array' && name !== 'Object') {
       return false
     }
@@ -146,7 +167,9 @@ function hasSharedCollection(
     variable.references.some(isExportReference)
   const literal = init.type === 'ObjectExpression' || init.type === 'ArrayExpression'
 
-  if (exported && !literal && !isReadonlyType(exposedType)) return true
+  if (exported && !literal && !isReadonlyType(exposedType)) {
+    return true
+  }
 
   // Exported literals can be configuration. Check writes to their local bindings.
   return variable.references.some(
@@ -169,7 +192,10 @@ export const noModuleMutableState = defineRule({
       'Program:exit'(program) {
         // Oxlint can parse TypeScript files without imports or exports as scripts.
         const scope = source.scopeManager.acquire(program, true)
-        if (!scope) return
+
+        if (!scope) {
+          return
+        }
 
         const reported = new Set<ESTree.VariableDeclarator>()
 

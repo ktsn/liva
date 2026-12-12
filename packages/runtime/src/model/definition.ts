@@ -199,7 +199,9 @@ export function decodeBundle(json: string): DefinitionBundle {
 }
 
 function freezePlaybackBundle(bundle: DefinitionBundle, mode: EvaluationMode) {
-  for (const definition of bundle.definitions) setDefinitionEvaluation(definition, mode)
+  for (const definition of bundle.definitions) {
+    setDefinitionEvaluation(definition, mode)
+  }
 
   return freezeDefinition(bundle)
 }

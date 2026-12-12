@@ -93,7 +93,9 @@ test('swipe removes application data immediately and retains the exiting element
   expect(midpoint.opacity).toBeLessThan(1)
   expect(midpoint.content).toContain('Item A')
   await page.evaluate(() => {
-    for (const animation of window.exiting.getAnimations({ subtree: true })) animation.finish()
+    for (const animation of window.exiting.getAnimations({ subtree: true })) {
+      animation.finish()
+    }
   })
 
   await expect(card).toHaveCount(0)
@@ -257,7 +259,11 @@ test('swipe rows retain independent snap state and animate opening and outside c
   await page.mouse.up()
   const opening = await firstFace.evaluate((element) => {
     const animation = element.getAnimations()[0]
-    if (!animation) throw new Error('Expected opening spring')
+
+    if (!animation) {
+      throw new Error('Expected opening spring')
+    }
+
     animation.pause()
     animation.currentTime = 40
     return {
@@ -270,7 +276,9 @@ test('swipe rows retain independent snap state and animate opening and outside c
   expect(opening.position).toBeLessThan(96)
   expect(opening.height).toBeCloseTo(firstBox.height)
   await firstFace.evaluate((element) => {
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
   })
   await expect
     .poll(() => firstFace.evaluate((element) => parseFloat(getComputedStyle(element).translate)))
@@ -283,7 +291,11 @@ test('swipe rows retain independent snap state and animate opening and outside c
   await page.waitForTimeout(100)
   const closing = await firstFace.evaluate((element) => {
     const animation = element.getAnimations()[0]
-    if (!animation) throw new Error('Expected outside-close spring')
+
+    if (!animation) {
+      throw new Error('Expected outside-close spring')
+    }
+
     animation.pause()
     animation.currentTime = 40
     return {
@@ -296,7 +308,9 @@ test('swipe rows retain independent snap state and animate opening and outside c
   expect(closing.position).toBeLessThan(96)
   expect(closing.height).toBeCloseTo(firstBox.height)
   await firstFace.evaluate((element) => {
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
   })
   await page.mouse.up()
 
@@ -405,7 +419,9 @@ for (const sample of [
 
     if (dismissed) {
       await card.evaluate((element) => {
-        for (const animation of element.getAnimations({ subtree: true })) animation.finish()
+        for (const animation of element.getAnimations({ subtree: true })) {
+          animation.finish()
+        }
       })
 
       await expect(card).toHaveCount(0)
@@ -425,7 +441,11 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
 
   const displayed = await face.evaluate((element) => {
     const animation = element.getAnimations()[0]
-    if (!animation) throw new Error('Expected opening spring')
+
+    if (!animation) {
+      throw new Error('Expected opening spring')
+    }
+
     animation.pause()
     animation.currentTime = 40
     return parseFloat(getComputedStyle(element).translate)
@@ -448,7 +468,11 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
 
   const destination = await face.evaluate((element) => {
     const animation = element.getAnimations()[0]
-    if (!(animation?.effect instanceof KeyframeEffect)) throw new Error('Expected closing spring')
+
+    if (!(animation?.effect instanceof KeyframeEffect)) {
+      throw new Error('Expected closing spring')
+    }
+
     animation.pause()
     return parseFloat(String(animation.effect.getKeyframes().at(-1)?.translate))
   })
@@ -531,7 +555,11 @@ test('enter initializes before paint and cancelled WAAPI leave still completes r
     await Promise.resolve()
     const element = document.querySelector('#content')!
     const effect = element.getAnimations()[0].effect
-    if (!(effect instanceof KeyframeEffect)) throw new Error('Expected keyframes')
+
+    if (!(effect instanceof KeyframeEffect)) {
+      throw new Error('Expected keyframes')
+    }
+
     return {
       initial: effect.getKeyframes()[0].opacity,
       displayed: getComputedStyle(element).opacity,

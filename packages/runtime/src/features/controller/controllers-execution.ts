@@ -35,7 +35,9 @@ export class ControllersExecution {
       .map(([controller]) => controller.control())
 
     for (const value of controlled) {
-      if (value) this.#host.write(value.element, value.property, value.value)
+      if (value) {
+        this.#host.write(value.element, value.property, value.value)
+      }
     }
   }
 
@@ -63,7 +65,9 @@ export class ControllersExecution {
 
   releaseControllers(time = performance.now()) {
     for (const [controller, state] of this.#controllers) {
-      if (!state.active) continue
+      if (!state.active) {
+        continue
+      }
 
       controller.release(time)
       state.active = false
@@ -93,7 +97,9 @@ export class ControllersExecution {
     for (const [controller, state] of this.#controllers) {
       const selected = nextOwners.get(state.key) === controller
 
-      if (state.active && !selected) controller.release(time)
+      if (state.active && !selected) {
+        controller.release(time)
+      }
 
       state.active = selected
     }

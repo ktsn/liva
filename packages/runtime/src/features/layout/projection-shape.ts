@@ -79,10 +79,15 @@ export function vectorShape({ points, invalidSize }: ProjectionVector): Projecti
 }
 
 function usableShape(value: ProjectionVector): boolean {
-  if (value.invalidSize || !value.points.every(Number.isFinite)) return false
+  if (value.invalidSize || !value.points.every(Number.isFinite)) {
+    return false
+  }
 
   const [a, b, c, d] = value.points
-  if ((a === 0 && b === 0) || (c === 0 && d === 0)) return true
+
+  if ((a === 0 && b === 0) || (c === 0 && d === 0)) {
+    return true
+  }
 
   const area = a * d - b * c
   return Number.isFinite(area) && area !== 0
@@ -104,13 +109,17 @@ export function projectVector(
     box.width < 0 ||
     box.height < 0 ||
     !inverseProjection(frame)
-  )
+  ) {
     return undefined
+  }
 
   const { width, height, x, y } = box
   const points = [frame.a * width, frame.b * width, frame.c * height, frame.d * height, x, y]
   const [a, b, c, d] = points
-  if ((width > 0 && a === 0 && b === 0) || (height > 0 && c === 0 && d === 0)) return undefined
+
+  if ((width > 0 && a === 0 && b === 0) || (height > 0 && c === 0 && d === 0)) {
+    return undefined
+  }
 
   const result = { points }
   return usableShape(result) ? result : undefined
@@ -162,7 +171,9 @@ type FixedEdge = { readonly component: number; readonly sign: number }
 function collinear(value: readonly number[], reference: readonly number[], index: number): boolean {
   const magnitude = Math.max(Math.abs(value[index]), Math.abs(value[index + 1]))
 
-  if (magnitude === 0) return true
+  if (magnitude === 0) {
+    return true
+  }
 
   // fixedEdge established that the reference edge is nonzero.
   const basis = Math.max(Math.abs(reference[index]), Math.abs(reference[index + 1]))
@@ -181,7 +192,9 @@ function fixedEdge(
   velocity: readonly number[],
   index: number,
 ): FixedEdge | undefined {
-  if (end[index] === 0 && end[index + 1] === 0) return undefined
+  if (end[index] === 0 && end[index + 1] === 0) {
+    return undefined
+  }
 
   const component = Math.abs(end[index]) >= Math.abs(end[index + 1]) ? index : index + 1
   const sign = Math.sign(end[component])
@@ -190,8 +203,9 @@ function fixedEdge(
     Math.sign(initial[component]) !== sign ||
     !collinear(initial, end, index) ||
     !collinear(velocity, end, index)
-  )
+  ) {
     return undefined
+  }
 
   return { component, sign }
 }
@@ -220,13 +234,17 @@ export function planProjectionVector(
   tween?: ProjectionTweenSampler,
   spring?: Parameters<typeof projectionTrajectory>[5],
 ): ProjectionMotionResultFor<ProjectionVectorState> {
-  if (!start || !destination) return { kind: 'settle', reason: 'missing' }
+  if (!start || !destination) {
+    return { kind: 'settle', reason: 'missing' }
+  }
+
   if (
     !usableShape(start.shape) ||
     !start.velocity.every(Number.isFinite) ||
     !usableShape(destination)
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
   const selected = [
     selection.width,
@@ -237,7 +255,9 @@ export function planProjectionVector(
     selection.y,
   ]
 
-  if (!timing || !selected.some(Boolean)) return { kind: 'settle', reason: 'inactive' }
+  if (!timing || !selected.some(Boolean)) {
+    return { kind: 'settle', reason: 'inactive' }
+  }
 
   const end = [...destination.points]
   const observed = start.shape.points
@@ -245,13 +265,16 @@ export function planProjectionVector(
   const initial = selected.map((active, index) => (active ? observed[index] : end[index]))
   const velocity = selected.map((active, index) => (active ? observedVelocity[index] : 0))
 
-  if (!usableEdge(initial, end, velocity, 0) || !usableEdge(initial, end, velocity, 2))
+  if (!usableEdge(initial, end, velocity, 0) || !usableEdge(initial, end, velocity, 2)) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
   const fixed = [fixedEdge(initial, end, velocity, 0), fixedEdge(initial, end, velocity, 2)]
   const trajectory = projectionTrajectory(initial, end, velocity, timing, tween, spring)
 
-  if (!trajectory) return { kind: 'settle', reason: 'inactive' }
+  if (!trajectory) {
+    return { kind: 'settle', reason: 'inactive' }
+  }
 
   return {
     kind: 'motion',
@@ -289,7 +312,11 @@ export function planProjectionShapeMotion(
     tween,
     spring,
   )
-  if (result.kind === 'settle') return result
+
+  if (result.kind === 'settle') {
+    return result
+  }
+
   return {
     ...result,
     sample(elapsedMs) {
@@ -337,14 +364,18 @@ export function projectionVectorTransform(
     ].every(Number.isFinite) ||
     destination.width < 0 ||
     destination.height < 0
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
+
   const [a, b, c, d, e, f] = displayed.points
+
   if (
     (destination.width === 0 && (a !== 0 || b !== 0)) ||
     (destination.height === 0 && (c !== 0 || d !== 0))
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
   const desired = {
     a: destination.width === 0 ? localToReference.a : a / destination.width,
@@ -368,7 +399,9 @@ export function projectionVectorTransform(
     }
   }
 
-  if (!inverseProjection(desired)) return { kind: 'settle', reason: 'geometry' }
+  if (!inverseProjection(desired)) {
+    return { kind: 'settle', reason: 'geometry' }
+  }
 
   return projectionFrameTransform(desired, localToReference, ancestorCorrection, origin)
 }
