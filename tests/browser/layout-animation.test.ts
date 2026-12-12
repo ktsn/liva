@@ -269,11 +269,7 @@ test.describe('layout transitions consumer', () => {
     await page.evaluate(() => window.scrollBy(0, 100))
     expect(await page.evaluate(() => scrollY)).toBe(maximum)
 
-    const launcherBounds = await page
-      .getByRole('button', { name: 'Motion editor', exact: true })
-      .boundingBox()
-    if (!launcherBounds) throw new Error('Expected the development editor launcher')
-    const visibility = await reference.evaluate((link, launcher) => {
+    const visibility = await reference.evaluate((link) => {
       const style = getComputedStyle(link)
       const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
       const fragments = [...link.getClientRects()].map((rect) => {
@@ -296,28 +292,21 @@ test.describe('layout transitions consumer', () => {
             rect.top - outline >= 0 &&
             rect.right + outline <= innerWidth &&
             rect.bottom + outline <= innerHeight,
-          clear:
-            rect.right + outline <= launcher.x ||
-            rect.left - outline >= launcher.x + launcher.width ||
-            rect.bottom + outline <= launcher.y ||
-            rect.top - outline >= launcher.y + launcher.height,
           hits: points.every(([x, y]) => link.contains(document.elementFromPoint(x, y))),
         }
       })
       const rect = link.getClientRects()[0]
 
       return { fragments, point: { x: rect.right - 2, y: rect.top + rect.height / 2 } }
-    }, launcherBounds)
+    })
 
     await test.info().attach('reference-visibility.json', {
-      body: JSON.stringify({ maximum, launcher: launcherBounds, ...visibility }, null, 2),
+      body: JSON.stringify({ maximum, ...visibility }, null, 2),
       contentType: 'application/json',
     })
 
     expect(visibility.fragments.length).toBeGreaterThan(0)
-    expect(
-      visibility.fragments.every((fragment) => fragment.visible && fragment.clear && fragment.hits),
-    ).toBe(true)
+    expect(visibility.fragments.every((fragment) => fragment.visible && fragment.hits)).toBe(true)
     await page.screenshot({
       path: test.info().outputPath('focused-reference-at-maximum-scroll.png'),
     })

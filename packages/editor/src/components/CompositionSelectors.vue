@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import CompositionChoice from './CompositionChoice.ce.vue'
+import CompositionChoice from './CompositionChoice.vue'
 import type { Composition, CompositionTransition, Layer } from '@liva/runtime'
 
 const props = defineProps<{

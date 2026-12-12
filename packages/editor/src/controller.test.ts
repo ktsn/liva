@@ -327,6 +327,21 @@ describe('editor selection and saves', () => {
     expect(controller.inspection).toBe(reply)
   })
 
+  it('finishes inspecting the source when application input changes during selection', async () => {
+    const pending = deferred<EditorReply>()
+    const controller = new EditorController(() => pending.promise)
+    const first = binding('First')
+    controller.observe('mount', first)
+
+    const selecting = controller.select([...controller.entries.keys()][0])
+    controller.observe('update', first)
+    pending.resolve(reply)
+
+    await selecting
+
+    expect(controller.inspection).toBe(reply)
+  })
+
   it('reports a failed inspection restarted after remount', async () => {
     const originalInspection = deferred<EditorReply>()
     const failure = new Error('Inspection unavailable')

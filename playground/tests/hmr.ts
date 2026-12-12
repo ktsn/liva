@@ -1,4 +1,4 @@
 import { createApp } from 'vue'
-import { createCompiledLivaPlugin } from '@liva/vue/compiled'
+import liva from '@liva/vue'
 import Hmr from './Hmr.vue'
-createApp(Hmr).use(createCompiledLivaPlugin()).mount('#app')
+createApp(Hmr).use(liva).mount('#app')

@@ -9,8 +9,8 @@ import type { CDPSession } from '@vitest/browser-playwright'
 import { createApp, nextTick, type App } from 'vue'
 import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva/runtime'
 import fixture from '../../../../fixtures/toggle.json'
-import EditorPanel from '../components/EditorPanel.ce.vue'
-import TimingControls from '../components/TimingControls.ce.vue'
+import EditorPanel from '../components/EditorPanel.vue'
+import TimingControls from '../components/TimingControls.vue'
 import type { Definition, Timing } from '@liva/runtime'
 import { EditorController } from '../controller.ts'
 import type { EditorRequest, EditorReply } from '../communication/protocol.ts'
@@ -125,31 +125,14 @@ async function setupEditor(
   host.append(mountPoint)
   app = createApp(EditorPanel, { controller })
   app.mount(mountPoint)
+  await tick()
 
   return { controller, definition, diagnostics }
 }
 
-it('keeps the editor usable when selected instance bounds are unavailable', async () => {
-  const { controller } = await setupEditor()
-  const binding = [...controller.entries.values()][0].binding
-  const bounds = vi.spyOn(binding, 'bounds').mockReturnValue(undefined)
-  const scroll = vi.spyOn(window, 'scrollBy')
-
-  await click('Motion editor')
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-
-  expect(bounds).toHaveBeenCalled()
-  expect(scroll).not.toHaveBeenCalled()
-  expect(host!.querySelector('[aria-label="Liva motion editor"]')).not.toBeNull()
-
-  bounds.mockRestore()
-  scroll.mockRestore()
-})
-
 it('opens composition playback, scrubs and restores on close', async () => {
   const { controller } = await setupEditor()
 
-  await click('Motion editor')
   await input('To toggle state', 'on')
   await click('Play')
 
@@ -162,9 +145,9 @@ it('opens composition playback, scrubs and restores on close', async () => {
 
   expect(controller.previewActive).toBe(false)
 
-  await click('Close')
+  app?.unmount()
+  app = undefined
 
-  expect(button('Motion editor')).toBeDefined()
   expect(runtime!.runtime.composition.states.toggle).toBe('off')
 })
 
@@ -192,7 +175,6 @@ it('offers Instant with no interpolation fields and emits immediate timing', asy
 it('changes speed and loop while playing without editing source', async () => {
   const { controller } = await setupEditor()
 
-  await click('Motion editor')
   await input('To toggle state', 'on')
   await input('Speed', '0.1')
   await click('↻ Loop')
@@ -211,13 +193,12 @@ it('changes speed and loop while playing without editing source', async () => {
 })
 
 it('retains playback preferences when the editor form remounts', async () => {
-  await setupEditor()
-  await click('Motion editor')
+  const { controller } = await setupEditor()
   await input('Speed', '0.25')
   await click('↻ Loop')
 
-  await click('Close')
-  await click('Motion editor')
+  await controller.select(controller.selected!.id)
+  await tick()
 
   expect(selectValue('Speed')).toBe('0.25')
   expect(button('↻ Loop').getAttribute('aria-pressed')).toBe('true')
@@ -225,7 +206,6 @@ it('retains playback preferences when the editor form remounts', async () => {
 
 it('scrubbing pauses looping playback without clearing its preference', async () => {
   await setupEditor()
-  await click('Motion editor')
   await click('↻ Loop')
   await click('Play')
 
@@ -259,7 +239,6 @@ it('does not repeat zero-duration previews with loop enabled', async () => {
     ],
   })
 
-  await click('Motion editor')
   await click('↻ Loop')
   await click('Play')
   await new Promise(requestAnimationFrame)
@@ -316,7 +295,6 @@ it('reports preview, save and discard failures without discarding the draft', as
     return { hash: 'original', definition, fields: toggleFields, sequence: request.sequence }
   })
 
-  await click('Motion editor')
   failure = 'Preview unavailable'
   await click('Play')
 
@@ -399,7 +377,6 @@ it('offers typed easing constants instead of a raw CSS input', async () => {
 it('plays to completion, restarts at the end and saves synchronized edits', async () => {
   const { controller } = await setupEditor(undefined, undefined, undefined, toggleFields)
 
-  await click('Motion editor')
   await click('Play')
 
   await expect
@@ -458,7 +435,6 @@ it('creates a typed timing override for an ordinary layer property', async () =>
     { path: 'single/layer/base/target/box/property/opacity/value', kind: 'value', value: '1' },
   ])
 
-  await click('Motion editor')
   await click('▸ box')
   await click('opacity')
   await input('Track duration', '100')
@@ -499,7 +475,6 @@ it('ignores a preview response superseded while its request was in flight', asyn
     return { hash: 'original', definition, fields: [] }
   })
 
-  await click('Motion editor')
   await click('Play')
   await click('End preview')
   resolve({ hash: 'original', definition, fields: [], sequence })
@@ -514,7 +489,6 @@ it('respects reduced motion both during playback and when starting a preview', a
   const { controller } = await setupEditor()
   const session: CDPSession = cdp()
 
-  await click('Motion editor')
   await click('Play')
 
   await new Promise(requestAnimationFrame)
@@ -543,7 +517,6 @@ it('applies From edits to their source declaration', async () => {
     compositionDefinition,
   )
 
-  await click('Motion editor')
   await click('▸ body')
   await click('opacity')
   host!.querySelector<HTMLButtonElement>('[aria-label="body.opacity 0%"]')!.click()
@@ -561,7 +534,6 @@ it('applies From edits to their source declaration', async () => {
 it('stops timeline playback when application state supersedes the preview', async () => {
   const { controller } = await setupEditor()
 
-  await click('Motion editor')
   await click('Play')
 
   expect(button('Pause')).toBeDefined()
@@ -606,7 +578,6 @@ it.each(['enter', 'leave'] as const)(
     } satisfies Definition
     const { controller } = await setupEditor(undefined, definition)
 
-    await click('Motion editor')
     await input('Existing transition', `${phase}-default`)
     await click('▸ box')
     await click('opacity')
@@ -627,7 +598,6 @@ it.each(['enter', 'leave'] as const)(
 
 it('adapts timeline ticks to zoom while preserving the playhead', async () => {
   await setupEditor()
-  await click('Motion editor')
   await input('Playhead', '150')
 
   const content = host!.querySelector<HTMLElement>('[data-testid="timeline-content"]')!
@@ -673,7 +643,6 @@ it('adapts timeline ticks to zoom while preserving the playhead', async () => {
 
 it('scrubs zoom with the slider and keeps it synchronized with the zoom buttons', async () => {
   await setupEditor()
-  await click('Motion editor')
   await input('Playhead', '150')
 
   const slider = host!.querySelector<HTMLInputElement>('[aria-label="Timeline zoom level"]')!
@@ -704,7 +673,6 @@ it('scrubs zoom with the slider and keeps it synchronized with the zoom buttons'
 
 it('keeps the leftmost visible time anchored when zooming in and out', async () => {
   await setupEditor()
-  await click('Motion editor')
   await input('Timeline zoom level', '2')
 
   const scroller = host!.querySelector<HTMLElement>(
@@ -740,7 +708,6 @@ function pointer(target: Element, type: string, x: number, mouseButton = 0) {
 
 it('pans the timeline only after a primary pointer drag on its background', async () => {
   await setupEditor()
-  await click('Motion editor')
   await input('Timeline zoom level', '2')
 
   const scroller = host!.querySelector<HTMLElement>('[aria-label="Animation timeline"]')!
@@ -887,7 +854,6 @@ const compositionDefinition = {
 
 it('initializes independent composition selectors and swaps complete selections', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
 
   const fromHover = host!.querySelector<HTMLInputElement>('[aria-label="From hover enabled"]')!
   const toHover = host!.querySelector<HTMLInputElement>('[aria-label="To hover enabled"]')!
@@ -917,7 +883,6 @@ it('initializes independent composition selectors and swaps complete selections'
 
 it('selects duplicate transitions without changing other layers and clears incompatible selections', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
   const toHover = host!.querySelector<HTMLInputElement>('[aria-label="To hover enabled"]')!
   toHover.click()
   await tick()
@@ -951,7 +916,6 @@ it('selects duplicate transitions without changing other layers and clears incom
 
 it('shows all To properties and permits playback for equal compositions without edits', async () => {
   const { controller } = await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
   await click('▸ body')
 
   expect(host!.querySelector('[aria-label="Select body.opacity"]')).not.toBeNull()
@@ -978,7 +942,6 @@ it('shows all To properties and permits playback for equal compositions without 
 
 it('keeps source unchanged for pointer gestures on composition rows', async () => {
   const { controller } = await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
   await click('▸ body')
   const key = host!.querySelector<HTMLElement>('[aria-label="body.scale 0%"]')!
   const lane = host!.querySelector<HTMLElement>('[data-track="body.scale"]')!
@@ -993,7 +956,6 @@ it('keeps source unchanged for pointer gestures on composition rows', async () =
 
 it('allows clearing a transition shortcut and changing From independently', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
   await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
   await input('Existing transition', '')
   await input('From machine state', 'active')
@@ -1032,7 +994,6 @@ it('reports invalid selected timing and recovers when the invalid layer is disab
       },
     ],
   })
-  await click('Motion editor')
   const checkbox = host!.querySelector<HTMLInputElement>('[aria-label="To invalid enabled"]')!
 
   checkbox.click()
@@ -1052,7 +1013,6 @@ it('reports invalid selected timing and recovers when the invalid layer is disab
 
 it('inspects the selected intermediate frame and effective timing without editing', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
   await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
   await click('▸ body')
 
@@ -1114,7 +1074,6 @@ it('ignores invalid transition instructions hidden by the effective owner', asyn
     ],
   }
   const { diagnostics } = await setupEditor(undefined, definition)
-  await click('Motion editor')
   await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
   await input('Playhead', '100')
 
@@ -1190,8 +1149,6 @@ it.each(['composition', 'enter'] as const)(
     const composition = vi.spyOn(participant.inspection, 'inspectComposition')
     const lifecycle = vi.spyOn(participant.inspection, 'inspectLifecycle')
 
-    await click('Motion editor')
-
     if (scope === 'enter') {
       await input('Existing transition', 'enter-default')
     }
@@ -1264,7 +1221,6 @@ it('inspects the replacement instance and reinitializes its current composition 
     ],
   }
   const { controller } = await setupEditor(undefined, definition, { amount: 0.25, duration: 100 })
-  await click('Motion editor')
   const original = controller.selected!.binding
 
   controller.observe('unmount', original)
@@ -1289,7 +1245,6 @@ it('inspects the replacement instance and reinitializes its current composition 
 
 it('identifies an external From endpoint on a property without timing', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
 
   host!.querySelector<HTMLInputElement>('[aria-label="From base enabled"]')!.click()
   await tick()
@@ -1337,7 +1292,6 @@ it('applies composition edit replies to the selected preview without changing ap
     requests.push(request)
     return compositionSourceReply(request)
   }, compositionDefinition)
-  await click('Motion editor')
   await click('▸ body')
   await click('opacity')
 
@@ -1359,7 +1313,6 @@ it('rolls back an invalid composition draft and permits a corrected source edit'
     async (request) => compositionSourceReply(request),
     compositionDefinition,
   )
-  await click('Motion editor')
   await click('▸ body')
   await click('opacity')
 
@@ -1391,7 +1344,6 @@ it('ignores a composition source preview ended while compilation was pending', a
 
     return compositionSourceReply(request)
   }, compositionDefinition)
-  await click('Motion editor')
   await click('Play')
   await click('End preview')
 
@@ -1404,7 +1356,6 @@ it('ignores a composition source preview ended while compilation was pending', a
 
 it('preserves unapplied composition source input across timeline zoom renders', async () => {
   await setupEditor(async (request) => compositionSourceReply(request), compositionDefinition)
-  await click('Motion editor')
   await click('▸ body')
   await click('opacity')
 
@@ -1492,7 +1443,6 @@ async function setupCompositionFrames() {
       ],
     }
   }, definition)
-  await click('Motion editor')
   await click('▸ body')
   await click('opacity')
 
@@ -1548,7 +1498,6 @@ it.each([0, 100])('does not add a frame beyond a %s ms track duration', async (d
     { path: `${path}/value`, kind: 'value', value: '1' },
   ])
 
-  await click('Motion editor')
   await click('▸ body')
   await click('opacity')
   await input('Playhead', '250')
@@ -1615,7 +1564,6 @@ it('clears frame selection after a composition frame is deleted', async () => {
 
 it('switches between lifecycle and composition editing in the transition selector', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await click('Motion editor')
   await input('Existing transition', 'leave-default')
 
   expect(host!.querySelector('[aria-label="Baseline machine state"]')).not.toBeNull()
@@ -1668,7 +1616,6 @@ it('uses one composition baseline for lifecycle rows and isolated scrub-ready pl
   }
   const { controller } = await setupEditor(undefined, definition)
 
-  await click('Motion editor')
   await input('Existing transition', 'enter-default')
 
   expect(host!.querySelector('[aria-label="From base enabled"]')).toBeNull()
@@ -1732,7 +1679,6 @@ it.each(['enter', 'leave'] as const)(
     }
 
     await setupEditor(undefined, definition)
-    await click('Motion editor')
     await input('Existing transition', `${phase}-default`)
     await click('▸ body')
     await click('opacity')
@@ -1745,3 +1691,40 @@ it.each(['enter', 'leave'] as const)(
     expect(inspector?.textContent?.includes('Completion restores')).toBe(phase === 'enter')
   },
 )
+
+it('reports inspection failures when an instance is selected', async () => {
+  const error = new Error('Source unavailable')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  try {
+    const { controller } = await setupEditor(() => Promise.reject(error))
+    expect(controller.message).toContain(error.message)
+    expect(log).toHaveBeenCalledWith('[Liva editor]', error)
+  } finally {
+    log.mockRestore()
+  }
+})
+
+it('scrolls the application only for offscreen manual selections', async () => {
+  const { controller } = await setupEditor()
+  const entry = controller.selected!
+  const bounds = vi.spyOn(entry.binding, 'bounds')
+  const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+
+  try {
+    bounds.mockReturnValue(undefined)
+    await input('Preview instance', entry.id)
+
+    const rect = new DOMRect(0, 0, 10, 10)
+    bounds.mockReturnValue(rect)
+    await input('Preview instance', entry.id)
+    expect(scroll).not.toHaveBeenCalled()
+
+    rect.y = window.innerHeight
+    await input('Preview instance', entry.id)
+    expect(scroll).toHaveBeenCalledWith(0, (window.innerHeight + rect.height) / 2)
+  } finally {
+    bounds.mockRestore()
+    scroll.mockRestore()
+  }
+})

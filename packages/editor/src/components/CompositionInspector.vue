@@ -4,7 +4,7 @@ import type { Timing } from '@liva/runtime'
 import { type TimelineTrack } from '../timeline.ts'
 import type { Edit } from '../communication/protocol.ts'
 import { typedTimingText, type TrackProvenance } from '../provenance.ts'
-import TimingControls from './TimingControls.ce.vue'
+import TimingControls from './TimingControls.vue'
 
 const props = defineProps<{
   track: TimelineTrack

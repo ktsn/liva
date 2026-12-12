@@ -14,13 +14,6 @@ import { subscribeToEditorEvents } from './communication/client.ts'
 it('mounts the development editor and observes real component lifetimes', async () => {
   const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
   const plugin = createDevPlugin('session', import.meta.hot)
-  const registered = customElements.get('liva-motion-editor')
-  const url = new URL('/packages/editor/src/ui.ts?registration', window.location.href).href
-
-  await import(/* @vite-ignore */ url)
-
-  expect(customElements.get('liva-motion-editor')).toBe(registered)
-
   const descriptor = Object.getOwnPropertyDescriptor(window, '__LIVA_EDITOR__')
   const controller: unknown = descriptor?.value
 
@@ -51,7 +44,6 @@ it('mounts the development editor and observes real component lifetimes', async 
   await nextTick()
 
   expect(controller.entries.size).toBe(1)
-  expect(document.querySelector('liva-motion-editor')).not.toBeNull()
   expect(controller.message).toContain('Missing target binding')
 
   controller.selected = [...controller.entries.values()][0]
@@ -79,10 +71,9 @@ it('mounts the development editor and observes real component lifetimes', async 
   expect(controller.entries.size).toBe(0)
 
   host.remove()
-  document.querySelector('liva-motion-editor')!.remove()
 })
 
-it('removes the editor host and unsubscribes when Vite disposes the virtual module', () => {
+it('disconnects the controller and unsubscribes when Vite disposes the virtual module', () => {
   const hot = import.meta.hot
   assert(hot)
 
@@ -91,13 +82,12 @@ it('removes the editor host and unsubscribes when Vite disposes the virtual modu
 
   try {
     createDevPlugin('session', hot)
-    const host = document.querySelector('liva-motion-editor')
     const registration = dispose.mock.calls[0]
-    assert(host && registration)
+    assert(registration)
 
     registration[0](hot.data)
 
-    expect(host.isConnected).toBe(false)
+    expect(window.__LIVA_EDITOR__).toBeUndefined()
     expect(off).toHaveBeenCalledWith('liva:source-changed', expect.any(Function))
     expect(off).toHaveBeenCalledWith('liva:diagnostics', expect.any(Function))
   } finally {

@@ -103,7 +103,9 @@ export class EditorController {
           this.preview?.end()
           this.preview = undefined
         }
-      } else if (this.selected === entry) {
+      } else if (this.selected === entry && this.inspection) {
+        // Input updates invalidate a preview, but a pending source inspection
+        // still describes this binding and must be allowed to finish.
         this.preview?.end()
         this.preview = undefined
         this.previewActive = false
@@ -113,6 +115,15 @@ export class EditorController {
     }
 
     this.notify()
+  }
+
+  /** Reveal a manually selected target in the application's own viewport. */
+  revealSelected() {
+    const rect = this.selected?.binding.bounds()
+
+    if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
+      window.scrollBy(0, rect.top - Math.max(0, (window.innerHeight - rect.height) / 2))
+    }
   }
 
   async select(id: string) {

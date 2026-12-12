@@ -5,6 +5,7 @@ import { planPresence, PresenceError, presenceReferencePlugin } from './features
 import { fileURLToPath } from 'node:url'
 import { emitFeatures } from './features.ts'
 import { staticTiming } from './static-timing.ts'
+import { installEditorPage } from './editor/page.ts'
 import { EditorService } from './editor/communication/server.ts'
 import type { Plugin, Rollup, ViteDevServer } from 'vite-plus'
 import { normalizePath } from 'vite-plus'
@@ -18,8 +19,12 @@ import {
   type SourceSnapshot,
 } from './compiler.ts'
 
+function editorAsset(id: string) {
+  return normalizePath(fileURLToPath(import.meta.resolve(id)))
+}
+
 const pluginEntry = fileURLToPath(import.meta.url)
-const editorEntry = normalizePath(fileURLToPath(import.meta.resolve('@liva/editor')))
+const editorEntry = editorAsset('@liva/editor/client')
 const compiledVue = '@liva/vue/compiled'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
@@ -164,9 +169,11 @@ export default function liva(): [Plugin, Plugin] {
       server = devServer
       editor = new EditorService(devServer.config.root)
       editor.install(devServer)
+      installEditorPage(devServer)
     },
     async resolveId(id, importer) {
       if (id === '@liva/vue') return '\0liva:vue-plugin'
+      if (id === 'virtual:liva-workspace' && editor) return '\0liva:workspace'
       if (id === editorClient && editor) return editorEntry
 
       if (id === compiledVue) return this.resolve(id, pluginEntry, { skipSelf: true })
@@ -189,8 +196,18 @@ export default function liva(): [Plugin, Plugin] {
       return this.resolve(runtime, anchor.id, { skipSelf: true })
     },
     load(id) {
+      if (id === '\0liva:workspace') {
+        const style = editorAsset('@liva/editor/workspace.css')
+        const workspace = editorAsset('@liva/editor/workspace')
+
+        return `import ${JSON.stringify(style)}; import ${JSON.stringify(workspace)};`
+      }
+
       if (id === '\0liva:vue-plugin' && editor) {
-        return `import { createDevPlugin } from ${JSON.stringify(editorClient)}; export default createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot);`
+        return `import { createCompiledLivaPlugin } from '${compiledVue}';
+          export default typeof window !== 'undefined' && window.frameElement?.hasAttribute('data-liva-preview')
+            ? (await import('${editorClient}')).createDevPlugin(${JSON.stringify(editor.token)}, import.meta.hot)
+            : createCompiledLivaPlugin();`
       }
       if (id === '\0liva:vue-plugin')
         return `import { createGeneratedLivaPlugin } from '${compiledVue}'; export default createGeneratedLivaPlugin();`

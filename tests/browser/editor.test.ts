@@ -1,13 +1,12 @@
+import { application } from './editor-page.ts'
 import { test, expect, type Page } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createServer } from 'vite-plus'
 import { compileSfc } from '../../packages/vite/src/compiler.ts'
-import type { EditorController } from '../../packages/editor/src/controller.ts'
-
-declare global {
-  interface Window {
-    __LIVA_EDITOR__: EditorController
-  }
-}
+import { configurePlayground } from '../../playground/vite.config.ts'
 
 const base = 'http://127.0.0.1:4180'
 const file = new URL('../../playground/tests/EditorToggle.vue', import.meta.url)
@@ -18,9 +17,12 @@ async function installPlaybackClock(page: Page) {
   await page.clock.install({ time: playbackStart - 60_000 })
 }
 
-async function open(page: Page, fixture = false) {
-  await page.goto(fixture ? `${base}/tests/editor.html` : `${base}/tests/pulse-toggle.html`)
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+async function open(page: Page, fixture = false, origin = base) {
+  await page.goto(
+    fixture
+      ? `${origin}/__liva/?url=/tests/editor.html`
+      : `${origin}/__liva/?url=/tests/pulse-toggle.html`,
+  )
   await expect(page.getByLabel('Playhead')).toBeVisible()
   await page
     .getByLabel('Existing transition')
@@ -35,15 +37,17 @@ async function restoreEditorToggle(page: Page, source: string) {
   // Wait for the restored definition's HMR before another test can open this shared fixture.
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        [...window.__LIVA_EDITOR__.entries.values()].map((entry) => entry.binding.definition),
+      application(page).evaluate(() =>
+        [...window.__LIVA_EDITOR__!.entries.values()].map((entry) => entry.binding.definition),
       ),
     )
     .toContainEqual(expected)
 }
 
 async function expectMessage(page: Page, message: string) {
-  await expect.poll(() => page.evaluate(() => window.__LIVA_EDITOR__.message)).toContain(message)
+  await expect
+    .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.message))
+    .toContain(message)
 }
 
 async function seek(page: Page, time: number) {
@@ -67,29 +71,13 @@ async function save(page: Page) {
   await expectMessage(page, 'All shared instances are synchronized')
 }
 
-test('loads the prebuilt editor with its shadow-root styles', async ({ page }) => {
-  await page.goto('/tests/browser/')
-  await page.addScriptTag({
-    type: 'module',
-    content: `
-      import { createDevPlugin } from '/packages/editor/dist/browser/editor.js'
-      createDevPlugin('unused', undefined)
-    `,
-  })
-
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
-
-  await expect(page.getByRole('region', { name: 'Liva motion editor' })).toBeVisible()
-  await expect(page.locator('[data-liva-editor] .editor')).toHaveCSS('position', 'fixed')
-})
-
 test('docked timeline scrubs both ways, isolates instances, and yields to application state', async ({
   page,
 }) => {
   await open(page)
-  const first = page.getByRole('switch', { name: 'Notifications', exact: true })
-  const second = page.getByRole('switch', { name: 'Product updates', exact: true })
-  await expect(page.locator('[data-liva-editor] .editor')).toHaveCSS('position', 'fixed')
+  const first = application(page).getByRole('switch', { name: 'Notifications', exact: true })
+  const second = application(page).getByRole('switch', { name: 'Product updates', exact: true })
+  await expect(page.getByRole('region', { name: 'Liva motion editor' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Toggle thumb tracks' })).toHaveAttribute(
     'aria-expanded',
     'false',
@@ -109,13 +97,13 @@ test('docked timeline scrubs both ways, isolates instances, and yields to applic
     .not.toBe('rgb(136, 136, 136)')
 
   await page.getByRole('button', { name: 'End preview', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(first).toHaveCSS('background-color', 'rgb(136, 136, 136)')
   await seek(page, 100)
   await first.click()
   await expect(first).toHaveAttribute('aria-checked', 'true')
   await expectMessage(page, 'Application state superseded')
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(first).toHaveCSS('background-color', 'rgb(52, 178, 123)')
 })
 
@@ -155,7 +143,7 @@ test('duration edits preserve frame offsets and spring editing uses typed expres
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('400')
 })
 
-test('playback pauses and close releases preview effects while retaining draft', async ({
+test('playback pauses and End preview releases preview effects while retaining draft', async ({
   page,
 }) => {
   await open(page)
@@ -169,9 +157,8 @@ test('playback pauses and close releases preview effects while retaining draft',
   const time = await page.getByLabel('Playhead').inputValue()
   await expect(page.getByLabel('Playhead')).toHaveValue(time)
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.getByRole('button', { name: 'End preview', exact: true }).click()
+  await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('3000')
 })
 
@@ -194,7 +181,7 @@ async function expectPlayhead(page: Page, position: number) {
 
 async function expectPreviewEffectsAtPlayhead(page: Page) {
   const position = await playhead(page)
-  const times = await page.evaluate(() =>
+  const times = await application(page).evaluate(() =>
     document.getAnimations().map((effect) => Number(effect.currentTime)),
   )
 
@@ -240,7 +227,7 @@ test('speed scales animation time and changes continuously during playback', asy
   await page.clock.runFor(duration * 2)
   await expect(page.getByLabel('Playback time')).toHaveText(`${duration} / ${duration} ms`)
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => window.__LIVA_EDITOR__.draft)).toEqual([])
+  expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)).toEqual([])
 })
 
 test('loop carries elapsed time, preserves speed, and stops after the current pass', async ({
@@ -283,8 +270,8 @@ test('ending loop playback cancels future frames and releases effects', async ({
   const ended = await playhead(page)
   await page.clock.runFor(1000)
   expect(await playhead(page)).toBe(ended)
-  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
-  expect(await page.evaluate(() => window.__LIVA_EDITOR__.draft)).toEqual([])
+  expect(await application(page).evaluate(() => document.getAnimations().length)).toBe(0)
+  expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)).toEqual([])
 })
 
 test('playback preferences survive form remounts and reset on reload', async ({ page }) => {
@@ -297,8 +284,7 @@ test('playback preferences survive form remounts and reset on reload', async ({ 
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.getByLabel('Preview instance').selectOption({ index: 2 })
   await expect(page.getByRole('combobox', { name: 'Speed', exact: true })).toHaveValue('0.25')
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
 
@@ -373,7 +359,7 @@ test(
       await expectMessage(page, 'Previewing')
 
       await seek(page, 0)
-      const first = page.getByRole('button', { name: 'First', exact: true })
+      const first = application(page).getByRole('button', { name: 'First', exact: true })
       await expect(first).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
       await save(page)
@@ -403,7 +389,7 @@ test(
     const original = await readFile(file, 'utf8')
 
     try {
-      await page.goto(`${base}/tests/editor.html`)
+      await open(page, true)
       await writeFile(
         file,
         original.replace(
@@ -413,8 +399,8 @@ test(
       )
       await expect
         .poll(() =>
-          page.evaluate(() =>
-            [...window.__LIVA_EDITOR__.entries.values()].some((entry) =>
+          application(page).evaluate(() =>
+            [...window.__LIVA_EDITOR__!.entries.values()].some((entry) =>
               entry.binding.definition.letBindings?.some((binding) => binding.name === 'instant'),
             ),
           ),
@@ -427,7 +413,7 @@ test(
       await expectMessage(page, 'Previewing')
 
       await seek(page, 0)
-      await expect(page.getByRole('button', { name: 'First', exact: true })).toHaveCSS(
+      await expect(application(page).getByRole('button', { name: 'First', exact: true })).toHaveCSS(
         'background-color',
         'rgb(0, 0, 255)',
       )
@@ -442,8 +428,7 @@ test(
 )
 
 async function openSelf(page: Page) {
-  await page.goto(`${base}/tests/editor-self.html`)
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.goto(`${base}/__liva/?url=/tests/editor-self.html`)
   await expect(page.getByLabel('Playhead')).toBeVisible()
 }
 
@@ -481,7 +466,7 @@ test('explicit self transition previews keep timing local to the authored block'
   await expect(page.getByLabel('Track duration')).toHaveValue('200')
   await seek(page, 100)
 
-  const root = page.getByRole('button', { name: 'Self fixture', exact: true })
+  const root = application(page).getByRole('button', { name: 'Self fixture', exact: true })
   await expect(root).toHaveCSS('opacity', '0.875')
   await expect(root).toHaveCSS('scale', '1.25')
   await expect(root).toHaveAttribute('aria-pressed', 'false')
@@ -500,7 +485,7 @@ for (const phase of ['enter', 'leave']) {
     await expect(page.getByLabel('Track duration')).toHaveValue('200')
     await seek(page, 100)
 
-    const root = page.getByRole('button', { name: 'Self fixture', exact: true })
+    const root = application(page).getByRole('button', { name: 'Self fixture', exact: true })
     await expect(root).toHaveCSS('opacity', phase === 'enter' ? '0.25' : '0.75')
     await expect(root).toHaveCSS('scale', '0.9')
   })
@@ -589,10 +574,10 @@ test('timeline pointer gestures seek without changing source frames or timing', 
   await expect(
     page.getByRole('button', { name: 'Resize box.background-color', exact: true }),
   ).toHaveCount(0)
-  expect(await page.evaluate(() => window.__LIVA_EDITOR__.draft)).toEqual([])
+  expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)).toEqual([])
 })
 
-test('selection, discard, close and application updates invalidate pending previews', async ({
+test('selection, discard, ending preview and application updates invalidate pending previews', async ({
   page,
 }) => {
   await open(page)
@@ -615,26 +600,26 @@ test('selection, discard, close and application updates invalidate pending previ
   await track(page, 'thumb', 'scale')
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('350')
 
-  for (const action of ['close', 'application'] as const) {
+  for (const action of ['end', 'application'] as const) {
     await page.getByLabel('Track duration', { exact: true }).fill('600')
     await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
     await expectMessage(page, 'Previewing')
     await page.getByLabel('Track duration', { exact: true }).fill('700')
     await page.evaluate((operation) => {
-      const shadow = document.querySelector('[data-liva-editor]')!.shadowRoot!
-      const buttons = [...shadow.querySelectorAll('button')]
+      const target = document.querySelector('iframe')!.contentDocument!
+      const buttons = [...document.querySelectorAll('button')]
       buttons.find((button) => button.textContent?.trim() === 'Apply timing')!.click()
-      if (operation === 'close')
-        buttons.find((button) => button.textContent?.trim() === 'Close')!.click()
-      else document.querySelector<HTMLButtonElement>('[aria-label="Product updates"]')!.click()
+      if (operation === 'end')
+        buttons.find((button) => button.textContent?.trim() === 'End preview')!.click()
+      else target.querySelector<HTMLButtonElement>('[aria-label="Product updates"]')!.click()
     }, action)
 
     // Allow an in-flight server reply to arrive after cancellation.
     await page.waitForTimeout(300)
-    expect(await page.evaluate(() => window.__LIVA_EDITOR__.previewActive)).toBe(false)
-    if (action === 'close')
-      await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
-    expect(await page.evaluate(() => window.__LIVA_EDITOR__.draft)).toContainEqual(
+    expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(
+      false,
+    )
+    expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)).toContainEqual(
       expect.objectContaining({ op: 'timing', value: 'tween(duration: 600, easing: easeOut)' }),
     )
   }
@@ -644,7 +629,7 @@ test('manual scrubbing survives reduced-motion changes and unmount releases effe
   page,
 }) => {
   await open(page)
-  const first = page.getByRole('switch', { name: 'Notifications', exact: true })
+  const first = application(page).getByRole('switch', { name: 'Notifications', exact: true })
   await seek(page, 100)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await seek(page, 0)
@@ -652,11 +637,11 @@ test('manual scrubbing survives reduced-motion changes and unmount releases effe
   await seek(page, 350)
   await expect(first).toHaveCSS('background-color', 'rgb(52, 178, 123)')
 
-  await page
+  await application(page)
     .getByRole('button', { name: 'Unmount switches', exact: true })
     .evaluate((element: HTMLButtonElement) => element.click())
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
-  expect(await page.evaluate(() => window.__LIVA_EDITOR__.previewActive)).toBe(false)
+  await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
+  expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(false)
 })
 
 test('enabling reduced motion during Play settles immediately but still allows scrubbing', async ({
@@ -674,10 +659,9 @@ test('enabling reduced motion during Play settles immediately but still allows s
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   await expect(page.getByLabel('Playhead')).toHaveValue('3000')
   await seek(page, 0)
-  await expect(page.getByRole('switch', { name: 'Notifications', exact: true })).toHaveCSS(
-    'background-color',
-    'rgb(136, 136, 136)',
-  )
+  await expect(
+    application(page).getByRole('switch', { name: 'Notifications', exact: true }),
+  ).toHaveCSS('background-color', 'rgb(136, 136, 136)')
 })
 
 test('an unsettled spring keeps its parameter controls available for correction', async ({
@@ -708,12 +692,10 @@ test('an unsettled spring keeps its parameter controls available for correction'
 })
 
 async function openLifecycle(page: Page) {
-  await page.goto(`${base}/tests/editor-lifecycle.html`)
-  await expect(page.getByRole('button', { name: 'First lifecycle', exact: true })).toHaveCSS(
-    'opacity',
-    '1',
-  )
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.goto(`${base}/__liva/?url=/tests/editor-lifecycle.html`)
+  await expect(
+    application(page).getByRole('button', { name: 'First lifecycle', exact: true }),
+  ).toHaveCSS('opacity', '1')
   await expect(page.getByLabel('Playhead')).toBeVisible()
 }
 
@@ -721,8 +703,8 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   page,
 }) => {
   await openLifecycle(page)
-  const first = page.getByRole('button', { name: 'First lifecycle', exact: true })
-  const second = page.getByRole('button', { name: 'Second lifecycle', exact: true })
+  const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
+  const second = application(page).getByRole('button', { name: 'Second lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('enter-default')
   await page.getByLabel('Baseline active enabled').uncheck()
@@ -743,7 +725,7 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
 
   await page.getByRole('button', { name: 'End preview', exact: true }).click()
   await expect(first).toHaveCSS('opacity', '1')
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
 for (const phase of ['enter', 'leave']) {
@@ -753,7 +735,7 @@ for (const phase of ['enter', 'leave']) {
     await page.getByLabel('Existing transition').selectOption(`${phase}-default`)
     await seek(page, 0)
     const duration = await timelineDuration(page)
-    const first = page.getByRole('button', { name: 'First lifecycle', exact: true })
+    const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
 
     await page.clock.pauseAt(playbackStart)
     await page.getByRole('button', { name: '↻ Loop', exact: true }).click({ force: true })
@@ -768,7 +750,7 @@ for (const phase of ['enter', 'leave']) {
 
     await page.getByRole('button', { name: 'End preview', exact: true }).click({ force: true })
     await expect(first).toHaveCSS('opacity', '1')
-    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+    expect(await application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   })
 }
 
@@ -828,20 +810,63 @@ test(
   },
 )
 
-test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
-  const componentRoot = '../../packages/editor/src/components/'
+const editorHmrTest = test.extend<{ editorHmr: { source: URL; origin: string } }>({
+  async editorHmr({ browserName }, use) {
+    test.skip(browserName !== 'chromium', 'Editor source HMR runs once')
+
+    const workspace = new URL('../../', import.meta.url)
+    const editor = new URL('packages/editor/', workspace)
+    const directory = await mkdtemp(join(await realpath(tmpdir()), 'liva-editor-hmr-'))
+    const source = pathToFileURL(join(directory, 'src') + sep)
+
+    try {
+      await Promise.all([
+        cp(new URL('src/', editor), source, { recursive: true }),
+        symlink(new URL('node_modules/', editor), join(directory, 'node_modules'), 'junction'),
+      ])
+
+      const configure = configurePlayground(source)
+      const config = await configure({ command: 'serve', mode: 'development' })
+      const server = await createServer({
+        ...config,
+        configFile: false,
+        root: fileURLToPath(new URL('playground/', workspace)),
+        cacheDir: join(directory, '.vite'),
+        server: {
+          host: '127.0.0.1',
+          port: 0,
+          fs: { allow: [directory, fileURLToPath(workspace)] },
+        },
+      })
+
+      try {
+        await server.listen()
+        const origin = server.resolvedUrls?.local[0]
+        if (!origin) throw new Error('Expected the editor HMR server to listen on a local URL')
+
+        await use({ source, origin: new URL(origin).origin })
+      } finally {
+        await server.close()
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+})
+
+editorHmrTest.describe('editor source HMR', () => {
   const cases = [
     {
       name: 'parent template',
-      file: 'EditorPanel.ce.vue',
-      from: '>Close</button>',
-      to: '>Close editor</button>',
-      role: 'button',
-      label: 'Close editor',
+      file: 'EditorPanel.vue',
+      from: 'Preview instance',
+      to: 'Choose instance',
+      role: 'combobox',
+      label: 'Choose instance',
     },
     {
       name: 'child template',
-      file: 'EditorForm.ce.vue',
+      file: 'EditorForm.vue',
       from: '>End preview</button>',
       to: '>Stop preview</button>',
       role: 'button',
@@ -849,77 +874,68 @@ test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
     },
     {
       name: 'styles',
-      file: 'EditorPanel.ce.vue',
-      from: 'padding: 12px 20px;',
+      file: 'EditorPanel.vue',
+      from: 'padding: 10px 14px;',
       to: 'padding: 13px 21px;',
     },
     {
       name: 'script',
-      file: 'EditorPanel.ce.vue',
+      file: 'EditorPanel.vue',
       from: 'const inspectionVersion = ref(0)',
       to: 'const inspectionVersion = ref(1)',
     },
   ] as const
 
   for (const entry of cases) {
-    test(`updates ${entry.name} without a page reload or duplicate hosts`, async ({
-      page,
-      browserName,
-    }) => {
-      test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
+    editorHmrTest(
+      `updates ${entry.name} without a page reload or duplicate hosts`,
+      async ({ page, editorHmr }) => {
+        const sourceFile = new URL('components/' + entry.file, editorHmr.source)
+        const source = await readFile(sourceFile, 'utf8')
+        const errors: string[] = []
+        page.on('pageerror', (error) => errors.push(error.message))
 
-      const sourceFile = new URL(componentRoot + entry.file, import.meta.url)
-      const original = await readFile(sourceFile, 'utf8')
-      const errors: string[] = []
-      page.on('pageerror', (error) => errors.push(error.message))
-
-      try {
-        await open(page)
+        await open(page, false, editorHmr.origin)
         await track(page, 'thumb', 'scale')
         await page.getByLabel('Track duration', { exact: true }).fill('700')
         await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
         await expectMessage(page, 'Previewing')
 
         const selected = await page.getByLabel('Preview instance').inputValue()
-        const draft = await page.evaluate(() => JSON.stringify(window.__LIVA_EDITOR__.draft))
+        const draft = await application(page).evaluate(() =>
+          JSON.stringify(window.__LIVA_EDITOR__!.draft),
+        )
         await page.evaluate(() => {
           document.documentElement.dataset.hmrDocument = 'original'
         })
 
-        await writeFile(sourceFile, original.replace(entry.from, entry.to))
+        await writeFile(sourceFile, source.replace(entry.from, entry.to))
 
         if ('label' in entry) {
           await expect(page.getByRole(entry.role, { name: entry.label, exact: true })).toBeVisible()
           await expect(page.getByLabel('Playhead')).toBeVisible()
         } else {
-          // Script and custom-element style reloads recreate component-local state.
-          const launcher = page.getByRole('button', { name: 'Motion editor', exact: true })
-          await expect(launcher).toBeVisible()
-
           if (entry.name === 'styles')
-            await expect(launcher).toHaveCSS('padding-inline-start', '21px')
-
-          await launcher.click()
-          await expect(page.getByLabel('Playhead')).toBeVisible()
+            await expect(page.locator('.top')).toHaveCSS('padding-inline-start', '21px')
+          else
+            await expect(page.getByRole('button', { name: 'Toggle thumb tracks' })).toHaveAttribute(
+              'aria-expanded',
+              'false',
+            )
         }
 
-        await expect(page.getByLabel('Preview instance')).toHaveValue(selected)
-        expect(await page.evaluate(() => JSON.stringify(window.__LIVA_EDITOR__.draft))).toBe(draft)
-        await expect(page.locator('[data-liva-editor]')).toHaveCount(1)
+        await expect(page.locator('.instance')).toHaveValue(selected)
+        expect(
+          await application(page).evaluate(() => JSON.stringify(window.__LIVA_EDITOR__!.draft)),
+        ).toBe(draft)
+        await expect(page.locator('iframe')).toHaveCount(1)
         expect(await page.evaluate(() => document.documentElement.dataset.hmrDocument)).toBe(
           'original',
         )
 
-        await page
-          .getByRole('button', { name: 'Close', exact: true })
-          .or(page.getByRole('button', { name: 'Close editor', exact: true }))
-          .click()
-        await expect(page.getByRole('button', { name: 'Motion editor', exact: true })).toBeVisible()
         expect(errors).toEqual([])
-      } finally {
-        await writeFile(sourceFile, original)
-      }
-    })
+      },
+    )
   }
 })
 
@@ -929,7 +945,7 @@ test('previews an unsaved spring in a tween-only Motion and restores live playba
   const original = await readFile(file, 'utf8')
 
   await open(page, true)
-  const first = page.getByRole('button', { name: 'First', exact: true })
+  const first = application(page).getByRole('button', { name: 'First', exact: true })
   await expect(first).toHaveCSS('background-color', 'rgb(255, 0, 0)')
 
   await track(page, 'box', 'background-color')
@@ -939,7 +955,7 @@ test('previews an unsaved spring in a tween-only Motion and restores live playba
 
   await expectMessage(page, 'Previewing')
   await seek(page, 160)
-  const preview = await page.evaluate(() =>
+  const preview = await application(page).evaluate(() =>
     document.getAnimations().map((animation) => animation.effect?.getTiming()),
   )
 
@@ -951,7 +967,7 @@ test('previews an unsaved spring in a tween-only Motion and restores live playba
 
   await page.getByRole('button', { name: 'End preview', exact: true }).click()
 
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(first).toHaveCSS('background-color', 'rgb(255, 0, 0)')
 
   const live = await first.evaluateHandle((element) => ({

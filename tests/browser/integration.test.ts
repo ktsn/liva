@@ -1,3 +1,4 @@
+import { application } from './editor-page.ts'
 import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,10 +20,8 @@ const playground = new URL('../../playground/', import.meta.url)
 
 const hmrTest = test.extend<{ hmr: { file: string; pageUrl: string; componentUrl: string } }>({
   async hmr({ browserName }, use) {
-    test.skip(browserName !== 'chromium', 'A source-writing HMR transaction runs once')
-
     // Prepare and remove each copy outside the lifetime of its Vite watcher and module graph.
-    const directory = await mkdtemp(join(await realpath(tmpdir()), 'liva-hmr-'))
+    const directory = await mkdtemp(join(await realpath(tmpdir()), `liva-hmr-${browserName}-`))
 
     try {
       await Promise.all([
@@ -177,48 +176,50 @@ test('demo routes mount one demo at a time and support browser navigation', asyn
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const definitions = () =>
-    page.evaluate(() =>
-      [...window.__LIVA_EDITOR__.entries.values()]
+    application(page).evaluate(() =>
+      [...window.__LIVA_EDITOR__!.entries.values()]
         .map((entry) => entry.binding.definition.name)
         .toSorted(),
     )
 
-  await page.goto(base)
-  await expect(page).toHaveURL(`${base}/toggle`)
-  await expect(page.getByRole('switch')).toHaveCount(2)
+  await page.goto(base + '/__liva/')
+  const app = page.frameLocator('iframe')
+  const address = page.getByLabel('Application URL')
+  await expect(address).toHaveValue(`/toggle`)
+  await expect(app.getByRole('switch')).toHaveCount(2)
   await expect.poll(definitions).toEqual(['toggle', 'toggle'])
 
-  await page.getByRole('link', { name: 'Beacon', exact: true }).click()
-  await expect(page).toHaveURL(`${base}/beacon`)
-  await expect(page.getByRole('link', { name: 'Beacon', exact: true })).toHaveAttribute(
+  await app.getByRole('link', { name: 'Beacon', exact: true }).click()
+  await expect(address).toHaveValue(`/beacon`)
+  await expect(app.getByRole('link', { name: 'Beacon', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   )
-  await expect(page.getByRole('switch')).toHaveCount(0)
+  await expect(app.getByRole('switch')).toHaveCount(0)
   await expect.poll(definitions).toEqual(['beacon'])
-  await page.getByRole('button', { name: 'Activate', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Active', exact: true })).toHaveAttribute(
+  await app.getByRole('button', { name: 'Activate', exact: true }).click()
+  await expect(app.getByRole('button', { name: 'Active', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
 
-  await page.getByRole('link', { name: 'Drag', exact: true }).click()
-  await expect(page).toHaveURL(`${base}/drag`)
-  await expect(page.getByTestId('draggable-card')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Active', exact: true })).toHaveCount(0)
+  await app.getByRole('link', { name: 'Drag', exact: true }).click()
+  await expect(address).toHaveValue(`/drag`)
+  await expect(app.getByTestId('draggable-card')).toBeVisible()
+  await expect(app.getByRole('button', { name: 'Active', exact: true })).toHaveCount(0)
   await expect.poll(definitions).toEqual(['card'])
 
-  await page.goBack()
-  await expect(page).toHaveURL(`${base}/beacon`)
-  await expect(page.getByRole('button', { name: 'Activate', exact: true })).toHaveAttribute(
+  await application(page).evaluate(() => history.back())
+  await expect(address).toHaveValue(`/beacon`)
+  await expect(app.getByRole('button', { name: 'Activate', exact: true })).toHaveAttribute(
     'aria-pressed',
     'false',
   )
-  await expect(page.getByTestId('draggable-card')).toHaveCount(0)
+  await expect(app.getByTestId('draggable-card')).toHaveCount(0)
   await expect.poll(definitions).toEqual(['beacon'])
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Beacon', exact: true })).toBeVisible()
+  await expect(app.getByRole('heading', { name: 'Beacon', exact: true })).toBeVisible()
   await expect.poll(definitions).toEqual(['beacon'])
   expect(errors).toEqual([])
 })
@@ -455,5 +456,73 @@ hmrTest(
     await writeFile(hmr.file, corrected)
     await expect.poll(() => hmrLoaderCode(page, hmr.componentUrl)).toContain('presenceFeature')
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+  },
+)
+
+hmrTest(
+  'packaged editor isolates normal pages and reconnects after navigation',
+  async ({ page, hmr }) => {
+    await page.goto(hmr.pageUrl)
+    await expect(page.getByRole('button')).toBeVisible()
+    expect(await page.evaluate(() => Object.hasOwn(window, '__LIVA_EDITOR__'))).toBe(false)
+
+    await page.goto(new URL('/__liva/?url=/hmr.html', hmr.pageUrl).href)
+    const address = page.getByLabel('Application URL')
+    const timeline = page.getByLabel('Playhead')
+    await expect(timeline).toBeVisible()
+    await expect(page.locator('main')).toHaveCSS('display', 'grid')
+
+    const frame = application(page)
+    const reloaded = page.waitForEvent('framenavigated', (target) => target === frame)
+    await frame.evaluate(() => location.reload())
+    await reloaded
+    await expect(application(page).getByRole('button')).toBeVisible()
+    await expect(timeline).toBeVisible()
+
+    for (const url of ['/__liva/', 'https://example.org/']) {
+      await address.fill(url)
+      await address.press('Enter')
+      await expect(page.getByRole('alert')).toBeVisible()
+    }
+
+    await address.fill('/hmr.ts')
+    await address.press('Enter')
+    await frame.waitForURL('**/hmr.ts')
+    await expect(page.getByRole('status')).toContainText('Disconnected')
+
+    await address.fill(hmr.pageUrl + '?a=1#test')
+    await address.press('Enter')
+    await expect(timeline).toBeVisible()
+    expect(new URL(page.url()).searchParams.get('url')).toBe('/hmr.html?a=1#test')
+  },
+)
+
+hmrTest(
+  'saves a timing change through the packaged editor and reloads the shared definition',
+  async ({ page, hmr }) => {
+    await page.goto(new URL('/__liva/?url=/hmr.html', hmr.pageUrl).href)
+    await page
+      .getByLabel('Existing transition')
+      .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+    await page.getByRole('button', { name: 'Toggle box tracks' }).click()
+    await page.getByLabel('Select box.background-color', { exact: true }).click()
+    await page.getByLabel('Track duration', { exact: true }).fill('350')
+    await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+
+    const frame = application(page)
+    await expect.poll(() => frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(true)
+    await page.getByRole('button', { name: 'Save to source' }).click()
+
+    await expect
+      .poll(() => frame.evaluate(() => window.__LIVA_EDITOR__!.message))
+      .toContain('synchronized')
+    expect(await readFile(hmr.file, 'utf8')).toContain('duration: 350')
+    await expect
+      .poll(() =>
+        frame.evaluate(() =>
+          JSON.stringify([...window.__LIVA_EDITOR__!.entries.values()][0].binding.definition),
+        ),
+      )
+      .toContain('350')
   },
 )

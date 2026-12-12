@@ -1,3 +1,4 @@
+import { application } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 
@@ -8,8 +9,7 @@ const base = 'http://127.0.0.1:4180'
 test.describe.configure({ mode: 'serial', lock: '-exclusive-' })
 
 async function openProperty(page: Page) {
-  await page.goto(`${base}/toggle`)
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.goto(`${base}/__liva/?url=/toggle`)
   const instances = page.getByLabel('Preview instance', { exact: true })
 
   await instances.selectOption({ label: 'Notifications · toggle' })
@@ -20,7 +20,9 @@ async function openProperty(page: Page) {
 }
 
 async function expectMessage(page: Page, message: string) {
-  await expect.poll(() => page.evaluate(() => window.__LIVA_EDITOR__.message)).toContain(message)
+  await expect
+    .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.message))
+    .toContain(message)
 }
 
 async function save(page: Page) {
@@ -30,8 +32,7 @@ async function save(page: Page) {
 }
 
 test('the inspector follows the selected endpoint declaration', async ({ page }) => {
-  await page.goto(`${base}/interactive-button`)
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.goto(`${base}/__liva/?url=/interactive-button`)
   await page.getByLabel('To hover enabled', { exact: true }).check()
   await page.getByRole('button', { name: 'Toggle self tracks', exact: true }).click()
 
@@ -64,8 +65,8 @@ test('layer value previews remain isolated until save propagates through HMR', a
 
   try {
     await openProperty(page)
-    const first = page.getByRole('switch', { name: 'Notifications', exact: true })
-    const second = page.getByRole('switch', { name: 'Product updates', exact: true })
+    const first = application(page).getByRole('switch', { name: 'Notifications', exact: true })
+    const second = application(page).getByRole('switch', { name: 'Product updates', exact: true })
 
     await second.click()
 
@@ -104,8 +105,10 @@ for (const expression of [
 
     try {
       if (expression.startsWith('tween')) {
-        await page.goto(`${base}/toggle`)
-        await expect(page.getByRole('switch', { name: 'Notifications', exact: true })).toBeVisible()
+        await page.goto(`${base}/__liva/?url=/toggle`)
+        await expect(
+          application(page).getByRole('switch', { name: 'Notifications', exact: true }),
+        ).toBeVisible()
 
         await writeFile(
           file,
@@ -117,8 +120,8 @@ for (const expression of [
 
         await expect
           .poll(() =>
-            page.evaluate(() =>
-              [...window.__LIVA_EDITOR__.entries.values()].some(({ binding }) =>
+            application(page).evaluate(() =>
+              [...window.__LIVA_EDITOR__!.entries.values()].some(({ binding }) =>
                 JSON.stringify(binding.runtime.definition).includes('jump-end'),
               ),
             ),
@@ -230,8 +233,7 @@ test('grouped target edits preview and save only the selected member', async ({
   )
   try {
     await writeFile(file, grouped)
-    await page.goto(`${base}/toggle`)
-    await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+    await page.goto(`${base}/__liva/?url=/toggle`)
     await page
       .getByLabel('Preview instance', { exact: true })
       .selectOption({ label: 'Notifications · toggle' })
@@ -241,7 +243,7 @@ test('grouped target edits preview and save only the selected member', async ({
     await page.getByLabel('Source value', { exact: true }).fill('0.6')
     await page.getByRole('button', { name: 'Apply value', exact: true }).click()
     await expectMessage(page, 'Previewing')
-    const first = page.getByRole('switch', { name: 'Notifications', exact: true })
+    const first = application(page).getByRole('switch', { name: 'Notifications', exact: true })
     await expect(first).toHaveCSS('opacity', '1')
     await expect(first.locator('.thumb')).toHaveCSS('opacity', '0.6')
     expect(await readFile(file, 'utf8')).toBe(grouped)

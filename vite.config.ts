@@ -177,17 +177,5 @@ export default defineConfig({
         security: 'error',
       },
     },
-    entries: [
-      {
-        files: ['**/*.ce.vue'],
-        linter: {
-          // The .ce suffix enables Vue custom-element style injection.
-          rules: {
-            'vue/component-definition-name-casing': 'off',
-            'vue/component-file-name-casing': 'off',
-          },
-        },
-      },
-    ],
   },
 })

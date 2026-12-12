@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import liva from './index.ts'
 import * as compilation from './compiler.ts'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
-import { parseAst, type Plugin } from 'vite-plus'
+import { normalizePath, parseAst, type Plugin } from 'vite-plus'
 import {
   presenceBoundaryReference,
   presenceEntryReference,
@@ -59,6 +60,7 @@ function development(call: ReturnType<typeof hooks>['call']) {
   call('configureServer', {
     config: { root, server: {} },
     middlewares: { use() {} },
+    printUrls() {},
     ws: {
       send(event: unknown) {
         events.push(event)
@@ -241,8 +243,13 @@ describe('Vite compilation hooks', () => {
     const { call, warnings } = hooks()
     const events = development(call)
 
-    expect(await call('resolveId', 'virtual:liva-editor')).toMatch(/\/editor\.js$/)
+    expect(await call('resolveId', 'virtual:liva-editor')).toBe(
+      normalizePath(fileURLToPath(import.meta.resolve('@liva/editor/client'))),
+    )
     expect(call('load', '\0liva:vue-plugin')).toContain('import.meta.hot')
+
+    const workspace = await call('resolveId', 'virtual:liva-workspace')
+    expect(call('load', workspace)).toMatch(/workspace\.css.*workspace\.js/)
 
     await call('transform', source, file)
     const first = await call('transform', block, `${file}?vue&type=liva`)

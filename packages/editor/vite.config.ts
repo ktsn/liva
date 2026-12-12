@@ -12,12 +12,12 @@ export default defineConfig(
     },
     publicDir: false,
     build: {
-      // The Vite Vue transform embeds custom-element styles in the shadow root.
       outDir: 'dist/browser',
       lib: {
-        entry: 'src/client.ts',
+        entry: { client: 'src/client.ts', workspace: 'src/workspace.ts' },
         formats: ['es'],
-        fileName: () => 'editor.js',
+        fileName: (_, name) => name + '.js',
+        cssFileName: 'workspace',
       },
       rolldownOptions: {
         external: ['vue', /^@liva\/(runtime|vue)(\/|$)/],

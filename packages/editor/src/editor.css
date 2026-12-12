@@ -1,7 +1,7 @@
-:host {
+body {
+  margin: 0;
   --liva-text: #244238;
   --liva-text-muted: #627568;
-  --liva-text-invert: #fff;
 
   --liva-surface-panel: #fffefa;
   --liva-surface-input: #fff;
@@ -26,9 +26,6 @@
   --liva-keyframe-selected: #d98d3a;
   --liva-track-tween: #bed7cb;
   --liva-track-spring: #d7cfeb;
-
-  --liva-shadow-launcher: #0002;
-  --liva-shadow-panel: #152c3030;
 
   display: block;
   font: 12px/1.5 system-ui;

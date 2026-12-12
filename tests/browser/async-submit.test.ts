@@ -1,3 +1,4 @@
+import { application } from './editor-page.ts'
 import { expect, test, type Locator } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
@@ -83,9 +84,8 @@ for (const outcome of outcomes) {
   test(`async submit editor preview keeps labels exclusive throughout pending to ${outcome.value}`, async ({
     page,
   }) => {
-    await page.goto(`${base}/async-submit`)
-    const button = page.getByTestId('submit')
-    await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+    await page.goto(`${base}/__liva/?url=/async-submit`)
+    const button = application(page).getByTestId('submit')
     await expect(page.getByLabel('Playhead')).toBeVisible()
     await page
       .getByLabel('Existing transition')
