@@ -1,15 +1,13 @@
+import { application } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 
 async function open(page: Page) {
-  await page.goto('http://127.0.0.1:4180/tests/editor-layer-lifecycle.html')
+  await page.goto('http://127.0.0.1:4180/__liva/?url=/tests/editor-layer-lifecycle.html')
 
-  await expect(page.getByRole('button', { name: 'First lifecycle', exact: true })).toHaveCSS(
-    'opacity',
-    '1',
-  )
-
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await expect(
+    application(page).getByRole('button', { name: 'First lifecycle', exact: true }),
+  ).toHaveCSS('opacity', '1')
 }
 
 async function seek(page: Page, time: number) {
@@ -20,14 +18,16 @@ async function seek(page: Page, time: number) {
     element.dispatchEvent(new Event('input', { bubbles: true }))
   }, time)
 
-  await expect.poll(() => page.evaluate(() => window.__LIVA_EDITOR__.previewActive)).toBe(true)
+  await expect
+    .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive))
+    .toBe(true)
 }
 
 async function expectCapturedStart(page: Page, value: string) {
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        [...window.__LIVA_EDITOR__.entries.values()].map(({ binding }) => {
+      application(page).evaluate(() =>
+        [...window.__LIVA_EDITOR__!.entries.values()].map(({ binding }) => {
           const composition = binding.runtime.composition
 
           if (!composition) throw new Error('Missing lifecycle composition')
@@ -58,8 +58,8 @@ for (const phase of ['enter', 'leave']) {
 
 test('composition lifecycle previews isolate the selected instance', async ({ page }) => {
   await open(page)
-  const first = page.getByRole('button', { name: 'First lifecycle', exact: true })
-  const second = page.getByRole('button', { name: 'Second lifecycle', exact: true })
+  const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
+  const second = application(page).getByRole('button', { name: 'Second lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('enter-default')
   await page.getByLabel('Baseline active enabled', { exact: true }).check()
@@ -74,7 +74,7 @@ test('leave scrubs bidirectionally without removing the DOM and restores the app
   page,
 }) => {
   await open(page)
-  const first = page.getByRole('button', { name: 'First lifecycle', exact: true })
+  const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('leave-default')
   await page.getByLabel('Baseline active enabled', { exact: true }).check()
@@ -109,19 +109,20 @@ test(
       await page.getByLabel('Keyframe source value', { exact: true }).fill('${start * 2}')
       await page.getByRole('button', { name: 'Apply keyframe', exact: true }).click()
 
-      await expect.poll(() => page.evaluate(() => window.__LIVA_EDITOR__.previewActive)).toBe(true)
+      await expect
+        .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive))
+        .toBe(true)
 
       await seek(page, 0)
 
-      await expect(page.getByRole('button', { name: 'First lifecycle', exact: true })).toHaveCSS(
-        'opacity',
-        '0.4',
-      )
+      await expect(
+        application(page).getByRole('button', { name: 'First lifecycle', exact: true }),
+      ).toHaveCSS('opacity', '0.4')
 
       await page.getByRole('button', { name: 'Save to source', exact: true }).click()
 
       await expect
-        .poll(() => page.evaluate(() => window.__LIVA_EDITOR__.message))
+        .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.message))
         .toContain('Saved')
       await expectCapturedStart(page, '0.4')
 
@@ -137,7 +138,7 @@ test(
         await page.getByLabel('Existing transition').selectOption('enter-default')
         await seek(page, 0)
 
-        await expect(page.getByRole('button', { name: label, exact: true })).toHaveCSS(
+        await expect(application(page).getByRole('button', { name: label, exact: true })).toHaveCSS(
           'opacity',
           '0.4',
         )
@@ -162,27 +163,30 @@ test('application inputs end lifecycle preview and the next preview captures upd
   page,
 }) => {
   await open(page)
-  const first = page.getByRole('button', { name: 'First lifecycle', exact: true })
+  const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('enter-default')
   await seek(page, 0)
 
   await expect(first).toHaveCSS('opacity', '0.2')
 
-  await page.getByRole('button', { name: 'First lifecycle start', exact: true }).click()
+  await application(page)
+    .getByRole('button', { name: 'First lifecycle start', exact: true })
+    .click()
 
-  await expect.poll(() => page.evaluate(() => window.__LIVA_EDITOR__.previewActive)).toBe(false)
+  await expect
+    .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive))
+    .toBe(false)
   await expect(first).toHaveCSS('opacity', '1')
 
   await seek(page, 0)
 
   await expect(first).toHaveCSS('opacity', '0.4')
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'End preview', exact: true }).click()
 
   await expect(first).toHaveCSS('opacity', '1')
-  await expect(page.getByRole('button', { name: 'Second lifecycle', exact: true })).toHaveCSS(
-    'opacity',
-    '1',
-  )
+  await expect(
+    application(page).getByRole('button', { name: 'Second lifecycle', exact: true }),
+  ).toHaveCSS('opacity', '1')
 })

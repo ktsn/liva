@@ -5,7 +5,12 @@ import type { RuntimeInspection } from '@liva/runtime'
 import type { Edit } from './communication/protocol.ts'
 import { createEditorTransport, subscribeToEditorEvents } from './communication/client.ts'
 import { EditorController } from './controller.ts'
-import { mountEditor } from './ui.ts'
+
+declare global {
+  interface Window {
+    __LIVA_EDITOR__?: EditorController
+  }
+}
 
 function hasInspection(
   binding: InstanceBinding,
@@ -16,17 +21,19 @@ function hasInspection(
 /** The consuming dev server provides the session token and the virtual module's HMR context. */
 export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
   const controller = new EditorController(createEditorTransport(token))
-  const unmount = mountEditor(controller)
   const unsubscribe = subscribeToEditorEvents(hot, {
     sourceChanged: (sourceId) => controller.sourceChanged(sourceId),
     diagnostics: (sourceId, message) => controller.reportSourceDiagnostics(sourceId, message),
   })
   hot?.dispose(() => {
     unsubscribe()
-    unmount()
+    controller.endPreview()
+    delete window.__LIVA_EDITOR__
+    window.frameElement?.dispatchEvent(new Event('liva-connect'))
   })
 
-  Object.assign(window, { __LIVA_EDITOR__: controller })
+  window.__LIVA_EDITOR__ = controller
+  window.frameElement?.dispatchEvent(new Event('liva-connect'))
 
   return createCompiledLivaPlugin({
     features: [createPreviewFeature(standardFeatures)],

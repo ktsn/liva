@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite-plus'
+import { installEditorPage } from '../../page.ts'
 import { EditorService } from '../server.ts'
 import { request as httpRequest } from 'node:http'
 import { createConnection } from 'node:net'
@@ -35,6 +36,7 @@ beforeEach(async () => {
         name: 'editor-test',
         configureServer(devServer) {
           service.install(devServer)
+          installEditorPage(devServer)
         },
       },
     ],
@@ -206,4 +208,21 @@ it('rejects an HTTP/1.0 request without Host at the editor boundary', async () =
   })
 
   expect(reply).toMatch(/^HTTP\/1\.1 403/)
+})
+
+it('advertises the editor and serves its document alongside the application', async () => {
+  const info = vi.spyOn(server.config.logger, 'info')
+  server.printUrls()
+
+  expect(info).toHaveBeenCalledWith(expect.stringContaining(`Liva editor:  ${origin}/__liva/`))
+
+  info.mockClear()
+  server.resolvedUrls = { local: [], network: [origin] }
+  server.printUrls()
+  expect(info).not.toHaveBeenCalledWith(expect.stringContaining('Liva editor'))
+
+  const response = await fetch(origin + '/__liva/?url=/toggle')
+  expect(response.headers.get('content-type')).toContain('text/html')
+  expect(await response.text()).toContain('virtual:liva-workspace')
+  expect((await fetch(origin + '/missing.html')).status).toBe(404)
 })

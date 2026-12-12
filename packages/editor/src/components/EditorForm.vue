@@ -10,7 +10,7 @@ import {
   useTemplateRef,
 } from 'vue'
 import type { Composition, CompositionTransition, Definition } from '@liva/runtime'
-import CompositionInspector from './CompositionInspector.ce.vue'
+import CompositionInspector from './CompositionInspector.vue'
 import { trackProvenance, lifecycleProvenance } from '../provenance.ts'
 import type { EditorController } from '../controller.ts'
 import type { Edit, Inspection } from '../communication/protocol.ts'
@@ -21,8 +21,8 @@ import {
   type TimelineTrack,
   type LifecyclePhase,
 } from '../timeline.ts'
-import TimelineRow from './TimelineRow.ce.vue'
-import CompositionSelectors from './CompositionSelectors.ce.vue'
+import TimelineRow from './TimelineRow.vue'
+import CompositionSelectors from './CompositionSelectors.vue'
 import { copyComposition, compatibleTransition, selectTransition } from '../compositions.ts'
 
 const props = defineProps<{

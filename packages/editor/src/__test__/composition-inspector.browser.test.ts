@@ -4,7 +4,7 @@ import type { Timing } from '@liva/runtime'
 import type { Edit } from '../communication/protocol.ts'
 import type { TrackProvenance } from '../provenance.ts'
 import type { TimelineTrack } from '../timeline.ts'
-import CompositionInspector from '../components/CompositionInspector.ce.vue'
+import CompositionInspector from '../components/CompositionInspector.vue'
 
 let app: App | undefined
 let host: HTMLElement | undefined

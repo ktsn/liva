@@ -1,3 +1,4 @@
+import { application } from './editor-page.ts'
 import { expect, test, type Locator } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
@@ -238,9 +239,8 @@ test('async submit expires error feedback and supports retry', async ({ page }) 
 test('composition selectors preview independently and restore application presentation', async ({
   page,
 }) => {
-  await page.goto(`${base}/toggle`)
-  const button = page.getByRole('switch', { name: 'Notifications', exact: true })
-  await page.getByRole('button', { name: 'Motion editor', exact: true }).click()
+  await page.goto(`${base}/__liva/?url=/toggle`)
+  const button = application(page).getByRole('switch', { name: 'Notifications', exact: true })
 
   await expect(page.getByLabel('From selection enabled')).not.toBeChecked()
   await expect(page.getByLabel('To selection enabled')).not.toBeChecked()
@@ -254,7 +254,7 @@ test('composition selectors preview independently and restore application presen
   await expect(button).toHaveAttribute('aria-checked', 'false')
   await expect(button).toHaveCSS('background-color', 'rgb(52, 178, 123)')
 
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'End preview', exact: true }).click()
 
   await expect(button).toHaveCSS('background-color', 'rgb(136, 136, 136)')
 

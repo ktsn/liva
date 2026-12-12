@@ -1,16 +1,14 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
-import { defineCustomElement, nextTick } from 'vue'
-import TimelineRow from './TimelineRow.ce.vue'
+import { createApp, type App, nextTick } from 'vue'
+import TimelineRow from './TimelineRow.vue'
 import type { TimelineTrack } from '../timeline.ts'
 
-const RowElement = defineCustomElement(TimelineRow)
-
-customElements.define('liva-test-timeline-row', RowElement)
-
+let app: App | undefined
 let host: HTMLElement | undefined
 
 afterEach(async () => {
+  app?.unmount()
   host?.remove()
 
   await nextTick()
@@ -31,16 +29,13 @@ async function setupRow(extent = 2000) {
     explicit: [{ offset: 0.33333, value: '0.5' }],
   }
   const selections: unknown[] = []
-  const element = new RowElement({
+  const element = document.createElement('div')
+  app = createApp(TimelineRow, {
     track,
     extent,
+    onSelect: (...args: unknown[]) => selections.push(args),
   })
-
-  element.addEventListener('select', (event) => {
-    if (!(event instanceof CustomEvent)) throw new Error('Expected a selection event')
-
-    selections.push(event.detail)
-  })
+  app.mount(element)
 
   element.style.cssText = 'display:block;inline-size:800px;margin:20px;--timeline-label-width:160px'
   document.body.append(element)
@@ -48,14 +43,10 @@ async function setupRow(extent = 2000) {
 
   await nextTick()
 
-  const root = element.shadowRoot
-
-  if (!root) throw new Error('Missing timeline shadow root')
-
-  return { element: root, selections }
+  return { element, selections }
 }
 
-function rowElement(element: ShadowRoot, selector: string): HTMLElement {
+function rowElement(element: HTMLElement, selector: string): HTMLElement {
   const found = element.querySelector<HTMLElement>(selector)
 
   if (!found) throw new Error(`Missing timeline element: ${selector}`)
@@ -73,12 +64,12 @@ describe('timeline row selection', () => {
 
     button.focus()
 
-    expect(element.activeElement).toBe(button)
+    expect(document.activeElement).toBe(button)
 
     await userEvent.keyboard('{Enter}')
 
     expect(selections).toEqual([offset === undefined ? [] : [offset]])
-    expect(element.activeElement).toBe(button)
+    expect(document.activeElement).toBe(button)
   })
 
   it.each([1000, 2000])('positions frames in the %s ms viewport', async (extent) => {

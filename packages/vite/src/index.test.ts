@@ -59,6 +59,7 @@ function development(call: ReturnType<typeof hooks>['call']) {
   call('configureServer', {
     config: { root, server: {} },
     middlewares: { use() {} },
+    printUrls() {},
     ws: {
       send(event: unknown) {
         events.push(event)
@@ -243,6 +244,9 @@ describe('Vite compilation hooks', () => {
 
     expect(await call('resolveId', 'virtual:liva-editor')).toMatch(/\/editor\.js$/)
     expect(call('load', '\0liva:vue-plugin')).toContain('import.meta.hot')
+
+    const workspace = await call('resolveId', 'virtual:liva-workspace')
+    expect(call('load', workspace)).toMatch(/workspace\.css.*workspace\.js/)
 
     await call('transform', source, file)
     const first = await call('transform', block, `${file}?vue&type=liva`)

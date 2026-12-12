@@ -1,3 +1,4 @@
+import { application } from './editor-page.ts'
 import type { RuntimeAssembly } from '../../packages/runtime/src/__test__/helpers/assembly.ts'
 import { test, expect } from '@playwright/test'
 import { compile } from '../../packages/vite/wasm/liva_wasm.js'
@@ -334,8 +335,8 @@ test('parameter updates select states and repeated values retain running effects
 test('normal Vue playground includes a draggable card selectable in the editor', async ({
   page,
 }) => {
-  await page.goto(`${base}/drag`)
-  const card = page.getByTestId('draggable-card')
+  await page.goto(`${base}/__liva/?url=/drag`)
+  const card = application(page).getByTestId('draggable-card')
   await expect(card).toBeVisible()
   await card.scrollIntoViewIfNeeded()
   const box = (await card.boundingBox())!
@@ -346,18 +347,20 @@ test('normal Vue playground includes a draggable card selectable in the editor',
   await page.mouse.up()
   await expect(card).toHaveCSS('translate', '0px')
 
-  await page.evaluate(async () => {
-    const editor = window.__LIVA_EDITOR__
+  await application(page).evaluate(async () => {
+    const editor = window.__LIVA_EDITOR__!
     const entry = [...editor.entries.values()].find(
       (item) => item.binding.definition.name === 'card',
     )!
     await editor.select(entry.id)
     editor.endPreview()
   })
-  expect(await page.evaluate(() => window.__LIVA_EDITOR__.selected?.binding.definition.name)).toBe(
-    'card',
-  )
-  expect(await page.evaluate(() => window.__LIVA_EDITOR__.message)).toContain(
+  expect(
+    await application(page).evaluate(
+      () => window.__LIVA_EDITOR__!.selected?.binding.definition.name,
+    ),
+  ).toBe('card')
+  expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.message)).toContain(
     'Saving updates the shared source',
   )
   await expect(card).toHaveCSS('scale', '1')

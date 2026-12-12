@@ -179,13 +179,10 @@ export default defineConfig({
     },
     entries: [
       {
-        files: ['**/*.ce.vue'],
+        files: ['packages/editor/src/components/Workspace.vue'],
         linter: {
-          // The .ce suffix enables Vue custom-element style injection.
-          rules: {
-            'vue/component-definition-name-casing': 'off',
-            'vue/component-file-name-casing': 'off',
-          },
+          // The preview runs the user's trusted same-origin app with its normal browser capabilities.
+          rules: { 'vue/no-unsandboxed-iframe': 'off' },
         },
       },
     ],
