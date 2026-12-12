@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onScopeDispose, ref } from 'vue'
+import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 
 const initialItems = [
   { id: 1, title: 'Item A' },
@@ -7,12 +7,16 @@ const initialItems = [
   { id: 3, title: 'Item C' },
 ]
 const items = ref([...initialItems])
-const activeRow = ref<number>()
+const activeRow = shallowRef<{ id: number; element: EventTarget }>()
+
+function activateRow(id: number, event: PointerEvent) {
+  activeRow.value = { id, element: event.currentTarget! }
+}
 
 function outsideInteraction(event: PointerEvent) {
-  const row = event.target instanceof Element ? event.target.closest('[data-swipe-id]') : null
-  const id = row?.getAttribute('data-swipe-id')
-  activeRow.value = id === null || id === undefined ? undefined : Number(id)
+  if (activeRow.value && !event.composedPath().includes(activeRow.value.element)) {
+    activeRow.value = undefined
+  }
 }
 
 onMounted(() => document.addEventListener('pointerdown', outsideInteraction, true))
@@ -39,11 +43,11 @@ function removeItem(id: number) {
       <li
         v-for="item in items"
         :key="item.id"
-        v-liva:swipeItem="{ outside: activeRow !== item.id }"
+        v-liva:swipeItem="{ outside: activeRow?.id !== item.id }"
         class="swipe-card"
-        :data-swipe-id="item.id"
         :data-testid="'swipe-' + item.id"
         @liva-dismiss="removeItem(item.id)"
+        @pointerdown.capture="activateRow(item.id, $event)"
       >
         <button
           class="swipe-action"
