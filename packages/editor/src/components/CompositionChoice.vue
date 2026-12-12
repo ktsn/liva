@@ -79,6 +79,7 @@ function different(name: string) {
   border-radius: 4px;
   padding: 8px;
 }
+
 .composition-layer {
   display: flex;
   flex-wrap: wrap;
@@ -86,13 +87,16 @@ function different(name: string) {
   align-items: center;
   padding-block: 5px;
   padding-inline: 6px;
+
   &.inactive {
     opacity: .6;
   }
+
   &.different {
     border-inline-start: 3px solid var(--liva-accent);
   }
 }
+
 .composition-control {
   margin: 0;
   display: flex;
@@ -100,14 +104,17 @@ function different(name: string) {
   align-items: center;
   gap: 8px;
 }
+
 .composition-checkbox {
   inline-size: auto;
   block-size: auto;
 }
+
 .composition-state {
   inline-size: 100%;
   max-inline-size: 100%;
 }
+
 .composition-difference {
   font-size: 11px;
   color: var(--liva-accent);

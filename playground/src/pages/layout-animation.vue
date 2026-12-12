@@ -79,6 +79,7 @@ function reverse() {
   align-items: center;
   gap: 8px 16px;
 }
+
 .layout-reverse {
   padding-block: 10px;
   padding-inline: 16px;
@@ -87,6 +88,7 @@ function reverse() {
   background: #dce6d5;
   color: inherit;
 }
+
 .layout-hint,
 .layout-status {
   margin: 0;
@@ -94,10 +96,12 @@ function reverse() {
   font-size: 13px;
   line-height: 1.5;
 }
+
 .layout-status {
   min-block-size: 3em;
   padding-block: 8px;
 }
+
 .topic-list {
   display: flex;
   flex-direction: column;

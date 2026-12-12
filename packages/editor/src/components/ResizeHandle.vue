@@ -54,15 +54,19 @@ function step(event: KeyboardEvent) {
   border-radius: 0;
   background: var(--liva-border-panel);
   touch-action: none;
+
   &.x {
     cursor: ew-resize;
   }
+
   &.y {
     cursor: ns-resize;
   }
+
   &.both {
     cursor: nwse-resize;
   }
+
   &:hover,
   &:focus-visible,
   &:active {

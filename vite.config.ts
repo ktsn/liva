@@ -9,6 +9,15 @@ const config = defineViteConfig({
     include: ['vite-plus/test/browser'],
   },
 
+  run: {
+    tasks: {
+      lint: {
+        command: 'stylelint --ignore-path .gitignore "**/*.{css,vue}" && vize-vp-task lint',
+        cache: false,
+      },
+    },
+  },
+
   lint: {
     jsPlugins: ['@liva/oxlint-plugin'],
 

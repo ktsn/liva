@@ -34,11 +34,13 @@ const liked = ref(false)
   border-radius: 50%;
   background: #fffefa;
 }
+
 .heart {
   display: block;
   font-size: 64px;
   line-height: 1;
 }
+
 .spark {
   position: absolute;
   color: #d54b70;

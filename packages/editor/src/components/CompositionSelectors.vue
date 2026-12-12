@@ -79,6 +79,7 @@ function choose(value: string) {
   padding-block: 8px;
   padding-inline: 14px;
 }
+
 .composition-actions {
   display: flex;
   flex-wrap: wrap;
@@ -86,17 +87,21 @@ function choose(value: string) {
   align-items: end;
   margin-block-end: 8px;
 }
+
 .composition-action-control {
   block-size: 34px;
 }
+
 .composition-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+
 .composition-transition {
   margin: 0;
 }
+
 .composition-shortcut {
   inline-size: min(420px, 100%);
 }

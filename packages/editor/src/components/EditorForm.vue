@@ -664,36 +664,43 @@ onScopeDispose(() => {
   padding: 8px 14px;
   border-bottom: 1px solid var(--liva-border-panel);
 }
+
 .speed-control {
   display: flex;
   gap: 5px;
   align-items: center;
   margin: 0;
 }
+
 .speed-select {
   inline-size: auto;
   max-inline-size: 180px;
 }
+
 .loop-toggle {
   &[aria-pressed='true'] {
     background: var(--liva-surface-target);
     border-color: var(--liva-accent);
   }
 }
+
 .actions {
   margin-left: auto;
   display: flex;
   gap: 8px;
 }
+
 .readout {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
+
 .playback {
   display: grid;
   grid-template-rows: auto minmax(80px, 1fr);
   block-size: 100%;
 }
+
 .timeline {
   overflow: auto;
   padding: 0 0 20px;
@@ -701,14 +708,17 @@ onScopeDispose(() => {
   touch-action: pan-y;
   user-select: none;
 }
+
 .timeline.panning {
   cursor: grabbing;
 }
+
 .ruler,
 .target-row {
   display: grid;
   grid-template-columns: var(--timeline-label-width) minmax(250px, 1fr);
 }
+
 .ruler {
   position: sticky;
   top: 0;
@@ -717,11 +727,13 @@ onScopeDispose(() => {
   background: var(--liva-surface-ruler);
   align-items: center;
 }
+
 .timeline-content {
   position: relative;
   overflow: clip;
   min-width: 440px;
 }
+
 .ruler > span {
   padding-left: 10px;
   position: sticky;
@@ -732,11 +744,13 @@ onScopeDispose(() => {
   background: var(--liva-surface-ruler);
   z-index: 10;
 }
+
 .zoom-controls {
   display: flex;
   align-items: center;
   gap: 4px;
 }
+
 .zoom-slider {
   width: 120px;
   min-width: 0;
@@ -745,12 +759,14 @@ onScopeDispose(() => {
   accent-color: var(--liva-accent);
   cursor: pointer;
 }
+
 .ruler-lane {
   position: relative;
   z-index: 11;
   clip-path: inset(0 0 0 calc(var(--scroll-left) - 24px));
   height: 36px;
 }
+
 .ruler-lane::after {
   content: '';
   position: absolute;
@@ -762,16 +778,15 @@ onScopeDispose(() => {
   background: var(--liva-playhead);
   pointer-events: none;
 }
+
 .playhead-overlay {
   position: absolute;
-  top: 36px;
-  bottom: 0;
-  left: var(--timeline-label-width);
-  right: 0;
+  inset: 36px 0 0 var(--timeline-label-width);
   pointer-events: none;
   z-index: 9;
   clip-path: inset(0 0 0 calc(var(--scroll-left) - 1px));
 }
+
 .playhead-overlay span {
   position: absolute;
   left: var(--playhead);
@@ -781,6 +796,7 @@ onScopeDispose(() => {
   transform: translateX(-50%);
   background: var(--liva-playhead);
 }
+
 .ruler input {
   appearance: none;
   position: absolute;
@@ -797,6 +813,7 @@ onScopeDispose(() => {
   background: transparent;
   cursor: ew-resize;
 }
+
 .ruler input::-webkit-slider-thumb {
   appearance: none;
   width: 0;
@@ -804,6 +821,7 @@ onScopeDispose(() => {
   background: var(--liva-playhead);
   clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
 }
+
 .ruler input::-moz-range-thumb {
   width: 0;
   height: 16px;
@@ -812,6 +830,7 @@ onScopeDispose(() => {
   background: var(--liva-playhead);
   clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
 }
+
 .playhead-marker {
   position: absolute;
   left: var(--playhead);
@@ -823,24 +842,29 @@ onScopeDispose(() => {
   clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
   pointer-events: none;
 }
+
 .ruler-lane:focus-within .playhead-marker {
   background: var(--liva-playhead-focus);
 }
+
 .ticks {
   position: relative;
   height: 16px;
   font-size: 10px;
 }
+
 .ticks span {
   position: absolute;
   transform: translateX(-50%);
   background: var(--liva-surface-ruler);
 }
+
 .ruler-lane,
 .summary {
   background-image: linear-gradient(to right, var(--liva-grid) 1px, transparent 1px);
   background-size: var(--grid-step) 100%;
 }
+
 .target-row {
   width: 100%;
   padding: 0;
@@ -851,6 +875,7 @@ onScopeDispose(() => {
   background: var(--liva-surface-target);
   border-bottom: 1px solid var(--liva-border-row);
 }
+
 .target-name {
   display: flex;
   align-items: center;
@@ -864,15 +889,18 @@ onScopeDispose(() => {
   border-radius: 0;
   background: var(--liva-surface-target);
 }
+
 .summary {
   position: relative;
   z-index: 8;
   clip-path: inset(0 0 0 calc(var(--scroll-left) - 10px));
   pointer-events: none;
 }
+
 .summary span::before {
   content: '◆';
 }
+
 .summary span {
   position: absolute;
   top: 10px;
@@ -880,6 +908,7 @@ onScopeDispose(() => {
   font-size: 10px;
   color: var(--liva-keyframe-summary);
 }
+
 .empty {
   color: var(--liva-text-muted);
   font-size: 11px;

@@ -233,11 +233,13 @@ onScopeDispose(disconnect)
   min-block-size: 460px;
   background: var(--liva-surface-panel);
 }
+
 .tools,
 .divider,
 .timeline-host {
   grid-column: 1/-1;
 }
+
 .tools,
 .address {
   display: flex;
@@ -245,28 +247,35 @@ onScopeDispose(disconnect)
   gap: 8px;
   white-space: nowrap;
 }
+
 .tools {
   padding: 8px 14px;
   border-block-end: 1px solid var(--liva-border-panel);
   flex-wrap: wrap;
 }
+
 .address {
   flex: 1;
   min-inline-size: 150px;
 }
+
 .dimension {
   inline-size: 78px;
 }
+
 .mode,
 .zoom {
   inline-size: auto;
 }
+
 .stage {
   --gutter: 18px;
+
   position: relative;
   padding: var(--gutter);
   background: var(--liva-surface-ruler);
 }
+
 .scroll {
   position: absolute;
   inset: 0;
@@ -274,44 +283,52 @@ onScopeDispose(disconnect)
   overflow: auto;
   padding: var(--gutter);
 }
+
 .sheet {
   position: relative;
   margin: auto;
   flex: none;
   box-shadow: 0 1px 8px #19372a20;
 }
+
 .surface {
   overflow: clip;
   block-size: 100%;
 }
+
 iframe {
   display: block;
   border: 0;
   background: white;
   transform-origin: top left;
 }
+
 .right,
 .bottom,
 .corner {
   position: absolute;
   border-radius: 4px;
 }
+
 .right {
   inset-inline-end: -12px;
   inset-block: 10%;
   inline-size: 8px;
 }
+
 .bottom {
   inset-block-end: -12px;
   inset-inline: 10%;
   block-size: 8px;
 }
+
 .corner {
   inset-inline-end: -14px;
   inset-block-end: -14px;
   inline-size: 12px;
   block-size: 12px;
 }
+
 .timeline-host,
 .inspector {
   overflow: auto;

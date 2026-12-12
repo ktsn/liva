@@ -229,10 +229,12 @@ function saveFrame() {
   border-block-start: 1px solid var(--liva-border-panel);
   background: var(--liva-surface-inspector);
 }
+
 .location {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+
 .add-keyframe {
   display: block;
   margin-block-start: 16px;

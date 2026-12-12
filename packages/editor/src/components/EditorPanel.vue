@@ -93,9 +93,11 @@ onScopeDispose(() => {
   background: var(--liva-surface-panel);
   overflow: auto;
 }
+
 .instance {
   inline-size: 100%;
 }
+
 .top {
   padding: 10px 14px;
   display: flex;
