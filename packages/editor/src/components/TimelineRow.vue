@@ -51,6 +51,7 @@ const emit = defineEmits<{ select: [offset?: number] }>()
   block-size: 38px;
   border-block-end: 1px solid var(--liva-border-row);
 }
+
 .name {
   position: sticky;
   inset-inline-start: 0;
@@ -63,6 +64,7 @@ const emit = defineEmits<{ select: [offset?: number] }>()
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .lane {
   position: relative;
   z-index: 8;
@@ -70,16 +72,19 @@ const emit = defineEmits<{ select: [offset?: number] }>()
   background-image: linear-gradient(to right, var(--liva-grid) 1px, transparent 1px);
   background-size: var(--grid-step) 100%;
 }
+
 .band {
   position: absolute;
   inset-block-start: 10px;
   block-size: 18px;
   background: var(--liva-track-tween);
   min-inline-size: 1px;
+
   &.spring {
     background: var(--liva-track-spring);
   }
 }
+
 .key {
   position: absolute;
   inset-block-start: 13px;
@@ -92,9 +97,11 @@ const emit = defineEmits<{ select: [offset?: number] }>()
   transform: translateX(-50%) rotate(45deg);
   z-index: 4;
   cursor: pointer;
+
   &.implicit {
     background: var(--liva-surface-input);
   }
+
   &.selected {
     outline: 2px solid var(--liva-keyframe-selected);
     outline-offset: 3px;

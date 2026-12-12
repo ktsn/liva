@@ -23,9 +23,11 @@
   touch-action: none;
   user-select: none;
 }
+
 .draggable-card:active {
   cursor: grabbing;
 }
+
 .draggable-card span {
   display: block;
   font-size: 2rem;

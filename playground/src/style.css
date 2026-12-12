@@ -134,7 +134,7 @@ h1 {
   font-size: 14px;
 }
 
-@media (max-width: 600px) {
+@media (width <= 600px) {
   .playground {
     grid-template-columns: 112px minmax(0, 1fr);
   }

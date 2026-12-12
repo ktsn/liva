@@ -67,7 +67,7 @@ function updateBindings() {
 <style scoped>
 #content,
 #visibility {
-  color: rgb(12, 34, 56);
+  color: rgb(12 34 56);
 }
 </style>
 

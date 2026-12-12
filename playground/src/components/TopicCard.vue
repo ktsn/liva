@@ -95,19 +95,23 @@ async function move(direction: -1 | 1, event: MouseEvent) {
     z-index: 1;
   }
 }
+
 .topic-content {
   position: relative;
 }
+
 .topic-header {
   display: flex;
   gap: 16px;
   align-items: start;
   justify-content: space-between;
 }
+
 .topic-introduction {
   min-inline-size: 0;
   flex: 1;
 }
+
 .topic-category {
   margin-block: 0 8px;
   margin-inline: 0;
@@ -116,12 +120,14 @@ async function move(direction: -1 | 1, event: MouseEvent) {
   letter-spacing: .08em;
   text-transform: uppercase;
 }
+
 .topic-title {
   margin: 0;
   font-size: 19px;
   font-weight: 600;
   line-height: 1.35;
 }
+
 .topic-toggle {
   display: flex;
   gap: 12px;
@@ -134,10 +140,12 @@ async function move(direction: -1 | 1, event: MouseEvent) {
   text-align: start;
   font: inherit;
 }
+
 .topic-indicator {
   flex: none;
   color: #487857;
 }
+
 .topic-summary {
   margin-block: 10px 0;
   margin-inline: 0;
@@ -145,11 +153,13 @@ async function move(direction: -1 | 1, event: MouseEvent) {
   font-size: 14px;
   line-height: 1.5;
 }
+
 .topic-order {
   display: flex;
   gap: 4px;
   flex: none;
 }
+
 .topic-move {
   inline-size: 32px;
   block-size: 34px;
@@ -159,26 +169,32 @@ async function move(direction: -1 | 1, event: MouseEvent) {
   background: #eeeee5;
   color: inherit;
 }
+
 .topic-details {
   padding-block-start: 6px;
   line-height: 1.65;
   font-size: 14px;
 }
+
 .topic-paragraph {
   margin-block: 14px;
 }
+
 .topic-reference {
   color: #345c42;
   text-underline-offset: 3px;
 }
-@media (max-width: 600px) {
+
+@media (width <= 600px) {
   .topic-card {
     padding: 16px;
   }
+
   .topic-header {
     flex-direction: column;
     gap: 12px;
   }
+
   .topic-title {
     font-size: 17px;
   }
