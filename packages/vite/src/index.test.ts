@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import liva from './index.ts'
 import * as compilation from './compiler.ts'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
-import { parseAst, type Plugin } from 'vite-plus'
+import { normalizePath, parseAst, type Plugin } from 'vite-plus'
 import {
   presenceBoundaryReference,
   presenceEntryReference,
@@ -242,7 +243,9 @@ describe('Vite compilation hooks', () => {
     const { call, warnings } = hooks()
     const events = development(call)
 
-    expect(await call('resolveId', 'virtual:liva-editor')).toMatch(/\/editor\.js$/)
+    expect(await call('resolveId', 'virtual:liva-editor')).toBe(
+      normalizePath(fileURLToPath(import.meta.resolve('@liva/editor/client'))),
+    )
     expect(call('load', '\0liva:vue-plugin')).toContain('import.meta.hot')
 
     const workspace = await call('resolveId', 'virtual:liva-workspace')
