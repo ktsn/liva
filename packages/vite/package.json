@@ -14,13 +14,16 @@
     }
   },
   "scripts": {
-    "build": "vp pack && vp build"
+    "build": "vp pack && cp -R ../editor/dist/browser/. dist/"
   },
   "dependencies": {
     "@liva/runtime": "workspace:*",
     "@liva/vue": "workspace:*",
     "@vue/compiler-core": "^3.5.44",
     "@vue/compiler-sfc": "^3.5.44"
+  },
+  "devDependencies": {
+    "@liva/editor": "workspace:*"
   },
   "peerDependencies": {
     "vite-plus": "^1.4.0",

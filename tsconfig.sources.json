@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "paths": {
+      "@liva/editor/protocol": ["./packages/editor/src/communication/protocol.ts"],
       "@liva/runtime": ["./packages/runtime/src/index.ts"],
       "@liva/runtime/features/controller": ["./packages/runtime/src/features/controller/index.ts"],
       "@liva/runtime/features/cubic-bezier": ["./packages/runtime/src/features/cubic-bezier.ts"],

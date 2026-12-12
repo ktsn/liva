@@ -12,7 +12,7 @@ const { paths } = sourceConfig.compilerOptions
 const workspace = new URL('../', import.meta.url)
 const viteEntry = new URL(paths['@liva/vite'][0], workspace)
 const viteSource = new URL('./', viteEntry)
-const editorRoot = new URL('editor/', viteEntry)
+const editorRoot = new URL('../../editor/src/', viteEntry)
 const require = createRequire(import.meta.url)
 
 function loadLivaPlugin(source: boolean) {
@@ -22,7 +22,10 @@ function loadLivaPlugin(source: boolean) {
   const hooks = source
     ? registerHooks({
         resolve(id, context, nextResolve) {
-          if (context.parentURL?.startsWith(viteSource.href)) {
+          if (
+            context.parentURL?.startsWith(viteSource.href) ||
+            context.parentURL?.startsWith(editorRoot.href)
+          ) {
             const alias = sourceAliases.find(({ find }) => find.test(id))
 
             if (alias)

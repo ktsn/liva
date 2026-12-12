@@ -222,6 +222,18 @@ importers:
         specifier: 3.5.47
         version: 3.5.47(typescript@7.1.0-dev.20261202.1)
 
+  packages/editor:
+    dependencies:
+      '@liva/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@liva/vue':
+        specifier: workspace:*
+        version: link:../vue
+      vue:
+        specifier: ^3.5.44
+        version: 3.5.47(typescript@7.1.0-dev.20261202.1)
+
   packages/oxlint-plugin:
     dependencies:
       vite-plus:
@@ -250,6 +262,10 @@ importers:
       vue:
         specifier: ^3.5.44
         version: 3.5.47(typescript@7.1.0-dev.20261202.1)
+    devDependencies:
+      '@liva/editor':
+        specifier: workspace:*
+        version: link:../editor
 
   packages/vue:
     dependencies:

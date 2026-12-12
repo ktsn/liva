@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { compileSfc } from '../../packages/vite/src/compiler.ts'
-import type { EditorController } from '../../packages/vite/src/editor/controller.ts'
+import type { EditorController } from '../../packages/editor/src/controller.ts'
 
 declare global {
   interface Window {
@@ -829,7 +829,7 @@ test(
 )
 
 test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
-  const componentRoot = '../../packages/vite/src/editor/components/'
+  const componentRoot = '../../packages/editor/src/components/'
   const cases = [
     {
       name: 'parent template',

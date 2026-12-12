@@ -1,0 +1,20 @@
+{
+  "name": "@liva/editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack && vp build"
+  },
+  "dependencies": {
+    "@liva/runtime": "workspace:*",
+    "@liva/vue": "workspace:*",
+    "vue": "^3.5.44"
+  }
+}
