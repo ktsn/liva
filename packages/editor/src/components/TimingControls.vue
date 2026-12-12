@@ -15,7 +15,8 @@ const mass = ref(1)
 const defaultEasing = ref('linear')
 
 watch(
-  () => props.timing,
+  // Layout inspection recreates equivalent timing objects while the user is editing.
+  () => JSON.stringify(props.timing),
   () => {
     const timing = props.timing
     kind.value =

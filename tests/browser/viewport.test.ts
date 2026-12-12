@@ -207,7 +207,13 @@ test('keeps unapplied inspector edits while resizing', async ({ page }) => {
 
   await page.getByLabel('Viewport mode').selectOption({ label: '390 × 844' })
   await expect.poll(() => size(page)).toEqual([390, 844])
+
+  // The new dimensions are observable before the iframe delivers resize and refreshes the inspector.
+  await application(page).evaluate(() => new Promise(requestAnimationFrame))
+
   await expect(duration).toHaveValue('456')
+  await expect(value).toHaveValue('1.75')
+
   await page.getByRole('button', { name: 'Apply keyframe', exact: true }).click()
 
   await expect

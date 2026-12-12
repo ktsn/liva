@@ -192,7 +192,11 @@ function saveFrame() {
       <p aria-label="Timing editing location" class="location">{{
         locationLabel(provenance.timingDestination)
       }}</p>
-      <TimingControls :timing="track.timing" @apply="replaceTiming" />
+      <TimingControls
+        :key="provenance.timingDestination"
+        :timing="track.timing"
+        @apply="replaceTiming"
+      />
       <button
         v-if="provenance.localTiming"
         type="button"
