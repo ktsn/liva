@@ -28,8 +28,6 @@ motions.
 
 For distribution, `pnpm build:packages` runs `vp pack` in dependency order to emit
 JavaScript and TypeScript declarations for each package.
-`@liva/editor` uses `vp build` to embed styles in its custom element.
-`@liva/vite` copies the compiled editor into its distribution.
 
 Open **Motion editor** to select an instance, edit its timeline and preview changes.
 **Save to source** updates the component's `<liva>` block and synchronizes shared

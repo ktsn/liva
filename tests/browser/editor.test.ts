@@ -72,7 +72,7 @@ test('loads the prebuilt editor with its shadow-root styles', async ({ page }) =
   await page.addScriptTag({
     type: 'module',
     content: `
-      import { createDevPlugin } from '/packages/vite/dist/editor.js'
+      import { createDevPlugin } from '/packages/editor/dist/browser/editor.js'
       createDevPlugin('unused', undefined)
     `,
   })

@@ -244,6 +244,9 @@ importers:
 
   packages/vite:
     dependencies:
+      '@liva/editor':
+        specifier: workspace:*
+        version: link:../editor
       '@liva/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -262,10 +265,6 @@ importers:
       vue:
         specifier: ^3.5.44
         version: 3.5.47(typescript@7.1.0-dev.20261202.1)
-    devDependencies:
-      '@liva/editor':
-        specifier: workspace:*
-        version: link:../editor
 
   packages/vue:
     dependencies:

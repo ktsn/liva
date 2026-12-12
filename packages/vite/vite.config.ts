@@ -7,7 +7,7 @@ export default defineConfig(
       tsconfig: 'tsconfig.build.json',
       format: 'esm',
       fixedExtension: false,
-      deps: { alwaysBundle: [/^@liva\/editor/], neverBundle: ['../wasm/liva_wasm.js'] },
+      deps: { neverBundle: ['../wasm/liva_wasm.js'] },
       vue: { tsconfig: 'tsconfig.build.json' },
     },
   },

@@ -2,8 +2,12 @@
   "name": "@liva/editor",
   "version": "0.1.0",
   "private": true,
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "exports": {
+    ".": "./dist/browser/editor.js",
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "default": "./dist/protocol.js"
