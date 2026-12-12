@@ -204,7 +204,15 @@ async function changeZoom(value: number) {
 }
 
 function beginPan(event: PointerEvent) {
-  if (event.button !== 0 || (event.target as HTMLElement).closest('button, input, select')) return
+  if (event.button !== 0) return
+
+  if (
+    event
+      .composedPath()
+      .some((node) => node instanceof Element && node.matches('button, input, select'))
+  ) {
+    return
+  }
 
   pan.value = { x: event.clientX, scrollLeft: timeline.value!.scrollLeft }
 }
