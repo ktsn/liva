@@ -14,6 +14,11 @@ for (const utility of ['Pick', 'Omit']) {
       `type Input = (${utility}<Source, 'id'>)`,
       `type Input = ${utility}<Source, 'id'>; type Result = Input[]`,
       `type ${utility}<T, K> = T; type Result = ${utility}<Source, 'id'>[]`,
+      `type ${utility}<T, K> = T
+
+      function load(${utility}: number): ${utility}<Source, 'id'>[] {
+        return []
+      }`,
       `type Result<${utility}> = ${utility}[]`,
       `import type { ${utility} } from './types'; type Result = ${utility}<Source, 'id'>[]`,
       `type Result = Utility.${utility}<Source, 'id'>[]`,
@@ -29,6 +34,9 @@ for (const utility of ['Pick', 'Omit']) {
       `class Input implements ${utility}<Source, 'id'> {}`,
       `type Result<T = ${utility}<Source, 'id'>> = T`,
       `const ${utility} = 0; type Result = ${utility}<Source, 'id'>[]`,
+      `function load(${utility}: number): ${utility}<Source, 'id'>[] {
+        return []
+      }`,
       `type Result = globalThis.${utility}<Source, 'id'>[]`,
       `interface Input extends globalThis.${utility}<Source, 'id'> {}`,
     ].map((code) => ({
