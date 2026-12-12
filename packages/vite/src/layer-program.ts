@@ -11,7 +11,10 @@ export function emitLayerProgram(
   definitions: readonly Definition[],
   folded: ReadonlyMap<Expression, RuntimeValue>,
 ) {
-  if (!definitions.length) return undefined
+  if (!definitions.length) {
+    return undefined
+  }
+
   const records = definitionRecords(definitions)
   const constants = [...folded].map(([node, value]) => [records.indexOf(node), value])
   const tables = [...prepareLayerProgram(definitions), constants]

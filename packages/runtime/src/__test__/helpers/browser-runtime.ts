@@ -39,9 +39,13 @@ export function createBrowserRuntimeHarness() {
   }
 
   function dispose() {
-    for (const assembly of assemblies.splice(0)) assembly.runtime.dispose()
+    for (const assembly of assemblies.splice(0)) {
+      assembly.runtime.dispose()
+    }
 
-    for (const element of elements.splice(0)) element.remove()
+    for (const element of elements.splice(0)) {
+      element.remove()
+    }
   }
 
   return { setup, append, trackAssembly, dispose }

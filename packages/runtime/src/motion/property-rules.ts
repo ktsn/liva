@@ -75,10 +75,13 @@ const rules = new Map<string, PropertyRule>([
   ['inset', { ...length, components: physicalSides, longhands: physicalSides }],
 ])
 
-for (const name of ['width', 'height'] as const)
+for (const name of ['width', 'height'] as const) {
   rules.set(name, { ...dimension, components: [name] })
+}
 
-for (const side of physicalSides) rules.set(side, { ...length, components: [side] })
+for (const side of physicalSides) {
+  rules.set(side, { ...length, components: [side] })
+}
 
 for (const axis of ['inline', 'block'] as const) {
   rules.set(`${axis}-size`, { ...dimension, components: [`${axis}Size`] })
@@ -86,8 +89,10 @@ for (const axis of ['inline', 'block'] as const) {
   const names = [shorthand + '-start', shorthand + '-end']
   const components = [`${axis}Start`, `${axis}End`] as const
   rules.set(shorthand, { ...length, longhands: names, components })
-  for (const [index, name] of names.entries())
+
+  for (const [index, name] of names.entries()) {
     rules.set(name, { ...length, components: [components[index]] })
+  }
 }
 
 /**
@@ -109,7 +114,9 @@ export function resolvePropertyComponents(
   rule: PropertyRule,
   context: WritingContext,
 ): readonly string[] {
-  if (rule.kind !== 'length') return rule.components
+  if (rule.kind !== 'length') {
+    return rule.components
+  }
 
   const mode = context.writingMode
   const horizontal = mode === 'horizontal-tb'

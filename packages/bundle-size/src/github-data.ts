@@ -99,7 +99,9 @@ export function artifacts(value: unknown): Artifact[] {
     const raw = object(entry)
 
     // A missing/invalid expiry flag must not make an artifact eligible for publication.
-    if (typeof raw.expired !== 'boolean') throw new Error('Expected artifact expiry flag')
+    if (typeof raw.expired !== 'boolean') {
+      throw new Error('Expected artifact expiry flag')
+    }
 
     return {
       id: number(raw.id),

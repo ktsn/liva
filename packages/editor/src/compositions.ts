@@ -10,7 +10,9 @@ export function compatibleTransition(
   to: Composition,
   identity: CompositionTransition | undefined,
 ): CompositionTransition | undefined {
-  if (!identity) return undefined
+  if (!identity) {
+    return undefined
+  }
 
   const transition = definition.layers.find((layer) => layer.name === identity.layer)
     ?.transitions?.[identity.index]
@@ -31,7 +33,9 @@ export function selectTransition(
   const transition = definition.layers.find((layer) => layer.name === identity.layer)
     ?.transitions?.[identity.index]
 
-  if (!transition) throw new Error('Unknown transition declaration')
+  if (!transition) {
+    throw new Error('Unknown transition declaration')
+  }
 
   return {
     from: {

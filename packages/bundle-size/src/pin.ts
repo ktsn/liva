@@ -63,4 +63,6 @@ export async function main() {
   await writeFile(process.argv[2], `${JSON.stringify(result)}\n`)
 }
 
-if (process.argv[1] === import.meta.filename) await main()
+if (process.argv[1] === import.meta.filename) {
+  await main()
+}

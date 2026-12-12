@@ -189,7 +189,9 @@ it.each(['enter', 'leave'] as const)('captures %s expression values once', (phas
 
   expect(captured).toBeDefined()
 
-  if (!captured) throw new Error('Expected lifecycle definition')
+  if (!captured) {
+    throw new Error('Expected lifecycle definition')
+  }
 
   values.open = false
   values.distance = 90

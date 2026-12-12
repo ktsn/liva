@@ -36,7 +36,10 @@ function existingPaintSource(
 
 function paintSource(element: HTMLElement): PaintSource {
   const existing = existingPaintSource(element)
-  if (existing) return existing
+
+  if (existing) {
+    return existing
+  }
 
   const source: PaintSource = {}
   Object.defineProperty(element, paintSourceKey, { value: source })
@@ -65,7 +68,9 @@ export function ownLayoutStyleSource(
   source.owner = owner
 
   return () => {
-    if (source.owner === owner) source.owner = undefined
+    if (source.owner === owner) {
+      source.owner = undefined
+    }
   }
 }
 
@@ -80,13 +85,18 @@ export function registerPaintAnimation(element: HTMLElement, animation: Animatio
     changeLayoutStyleSource(element)
   }
   return () => {
-    if (active.delete(animation)) changeLayoutStyleSource(element)
+    if (active.delete(animation)) {
+      changeLayoutStyleSource(element)
+    }
   }
 }
 
 /** Native observation also supports independent paint effects with no playback owner. */
 export function trackLayoutStyleSource(element: HTMLElement, animation: Animation) {
-  if (existingPaintSource(element)?.animations?.has(animation)) return
+  if (existingPaintSource(element)?.animations?.has(animation)) {
+    return
+  }
+
   const release = registerPaintAnimation(element, animation)
   const remove = () => {
     release()
@@ -121,8 +131,12 @@ export function layoutStyleSourceTimes(element: HTMLElement): readonly LayoutSty
   let current: HTMLElement | null = element
 
   while (current) {
-    for (const animation of existingPaintSource(current)?.animations ?? [])
-      if (animation.playState !== 'idle') times.push({ animation, time: animation.currentTime })
+    for (const animation of existingPaintSource(current)?.animations ?? []) {
+      if (animation.playState !== 'idle') {
+        times.push({ animation, time: animation.currentTime })
+      }
+    }
+
     current = current.parentElement
   }
 
@@ -150,11 +164,16 @@ export function observeLayoutStyles<T>(elements: readonly HTMLElement[], read: (
 
     for (const ancestor of path.toReversed()) {
       const owner = existingPaintSource(ancestor)?.owner
-      if (owner) sources.add(owner)
+
+      if (owner) {
+        sources.add(owner)
+      }
     }
   }
 
-  if (!sources.size) return read()
+  if (!sources.size) {
+    return read()
+  }
 
   const batch = [...sources].find((source) => source.batch !== undefined)?.batch ?? run
   const restorations: (() => void)[] = []
@@ -163,7 +182,9 @@ export function observeLayoutStyles<T>(elements: readonly HTMLElement[], read: (
   releaseResources([
     () => {
       batch(() => {
-        for (const source of sources) restorations.push(source.prepare())
+        for (const source of sources) {
+          restorations.push(source.prepare())
+        }
       })
 
       result = read()
@@ -184,7 +205,9 @@ export function readLayoutStyleObservations<T>(
   observeLayoutStyles(
     observations.map((observation) => observation.element),
     () => {
-      for (const observation of observations) observation.read()
+      for (const observation of observations) {
+        observation.read()
+      }
     },
   )
 }

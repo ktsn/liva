@@ -27,9 +27,11 @@ const transitions = props.layers.flatMap((layer) =>
 )
 
 function choose(value: string) {
-  if (value === 'enter-default' || value === 'leave-default')
+  if (value === 'enter-default' || value === 'leave-default') {
     emit('phase', value === 'enter-default' ? 'enter' : 'leave')
-  else emit('transition', transitions.find((item) => item.value === value)?.identity)
+  } else {
+    emit('transition', transitions.find((item) => item.value === value)?.identity)
+  }
 }
 </script>
 

@@ -135,7 +135,9 @@ describe('serialized definition validation', () => {
     )
     const declaration = bundle.definitions[0].layers[0].targets[0].properties[0]
 
-    if (!isCssProperty(declaration)) throw new Error('Expected a CSS property')
+    if (!isCssProperty(declaration)) {
+      throw new Error('Expected a CSS property')
+    }
 
     const decoded = declaration.value
 
@@ -460,8 +462,9 @@ it('validates string expressions, unknown timing kinds and expression depth limi
 
   let expression: unknown = { kind: 'boolean', value: true }
 
-  for (let depth = 0; depth < 258; depth++)
+  for (let depth = 0; depth < 258; depth++) {
     expression = { kind: 'unary', operator: '!', operand: expression }
+  }
 
   expectInvalidDefinition({ ...valid, events: [{ name: 'deep', when: expression }] })
 })

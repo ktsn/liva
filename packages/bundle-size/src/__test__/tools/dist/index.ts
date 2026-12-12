@@ -12,9 +12,17 @@ export function configure(run: (config: unknown) => Promise<unknown>) {
 }
 
 export function setApi(values: { build?: unknown; version?: unknown; rolldownVersion?: unknown }) {
-  if ('build' in values) build = values.build
-  if ('version' in values) version = values.version
-  if ('rolldownVersion' in values) rolldownVersion = values.rolldownVersion
+  if ('build' in values) {
+    build = values.build
+  }
+
+  if ('version' in values) {
+    version = values.version
+  }
+
+  if ('rolldownVersion' in values) {
+    rolldownVersion = values.rolldownVersion
+  }
 }
 
 export async function output(
@@ -91,7 +99,9 @@ export async function output(
   }
   const bundle = options.extraChunk ? { first: chunk, second: chunk } : { first: chunk }
 
-  if (options.generate !== false) Reflect.apply(generate, {}, [{}, bundle])
+  if (options.generate !== false) {
+    Reflect.apply(generate, {}, [{}, bundle])
+  }
 
   return options.result ?? { output: [chunk] }
 }

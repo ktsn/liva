@@ -49,7 +49,9 @@ async function setupRow(extent = 2000) {
 function rowElement(element: HTMLElement, selector: string): HTMLElement {
   const found = element.querySelector<HTMLElement>(selector)
 
-  if (!found) throw new Error(`Missing timeline element: ${selector}`)
+  if (!found) {
+    throw new Error(`Missing timeline element: ${selector}`)
+  }
 
   return found
 }

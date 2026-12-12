@@ -16,7 +16,9 @@ async function openSheet(page: Page) {
 
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
+    if (message.type() === 'error' || message.type() === 'warning') {
+      errors.push(message.text())
+    }
   })
 
   await page.goto(`${base}/bottom-sheet`)
@@ -76,7 +78,9 @@ async function grab(page: Page) {
     element.addEventListener(
       'pointerdown',
       (event) => {
-        if (!(event instanceof PointerEvent)) throw new Error('Expected pointer input')
+        if (!(event instanceof PointerEvent)) {
+          throw new Error('Expected pointer input')
+        }
 
         const sheet = element.closest('.bottom-sheet')!
 
@@ -121,8 +125,9 @@ async function grab(page: Page) {
     const before = element.getAttribute('data-before-grab')
     const after = element.getAttribute('data-after-grab')
 
-    if (before === null || after === null)
+    if (before === null || after === null) {
       throw new Error('Pointer did not acquire the moving handle')
+    }
 
     return {
       x: Number(element.getAttribute('data-pointer-x')),
@@ -145,7 +150,9 @@ async function dragTo(page: Page, sheetY: number, hold = true) {
 
   await page.mouse.move(point.x, point.y + sheetY - point.after, { steps: 4 })
 
-  if (hold) await page.waitForTimeout(150)
+  if (hold) {
+    await page.waitForTimeout(150)
+  }
 
   await page.mouse.up()
 }
@@ -335,7 +342,9 @@ test.describe('bottom sheet', () => {
         element.addEventListener(
           'pointermove',
           (event) => {
-            if (!(event instanceof PointerEvent)) throw new Error('Expected pointer input')
+            if (!(event instanceof PointerEvent)) {
+              throw new Error('Expected pointer input')
+            }
 
             element.setAttribute('data-move-y', String(event.clientY))
           },

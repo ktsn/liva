@@ -40,7 +40,10 @@ export function compile(source: string, development: boolean): Compilation {
   const result: unknown = JSON.parse(wasm.compile(source, development))
 
   /* v8 ignore if -- @preserve: The bundled Rust compiler produces this schema; invalid output requires mocking its ABI. */
-  if (!isCompilation(result)) throw new Error('Unsupported Liva compiler schema')
+  if (!isCompilation(result)) {
+    throw new Error('Unsupported Liva compiler schema')
+  }
+
   return result
 }
 
@@ -50,10 +53,17 @@ export function hash(source: string): string {
 
 export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
   const { descriptor, errors } = parse(source, { filename })
-  if (errors.length) throw new Error(`Invalid Vue SFC: ${errors.map(String).join('\n')}`)
+
+  if (errors.length) {
+    throw new Error(`Invalid Vue SFC: ${errors.map(String).join('\n')}`)
+  }
+
   const blocks = descriptor.customBlocks.filter((block) => block.type === 'liva')
-  if (blocks.length !== 1 || blocks[0].src)
+
+  if (blocks.length !== 1 || blocks[0].src) {
     throw new Error('Expected exactly one inline <liva> block')
+  }
+
   const block = blocks[0]
   const blockStart = Buffer.byteLength(source.slice(0, block.loc.start.offset))
   return {
@@ -86,7 +96,11 @@ export function applyEdits(
   edits: unknown,
 ): { source: string; compilation: Compilation } {
   const result: unknown = JSON.parse(wasm.applyEdits(source, JSON.stringify(edits)))
-  if (isRecord(result) && typeof result.error === 'string') throw new Error(result.error)
+
+  if (isRecord(result) && typeof result.error === 'string') {
+    throw new Error(result.error)
+  }
+
   /* v8 ignore if -- @preserve: Successful Rust edits return source and compilation together by construction. */
   if (
     !isRecord(result) ||

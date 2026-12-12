@@ -14,7 +14,9 @@ async function settled(view: Window = window) {
 }
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    cleanup()
+  }
 })
 
 describe('shared layout scheduling', () => {
@@ -201,7 +203,11 @@ describe('shared layout scheduling', () => {
     }
 
     expect(failure).toBeInstanceOf(Error)
-    if (!(failure instanceof Error)) throw new Error('Expected initial measurement failure')
+
+    if (!(failure instanceof Error)) {
+      throw new Error('Expected initial measurement failure')
+    }
+
     expect(failure.cause).toBe(cause)
 
     const order: string[] = []
@@ -237,7 +243,11 @@ describe('shared layout scheduling', () => {
     const callback = raf.mock.calls[0]?.[0]
 
     cleanup()
-    if (!callback) throw new Error('Expected a scheduled read pass')
+
+    if (!callback) {
+      throw new Error('Expected a scheduled read pass')
+    }
+
     callback(performance.now())
 
     expect(publications).toEqual(['publish'])

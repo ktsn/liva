@@ -25,10 +25,15 @@ export function correctLayoutStyles(
   const radii = source.radii && correctCornerRadii(source.radii, distortion)
   const shadows = source.shadows && correctBoxShadows(source.shadows, distortion)
 
-  if (radii)
-    for (const [index, property] of layoutRadiusProperties.entries())
+  if (radii) {
+    for (const [index, property] of layoutRadiusProperties.entries()) {
       values.set(property, radii[index])
-  if (shadows !== undefined) values.set('box-shadow', shadows)
+    }
+  }
+
+  if (shadows !== undefined) {
+    values.set('box-shadow', shadows)
+  }
 
   return values
 }

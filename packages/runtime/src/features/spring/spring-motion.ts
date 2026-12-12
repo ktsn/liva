@@ -113,15 +113,19 @@ export function springMotion(
 
     // Once the attempt budget is exhausted, only the final instant is required.
     // The earlier probe is a search heuristic and is not a final acceptance condition.
-    if (!settled(durationMs)) throw new Error('Spring cannot settle within the requested duration')
+    if (!settled(durationMs)) {
+      throw new Error('Spring cannot settle within the requested duration')
+    }
   } else {
     // Preserve the supplied physics and extend time instead. Unlike the scalar
     // solver's consecutive rest samples, these two probes do not establish rest
     // throughout the lookback span or guarantee that later motion stays in bounds.
     while (!settled(durationMs) || !settled(Math.max(0, durationMs - SETTLE_LOOKBACK_MS))) {
       durationMs += PHYSICS_DURATION_STEP_MS
-      if (durationMs > SPRING_MAX_SECONDS * 1000)
+
+      if (durationMs > SPRING_MAX_SECONDS * 1000) {
         throw new Error('Spring did not converge before duration cap')
+      }
     }
   }
 
@@ -133,7 +137,10 @@ export function springMotion(
   )
 
   // This cap limits intervals; including both endpoints produces count + 1 samples.
-  if (count > SPRING_MAX_SAMPLES) throw new Error('Spring exceeds property sample cap')
+  if (count > SPRING_MAX_SAMPLES) {
+    throw new Error('Spring exceeds property sample cap')
+  }
+
   const samples = Array.from({ length: count + 1 }, (_, index) => {
     const time = (durationMs * index) / count
 
@@ -167,12 +174,15 @@ export function prepareSpringMotion(
     (property !== 'opacity' &&
       start.velocity.every((value) => value === 0) &&
       !observation.relative)
-  )
+  ) {
     return undefined
+  }
 
   const encode = propertyEncoder(property)
 
-  if (!encode) return undefined
+  if (!encode) {
+    return undefined
+  }
 
   const motion = springMotion(timing, start.value, end, start.velocity)
 

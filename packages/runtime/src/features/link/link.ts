@@ -35,10 +35,13 @@ function configuration(args: FunctionArguments): Configuration {
   const sensitivity = args.sensitivity ?? 1
   const component = args.component
 
-  if (typeof sensitivity !== 'number' || !Number.isFinite(sensitivity))
+  if (typeof sensitivity !== 'number' || !Number.isFinite(sensitivity)) {
     throw new Error('link sensitivity must be finite')
-  if (component !== undefined && component !== 'x' && component !== 'y')
+  }
+
+  if (component !== undefined && component !== 'x' && component !== 'y') {
     throw new Error('link component must be x or y')
+  }
 
   const input = args.input
   let mask: number
@@ -60,7 +63,9 @@ function configuration(args: FunctionArguments): Configuration {
     throw new Error('link input must be a number or an X/Y numeric record')
   }
 
-  if (!values.every(Number.isFinite)) throw new Error('link input must be finite')
+  if (!values.every(Number.isFinite)) {
+    throw new Error('link input must be finite')
+  }
 
   return { input: values, sensitivity, mask }
 }
@@ -68,7 +73,11 @@ function configuration(args: FunctionArguments): Configuration {
 /** Applies sensitivity to already positioned canonical components, rejecting overflow. */
 function mapped(config: Configuration): readonly number[] {
   const result = config.input.map((value) => value * config.sensitivity)
-  if (!result.every(Number.isFinite)) throw new Error('link mapped input must be finite')
+
+  if (!result.every(Number.isFinite)) {
+    throw new Error('link mapped input must be finite')
+  }
+
   return result.map((value) => (value === 0 ? 0 : value))
 }
 
@@ -123,7 +132,10 @@ class Link implements ReactiveCall, PropertyController {
   #actual() {
     const element = this.#element
     const address = this.#address
-    if (!element || !address) return undefined
+
+    if (!element || !address) {
+      return undefined
+    }
 
     const decoded = decodeProperty(element, address.property)
 
@@ -134,14 +146,16 @@ class Link implements ReactiveCall, PropertyController {
   #diagnose() {
     const element = this.#element
     const address = this.#address
+
     if (
       !element ||
       !address ||
       decodeProperty(element, address.property) ||
       !element.isConnected ||
       element.getClientRects().length === 0
-    )
+    ) {
       return
+    }
 
     const message = `Cannot observe controller property: ${address.target}.${address.property}`
 
@@ -156,7 +170,9 @@ class Link implements ReactiveCall, PropertyController {
     config: Configuration,
     session = this.#session,
   ): readonly number[] | undefined {
-    if (!session) return undefined
+    if (!session) {
+      return undefined
+    }
 
     const mask = config.mask || 1
     return session.origin.map((value, index) =>
@@ -173,17 +189,20 @@ class Link implements ReactiveCall, PropertyController {
 
   /** Estimates mapped-input units/ms from fresh history; acquisition/configuration resets start at rest. */
   #inputVelocity(value: readonly number[], time: number, reset: boolean): readonly number[] {
-    if (reset) return value.map(() => 0)
+    if (reset) {
+      return value.map(() => 0)
+    }
 
     // Each axis derives from its own last change.
     // A movement on Y must not shorten X's sampling interval or expire its hold.
     return value.map((entry, index) => {
       const { last, previous } = this.#history[index]
 
-      if (entry !== last.value)
+      if (entry !== last.value) {
         return time - last.time < DIRECT_SAMPLE_WINDOW_MS
           ? recentVelocity(last, { value: entry, time }, time)
           : 0
+      }
 
       return recentVelocity(previous, last, time)
     })
@@ -230,8 +249,10 @@ class Link implements ReactiveCall, PropertyController {
    */
   prepareUpdate(args: FunctionArguments, context = { time: performance.now() }): PreparedUpdate {
     const next = configuration(args)
-    if (next.mask !== this.#current.mask)
+
+    if (next.mask !== this.#current.mask) {
       throw new Error('link component and input shape are fixed')
+    }
 
     const actual = this.#actual()
     const session =
@@ -275,10 +296,15 @@ class Link implements ReactiveCall, PropertyController {
 
   /** Captures the displayed origin/input once per session; unreadable targets remain uncontrolled. */
   acquire(time: number) {
-    if (this.#session) return
+    if (this.#session) {
+      return
+    }
 
     const actual = this.#actual()
-    if (!actual || !this.#element || !this.#address) return
+
+    if (!actual || !this.#element || !this.#address) {
+      return
+    }
 
     this.#session = { origin: actual.values, input: this.#current.input }
     this.#history = this.#restHistory(time)
@@ -302,13 +328,17 @@ class Link implements ReactiveCall, PropertyController {
 
   /** Holds the published observation at the supplied time until the returned owner releases it. */
   holdSnapshot(time: number) {
-    if (this.#snapshotHolds === 0) this.#published = this.#capture(this.#current, time)
+    if (this.#snapshotHolds === 0) {
+      this.#published = this.#capture(this.#current, time)
+    }
 
     this.#snapshotHolds++
     let held = true
 
     return () => {
-      if (!held) return
+      if (!held) {
+        return
+      }
 
       held = false
       this.#snapshotHolds--
@@ -320,8 +350,15 @@ class Link implements ReactiveCall, PropertyController {
     this.#diagnose()
     const actual = this.#actual()
     const values = actual ? this.projection(this.#current) : undefined
-    if (!actual) this.#session = undefined
-    if (!actual || !values || !this.#element || !this.#address) return undefined
+
+    if (!actual) {
+      this.#session = undefined
+    }
+
+    if (!actual || !values || !this.#element || !this.#address) {
+      return undefined
+    }
+
     const value = actual.serialize(values)
 
     return { element: this.#element, property: this.#address.property, value }
@@ -339,7 +376,9 @@ class Link implements ReactiveCall, PropertyController {
     let active = true
 
     const cleanup = () => {
-      if (!active) return
+      if (!active) {
+        return
+      }
 
       active = false
 

@@ -20,7 +20,9 @@ export function planControllerBindings(
 ): ControllerBinding[] {
   return resolution.presentation.targets.flatMap((target) =>
     target.properties.flatMap((property) => {
-      if (!property.binding) return []
+      if (!property.binding) {
+        return []
+      }
 
       const obscured = receivers.some(
         (receiver) =>
@@ -52,15 +54,21 @@ export function planControllerPresentation(
   const targets = resolution.presentation.targets.map((target) => ({
     ...target,
     properties: target.properties.flatMap((property) => {
-      if (!property.binding) return [property]
+      if (!property.binding) {
+        return [property]
+      }
 
       const key = layerPropertyKey(target.name, property.name)
 
-      if (!outputs.has(key)) return []
+      if (!outputs.has(key)) {
+        return []
+      }
 
       const value = outputs.get(key)
 
-      if (value !== undefined) return [{ ...property, value }]
+      if (value !== undefined) {
+        return [{ ...property, value }]
+      }
 
       const fallback = normal
         .find((item) => item.name === target.name)

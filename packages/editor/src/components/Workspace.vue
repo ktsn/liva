@@ -72,7 +72,10 @@ function connect() {
   connection?.abort()
 
   const child = frame.value?.contentDocument?.defaultView
-  if (!child) return disconnect()
+
+  if (!child) {
+    return disconnect()
+  }
 
   const current = child.location
   controller.value = child.__LIVA_EDITOR__
@@ -80,14 +83,20 @@ function connect() {
   const { signal } = connection
 
   function sync() {
-    if (current.href === previous) return
+    if (current.href === previous) {
+      return
+    }
+
     previous = current.href
 
     // Preserve empty ? and # delimiters. A leading // would be parsed as a host.
     const path = current.href.slice(current.origin.length)
     address.value = path.startsWith('//') ? current.href : path
     invalid.value = false
-    if (editor.searchParams.get('url') === address.value) return
+
+    if (editor.searchParams.get('url') === address.value) {
+      return
+    }
 
     editor.searchParams.set('url', address.value)
     history.replaceState(history.state, '', editor)

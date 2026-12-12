@@ -33,7 +33,9 @@ async function setup(page: Page, initiallyFocused = false) {
       const target = document.getElementById('target')!
       const sibling = document.getElementById('sibling')!
 
-      if (focusedOnBind) target.focus()
+      if (focusedOnBind) {
+        target.focus()
+      }
 
       const subscription = interaction({ target: { name: 'body' } })
       const other = interaction({ target: { name: 'body' } })
@@ -76,7 +78,9 @@ async function expectMatching(page: Page, target = 'target') {
         }
         const value = window.interactions.subscription.value
 
-        if (typeof value !== 'object') throw new Error('Expected an interaction snapshot')
+        if (typeof value !== 'object') {
+          throw new Error('Expected an interaction snapshot')
+        }
 
         const layers = window.interactions.instance.runtime.composition.layers
         const names: Record<string, string> = {

@@ -114,7 +114,9 @@ export class PresenceExecution {
         for (const { operation, excluded } of exclusions) {
           operation.interrupted.clear()
 
-          for (const key of excluded) operation.interrupted.add(key)
+          for (const key of excluded) {
+            operation.interrupted.add(key)
+          }
         }
       },
     }
@@ -182,7 +184,9 @@ export class PresenceExecution {
     const read = (target: string, property: string) => {
       const element = targets.get(target)
 
-      if (!element) return undefined
+      if (!element) {
+        return undefined
+      }
 
       const style = getOrAdd(styles, element, () =>
         element.isConnected ? getComputedStyle(element) : element.style,
@@ -285,7 +289,9 @@ export class PresenceExecution {
           excluded,
         })
 
-        if (!rendered) return []
+        if (!rendered) {
+          return []
+        }
 
         const components = expand ? canonicalTracks(binding.element, rendered) : [rendered]
 
@@ -318,7 +324,9 @@ export class PresenceExecution {
     // Every handle was stored in this WeakMap before publication and is never deleted.
     const work = captures.flatMap((capture) => this.#captures.get(capture)!.work)
 
-    if (this.#host.disposed) this.#host.motion.addEventListener('change', this.#host.motionChanged)
+    if (this.#host.disposed) {
+      this.#host.motion.addEventListener('change', this.#host.motionChanged)
+    }
 
     const boundWork = work.map((item) => {
       const { element } = item
@@ -344,9 +352,13 @@ export class PresenceExecution {
 
     this.#operations.set(session, operation)
 
-    if (!this.#host.disposed) this.#host.environment?.refreshOwnership()
+    if (!this.#host.disposed) {
+      this.#host.environment?.refreshOwnership()
+    }
 
-    if (session.isFinished) return
+    if (session.isFinished) {
+      return
+    }
 
     for (const item of work) {
       const { element, track } = item
@@ -386,7 +398,9 @@ export class PresenceExecution {
     const operation = this.#operations.get(session)
 
     // A sibling can fail before this participant has begun initialization.
-    if (!operation) return
+    if (!operation) {
+      return
+    }
 
     const effects = this.#host.active.filter((entry) => entry.effectOwner === session)
 
@@ -396,12 +410,15 @@ export class PresenceExecution {
       const previous = this.#host.layerResolution
       const elements = new Set(operation.work.map(({ element }) => element))
 
-      if (!this.#host.disposed && this.#host.presentationMode === 'live')
+      if (!this.#host.disposed && this.#host.presentationMode === 'live') {
         this.#host.environment?.refreshOwnership()
+      }
 
       this.#host.retireEffects((entry) => entry.effectOwner === session)
 
-      if (this.#host.presentationMode !== 'live') return
+      if (this.#host.presentationMode !== 'live') {
+        return
+      }
 
       this.#host.restore(this.#operations.size > 0, elements)
 
@@ -422,8 +439,9 @@ export class PresenceExecution {
           if (
             !elements.has(this.#host.receiver(receiver.id).element) &&
             !changed.some((key) => layerPropertyMatchesTarget(key, receiver.target))
-          )
+          ) {
             continue
+          }
 
           this.#host.applyWrites(
             presentationWrites(
@@ -436,14 +454,19 @@ export class PresenceExecution {
 
       // Restoration is a temporary ownership change, not a fresh input sample.
       // Keep the outgoing trajectory derivative available to immediate re-entry.
-      for (const element of elements) this.#host.dirtyProperties.delete(element)
+      for (const element of elements) {
+        this.#host.dirtyProperties.delete(element)
+      }
     } finally {
       this.#host.active = this.#host.active.filter((entry) => entry.effectOwner !== session)
 
-      for (const entry of effects) entry.animation.cancel()
+      for (const entry of effects) {
+        entry.animation.cancel()
+      }
 
-      for (const { receiver, track } of operation.work)
+      for (const { receiver, track } of operation.work) {
         this.#host.presented.delete(layerPropertyKey(String(receiver.id), track.target))
+      }
 
       this.#host.pruneReceivers()
 
@@ -471,8 +494,9 @@ export class PresenceExecution {
 
         addresses.add(item.track.property)
 
-        for (const address of propertyAddresses(item.element, item.track.property))
+        for (const address of propertyAddresses(item.element, item.track.property)) {
           addresses.add(address)
+        }
       }
 
       for (const { target, element } of data.receivers) {
@@ -481,7 +505,9 @@ export class PresenceExecution {
         const addresses = targets.get(target) ?? new Set<string>()
 
         // Captures retain receiver aliases only for elements represented in their work.
-        for (const address of observed.get(element)!) addresses.add(address)
+        for (const address of observed.get(element)!) {
+          addresses.add(address)
+        }
 
         targets.set(target, addresses)
       }
@@ -506,7 +532,9 @@ export class PresenceExecution {
   lifecycleOwns(element: HTMLElement, property: string): boolean {
     return [...this.#operations.values()].some((operation) => {
       return operation.work.some((item) => {
-        if (item.element !== element) return false
+        if (item.element !== element) {
+          return false
+        }
 
         const addresses = propertyAddresses(element, item.track.property)
         const receiver = item.receiver.id

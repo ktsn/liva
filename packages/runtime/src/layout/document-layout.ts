@@ -18,7 +18,10 @@ export function existingDocumentLayout(
 /** Installs the document's layout state on first use without starting observation. */
 export function documentLayout(document: Document): DocumentLayout {
   const existing = existingDocumentLayout(document)
-  if (existing) return existing
+
+  if (existing) {
+    return existing
+  }
 
   const layout: DocumentLayout = { geometryAnimations: new Set(), paintRevision: 0 }
   Object.defineProperty(document, layoutKey, { value: layout })

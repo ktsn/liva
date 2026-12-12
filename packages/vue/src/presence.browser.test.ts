@@ -115,20 +115,23 @@ async function mount(persisted: boolean, group = false, motion = definition, roo
 
                     entries.push(entry)
 
-                    if (!persisted && !visible.value) return []
+                    if (!persisted && !visible.value) {
+                      return []
+                    }
 
                     const directives: DirectiveArguments = [
                       [target, { owner: ['root'], entries: [entry] }, 'box', { compiled: true }],
                       [entryDirective, entry],
                     ]
 
-                    if (rootOnTarget)
+                    if (rootOnTarget) {
                       directives.push([
                         root,
                         { value: {}, owner: ['root'], entries: [entry] },
                         'fade',
                         { compiled: true },
                       ])
+                    }
 
                     const node = withDirectives(
                       h('div', { key, 'data-revision': revision.value }, 'content'),
@@ -253,14 +256,18 @@ it('rebases interrupted enter from a Vue teardown snapshot before detached leave
   const leave = element.getAnimations()[0]
   const effect = leave.effect
 
-  if (!(effect instanceof KeyframeEffect)) throw new Error('Expected detached leave effect')
+  if (!(effect instanceof KeyframeEffect)) {
+    throw new Error('Expected detached leave effect')
+  }
 
   // Browser opacity serialization retains at least five decimal places for this exact paused sample.
   expect(Number(effect.getKeyframes()[0].opacity)).toBeCloseTo(displayed, 5)
   expect(leave).not.toBe(enter)
 
   for (const target of host!.querySelectorAll('div')) {
-    for (const animation of target.getAnimations()) animation.finish()
+    for (const animation of target.getAnimations()) {
+      animation.finish()
+    }
   }
 
   await expect.poll(() => host!.querySelector('div')).toBeNull()

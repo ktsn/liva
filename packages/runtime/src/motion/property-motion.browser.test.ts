@@ -23,7 +23,9 @@ function target() {
 }
 
 afterEach(() => {
-  for (const element of elements.splice(0)) element.remove()
+  for (const element of elements.splice(0)) {
+    element.remove()
+  }
 })
 
 describe('canonical property codecs', () => {
@@ -306,7 +308,10 @@ describe('per-property motion histories', () => {
     const timing = { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 } as const
     motion.endControl(element, 'translate', [1, -0.5, 0], performance.now())
     const first = motion.prepareSpring(element, 'translate', '100px 50px', timing, true)
-    if (!first) throw new Error('Expected input-to-spring handoff')
+
+    if (!first) {
+      throw new Error('Expected input-to-spring handoff')
+    }
 
     const animation = element.animate(first.frames, { duration: first.durationMs, fill: 'both' })
     animation.pause()
@@ -315,7 +320,10 @@ describe('per-property motion histories', () => {
     const expected = first.sample(100)
     const displayed = decodeProperty(element, 'translate')?.values
     const second = motion.prepareSpring(element, 'translate', '-50px 20px', timing, true)
-    if (!second) throw new Error('Expected spring-to-spring handoff')
+
+    if (!second) {
+      throw new Error('Expected spring-to-spring handoff')
+    }
 
     animation.cancel()
 

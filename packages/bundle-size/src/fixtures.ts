@@ -58,13 +58,14 @@ export const featureFixtures = {
 export function fixtureSource(source: string, variant: FeatureFixture): string {
   source = source.replace('}\n</liva>', variant.motion + '}\n</liva>')
 
-  if (variant.presence)
+  if (variant.presence) {
     source = source
       .replace(
         '<template>\n  <button',
         '<template>\n  <button @click="active = !active">Toggle presence</button>\n  <button v-if="active"',
       )
       .replace('    @click="active = !active"\n', '')
+  }
 
   return source
 }

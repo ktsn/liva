@@ -89,7 +89,10 @@ describe('guarded source transactions', () => {
     expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
     const saved = await readFile(join(root, 'Toggle.vue'), 'utf8')
     const initial = results[0]
-    if (initial.status !== 'fulfilled') throw initial.reason
+
+    if (initial.status !== 'fulfilled') {
+      throw initial.reason
+    }
 
     expect(await service.request(first)).toEqual(initial.value)
     expect(await readFile(join(root, 'Toggle.vue'), 'utf8')).toBe(saved)
@@ -262,8 +265,9 @@ it('does not overwrite an external edit made while the temporary save is being w
   vi.mocked(writeFile).mockImplementation(async (...args: Parameters<typeof writeFile>) => {
     await actual.writeFile(...args)
 
-    if (typeof args[0] === 'string' && args[0].endsWith('.liva.tmp'))
+    if (typeof args[0] === 'string' && args[0].endsWith('.liva.tmp')) {
       await actual.writeFile(join(root, 'Toggle.vue'), external)
+    }
   })
 
   try {

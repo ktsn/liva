@@ -5,7 +5,9 @@ let startX = 0
 let startY = 0
 
 function start(event: PointerEvent) {
-  if (event.button !== 0 || !event.isPrimary) return
+  if (event.button !== 0 || !event.isPrimary) {
+    return
+  }
 
   const handle = event.currentTarget as HTMLElement
   handle.setPointerCapture(event.pointerId)
@@ -16,7 +18,10 @@ function start(event: PointerEvent) {
 
 function move(event: PointerEvent) {
   const handle = event.currentTarget as HTMLElement
-  if (!handle.hasPointerCapture(event.pointerId)) return
+
+  if (!handle.hasPointerCapture(event.pointerId)) {
+    return
+  }
 
   emit('move', axis === 'y' ? 0 : event.clientX - startX, axis === 'x' ? 0 : event.clientY - startY)
 }
@@ -25,7 +30,10 @@ function step(event: KeyboardEvent) {
   const x =
     axis !== 'y' ? Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft') : 0
   const y = axis !== 'x' ? Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp') : 0
-  if (!x && !y) return
+
+  if (!x && !y) {
+    return
+  }
 
   event.preventDefault()
   emit('start')

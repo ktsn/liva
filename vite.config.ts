@@ -42,6 +42,7 @@ const config = defineViteConfig({
     },
 
     rules: {
+      'eslint/curly': 'error',
       'eslint/no-underscore-dangle': ['error', { allow: ['__LIVA_EDITOR__'] }],
       'liva/no-inline-pick-or-omit': 'error',
       'liva/no-vue-dom-query': 'error',

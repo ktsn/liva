@@ -45,7 +45,9 @@ export const presenceFeature = {
         return {
           ...hooks,
           bindRoot(root: FeatureRoot) {
-            if (root.routeKey === undefined) return undefined
+            if (root.routeKey === undefined) {
+              return undefined
+            }
 
             return bindings.registerRoot(root, hooks.capture)
           },

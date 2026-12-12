@@ -53,7 +53,10 @@ export function assembleRuntime(
     executor.attach(runtime.environment)
 
     const inspection = hooks.find((hook) => typeof hook.inspect === 'function')?.inspect?.(runtime)
-    if (!inspection) throw new Error('Expected the preview feature to provide inspection')
+
+    if (!inspection) {
+      throw new Error('Expected the preview feature to provide inspection')
+    }
 
     return {
       runtime,
@@ -64,8 +67,11 @@ export function assembleRuntime(
     }
   } catch (error) {
     try {
-      if (runtime) runtime.dispose()
-      else executor.dispose()
+      if (runtime) {
+        runtime.dispose()
+      } else {
+        executor.dispose()
+      }
     } catch (cleanupError) {
       report({
         code: 'test.initialization-cleanup',
@@ -89,7 +95,9 @@ export function nativeEffects(executor: BrowserExecutor): readonly Animation[] {
   const active: unknown = Reflect.get(executor, 'active')
   const mode: unknown = Reflect.get(executor, 'presentationMode')
 
-  if (!Array.isArray(active)) throw new Error('Expected executor effect registry')
+  if (!Array.isArray(active)) {
+    throw new Error('Expected executor effect registry')
+  }
 
   return active
     .filter((entry: { preview: boolean }) => mode !== 'preview' || entry.preview)

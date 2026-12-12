@@ -6,7 +6,9 @@ export function boxSize(
 ) {
   const size = parseFloat(style[axis])
 
-  if (style.boxSizing === box) return size
+  if (style.boxSizing === box) {
+    return size
+  }
 
   const sides = axis === 'width' ? ['left', 'right'] : ['top', 'bottom']
   const inset = sides.reduce(

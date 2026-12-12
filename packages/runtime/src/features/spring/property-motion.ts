@@ -26,11 +26,16 @@ export class PropertyMotion extends MotionHistory {
     timing: SpringTiming,
     endpointOnly: boolean,
   ) {
-    if (!endpointOnly) return undefined
+    if (!endpointOnly) {
+      return undefined
+    }
+
     const observation = this.observeSpring(element, property, destination)
     const motion = prepareSpringMotion(property, timing, endpointOnly, observation)
 
-    if (!motion) return undefined
+    if (!motion) {
+      return undefined
+    }
 
     return {
       ...motion,

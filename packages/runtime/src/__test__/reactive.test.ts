@@ -47,11 +47,16 @@ describe('reactive selection and CSS templates', () => {
     const values = builtinValues({ movement: { active: true, offset: { x: 32, y: -14 } } })
     // The card fixture declares a dragging state with an interpolated translate value.
     const property = card.layers[0].states![1].targets[0].properties[0]
-    if (!isCssProperty(property)) throw new Error('Expected a CSS property')
+
+    if (!isCssProperty(property)) {
+      throw new Error('Expected a CSS property')
+    }
 
     expect(renderProperty(property, values).value).toBe('32px -14px')
 
-    if (property.value.kind !== 'template') throw new Error('Expected a CSS template')
+    if (property.value.kind !== 'template') {
+      throw new Error('Expected a CSS template')
+    }
 
     expect(renderValue({ kind: 'template', parts: [property.value.parts[0]] }, values)).toBe('32')
   })

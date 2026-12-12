@@ -37,7 +37,9 @@ export function captureLifecycleDefinition(
 ): Transition | undefined {
   const transition = definition[phase]
 
-  if (!transition) return undefined
+  if (!transition) {
+    return undefined
+  }
 
   return renderTransition(transition, values)
 }
@@ -57,7 +59,10 @@ export function resolveLifecycleTracks(
   for (const target of transition?.targets ?? []) {
     for (const property of target.properties) {
       const displayed = presentation(target.name, property.name)
-      if (displayed === undefined) continue
+
+      if (displayed === undefined) {
+        continue
+      }
 
       const timing = transitionPropertySources(transition, target.name, property.name).timing
         ?.timing
@@ -88,7 +93,9 @@ export function captureLifecycleTracks(
   values: VariableValues,
   displayed: (target: string, property: string) => string | undefined,
 ): ResolvedTrack[] {
-  if (!transition) return []
+  if (!transition) {
+    return []
+  }
 
   const validate = evaluationScope(values) !== undefined
   const defaultTiming = renderTiming(transition, values)
@@ -124,7 +131,9 @@ function lifecycleTrack(
   explicit: readonly RenderedFrame[] | undefined,
   validate: boolean,
 ): ResolvedTrack {
-  if (!timing) throw new Error(`Missing lifecycle timing: ${target}.${property}`)
+  if (!timing) {
+    throw new Error(`Missing lifecycle timing: ${target}.${property}`)
+  }
 
   const baseline =
     state.targets
@@ -161,7 +170,10 @@ export function evaluateLifecycleTrack(
   rebased = false,
 ): ResolvedTrack {
   const sources = transitionPropertySources(source, captured.target, captured.property)
-  if (!source || !sources.target || !sources.property) return captured
+
+  if (!source || !sources.target || !sources.property) {
+    return captured
+  }
 
   const evaluated = renderTransitionTrack(sources, source, values)
   const rendered = lifecycleTrack(

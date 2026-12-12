@@ -38,7 +38,10 @@ export function staticTiming(definitions: readonly Definition[]) {
       }
     }
     function walk(value: unknown) {
-      if (value === null || typeof value !== 'object') return
+      if (value === null || typeof value !== 'object') {
+        return
+      }
+
       for (const [key, child] of Object.entries(value)) {
         if ((key === 'timingExpression' || key === 'easingExpression') && child) {
           // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The validated generated definition uses these fields only for expressions.
@@ -46,12 +49,17 @@ export function staticTiming(definitions: readonly Definition[]) {
           if (pure(expression)) {
             try {
               const result = evaluate(expression, withBuiltins({}, standardFeatureScope))
-              if (typeof result === 'object') folded.set(expression, result)
+
+              if (typeof result === 'object') {
+                folded.set(expression, result)
+              }
             } catch {
               // Keep the runtime diagnostic and its normal evaluation boundary.
             }
           }
-        } else walk(child)
+        } else {
+          walk(child)
+        }
       }
     }
     walk(definition)

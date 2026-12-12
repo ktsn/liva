@@ -26,7 +26,9 @@ export function drag(args: Readonly<Record<string, RuntimeValue>>): ReactiveSubs
     bind(targets, update) {
       const element = targets.get(targetName)
 
-      if (!element) return () => {}
+      if (!element) {
+        return () => {}
+      }
 
       const cleanup = bindDrag(element, (next) => {
         value = next
@@ -64,17 +66,29 @@ function bindDrag(element: HTMLElement, update: (value: DragValue) => void): () 
   let offset = { x: 0, y: 0 }
 
   const finish = (event?: PointerEvent) => {
-    if (pointer === undefined || (event && event.pointerId !== pointer)) return
+    if (pointer === undefined || (event && event.pointerId !== pointer)) {
+      return
+    }
+
     const captured = pointer
     pointer = undefined
-    if (element.hasPointerCapture(captured)) element.releasePointerCapture(captured)
-    if (event?.type === 'pointerup')
+
+    if (element.hasPointerCapture(captured)) {
+      element.releasePointerCapture(captured)
+    }
+
+    if (event?.type === 'pointerup') {
       offset = { x: event.clientX - origin.x, y: event.clientY - origin.y }
+    }
+
     update({ active: false, released: event?.type === 'pointerup', offset })
   }
 
   const down = (event: PointerEvent) => {
-    if (pointer !== undefined || !event.isPrimary || event.button !== 0) return
+    if (pointer !== undefined || !event.isPrimary || event.button !== 0) {
+      return
+    }
+
     element.setPointerCapture(event.pointerId)
     pointer = event.pointerId
     origin = { x: event.clientX, y: event.clientY }
@@ -83,13 +97,19 @@ function bindDrag(element: HTMLElement, update: (value: DragValue) => void): () 
   }
 
   const move = (event: PointerEvent) => {
-    if (event.pointerId !== pointer) return
+    if (event.pointerId !== pointer) {
+      return
+    }
+
     offset = { x: event.clientX - origin.x, y: event.clientY - origin.y }
     update({ active: true, released: false, offset })
   }
 
   const up = (event: PointerEvent) => {
-    if (event.pointerId !== pointer) return
+    if (event.pointerId !== pointer) {
+      return
+    }
+
     finish(event)
   }
 
@@ -105,8 +125,11 @@ function bindDrag(element: HTMLElement, update: (value: DragValue) => void): () 
     element.removeEventListener('pointerup', up)
     element.removeEventListener('pointercancel', finish)
     element.removeEventListener('lostpointercapture', finish)
-    if (pointer !== undefined && element.hasPointerCapture(pointer))
+
+    if (pointer !== undefined && element.hasPointerCapture(pointer)) {
       element.releasePointerCapture(pointer)
+    }
+
     pointer = undefined
   }
 }

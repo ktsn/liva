@@ -7,7 +7,10 @@ import type {
 function configuration(args: FunctionArguments) {
   const { when, duration } = args
 
-  if (typeof when !== 'boolean') throw new Error('timeout when requires boolean')
+  if (typeof when !== 'boolean') {
+    throw new Error('timeout when requires boolean')
+  }
+
   if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) {
     throw new Error('timeout duration requires nonnegative finite milliseconds')
   }
@@ -31,13 +34,18 @@ export function timeout(args: FunctionArguments): ReactiveCall {
 
   function schedule() {
     cancel()
-    if (!publish || !current.when || expired) return
+
+    if (!publish || !current.when || expired) {
+      return
+    }
 
     const scheduledRevision = revision
     const deadline = performance.now() + current.duration
 
     function tick() {
-      if (scheduledRevision !== revision) return
+      if (scheduledRevision !== revision) {
+        return
+      }
 
       const remaining = deadline - performance.now()
 
@@ -70,7 +78,10 @@ export function timeout(args: FunctionArguments): ReactiveCall {
         commit() {
           current = next
           expired = nextExpired
-          if (changed) schedule()
+
+          if (changed) {
+            schedule()
+          }
         },
         discard() {},
       }

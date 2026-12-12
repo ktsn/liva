@@ -57,7 +57,9 @@ export function example(): Success & { context: Context } {
 export function replaceField(value: unknown, path: string[], replacement: unknown): void {
   const name = path.at(-1)
 
-  if (name === undefined) throw new Error('Expected a nonempty field path')
+  if (name === undefined) {
+    throw new Error('Expected a nonempty field path')
+  }
 
   const parent = path
     .slice(0, -1)

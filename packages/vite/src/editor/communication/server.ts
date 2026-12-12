@@ -48,19 +48,34 @@ export class EditorService {
 
   private async snapshot(id: string): Promise<{ file: string; snapshot: SourceSnapshot }> {
     const known = this.paths.get(id)
+
     /* v8 ignore if -- @preserve: request validates this identity and registered paths are never removed. */
-    if (!known) throw new EditorError(404, 'Unknown source identity')
+    if (!known) {
+      throw new EditorError(404, 'Unknown source identity')
+    }
+
     const file = await this.contained(known)
-    if (file !== known) throw new EditorError(409, 'Source identity changed')
+
+    if (file !== known) {
+      throw new EditorError(409, 'Source identity changed')
+    }
+
     const snapshot = compileSfc(await readFile(file, 'utf8'), file, true)
-    if (hasErrors(snapshot))
+
+    if (hasErrors(snapshot)) {
       throw new EditorError(422, 'Source has compilation errors; fix source before editing')
+    }
+
     return { file, snapshot }
   }
 
   private inspection(snapshot: SourceSnapshot, name: string): Inspection {
     const definition = snapshot.result.definitions.find((d) => d.name === name)
-    if (!definition) throw new EditorError(404, 'Unknown definition')
+
+    if (!definition) {
+      throw new EditorError(404, 'Unknown definition')
+    }
+
     const bytes = Buffer.from(snapshot.block)
     const fields = Object.entries(
       /* v8 ignore next -- @preserve: Development compilation always includes source mappings. */ snapshot
@@ -80,12 +95,16 @@ export class EditorService {
   }
 
   private candidate(snapshot: SourceSnapshot, request: EditorRequest): SourceSnapshot {
-    if (!Array.isArray(request.edits) || request.edits.length > 100)
+    if (!Array.isArray(request.edits) || request.edits.length > 100) {
       throw new EditorError(400, 'Invalid edit list')
+    }
 
     for (const edit of request.edits) {
       /* v8 ignore if -- @preserve: isEditorRequest validates each edit before the HTTP boundary calls request. */
-      if (!edit || typeof edit !== 'object') throw new EditorError(400, 'Invalid edit')
+      if (!edit || typeof edit !== 'object') {
+        throw new EditorError(400, 'Invalid edit')
+      }
+
       if (typeof edit.path !== 'string' || !edit.path.startsWith(`${request.definition}/`)) {
         throw new EditorError(403, 'Edits must stay within the selected definition')
       }
@@ -104,8 +123,12 @@ export class EditorService {
       bytes.subarray(snapshot.blockStart + Buffer.byteLength(snapshot.block)),
     ]).toString()
     const candidate = compileSfc(source, 'candidate.vue', true)
+
     /* v8 ignore if -- @preserve: applyEdits rejects compilation errors before returning a successful edit. */
-    if (hasErrors(candidate)) throw new EditorError(422, 'Edited source failed validation')
+    if (hasErrors(candidate)) {
+      throw new EditorError(422, 'Edited source failed validation')
+    }
+
     return candidate
   }
 
@@ -116,23 +139,32 @@ export class EditorService {
       typeof request.sourceId !== 'string' ||
       typeof request.definition !== 'string' ||
       !['inspect', 'preview', 'commit'].includes(request.action)
-    )
+    ) {
       throw new EditorError(400, 'Invalid editor request')
+    }
+
     const known = this.paths.get(request.sourceId)
-    if (!known) throw new EditorError(404, 'Unknown source identity')
+
+    if (!known) {
+      throw new EditorError(404, 'Unknown source identity')
+    }
 
     if (request.action === 'commit') {
       if (
         typeof request.requestId !== 'string' ||
         request.requestId.length < 8 ||
         request.requestId.length > 100
-      )
+      ) {
         throw new EditorError(400, 'Invalid commit request ID')
+      }
+
       const signature = hash(JSON.stringify(request))
       const inFlight = this.inFlight.get(request.requestId)
       if (inFlight) {
-        if (inFlight.signature !== signature)
+        if (inFlight.signature !== signature) {
           throw new EditorError(409, 'Request ID was already used for a different transaction')
+        }
+
         return inFlight.promise
       }
       const previous = this.locks.get(known) ?? Promise.resolve()
@@ -147,7 +179,10 @@ export class EditorService {
         return await next
       } finally {
         this.inFlight.delete(request.requestId)
-        if (this.locks.get(known) === barrier) this.locks.delete(known)
+
+        if (this.locks.get(known) === barrier) {
+          this.locks.delete(known)
+        }
       }
     }
 
@@ -162,21 +197,31 @@ export class EditorService {
         typeof request.requestId !== 'string' ||
         request.requestId.length < 8 ||
         request.requestId.length > 100
-      )
+      ) {
         throw new EditorError(400, 'Invalid commit request ID')
+      }
+
       const saved = this.saved.get(request.requestId)
       if (saved) {
-        if (saved.signature !== signature)
+        if (saved.signature !== signature) {
           throw new EditorError(409, 'Request ID was already used for a different transaction')
+        }
+
         return saved.reply
       }
     }
 
     const { file, snapshot } = await this.snapshot(request.sourceId)
     const original = this.inspection(snapshot, request.definition)
-    if (request.action === 'inspect') return original
-    if (request.baseHash !== snapshot.hash)
+
+    if (request.action === 'inspect') {
+      return original
+    }
+
+    if (request.baseHash !== snapshot.hash) {
       throw new EditorError(409, 'Source changed; inspect the latest revision before saving')
+    }
+
     const candidate = this.candidate(snapshot, request)
     const reply = this.inspection(candidate, request.definition)
 
@@ -186,8 +231,10 @@ export class EditorService {
         request.instanceId.length > 100 ||
         !Number.isSafeInteger(request.sequence) ||
         request.sequence! < 0
-      )
+      ) {
         throw new EditorError(400, 'Invalid preview identity or sequence')
+      }
+
       return { ...reply, hash: original.hash, sequence: request.sequence }
     }
 
@@ -195,32 +242,46 @@ export class EditorService {
     const backups = resolve(await this.root, '.liva-backups')
     try {
       await mkdir(backups, { recursive: true })
-      if ((await realpath(backups)) !== backups)
+
+      if ((await realpath(backups)) !== backups) {
         throw new EditorError(403, 'Backup directory must not be a symlink')
+      }
+
       const metadata = await stat(file)
       await writeFile(resolve(backups, `${snapshot.hash}.vue`), snapshot.source, {
         flag: 'wx',
         mode: 0o600,
       }).catch((error: NodeJS.ErrnoException) => {
         /* v8 ignore if -- @preserve: Non-EEXIST filesystem failures are propagated unchanged; testing them only asserts an injected OS error. */
-        if (error.code !== 'EEXIST') throw error
+        if (error.code !== 'EEXIST') {
+          throw error
+        }
       })
       await writeFile(temporary, candidate.source, { flag: 'wx', mode: metadata.mode })
+
       if (
         (await this.contained(file)) !== file ||
         hash(await readFile(file, 'utf8')) !== snapshot.hash
-      )
+      ) {
         throw new EditorError(409, 'Source changed while preparing the save')
+      }
+
       await rename(temporary, file)
     } finally {
       await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
         /* v8 ignore if -- @preserve: Non-ENOENT filesystem failures are propagated unchanged; cleanup behavior is tested with real files. */
-        if (error.code !== 'ENOENT') throw error
+        if (error.code !== 'ENOENT') {
+          throw error
+        }
       })
     }
 
     this.saved.set(request.requestId!, { signature, reply })
-    if (this.saved.size > 512) this.saved.delete(this.saved.keys().next().value!)
+
+    if (this.saved.size > 512) {
+      this.saved.delete(this.saved.keys().next().value!)
+    }
+
     return reply
   }
 
@@ -243,7 +304,11 @@ export class EditorService {
 
   private async handle(request: IncomingMessage, response: ServerResponse, server: ViteDevServer) {
     response.setHeader('Cache-Control', 'no-store')
-    if (request.method !== 'POST') throw new EditorError(405, 'POST required')
+
+    if (request.method !== 'POST') {
+      throw new EditorError(405, 'POST required')
+    }
+
     const address = server.httpServer?.address()
     const port =
       typeof address === 'object' && address
@@ -265,16 +330,25 @@ export class EditorService {
     ) {
       throw new EditorError(403, 'Editor requires the active same-origin local session')
     }
-    if (request.headers['content-type']?.split(';')[0] !== 'application/json')
+
+    if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
       throw new EditorError(415, 'JSON required')
-    if (Number(request.headers['content-length']) > MAX_BODY)
+    }
+
+    if (Number(request.headers['content-length']) > MAX_BODY) {
       throw new EditorError(413, 'Editor request is too large')
+    }
+
     const chunks: Buffer[] = []
     let size = 0
     for await (const chunk of request) {
       const bytes = Buffer.from(chunk)
       size += bytes.length
-      if (size > MAX_BODY) throw new EditorError(413, 'Editor request is too large')
+
+      if (size > MAX_BODY) {
+        throw new EditorError(413, 'Editor request is too large')
+      }
+
       chunks.push(bytes)
     }
 
@@ -284,7 +358,10 @@ export class EditorService {
     } catch {
       throw new EditorError(400, 'Invalid JSON')
     }
-    if (!isEditorRequest(data)) throw new EditorError(400, 'Invalid editor request')
+
+    if (!isEditorRequest(data)) {
+      throw new EditorError(400, 'Invalid editor request')
+    }
 
     const result = await this.request(data)
     response.setHeader('Content-Type', 'application/json')

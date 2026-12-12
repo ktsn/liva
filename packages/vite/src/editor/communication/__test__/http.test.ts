@@ -45,7 +45,9 @@ beforeEach(async () => {
 
   const address = server.httpServer?.address()
 
-  if (!address || typeof address === 'string') throw new Error('Expected an HTTP listener')
+  if (!address || typeof address === 'string') {
+    throw new Error('Expected an HTTP listener')
+  }
 
   origin = `http://127.0.0.1:${address.port}`
 })

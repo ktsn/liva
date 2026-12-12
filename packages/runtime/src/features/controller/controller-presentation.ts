@@ -53,8 +53,9 @@ export function resolveControllerPresentation(
   const outputs = new Map(execution.applyControllers(bindings, values, time))
 
   for (const receiver of receivers) {
-    for (const property of receiver.fallbacks)
+    for (const property of receiver.fallbacks) {
       outputs.set(layerPropertyKey(receiver.target, property), undefined)
+    }
   }
 
   return planControllerPresentation(resolution, normal, outputs, definition)

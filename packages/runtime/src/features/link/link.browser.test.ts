@@ -23,10 +23,14 @@ function setup(property: string, input: RuntimeValue = 0, extra: FunctionArgumen
   const element = document.createElement('div')
   element.style.cssText =
     'position:absolute;box-sizing:border-box;width:100px;height:80px;left:10px;top:30px;translate:100px 50px 7px;rotate:30deg;'
-  if (property.includes('right') || property === 'inset-inline-end')
+
+  if (property.includes('right') || property === 'inset-inline-end') {
     element.style.cssText += 'left:auto;right:20px;'
-  if (property.includes('bottom') || property === 'inset-block-end')
+  }
+
+  if (property.includes('bottom') || property === 'inset-block-end') {
     element.style.cssText += 'top:auto;bottom:40px;'
+  }
 
   parent.append(element)
   document.body.append(parent)
@@ -88,7 +92,9 @@ function setup(property: string, input: RuntimeValue = 0, extra: FunctionArgumen
 }
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    cleanup()
+  }
 
   vi.restoreAllMocks()
 })
@@ -492,8 +498,9 @@ describe('link property adapters', () => {
         property: 'rotate',
         motion: new PropertyMotion(),
         report: () => {
-          if (action === 'dispose') call.dispose()
-          else {
+          if (action === 'dispose') {
+            call.dispose()
+          } else {
             reboundCleanup = call.bind(new Map([['self', replacement]]), () => {})
             cleanups.push(reboundCleanup)
           }

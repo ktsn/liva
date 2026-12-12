@@ -81,7 +81,9 @@ export function* compositionLayerSelection(
 ): Generator<LayerSelection> {
   for (const layer of definition.layers) {
     if (!layer.states?.length) {
-      if (composition.layers[layer.name]) yield { layer }
+      if (composition.layers[layer.name]) {
+        yield { layer }
+      }
 
       continue
     }
@@ -89,7 +91,9 @@ export function* compositionLayerSelection(
     const name = composition.states[layer.name]
     const state = layer.states.find((candidate) => candidate.name === name)
 
-    if (!state) throw new Error(`Unknown current state in layer ${layer.name}: ${name}`)
+    if (!state) {
+      throw new Error(`Unknown current state in layer ${layer.name}: ${name}`)
+    }
 
     yield { layer, state }
   }
@@ -109,7 +113,9 @@ export function cascadeProperty<Value, ResolvedTiming>(
 ) {
   const inherited = timing ?? properties.get(name)?.timing
 
-  if (declarationOrder) properties.delete(name)
+  if (declarationOrder) {
+    properties.delete(name)
+  }
 
   properties.set(name, { ...value, timing: inherited })
 }
@@ -164,7 +170,9 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
         const properties = getOrAdd(contributions, target.name, () => new Map())
 
         for (const property of target.properties) {
-          if (!select(property) || (include && !include(property))) continue
+          if (!select(property) || (include && !include(property))) {
+            continue
+          }
 
           const declarations = properties.get(property.name) ?? []
           declarations.push({ layer, state: scope === state ? state : undefined, target, property })
@@ -193,12 +201,15 @@ export function resolveDeclarationCascade<Value, ResolvedTiming, D extends Decla
             (item) => item.name === name && (!include || include(item)),
           )
 
-          if (property)
+          if (property) {
             candidates.push({ layer, state: scope.state, target, property, declaration: property })
+          }
+
           const sharedTiming = targetTiming(target, name)
 
-          if (sharedTiming)
+          if (sharedTiming) {
             candidates.push({ layer, state: scope.state, target, declaration: sharedTiming })
+          }
 
           candidates.push({ layer, state: scope.state, declaration: scope.declaration })
         }

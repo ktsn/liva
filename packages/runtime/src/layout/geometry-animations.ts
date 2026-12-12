@@ -16,19 +16,28 @@ export function registerLayoutAnimation(
   property: string,
   animation: Animation,
 ) {
-  if (isLayoutStyleProperty(property)) return registerPaintAnimation(element, animation)
-  if (visualProperties.has(property)) return undefined
+  if (isLayoutStyleProperty(property)) {
+    return registerPaintAnimation(element, animation)
+  }
+
+  if (visualProperties.has(property)) {
+    return undefined
+  }
 
   const layout = documentLayout(element.ownerDocument)
   const active = layout.geometryAnimations
 
-  if (active.has(animation)) return undefined
+  if (active.has(animation)) {
+    return undefined
+  }
 
   active.add(animation)
   layout.scheduler?.invalidate()
 
   return () => {
-    if (active.delete(animation)) layout.scheduler?.invalidate()
+    if (active.delete(animation)) {
+      layout.scheduler?.invalidate()
+    }
   }
 }
 
@@ -40,7 +49,10 @@ export function trackLayoutAnimation(element: HTMLElement, property: string, ani
   }
 
   const release = registerLayoutAnimation(element, property, animation)
-  if (!release) return
+
+  if (!release) {
+    return
+  }
 
   const remove = () => {
     animation.removeEventListener('finish', remove)

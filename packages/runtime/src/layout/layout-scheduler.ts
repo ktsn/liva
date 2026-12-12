@@ -39,7 +39,10 @@ export class LayoutScheduler {
     this.#document = document
     this.#layout = layout
     const view = document.defaultView
-    if (!view) throw new Error('Layout measurement requires a browsing context')
+
+    if (!view) {
+      throw new Error('Layout measurement requires a browsing context')
+    }
 
     this.#view = view
     this.resize = new ResizeObserver(this.invalidate)
@@ -50,19 +53,27 @@ export class LayoutScheduler {
   }
 
   invalidate = () => {
-    if (this.disposed || this.#registrations.size === 0 || this.#frame !== undefined) return
+    if (this.disposed || this.#registrations.size === 0 || this.#frame !== undefined) {
+      return
+    }
 
     this.#frame = this.#view.requestAnimationFrame(this.#flush)
   }
 
   #flush = () => {
     this.#frame = undefined
-    if (this.disposed) return
+
+    if (this.disposed) {
+      return
+    }
 
     this.batch([...this.#registrations])
 
-    if ([...this.#layout.geometryAnimations].some((animation) => animation.playState === 'running'))
+    if (
+      [...this.#layout.geometryAnimations].some((animation) => animation.playState === 'running')
+    ) {
       this.invalidate()
+    }
   }
 
   /** Every owner restores even when another reader/publication failed. */
@@ -97,7 +108,10 @@ export class LayoutScheduler {
 
     for (const registration of this.#registrations) {
       const restore = run(registration, () => registration.options.prepare?.())
-      if (restore) restorations.push({ registration, restore })
+
+      if (restore) {
+        restorations.push({ registration, restore })
+      }
     }
 
     // prepare may remove an ancestor correction and change a containing block.
@@ -105,17 +119,26 @@ export class LayoutScheduler {
     const batch = new LayoutReadBatch()
 
     for (const registration of readers) {
-      if (!registration.active || failed.has(registration)) continue
+      if (!registration.active || failed.has(registration)) {
+        continue
+      }
 
       const publish = run(registration, () => registration.read(batch))
-      if (publish) publications.push({ registration, publish })
+
+      if (publish) {
+        publications.push({ registration, publish })
+      }
     }
 
     for (const { registration, publish } of publications) {
-      if (registration.active) run(registration, publish)
+      if (registration.active) {
+        run(registration, publish)
+      }
     }
 
-    for (const { registration, restore } of restorations) run(registration, restore)
+    for (const { registration, restore } of restorations) {
+      run(registration, restore)
+    }
 
     // Shared cleanup preserves original identities, and combines independent
     // unhandled failures only after all owners have had their restoration attempt.
@@ -136,10 +159,15 @@ export class LayoutScheduler {
 
     // Initial binding is synchronous so the owning Motion settles before first paint.
     try {
-      if (options.initial !== false) this.batch([registration], registration)
+      if (options.initial !== false) {
+        this.batch([registration], registration)
+      }
     } catch (error) {
       this.#registrations.delete(registration)
-      if (this.#registrations.size === 0) this.dispose()
+
+      if (this.#registrations.size === 0) {
+        this.dispose()
+      }
 
       throw new Error('Initial layout measurement failed', { cause: error })
     }
@@ -150,7 +178,9 @@ export class LayoutScheduler {
     }
 
     return () => {
-      if (!registration.active) return
+      if (!registration.active) {
+        return
+      }
 
       registration.active = false
       this.#registrations.delete(registration)
@@ -167,13 +197,19 @@ export class LayoutScheduler {
         }
       }
 
-      if (this.#registrations.size === 0) this.dispose()
+      if (this.#registrations.size === 0) {
+        this.dispose()
+      }
     }
   }
 
   private dispose() {
     this.disposed = true
-    if (this.#frame !== undefined) this.#view.cancelAnimationFrame(this.#frame)
+
+    if (this.#frame !== undefined) {
+      this.#view.cancelAnimationFrame(this.#frame)
+    }
+
     this.resize.disconnect()
     this.#view.removeEventListener('resize', this.invalidate)
     this.#document.removeEventListener('load', this.invalidate, true)
@@ -194,7 +230,9 @@ export function registerLayoutRead(
 
   const cleanup = scheduler.register(read, elements, options)
 
-  if (layout.geometryAnimations.size > 0) scheduler.invalidate()
+  if (layout.geometryAnimations.size > 0) {
+    scheduler.invalidate()
+  }
 
   return cleanup
 }

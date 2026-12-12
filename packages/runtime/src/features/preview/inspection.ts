@@ -182,8 +182,9 @@ export class PreviewInspection implements RuntimeInspection {
                 !resolution.presentation.targets.some((target) =>
                   target.properties.some((property) => property.owner === name),
                 )
-              )
+              ) {
                 return []
+              }
 
               const rendered = renderTransition({ ...transition.transition, targets }, values)
 

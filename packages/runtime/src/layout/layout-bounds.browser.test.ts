@@ -19,7 +19,9 @@ function fixture() {
 }
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    cleanup()
+  }
 })
 
 describe('untransformed layout bounds', () => {
@@ -196,7 +198,9 @@ describe('untransformed layout bounds', () => {
       expect(after.attached).toBe(true)
       const projectedAfter = new ProjectionReadBatch().projection(target)
 
-      if (!projectedBefore || !projectedAfter) throw new Error('Expected supported scroll frames')
+      if (!projectedBefore || !projectedAfter) {
+        throw new Error('Expected supported scroll frames')
+      }
 
       expect(projectedAfter.box.x).toBeCloseTo(projectedBefore.box.x, 4)
       expect(projectedAfter.box.y).toBeCloseTo(projectedBefore.box.y, 4)

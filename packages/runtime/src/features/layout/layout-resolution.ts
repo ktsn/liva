@@ -102,8 +102,10 @@ export function resolveSelectedLayout(
     for (const binding of bindings.values()) {
       const directional = transitions.get(binding.source.layer)?.transition
       const provider = transitionPropertySources(directional, binding.target, '$layout').timing
-      if (provider)
+
+      if (provider) {
         bindings.set(binding.target, { ...binding, timing: renderTiming(provider, values) })
+      }
     }
 
     return [...bindings.values()]
@@ -116,8 +118,9 @@ export function resolveSelectedLayout(
       ({ layer, state }) =>
         layer.targets.some(targetHasLayout) || state?.targets.some(targetHasLayout),
     )
-  )
+  ) {
     return []
+  }
 
   const ownership = resolveDeclarationCascade(
     isCssProperty,

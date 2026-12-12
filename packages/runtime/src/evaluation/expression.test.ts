@@ -168,7 +168,9 @@ describe('expression evaluation', () => {
     expect(rendered.presentation.targets[0].properties[0].value).toBe('12px')
     const declaration = definition.layers[1].targets[0].properties[0]
 
-    if (!isCssProperty(declaration)) throw new Error('Expected a CSS property')
+    if (!isCssProperty(declaration)) {
+      throw new Error('Expected a CSS property')
+    }
 
     expect(declaration.value).toEqual({
       kind: 'template',

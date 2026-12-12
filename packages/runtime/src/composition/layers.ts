@@ -61,7 +61,9 @@ export function composeEvaluatedLayers(
   const targets = new Map<string, Map<string, LayerProperty>>()
 
   for (const layer of layers) {
-    if (layer.scope && (receiver === undefined || !layer.scope.includes(receiver))) continue
+    if (layer.scope && (receiver === undefined || !layer.scope.includes(receiver))) {
+      continue
+    }
 
     for (const target of layer.targets) {
       const properties = targets.get(target.name) ?? new Map<string, LayerProperty>()
@@ -142,7 +144,11 @@ function selectStatefulLayer(
     : undefined
   const next = transition?.to ?? current
   const state = layer.states?.find((candidate) => candidate.name === next)
-  if (!state) throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
+
+  if (!state) {
+    throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
+  }
+
   return [state, transition]
 }
 
@@ -163,9 +169,14 @@ export function resolveLayers(
     const active = !layer.when || evaluate(layer.when, values) === true
 
     const stateful = layer.states?.length
-    if (!stateful) activeLayers[layer.name] = active
 
-    if (!active) continue
+    if (!stateful) {
+      activeLayers[layer.name] = active
+    }
+
+    if (!active) {
+      continue
+    }
 
     if (!stateful) {
       selection.push({ layer })
@@ -182,7 +193,9 @@ export function resolveLayers(
     )
     states.set(layer.name, state.name)
 
-    if (selected) transitions.set(layer.name, selected)
+    if (selected) {
+      transitions.set(layer.name, selected)
+    }
 
     selection.push({ layer, state })
   }
@@ -277,7 +290,9 @@ export function resolveComposition(
 ): LayerResolution {
   validateComposition(definition, composition)
 
-  if (from) validateComposition(definition, from)
+  if (from) {
+    validateComposition(definition, from)
+  }
 
   const transitions = compositionTransitions(definition, composition, from, selected)
 
@@ -389,8 +404,9 @@ export function removedLayerProperties(
         !next.presentation.targets
           .find((item) => item.name === target.name)
           ?.properties.some((item) => item.name === property.name)
-      )
+      ) {
         removed.add(layerPropertyKey(target.name, property.name))
+      }
     }
   }
 
@@ -405,10 +421,14 @@ export function changedLayerProperties(
   const changed = new Set<string>()
 
   for (const { changed: propertyChanged, sources, key } of layerChanges(previous, next)) {
-    if (propertyChanged || sources.property || sources.timing) changed.add(key)
+    if (propertyChanged || sources.property || sources.timing) {
+      changed.add(key)
+    }
   }
 
-  for (const key of removedLayerProperties(previous, next)) changed.add(key)
+  for (const key of removedLayerProperties(previous, next)) {
+    changed.add(key)
+  }
 
   return changed
 }
@@ -432,7 +452,10 @@ export function* layerTrackTemplates(
 ): Generator<LayerTrackTemplate> {
   for (const change of layerChanges(previous, next)) {
     const template = layerTrackTemplate(change, next.states, values, warn, retarget)
-    if (template) yield template
+
+    if (template) {
+      yield template
+    }
   }
 }
 
@@ -451,19 +474,23 @@ export function layerTrackTemplate(
 ): LayerTrackTemplate | undefined {
   const { owner, sourceProperty } = property
   const { property: instruction, timing: directional } = sources
+
   if (
     !changed &&
     !instruction &&
     !directional &&
     !retarget(target, property.name) &&
     !(sourceProperty && retarget(target, sourceProperty))
-  )
+  ) {
     return undefined
+  }
 
   const rendered = transition && renderTransitionTrack(sources, transition, values)
   const timing = rendered?.timing ?? property.timing
 
-  if (!timing || property.binding) return undefined
+  if (!timing || property.binding) {
+    return undefined
+  }
 
   const explicit = rendered?.keyframes ?? property.keyframes
   const endpoint = explicit?.find((frame) => frame.offset === 1)

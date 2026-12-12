@@ -91,11 +91,17 @@ function setup(
 }
 
 afterEach(() => {
-  for (const session of sessions.splice(0)) session.cancel('owner-teardown')
+  for (const session of sessions.splice(0)) {
+    session.cancel('owner-teardown')
+  }
 
-  for (const instance of instances.splice(0)) instance.runtime.dispose()
+  for (const instance of instances.splice(0)) {
+    instance.runtime.dispose()
+  }
 
-  for (const element of elements.splice(0)) element.remove()
+  for (const element of elements.splice(0)) {
+    element.remove()
+  }
 })
 
 describe('lifecycle effects', () => {
@@ -113,18 +119,23 @@ describe('lifecycle effects', () => {
       session.initialize()
 
       try {
-        if (ending === 'completed') session.play()
+        if (ending === 'completed') {
+          session.play()
+        }
 
         instance.runtime.dispose()
 
         expect(removed).not.toHaveBeenCalled()
 
-        if (ending === 'cancelled') session.cancel('owner-teardown')
+        if (ending === 'cancelled') {
+          session.cancel('owner-teardown')
+        }
 
         expect(await session.finished).toBe(ending === 'completed' ? 'completed' : 'owner-teardown')
 
-        for (const registration of added.mock.calls)
+        for (const registration of added.mock.calls) {
           expect(removed).toHaveBeenCalledWith(...registration)
+        }
       } finally {
         session.cancel('owner-teardown')
         instance.runtime.dispose()
@@ -168,8 +179,9 @@ describe('lifecycle effects', () => {
 
       owner.instance.runtime.dispose()
 
-      for (const registration of added.mock.calls)
+      for (const registration of added.mock.calls) {
         expect(removed).toHaveBeenCalledWith(...registration)
+      }
 
       expect(element.style.opacity).toBe('0.7')
       expect(errors).toEqual([])
@@ -428,10 +440,11 @@ describe('lifecycle effects', () => {
 
         const create = vi.spyOn(window, 'Animation')
 
-        if (index === 1)
+        if (index === 1) {
           create.mockImplementationOnce(function (effect, timeline) {
             return new OriginalAnimation(effect, timeline)
           })
+        }
 
         create.mockImplementationOnce(function () {
           throw failure
@@ -460,7 +473,9 @@ describe('lifecycle effects', () => {
       } finally {
         restore()
 
-        for (const { instance } of owners) instance.runtime.dispose()
+        for (const { instance } of owners) {
+          instance.runtime.dispose()
+        }
       }
     },
   )
@@ -765,7 +780,9 @@ describe('lifecycle effects', () => {
     elements.push(stylesheet)
     element.className = 'capture-observation'
 
-    if (!connected) element.remove()
+    if (!connected) {
+      element.remove()
+    }
 
     const operation = new PresenceOperation(capturePresence(instance, 'leave', ['box']), 'leave')
     sessions.push(operation)
@@ -790,7 +807,9 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
   assembly.runtime.updateParameters({ mode })
 
   if (options.paused) {
-    for (const animation of nativeEffects(assembly.executor)) animation.pause()
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.pause()
+    }
   }
 }
 
@@ -979,7 +998,9 @@ describe('lifecycle presentation coordination', () => {
     })
 
     try {
-      for (const animation of targets.get('box')!.getAnimations()) animation.finish()
+      for (const animation of targets.get('box')!.getAnimations()) {
+        animation.finish()
+      }
 
       expect(await enter.finished).toBe('completed')
 
@@ -1004,7 +1025,9 @@ describe('lifecycle presentation coordination', () => {
     try {
       assembly.runtime.updateParameters({ enabled: false })
 
-      for (const animation of box.getAnimations()) animation.finish()
+      for (const animation of box.getAnimations()) {
+        animation.finish()
+      }
 
       expect(await enter.finished).toBe('completed')
       expect(box.style.width).toBe('')

@@ -79,7 +79,10 @@ function project(
   transform = `matrix(${matrix.a},${matrix.b},${matrix.c},${matrix.d},0,0)`,
 ) {
   const observation = assembly.layout.layoutStyleObservation(element, 200, 100)
-  if (observation) observeLayoutStyles([observation.element], () => observation.read())
+
+  if (observation) {
+    observeLayoutStyles([observation.element], () => observation.read())
+  }
 
   assembly.layout.layoutTransform(element, transform, undefined, {
     width: 200,
@@ -103,7 +106,9 @@ function paused(assembly: RuntimeAssembly, time: number) {
 }
 
 function keyframes(animation: Animation) {
-  if (!(animation.effect instanceof KeyframeEffect)) throw new Error('Expected authored keyframes')
+  if (!(animation.effect instanceof KeyframeEffect)) {
+    throw new Error('Expected authored keyframes')
+  }
 
   return animation.effect.getKeyframes()
 }
@@ -221,7 +226,10 @@ describe('Executor layout paint correction', () => {
       callback,
       options,
     ) {
-      if (type === 'cancel') throw cause
+      if (type === 'cancel') {
+        throw cause
+      }
+
       return EventTarget.prototype.addEventListener.call(this, type, callback, options)
     })
     const from = { layers: { base: true, active: false }, states: {} }
@@ -256,7 +264,9 @@ describe('Executor layout paint correction', () => {
     const read = vi.spyOn(window, 'getComputedStyle')
     const rect = vi.spyOn(root, 'getBoundingClientRect')
 
-    for (let frame = 0; frame < 10; frame++) project(assembly, root)
+    for (let frame = 0; frame < 10; frame++) {
+      project(assembly, root)
+    }
 
     expect(read).not.toHaveBeenCalled()
     expect(rect).not.toHaveBeenCalled()
@@ -323,7 +333,10 @@ describe('Executor layout paint correction', () => {
     const output = root
       .getAnimations()
       .find((animation) => animation.effect?.getTiming().duration === 1)
-    if (!output) throw new Error('Expected retained native projection guard')
+
+    if (!output) {
+      throw new Error('Expected retained native projection guard')
+    }
 
     expect(keyframes(output).every((frame) => !('borderTopLeftRadius' in frame))).toBe(true)
     root.style.borderRadius = '6px'
@@ -338,13 +351,19 @@ describe('Executor layout paint correction', () => {
     const source = setup()
     project(actual.assembly, actual.root)
 
-    for (const { assembly } of [actual, source]) update(assembly, true)
+    for (const { assembly } of [actual, source]) {
+      update(assembly, true)
+    }
+
     const initial = paused(actual.assembly, 250)
     paused(source.assembly, 250)
     project(actual.assembly, actual.root)
 
     const radius = initial.find((animation) => 'borderRadius' in keyframes(animation)[0])
-    if (!radius) throw new Error('Expected authored radius effect')
+
+    if (!radius) {
+      throw new Error('Expected authored radius effect')
+    }
 
     expect(keyframes(radius)[0].borderRadius).toBe('8px')
     const receiver = actual.assembly.executor.presentationFacts().receivers[0].id
@@ -364,17 +383,27 @@ describe('Executor layout paint correction', () => {
       ),
     ).toBe(true)
 
-    for (const { assembly } of [actual, source]) update(assembly, true, '40px')
+    for (const { assembly } of [actual, source]) {
+      update(assembly, true, '40px')
+    }
+
     const retargeted = paused(actual.assembly, 0)
     paused(source.assembly, 0)
     project(actual.assembly, actual.root)
 
     const next = retargeted.find((animation) => 'borderRadius' in keyframes(animation)[0])
-    if (!next) throw new Error('Expected retargeted radius effect')
+
+    if (!next) {
+      throw new Error('Expected retargeted radius effect')
+    }
+
     expect(keyframes(next)[0].borderRadius).toBe('12px')
     expect(getComputedStyle(actual.root).borderTopLeftRadius).toBe('24px 48px')
 
-    for (const { assembly } of [actual, source]) update(assembly, false)
+    for (const { assembly } of [actual, source]) {
+      update(assembly, false)
+    }
+
     project(actual.assembly, actual.root)
 
     expect(getComputedStyle(actual.root).borderTopLeftRadius).toBe('16px 32px')
@@ -389,12 +418,20 @@ describe('Executor layout paint correction', () => {
   it('samples a running authored clock without seeking, replacing or canceling its effects', async () => {
     const actual = setup()
     const source = setup()
-    for (const { assembly } of [actual, source]) update(assembly, true)
+
+    for (const { assembly } of [actual, source]) {
+      update(assembly, true)
+    }
+
     const effects = nativeEffects(actual.assembly.executor)
     const all = [...effects, ...nativeEffects(source.assembly.executor)]
     await Promise.all(all.map((animation) => animation.ready))
     const start = Number(document.timeline.currentTime) - 250
-    for (const animation of all) animation.startTime = start
+
+    for (const animation of all) {
+      animation.startTime = start
+    }
+
     const before = effects.map((animation) => ({
       animation,
       effect: animation.effect,
@@ -438,7 +475,10 @@ describe('Executor layout paint correction', () => {
       child.root.style.boxShadow = 'inherit'
       const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
       const transform = projectParent ? 'scale(2,4)' : 'none'
-      if (projectParent) project(parent.assembly, parent.root)
+
+      if (projectParent) {
+        project(parent.assembly, parent.root)
+      }
 
       project(child.assembly, child.root, identity, transform)
 
@@ -446,12 +486,22 @@ describe('Executor layout paint correction', () => {
       expect(getComputedStyle(child.root).boxShadow).toBe('rgb(0, 0, 0) 2px 4px 6px 1px')
       update(parent.assembly, true)
       const effects = paused(parent.assembly, 250)
-      if (projectParent) project(parent.assembly, parent.root)
+
+      if (projectParent) {
+        project(parent.assembly, parent.root)
+      }
+
       project(child.assembly, child.root, identity, transform)
       expect(getComputedStyle(child.root).borderTopLeftRadius).toBe('12px')
 
-      for (const animation of effects) animation.currentTime = 500
-      if (projectParent) project(parent.assembly, parent.root)
+      for (const animation of effects) {
+        animation.currentTime = 500
+      }
+
+      if (projectParent) {
+        project(parent.assembly, parent.root)
+      }
+
       project(child.assembly, child.root, identity, transform)
 
       expect(getComputedStyle(child.root).borderTopLeftRadius).toBe('16px')
@@ -461,10 +511,18 @@ describe('Executor layout paint correction', () => {
           (animation) => animation.currentTime === 500 && animation.playState === 'paused',
         ),
       ).toBe(true)
-      for (const animation of effects) animation.finish()
+
+      for (const animation of effects) {
+        animation.finish()
+      }
+
       await Promise.all(effects.map((animation) => animation.finished))
       await Promise.resolve()
-      if (projectParent) project(parent.assembly, parent.root)
+
+      if (projectParent) {
+        project(parent.assembly, parent.root)
+      }
+
       project(child.assembly, child.root, identity, transform)
       expect(getComputedStyle(child.root).borderTopLeftRadius).toBe('24px')
 
@@ -486,10 +544,16 @@ describe('Executor layout paint correction', () => {
     project(assembly, root)
     const read = vi.spyOn(window, 'getComputedStyle')
 
-    for (let frame = 0; frame < 10; frame++) project(assembly, root)
+    for (let frame = 0; frame < 10; frame++) {
+      project(assembly, root)
+    }
 
     expect(read).not.toHaveBeenCalled()
-    for (const animation of effects) animation.currentTime = 500
+
+    for (const animation of effects) {
+      animation.currentTime = 500
+    }
+
     project(assembly, root)
     expect(read).toHaveBeenCalledTimes(1)
     read.mockRestore()
@@ -508,26 +572,39 @@ describe('Executor layout paint correction', () => {
     const output = owners[1].root
       .getAnimations()
       .find((animation) => animation.effect?.getTiming().duration === 1)
-    if (!output || !(output.effect instanceof KeyframeEffect))
+
+    if (!output || !(output.effect instanceof KeyframeEffect)) {
       throw new Error('Expected native layout guard')
+    }
+
     const cause = new Error('Later native source exclusion failed')
     vi.spyOn(output.effect, 'setKeyframes').mockImplementationOnce(() => {
       throw cause
     })
-    for (const { assembly } of owners)
-      for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
+
+    for (const { assembly } of owners) {
+      for (const animation of nativeEffects(assembly.executor)) {
+        animation.currentTime = 500
+      }
+    }
+
     const observations = owners.map(({ assembly, root }) =>
       assembly.layout.layoutStyleObservation(root, 200, 100),
     )
-    if (observations.some((observation) => !observation))
+
+    if (observations.some((observation) => !observation)) {
       throw new Error('Expected active source observations')
+    }
+
     const active = observations.filter((observation) => observation !== undefined)
 
     expect(() =>
       observeLayoutStyles(
         active.map((observation) => observation.element),
         () => {
-          for (const observation of active) observation.read()
+          for (const observation of active) {
+            observation.read()
+          }
         },
       ),
     ).toThrow(cause)
@@ -544,9 +621,17 @@ describe('Executor layout paint correction', () => {
     update(assembly, true)
     paused(assembly, 250)
     project(assembly, root)
-    for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
+
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.currentTime = 500
+    }
+
     const observation = assembly.layout.layoutStyleObservation(root, 200, 100)
-    if (!observation) throw new Error('Expected active source observation')
+
+    if (!observation) {
+      throw new Error('Expected active source observation')
+    }
+
     observeLayoutStyles([observation.element], () => {
       assembly.runtime.dispose()
     })
@@ -562,11 +647,18 @@ describe('Executor layout paint correction', () => {
     const effects = paused(assembly, 250)
     project(assembly, root)
     const before = values(root)
-    for (const animation of effects) animation.currentTime = 500
+
+    for (const animation of effects) {
+      animation.currentTime = 500
+    }
+
     const cause = new Error('Underlying paint read failed')
     const read = window.getComputedStyle.bind(window)
     const fail = vi.spyOn(window, 'getComputedStyle').mockImplementationOnce((element) => {
-      if (element === root) throw cause
+      if (element === root) {
+        throw cause
+      }
+
       return read(element)
     })
 

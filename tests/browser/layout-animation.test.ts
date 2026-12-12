@@ -11,7 +11,9 @@ async function openDemo(page: Page) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(String(error)))
   page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
+    if (message.type() === 'error' || message.type() === 'warning') {
+      errors.push(message.text())
+    }
   })
 
   await page.goto(`${base}/layout-animation`)
@@ -68,7 +70,10 @@ test.describe('layout transitions consumer', () => {
 
     expect(await order(page)).toEqual(['table', 'walk', 'garden'])
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    for (const card of cards) expect(await card.evaluate((node) => node.isConnected)).toBe(true)
+
+    for (const card of cards) {
+      expect(await card.evaluate((node) => node.isConnected)).toBe(true)
+    }
 
     const move = page.getByRole('button', { name: `Move ${garden} down`, exact: true })
     await move.focus()
@@ -110,7 +115,10 @@ test.describe('layout transitions consumer', () => {
         const topic = document.querySelector('[data-topic="garden"] .topic-card')
         const content = document.getElementById('topic-details-garden')
         const paragraph = content?.querySelector('p')
-        if (!topic || !content || !paragraph) return false
+
+        if (!topic || !content || !paragraph) {
+          return false
+        }
 
         const height = topic.getBoundingClientRect().height
         const style = getComputedStyle(content)
@@ -147,16 +155,24 @@ test.describe('layout transitions consumer', () => {
 
     const observed = await card.evaluateHandle((node) => {
       const trigger = node.querySelector<HTMLButtonElement>('.topic-toggle')
-      if (!(node instanceof HTMLElement) || !trigger) throw new Error('Expected topic card')
+
+      if (!(node instanceof HTMLElement) || !trigger) {
+        throw new Error('Expected topic card')
+      }
 
       const state: { retained?: boolean; leaving?: boolean } = {}
 
       // React to a projected frame in the page, before a separate click can miss it.
       const observer = new MutationObserver(() => {
-        if (trigger.getAttribute('aria-expanded') !== 'true') return
+        if (trigger.getAttribute('aria-expanded') !== 'true') {
+          return
+        }
 
         const content = document.getElementById(trigger.getAttribute('aria-controls') ?? '')
-        if (!content || node.getBoundingClientRect().height > node.offsetHeight - 1) return
+
+        if (!content || node.getBoundingClientRect().height > node.offsetHeight - 1) {
+          return
+        }
 
         observer.disconnect()
         trigger.click()
@@ -311,7 +327,11 @@ test.describe('layout transitions consumer', () => {
       path: test.info().outputPath('focused-reference-at-maximum-scroll.png'),
     })
     const href = await reference.getAttribute('href')
-    if (!href) throw new Error('Expected an authored reference URL')
+
+    if (!href) {
+      throw new Error('Expected an authored reference URL')
+    }
+
     await page.route(href, (route) =>
       route.fulfill({
         contentType: 'text/html',

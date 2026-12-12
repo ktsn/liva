@@ -27,8 +27,9 @@ async function move(direction: -1 | 1, event: MouseEvent) {
     control instanceof HTMLElement &&
     control.isConnected &&
     document.activeElement === document.body
-  )
+  ) {
     control.focus({ preventScroll: true })
+  }
 }
 </script>
 

@@ -170,7 +170,9 @@ function frame(milliseconds: number) {
   const pending = [...frames.values()]
   frames.clear()
 
-  for (const callback of pending) callback(time)
+  for (const callback of pending) {
+    callback(time)
+  }
 }
 
 async function flush() {
@@ -201,7 +203,11 @@ async function mount(component: ReturnType<typeof defineComponent>, options: Liv
 
 function element(host: HTMLElement, selector = '[data-item]'): HTMLElement {
   const target = host.querySelector(selector)
-  if (!(target instanceof HTMLElement)) throw new Error(`Missing ${selector}`)
+
+  if (!(target instanceof HTMLElement)) {
+    throw new Error(`Missing ${selector}`)
+  }
+
   return target
 }
 
@@ -239,7 +245,9 @@ async function failLayoutBinding(options: { changeBinding: boolean; running: boo
     this: BrowserExecutor,
     entries,
   ) {
-    if (entries.some(([name]) => name === 'box')) throw cause
+    if (entries.some(([name]) => name === 'box')) {
+      throw cause
+    }
 
     bind.call(this, entries)
   })
@@ -296,9 +304,16 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  for (const app of apps.splice(0)) app.unmount()
+  for (const app of apps.splice(0)) {
+    app.unmount()
+  }
+
   await flush()
-  for (const host of hosts.splice(0)) host.remove()
+
+  for (const host of hosts.splice(0)) {
+    host.remove()
+  }
+
   vi.restoreAllMocks()
 })
 
@@ -475,8 +490,9 @@ describe('Vue coordinated layout projection', () => {
               borderTopLeftRadius: changed.value ? '16px' : '',
             },
             onVnodeUpdated(vnode: VNode) {
-              if (changed.value && vnode.el instanceof HTMLElement)
+              if (changed.value && vnode.el instanceof HTMLElement) {
                 vnode.el.style.borderStartStartRadius = '24px'
+              }
             },
           })
 
@@ -633,13 +649,19 @@ describe('Vue coordinated layout projection', () => {
       node.getAnimations().find((animation) => animation.effect?.getTiming().duration === 1000),
     )
     for (const animation of authored) {
-      if (!animation) throw new Error('Expected ordinary native corner effect')
+      if (!animation) {
+        throw new Error('Expected ordinary native corner effect')
+      }
+
       animation.pause()
       animation.currentTime = 250
     }
     const original = authored[0]
-    if (!original || !(original.effect instanceof KeyframeEffect))
+
+    if (!original || !(original.effect instanceof KeyframeEffect)) {
       throw new Error('Expected ordinary corner keyframes')
+    }
+
     const effect = original.effect
     const keyframes = effect.getKeyframes()
     frame(250)
@@ -1042,8 +1064,14 @@ describe('Vue coordinated layout projection', () => {
         frame(0)
         expect(target.style.transform).not.toBe('')
 
-        if (scrolling !== 'nested') window.scrollTo(35.5, 51.5)
-        if (scrolling !== 'page') scroller.scrollTo(27.5, 31.5)
+        if (scrolling !== 'nested') {
+          window.scrollTo(35.5, 51.5)
+        }
+
+        if (scrolling !== 'page') {
+          scroller.scrollTo(27.5, 31.5)
+        }
+
         await nativeTurn()
         await nativeTurn()
         frame(0)
@@ -1117,6 +1145,7 @@ describe('Vue coordinated layout projection', () => {
       )
       const ancestor = element(host, '[data-ancestor]')
       const events: string[] = []
+
       for (const name of [
         'transitionrun',
         'transitionstart',
@@ -1125,8 +1154,10 @@ describe('Vue coordinated layout projection', () => {
         'animationstart',
         'animationcancel',
         'animationend',
-      ])
+      ]) {
         ancestor.addEventListener(name, (event) => events.push(event.type))
+      }
+
       let animation: Animation
 
       if (kind === 'WAAPI') {
@@ -1294,8 +1325,16 @@ describe('Vue coordinated layout projection', () => {
       )
       const ancestor = element(host, '[data-ancestor]')
       const events: string[] = []
-      for (const name of ['transitionrun', 'transitionstart', 'transitioncancel', 'transitionend'])
+
+      for (const name of [
+        'transitionrun',
+        'transitionstart',
+        'transitioncancel',
+        'transitionend',
+      ]) {
         ancestor.addEventListener(name, (event) => events.push(event.type))
+      }
+
       const css = ancestor.style.cssText
       const presentation = getComputedStyle(ancestor).transform
       expect(ancestor.getAnimations()).toHaveLength(0)
@@ -1682,7 +1721,11 @@ describe('Vue coordinated layout projection', () => {
       const reference = element(host, '[data-reference]')
       const child = element(host, '[data-child]')
       const twin = reference.cloneNode(true)
-      if (!(twin instanceof HTMLElement)) throw new Error('Expected HTML native twin')
+
+      if (!(twin instanceof HTMLElement)) {
+        throw new Error('Expected HTML native twin')
+      }
+
       const origin = reference.getBoundingClientRect()
       Object.assign(twin.style, {
         position: 'absolute',
@@ -1726,9 +1769,13 @@ describe('Vue coordinated layout projection', () => {
           const actual = fragments(child)
           const expected = fragments(nativeChild)
           expect(actual).toHaveLength(expected.length)
-          for (let index = 0; index < actual.length; index++)
-            for (const axis of ['x', 'y', 'width', 'height'] as const)
+
+          for (let index = 0; index < actual.length; index++) {
+            for (const axis of ['x', 'y', 'width', 'height'] as const) {
               expect(Math.abs(actual[index][axis] - expected[index][axis])).toBeLessThan(0.0005)
+            }
+          }
+
           const displayed = corners(child)
           const natural = corners(nativeChild)
           for (let index = 0; index < displayed.length; index++) {
@@ -2038,8 +2085,12 @@ describe('Vue coordinated layout projection', () => {
 
       expect(box.style.opacity).toBe('0.2')
 
-      if (method === 'Teleport') moved.value = true
-      else other.append(box)
+      if (method === 'Teleport') {
+        moved.value = true
+      } else {
+        other.append(box)
+      }
+
       await flush()
 
       // Reconcile real directive changes while the target is still under #other.
@@ -2427,7 +2478,11 @@ describe('Vue coordinated layout projection', () => {
     expect(session).toBeDefined()
     const animations = leaving.getAnimations()
     expect(animations).toHaveLength(1)
-    for (const animation of animations) animation.finish()
+
+    for (const animation of animations) {
+      animation.finish()
+    }
+
     await session!.finished
     await flush()
     await flush()
@@ -2705,7 +2760,9 @@ describe('Vue coordinated layout projection', () => {
       const registrations: string[] = []
       const { host, errors } = await mount(component, {
         observe: (event, binding) => {
-          if (event === 'mount') registrations.push(binding.label.trim())
+          if (event === 'mount') {
+            registrations.push(binding.label.trim())
+          }
         },
       })
       const target = element(host, '[data-child]')
@@ -3191,8 +3248,12 @@ describe('Vue coordinated layout projection', () => {
       const target = element(host, '[data-child]')
       const naturalX = target.getBoundingClientRect().x
 
-      if (first === 'parent') parentWidth.value = 200
-      else childWidth.value = 80
+      if (first === 'parent') {
+        parentWidth.value = 200
+      } else {
+        childWidth.value = 80
+      }
+
       await flush()
       frame(250)
 
@@ -3210,8 +3271,12 @@ describe('Vue coordinated layout projection', () => {
         readsDuringFinish.push(read.mock.calls.length - start)
       })
 
-      if (first === 'parent') childWidth.value = 80
-      else parentWidth.value = 200
+      if (first === 'parent') {
+        childWidth.value = 80
+      } else {
+        parentWidth.value = 200
+      }
+
       await flush()
 
       expect(readsDuringFinish.some((count) => count > 0)).toBe(first === 'parent')
@@ -3480,7 +3545,10 @@ describe('Vue coordinated layout projection', () => {
       frame(599)
       expect(receiver.style.transform).not.toBe('')
 
-      if (reason === 'boxless receiver') receiver.style.display = 'none'
+      if (reason === 'boxless receiver') {
+        receiver.style.display = 'none'
+      }
+
       frame(1)
 
       expect(ancestor.style.transform).toBe('rotate(45deg)')
@@ -3553,7 +3621,10 @@ describe('Vue coordinated layout projection', () => {
     const read = target.getBoundingClientRect.bind(target)
     let suspended = false
     vi.spyOn(target, 'getBoundingClientRect').mockImplementation(() => {
-      if (suspended) throw cause
+      if (suspended) {
+        throw cause
+      }
+
       return read()
     })
     // Retain the method only to invoke it with the real receiver in the spy.
@@ -3657,7 +3728,11 @@ describe('Vue coordinated layout projection', () => {
       const parent = element(host)
       const child = element(host, '[data-child]')
       const twin = reference.cloneNode(true)
-      if (!(twin instanceof HTMLElement)) throw new Error('Expected HTML twin')
+
+      if (!(twin instanceof HTMLElement)) {
+        throw new Error('Expected HTML twin')
+      }
+
       host.append(twin)
       const twinParent = element(twin)
       const twinChild = element(twin, '[data-child]')
@@ -3694,7 +3769,11 @@ describe('Vue coordinated layout projection', () => {
         const published = output.mock.calls
           .toReversed()
           .find(([receiver, transform]) => receiver === child && transform !== undefined)?.[1]
-        if (!published) throw new Error('Expected active child projection output')
+
+        if (!published) {
+          throw new Error('Expected active child projection output')
+        }
+
         // Inspect the actual published numeric matrix before CSSOM shortens its
         // decimal serialization; the independent native control below verifies rendering.
         const numericWidth = new DOMMatrix(published).a * parseFloat(getComputedStyle(child).width)
@@ -3890,10 +3969,16 @@ describe('Vue coordinated layout projection', () => {
       })
       const { host, app, errors } = await mount(component, {
         observe(event, binding) {
-          if (event === 'mount') bindings.add(binding)
+          if (event === 'mount') {
+            bindings.add(binding)
+          }
+
           if (event === 'unmount') {
             bindings.delete(binding)
-            if (notifyFails) throw notificationCause
+
+            if (notifyFails) {
+              throw notificationCause
+            }
           }
         },
       })
@@ -4073,8 +4158,11 @@ describe('Vue coordinated layout projection', () => {
           .filter((animation): animation is CSSTransition => animation instanceof CSSTransition)
         const transform = effects.find((animation) => animation.transitionProperty === 'transform')
         opacity = effects.find((animation) => animation.transitionProperty === 'opacity')
-        if (!transform || !opacity)
+
+        if (!transform || !opacity) {
           throw new Error('Expected real source transform and opacity transitions')
+        }
+
         await Promise.all(effects.map((animation) => animation.ready))
         if (mode === 'paused') {
           transform.pause()

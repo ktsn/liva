@@ -14,7 +14,11 @@ export function releaseResources(cleanups: readonly (() => void)[]) {
     }
   }
 
-  if (failures.length === 1) throw failures[0]
-  if (failures.length > 1)
+  if (failures.length === 1) {
+    throw failures[0]
+  }
+
+  if (failures.length > 1) {
     throw new AggregateError(failures, 'Could not release resources', { cause: failures[0] })
+  }
 }

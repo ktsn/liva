@@ -31,7 +31,9 @@ const endShape: ProjectionShape = {
 }
 
 function moving(result: ProjectionShapeMotionResult) {
-  if (result.kind !== 'motion') throw new Error('Expected affine motion')
+  if (result.kind !== 'motion') {
+    throw new Error('Expected affine motion')
+  }
 
   return result
 }
@@ -72,7 +74,9 @@ describe('full affine displayed shape', () => {
     const oldFrame = multiplyProjection(parent, frame)
     const observed = projectionShape({ x: 0, y: 0, width: 40, height: 20 }, oldFrame)
 
-    if (!observed) throw new Error('Expected measured shape')
+    if (!observed) {
+      throw new Error('Expected measured shape')
+    }
 
     coordinates(observed).forEach((value, index) =>
       expect(value).toBeCloseTo(coordinates(oldShape)[index], 10),
@@ -85,7 +89,9 @@ describe('full affine displayed shape', () => {
       parent,
     )
 
-    if (result.kind !== 'projection') throw new Error('Expected shape projection')
+    if (result.kind !== 'projection') {
+      throw new Error('Expected shape projection')
+    }
 
     const actualFrame = multiplyProjection(parent, multiplyProjection(frame, result.matrix))
     const actual = corners(fromFrame(actualFrame, 60, 20))
@@ -249,7 +255,9 @@ describe('full affine displayed shape', () => {
       { x: 50, y: 20 },
     )
 
-    if (result.kind !== 'projection') throw new Error('Expected reframed projection')
+    if (result.kind !== 'projection') {
+      throw new Error('Expected reframed projection')
+    }
 
     const local = {
       ...result.matrix,
