@@ -1,7 +1,13 @@
 import { application } from './editor-page.ts'
 import { test, expect, type Page } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createServer } from 'vite-plus'
 import { compileSfc } from '../../packages/vite/src/compiler.ts'
+import { configurePlayground } from '../../playground/vite.config.ts'
+
 const base = 'http://127.0.0.1:4180'
 const file = new URL('../../playground/tests/EditorToggle.vue', import.meta.url)
 const playbackStart = Date.UTC(2026, 0, 1)
@@ -11,11 +17,11 @@ async function installPlaybackClock(page: Page) {
   await page.clock.install({ time: playbackStart - 60_000 })
 }
 
-async function open(page: Page, fixture = false) {
+async function open(page: Page, fixture = false, origin = base) {
   await page.goto(
     fixture
-      ? `${base}/__liva/?url=/tests/editor.html`
-      : `${base}/__liva/?url=/tests/pulse-toggle.html`,
+      ? `${origin}/__liva/?url=/tests/editor.html`
+      : `${origin}/__liva/?url=/tests/pulse-toggle.html`,
   )
   await expect(page.getByLabel('Playhead')).toBeVisible()
   await page
@@ -804,8 +810,51 @@ test(
   },
 )
 
-test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
-  const componentRoot = '../../packages/editor/src/components/'
+const editorHmrTest = test.extend<{ editorHmr: { source: URL; origin: string } }>({
+  async editorHmr({ browserName }, use) {
+    test.skip(browserName !== 'chromium', 'Editor source HMR runs once')
+
+    const workspace = new URL('../../', import.meta.url)
+    const editor = new URL('packages/editor/', workspace)
+    const directory = await mkdtemp(join(await realpath(tmpdir()), 'liva-editor-hmr-'))
+    const source = pathToFileURL(join(directory, 'src') + sep)
+
+    try {
+      await Promise.all([
+        cp(new URL('src/', editor), source, { recursive: true }),
+        symlink(new URL('node_modules/', editor), join(directory, 'node_modules'), 'junction'),
+      ])
+
+      const configure = configurePlayground(source)
+      const config = await configure({ command: 'serve', mode: 'development' })
+      const server = await createServer({
+        ...config,
+        configFile: false,
+        root: fileURLToPath(new URL('playground/', workspace)),
+        cacheDir: join(directory, '.vite'),
+        server: {
+          host: '127.0.0.1',
+          port: 0,
+          fs: { allow: [directory, fileURLToPath(workspace)] },
+        },
+      })
+
+      try {
+        await server.listen()
+        const origin = server.resolvedUrls?.local[0]
+        if (!origin) throw new Error('Expected the editor HMR server to listen on a local URL')
+
+        await use({ source, origin: new URL(origin).origin })
+      } finally {
+        await server.close()
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+})
+
+editorHmrTest.describe('editor source HMR', () => {
   const cases = [
     {
       name: 'parent template',
@@ -838,33 +887,29 @@ test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
   ] as const
 
   for (const entry of cases) {
-    test(`updates ${entry.name} without a page reload or duplicate hosts`, async ({
-      page,
-      browserName,
-    }) => {
-      test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
+    editorHmrTest(
+      `updates ${entry.name} without a page reload or duplicate hosts`,
+      async ({ page, editorHmr }) => {
+        const sourceFile = new URL('components/' + entry.file, editorHmr.source)
+        const source = await readFile(sourceFile, 'utf8')
+        const errors: string[] = []
+        page.on('pageerror', (error) => errors.push(error.message))
 
-      const sourceFile = new URL(componentRoot + entry.file, import.meta.url)
-      const original = await readFile(sourceFile, 'utf8')
-      const errors: string[] = []
-      page.on('pageerror', (error) => errors.push(error.message))
+        await open(page, false, editorHmr.origin)
+        await track(page, 'thumb', 'scale')
+        await page.getByLabel('Track duration', { exact: true }).fill('700')
+        await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+        await expectMessage(page, 'Previewing')
 
-      await open(page)
-      await track(page, 'thumb', 'scale')
-      await page.getByLabel('Track duration', { exact: true }).fill('700')
-      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-      await expectMessage(page, 'Previewing')
+        const selected = await page.getByLabel('Preview instance').inputValue()
+        const draft = await application(page).evaluate(() =>
+          JSON.stringify(window.__LIVA_EDITOR__!.draft),
+        )
+        await page.evaluate(() => {
+          document.documentElement.dataset.hmrDocument = 'original'
+        })
 
-      const selected = await page.getByLabel('Preview instance').inputValue()
-      const draft = await application(page).evaluate(() =>
-        JSON.stringify(window.__LIVA_EDITOR__!.draft),
-      )
-      await page.evaluate(() => {
-        document.documentElement.dataset.hmrDocument = 'original'
-      })
-
-      try {
-        await writeFile(sourceFile, original.replace(entry.from, entry.to))
+        await writeFile(sourceFile, source.replace(entry.from, entry.to))
 
         if ('label' in entry) {
           await expect(page.getByRole(entry.role, { name: entry.label, exact: true })).toBeVisible()
@@ -889,14 +934,8 @@ test.describe('editor source HMR', { lock: '-exclusive-' }, () => {
         )
 
         expect(errors).toEqual([])
-      } finally {
-        await writeFile(sourceFile, original)
-
-        // The next case reads this label from the same dev server's template cache.
-        if (entry.name === 'parent template')
-          await expect(page.getByRole(entry.role, { name: entry.from, exact: true })).toBeVisible()
-      }
-    })
+      },
+    )
   }
 })
 
