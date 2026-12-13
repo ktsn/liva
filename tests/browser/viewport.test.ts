@@ -77,12 +77,28 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
   await page.getByRole('button', { name: '↻ Loop' }).click()
   await page.getByRole('button', { name: 'Play', exact: true }).click()
+
   const head = page.getByLabel('Playhead')
   await expect(head).not.toHaveValue('0')
+  const preview = application(page).getByRole('switch', { name: 'Notifications', exact: true })
+  const effects = await preview.evaluateHandle((toggle) => toggle.getAnimations({ subtree: true }))
+  expect(await effects.evaluate((animations) => animations.length)).toBeGreaterThan(0)
 
-  const effects = await application(page).evaluateHandle(() => document.getAnimations())
+  async function expectPreservedEffects() {
+    expect(
+      await preview.evaluate((toggle, previous) => {
+        const current = toggle.getAnimations({ subtree: true })
+        return (
+          current.length === previous.length && previous.every((effect) => current.includes(effect))
+        )
+      }, effects),
+    ).toBe(true)
+  }
+
   const before = await head.inputValue()
   await page.getByLabel('Viewport zoom').selectOption({ label: '200%' })
+  await expectPreservedEffects()
+
   await drag(page, 'inspector', -30, 0)
   await page.mouse.up()
   await expect(head).not.toHaveValue(before)
@@ -90,6 +106,8 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
 
   const width = page.getByLabel('Viewport width', { exact: true })
   await width.fill('400')
+  await expectPreservedEffects()
+
   await width.press('Enter')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   const position = await head.inputValue()
@@ -97,13 +115,14 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('3000')
   await expect
     .poll(() =>
-      effects.evaluate((previous) =>
-        previous.every((animation) => !document.getAnimations().includes(animation)),
-      ),
+      preview.evaluate((toggle, previous) => {
+        const current = toggle.getAnimations({ subtree: true })
+        return current.length > 0 && previous.every((effect) => !current.includes(effect))
+      }, effects),
     )
     .toBe(true)
-  const times = await application(page).evaluate(() =>
-    document.getAnimations().map((a) => Number(a.currentTime)),
+  const times = await preview.evaluate((toggle) =>
+    toggle.getAnimations({ subtree: true }).map((effect) => Number(effect.currentTime)),
   )
   expect(times.length).toBeGreaterThan(0)
 
