@@ -722,8 +722,8 @@ export class BrowserExecutor {
             reference: request.reference
               ? propertyReference(
                   element,
-                  request.source.property,
-                  request.source.keyframes.at(-1)!.value,
+                  request.track.property,
+                  request.track.keyframes.at(-1)!.value,
                 )
               : undefined,
           }
