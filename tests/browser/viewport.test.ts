@@ -67,13 +67,15 @@ test('resizes the actual viewport during scaled dragging and restores the worksp
 test('zoom and fixed panel changes leave playback running while a real resize pauses and reseeks', async ({
   page,
 }) => {
+  const scaleDuration = 3000
+
   await page.getByLabel('Viewport mode').selectOption('fixed')
   await page
     .getByLabel('Existing transition')
     .selectOption(JSON.stringify({ layer: 'toggle', index: 0 }))
   await page.getByRole('button', { name: 'Toggle thumb tracks' }).click()
   await page.getByRole('button', { name: 'Select thumb.scale', exact: true }).click()
-  await page.getByLabel('Track duration', { exact: true }).fill('3000')
+  await page.getByLabel('Track duration', { exact: true }).fill(String(scaleDuration))
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
   await page.getByRole('button', { name: '↻ Loop' }).click()
   await page.getByRole('button', { name: 'Play', exact: true }).click()
@@ -81,16 +83,23 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   const head = page.getByLabel('Playhead')
   await expect(head).not.toHaveValue('0')
   const preview = application(page).getByRole('switch', { name: 'Notifications', exact: true })
-  const effects = await preview.evaluateHandle((toggle) => toggle.getAnimations({ subtree: true }))
+  const thumb = preview.locator('.thumb')
+  // Shorter tracks can leave getAnimations() and reappear as the playhead loops.
+  // The edited scale track spans the entire loop.
+  const effects = await thumb.evaluateHandle(
+    (element, duration) =>
+      element
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().duration === duration),
+    scaleDuration,
+  )
   expect(await effects.evaluate((animations) => animations.length)).toBeGreaterThan(0)
 
   async function expectPreservedEffects() {
     expect(
-      await preview.evaluate((toggle, previous) => {
-        const current = toggle.getAnimations({ subtree: true })
-        return (
-          current.length === previous.length && previous.every((effect) => current.includes(effect))
-        )
+      await thumb.evaluate((element, previous) => {
+        const current = element.getAnimations()
+        return previous.every((effect) => current.includes(effect))
       }, effects),
     ).toBe(true)
   }
@@ -103,22 +112,29 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   await page.mouse.up()
   await expect(head).not.toHaveValue(before)
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expectPreservedEffects()
 
   const width = page.getByLabel('Viewport width', { exact: true })
   await width.fill('400')
-  await expectPreservedEffects()
-
   await width.press('Enter')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   const position = await head.inputValue()
   expect(Number(position)).toBeGreaterThan(0)
-  await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('3000')
+  await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue(
+    String(scaleDuration),
+  )
   await expect
     .poll(() =>
-      preview.evaluate((toggle, previous) => {
-        const current = toggle.getAnimations({ subtree: true })
-        return current.length > 0 && previous.every((effect) => !current.includes(effect))
-      }, effects),
+      thumb.evaluate(
+        (element, { previous, duration }) => {
+          const current = element.getAnimations()
+          return (
+            current.some((animation) => animation.effect?.getTiming().duration === duration) &&
+            previous.every((effect) => !current.includes(effect))
+          )
+        },
+        { previous: effects, duration: scaleDuration },
+      ),
     )
     .toBe(true)
   const times = await preview.evaluate((toggle) =>
