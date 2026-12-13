@@ -22,8 +22,15 @@ watch(
     kind.value =
       timing?.kind === 'tween' && timing.durationMs === 0 ? 'instant' : (timing?.kind ?? 'tween')
     duration.value = timing && timing.kind !== 'spring-physics' ? timing.durationMs : 350
-    if (timing?.kind === 'tween') defaultEasing.value = timing.easing
-    if (timing?.kind === 'spring-duration') bounce.value = timing.bounce
+
+    if (timing?.kind === 'tween') {
+      defaultEasing.value = timing.easing
+    }
+
+    if (timing?.kind === 'spring-duration') {
+      bounce.value = timing.bounce
+    }
+
     if (timing?.kind === 'spring-physics') {
       stiffness.value = timing.stiffness
       damping.value = timing.damping

@@ -22,7 +22,10 @@ function operator(expression: Expression, locals: ReadonlySet<string>): string {
       ? `(e,v,i)=>!${operand}`
       : `(e,v,i)=>finite(${expression.operator === '-' ? '-' : '+'}${operand})`
   }
-  if (expression.kind !== 'binary') return 'e=>e.value'
+
+  if (expression.kind !== 'binary') {
+    return 'e=>e.value'
+  }
 
   const left = scalar('left')
   const right = scalar('right')
@@ -65,12 +68,16 @@ export function expressionTable(
       ...(definition.letBindings ?? []).map(({ name }) => name),
     ])
     function visit(value: unknown, live = true) {
-      if (value === null || typeof value !== 'object') return
+      if (value === null || typeof value !== 'object') {
+        return
+      }
+
       if (!Array.isArray(value)) {
         const index = address++
         if (live && isExpressionRecord(value)) {
-          if (folded.has(value)) live = false
-          else {
+          if (folded.has(value)) {
+            live = false
+          } else {
             const implementation = operator(value, locals)
             const ids = groups.get(implementation) ?? []
             ids.push(index)
@@ -78,9 +85,12 @@ export function expressionTable(
           }
         }
       }
+
       // Compiled binary/unary/call operations still evaluate active descendant
       // fields. Descendants of folded nodes keep their IR address slots unused.
-      for (const child of Object.values(value)) visit(child, live)
+      for (const child of Object.values(value)) {
+        visit(child, live)
+      }
     }
     visit(definition)
   }

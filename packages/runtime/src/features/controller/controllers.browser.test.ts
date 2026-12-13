@@ -316,8 +316,13 @@ async function frame() {
 }
 
 afterEach(() => {
-  for (const instance of instances.splice(0)) instance.runtime.dispose()
-  for (const element of elements.splice(0)) element.remove()
+  for (const instance of instances.splice(0)) {
+    instance.runtime.dispose()
+  }
+
+  for (const element of elements.splice(0)) {
+    element.remove()
+  }
 })
 
 describe('relative property controllers', () => {
@@ -526,7 +531,9 @@ describe('relative property controllers', () => {
 
         const after = decodeProperty(element, property)?.values
 
-        if (!before || !after) throw new Error('Expected readable controlled property')
+        if (!before || !after) {
+          throw new Error('Expected readable controlled property')
+        }
 
         expect(after[0]).toBeCloseTo(before[0] + 10, 6)
         expect(after.slice(1)).toEqual(before.slice(1))
@@ -707,7 +714,9 @@ describe('relative property controllers', () => {
       session.initialize()
       session.play()
 
-      for (const animation of other.getAnimations()) animation.finish()
+      for (const animation of other.getAnimations()) {
+        animation.finish()
+      }
 
       await Promise.resolve()
 
@@ -782,8 +791,9 @@ describe('relative property controllers', () => {
 
           const animation = element.getAnimations()[0]
 
-          if (!(animation.effect instanceof KeyframeEffect))
+          if (!(animation.effect instanceof KeyframeEffect)) {
             throw new Error('Expected leave effect')
+          }
 
           expect(animation.effect.getKeyframes().length > 2).toBe(numeric)
 
@@ -946,7 +956,9 @@ describe('relative property controllers', () => {
       update({ enabled: false, useSecond: false, destination: 200 })
       const animation = nativeEffects(instance.executor)[0]
 
-      if (!(animation?.effect instanceof KeyframeEffect)) throw new Error('Expected return spring')
+      if (!(animation?.effect instanceof KeyframeEffect)) {
+        throw new Error('Expected return spring')
+      }
 
       // The second owner moved 30px over 10ms; its derivative must replace the first owner's 2px/ms.
       const expected = springMotion(
@@ -1193,7 +1205,9 @@ describe('relative property controllers', () => {
 
         const before = decodeProperty(element, 'translate')
 
-        if (!before) throw new Error('Expected readable control origin after preview')
+        if (!before) {
+          throw new Error('Expected readable control origin after preview')
+        }
 
         instance.runtime.updateParameters({ ...inputs, input: 40 })
 
@@ -1215,7 +1229,11 @@ describe('relative property controllers', () => {
     const inactive = { layers: { base: true, active: false }, states: {} }
 
     instance.inspection.previewComposition(active, inactive)
-    for (const animation of nativeEffects(instance.executor)) animation.currentTime = 100
+
+    for (const animation of nativeEffects(instance.executor)) {
+      animation.currentTime = 100
+    }
+
     await frame()
     instance.inspection.previewComposition(active, active)
 
@@ -1379,7 +1397,11 @@ describe('relative property controllers', () => {
 
     instance.runtime.updateParameters({ ...inputs, enabled: false, input: 50 })
     const animation = nativeEffects(instance.executor)[0]
-    if (!animation) throw new Error('Expected a return spring')
+
+    if (!animation) {
+      throw new Error('Expected a return spring')
+    }
+
     animation.pause()
     animation.currentTime = 100
     const displayed = decodeProperty(element, 'translate')?.values

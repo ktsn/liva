@@ -79,21 +79,39 @@ function github({
   const api: Api = async (path, options = {}) => {
     calls.push({ path, ...options })
 
-    if (options.method) return {}
-    if (path === `/actions/runs/${run.id}`) return { ...run, run_attempt: attempt }
-    if (path === '/actions/workflows/bundle-size.yml') return { id: 10 }
-    if (path.startsWith('/commits/')) return [{ number: 92 }, ...(otherPr ? [{ number: 93 }] : [])]
+    if (options.method) {
+      return {}
+    }
+
+    if (path === `/actions/runs/${run.id}`) {
+      return { ...run, run_attempt: attempt }
+    }
+
+    if (path === '/actions/workflows/bundle-size.yml') {
+      return { id: 10 }
+    }
+
+    if (path.startsWith('/commits/')) {
+      return [{ number: 92 }, ...(otherPr ? [{ number: 93 }] : [])]
+    }
+
     if (path === '/pulls/92') {
       prReads++
 
       const current = structuredClone(pr)
 
-      if (prReads > 1 && changedHead) current.head.sha = '9'.repeat(40)
-      if (prReads > 1 && changedBase) current.base.ref = 'release'
+      if (prReads > 1 && changedHead) {
+        current.head.sha = '9'.repeat(40)
+      }
+
+      if (prReads > 1 && changedBase) {
+        current.base.ref = 'release'
+      }
 
       return current
     }
-    if (path.endsWith('/artifacts'))
+
+    if (path.endsWith('/artifacts')) {
       return {
         artifacts:
           artifact === null
@@ -107,8 +125,13 @@ function github({
                 },
               ],
       }
-    if (path === '/actions/artifacts/5/zip') return zip(artifact)
-    if (path.startsWith('/actions/workflows/10/runs?'))
+    }
+
+    if (path === '/actions/artifacts/5/zip') {
+      return zip(artifact)
+    }
+
+    if (path.startsWith('/actions/workflows/10/runs?')) {
       return {
         workflow_runs: [
           ...(newer ? [{ ...run, id: run.id + 1 }] : []),
@@ -118,7 +141,11 @@ function github({
           run,
         ],
       }
-    if (path.startsWith('/issues/92/comments?')) return comments
+    }
+
+    if (path.startsWith('/issues/92/comments?')) {
+      return comments
+    }
 
     throw new Error(`Unexpected API request: ${path}`)
   }

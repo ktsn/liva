@@ -65,7 +65,11 @@ export class EditorController {
   observe(event: 'mount' | 'update' | 'unmount', binding: EditorBinding) {
     if (event === 'mount') {
       const sourceId = binding.source
-      if (!sourceId) return
+
+      if (!sourceId) {
+        return
+      }
+
       const entry = {
         id: crypto.randomUUID(),
         sourceId,
@@ -77,7 +81,9 @@ export class EditorController {
       // Vue's created directive hook runs before attributes and children are set.
       // Resolve identity after that synchronous DOM setup, before reconnecting HMR.
       queueMicrotask(() => {
-        if (!this.active(entry)) return
+        if (!this.active(entry)) {
+          return
+        }
 
         if (
           this.selected &&
@@ -98,7 +104,10 @@ export class EditorController {
       return
     } else {
       const entry = [...this.entries.values()].find((candidate) => candidate.binding === binding)
-      if (!entry) return
+
+      if (!entry) {
+        return
+      }
 
       if (event === 'unmount') {
         this.entries.delete(entry.id)
@@ -115,8 +124,9 @@ export class EditorController {
           this.recaptureResize &&
           this.preview.composition === JSON.stringify(entry.binding.runtime.composition) &&
           this.recaptureResize()
-        )
+        ) {
           return
+        }
 
         // Input updates invalidate a preview, but a pending source inspection
         // still describes this binding and must be allowed to finish.
@@ -162,7 +172,11 @@ export class EditorController {
       sourceId: selected.sourceId,
       definition: selected.binding.definition.name,
     })
-    if (this.selected !== selected || sequence !== this.sequence) return
+
+    if (this.selected !== selected || sequence !== this.sequence) {
+      return
+    }
+
     this.inspection = inspection
     this.message = 'Preview affects this instance. Saving updates the shared source.'
     this.notify()
@@ -177,7 +191,9 @@ export class EditorController {
   }
 
   seek(time: number) {
-    if (!this.previewActive || !Number.isFinite(time)) return
+    if (!this.previewActive || !Number.isFinite(time)) {
+      return
+    }
 
     this.preview?.operation.seek(time)
   }
@@ -191,14 +207,18 @@ export class EditorController {
     // Application ResizeObservers can update inputs on either side of the
     // resize event. Compare against the last completed rendering step.
     this.recaptureResize = () => {
-      if (width === window.innerWidth && height === window.innerHeight) return false
+      if (width === window.innerWidth && height === window.innerHeight) {
+        return false
+      }
 
       listener()
       return true
     }
 
     const resize = (event: Event) => {
-      if (event.target !== window) return
+      if (event.target !== window) {
+        return
+      }
 
       const { innerWidth, innerHeight } = window
 
@@ -221,7 +241,9 @@ export class EditorController {
 
   /** Recapture layout from the last compiled candidate without resubmitting the draft. */
   refreshPreview(time: number) {
-    if (!this.previewActive || !this.preview) return
+    if (!this.previewActive || !this.preview) {
+      return
+    }
 
     try {
       this.preview.operation = this.preview.create()
@@ -262,8 +284,9 @@ export class EditorController {
       !this.active(selected) ||
       reply.sequence !== sequence ||
       this.stale
-    )
+    ) {
       return undefined
+    }
 
     this.previewActive = false
     const create = () =>
@@ -301,35 +324,51 @@ export class EditorController {
     this.restoreSelected()
     this.draft = []
     this.stale = false
-    if (id && this.entries.has(id)) await this.select(id)
-    else {
+
+    if (id && this.entries.has(id)) {
+      await this.select(id)
+    } else {
       this.inspection = undefined
       this.notify()
     }
   }
 
   reportSourceDiagnostics(sourceId: string, message: string) {
-    if (this.selected?.sourceId !== sourceId) return
+    if (this.selected?.sourceId !== sourceId) {
+      return
+    }
 
     this.report(message)
   }
 
   sourceChanged(sourceId: string) {
-    if (this.selected?.sourceId !== sourceId) return
+    if (this.selected?.sourceId !== sourceId) {
+      return
+    }
+
     this.sequence++
     this.stale = true
     this.restoreSelected()
-    if (!this.saving)
+
+    if (!this.saving) {
       this.message = 'Source changed. Draft retained; cancel to inspect the current revision.'
+    }
+
     this.notify()
   }
 
   async commit() {
-    if (this.saving) throw new Error('A save is already in progress')
+    if (this.saving) {
+      throw new Error('A save is already in progress')
+    }
+
     const revision = this.revision
     const selected = this.selected
     const inspection = this.inspection
-    if (!selected || !inspection) throw new Error('Select an instance first')
+
+    if (!selected || !inspection) {
+      throw new Error('Select an instance first')
+    }
 
     const signature = JSON.stringify({
       sourceId: selected.sourceId,
@@ -338,8 +377,11 @@ export class EditorController {
       edits: this.draft,
     })
     this.pendingCommit ??= { signature, id: crypto.randomUUID() }
-    if (this.pendingCommit.signature !== signature)
+
+    if (this.pendingCommit.signature !== signature) {
       this.pendingCommit = { signature, id: crypto.randomUUID() }
+    }
+
     this.saving = true
     this.sequence++
 
@@ -360,13 +402,16 @@ export class EditorController {
             e.sourceId === selected.sourceId &&
             e.binding.definition.name === selected.binding.definition.name,
         )
+
         if (
           matching.length &&
           matching.every(
             (e) => JSON.stringify(e.binding.definition) === JSON.stringify(reply.definition),
           )
-        )
+        ) {
           break
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
 
@@ -380,17 +425,22 @@ export class EditorController {
           e.sourceId === selected.sourceId &&
           e.binding.definition.name === selected.binding.definition.name,
       )
+
       if (
         current.hash !== reply.hash ||
         !matching.length ||
         matching.some(
           (e) => JSON.stringify(e.binding.definition) !== JSON.stringify(reply.definition),
         )
-      )
+      ) {
         throw new Error(
           'Source saved, but live synchronization is pending. Draft retained; retry to verify.',
         )
-      if (revision !== this.revision) return
+      }
+
+      if (revision !== this.revision) {
+        return
+      }
 
       this.inspection = current
       this.draft = []

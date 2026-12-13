@@ -16,10 +16,15 @@ function readProjection(
   target: HTMLElement,
   transforms?: ReadonlyMap<HTMLElement, TransformSnapshot>,
 ): LayoutProjectionSnapshot | undefined {
-  if (!target.isConnected) return undefined
+  if (!target.isConnected) {
+    return undefined
+  }
 
   const boxes = batch.chain(target)
-  if (!boxes) return undefined
+
+  if (!boxes) {
+    return undefined
+  }
 
   const links = batch.links(boxes, 0, target.ownerDocument.scrollingElement).toReversed()
   const measured = boxes[boxes.length - 1]
@@ -130,7 +135,10 @@ export class ProjectionReadPhase {
 
     for (const element of ancestors) {
       const dimensions = initial.inspect(element).model
-      if (!dimensions) continue
+
+      if (!dimensions) {
+        continue
+      }
 
       this.#transforms.set(element, dimensions)
       const style = dimensions.style
@@ -162,7 +170,11 @@ export class ProjectionReadPhase {
         [style.transitionDuration, style.transitionDelay].some((times) =>
           times.split(',').some((time) => parseFloat(time) !== 0),
         )
-      if (transformTransition) observationSafe = false
+
+      if (transformTransition) {
+        observationSafe = false
+      }
+
       if (
         [style.overflowX, style.overflowY].some((value) =>
           ['auto', 'scroll', 'hidden'].includes(value),
@@ -172,16 +184,21 @@ export class ProjectionReadPhase {
             dimensions.scrollY !== 0 ||
             element.clientWidth !== element.ownerDocument.defaultView?.innerWidth ||
             element.clientHeight !== element.ownerDocument.defaultView?.innerHeight))
-      )
+      ) {
         observationSafe = false
+      }
 
-      if (properties.size > 0) this.suspensions.push({ element, properties })
+      if (properties.size > 0) {
+        this.suspensions.push({ element, properties })
+      }
     }
 
     // An identity effect can shrink visual overflow and clamp scroll positions.
     // Restoring the numbers cannot cancel already queued native scroll events.
     // Keep the existing read-only recovery for the whole scene in that case.
-    if (!observationSafe) this.suspensions.length = 0
+    if (!observationSafe) {
+      this.suspensions.length = 0
+    }
   }
 
   /** The observation must retain every ancestor's layout viewport, including scrollbar reservations. */

@@ -18,7 +18,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 
   for (const element of elements.splice(0)) {
-    for (const animation of element.getAnimations()) animation.cancel()
+    for (const animation of element.getAnimations()) {
+      animation.cancel()
+    }
+
     element.remove()
   }
 })
@@ -92,8 +95,11 @@ describe('property motion ownership contracts', () => {
     const element = target()
     const motion = new PropertyMotion()
 
-    if (state === 'hidden') element.style.display = 'none'
-    else element.remove()
+    if (state === 'hidden') {
+      element.style.display = 'none'
+    } else {
+      element.remove()
+    }
 
     expect(decodeProperty(element, 'translate')).toBeUndefined()
     expect(motion.read(element, 'translate')).toBeUndefined()
@@ -169,7 +175,11 @@ describe('property motion ownership contracts', () => {
     element.style.translate = '20px 0px'
     motion.record(element, 'translate', 20)
     const spring = motion.prepareSpring(element, 'translate', '100px 0px', physics, true)
-    if (!spring) throw new Error('Expected a spring handoff')
+
+    if (!spring) {
+      throw new Error('Expected a spring handoff')
+    }
+
     const animation = element.animate(spring.frames, { duration: spring.durationMs, fill: 'both' })
     animation.pause()
     animation.currentTime = 50

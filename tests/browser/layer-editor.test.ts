@@ -135,8 +135,9 @@ for (const expression of [
         .selectOption(expression.startsWith('spring') ? 'spring-duration' : 'tween')
       await page.getByLabel('Track duration').fill('400')
 
-      if (expression.startsWith('tween'))
+      if (expression.startsWith('tween')) {
         await expect(page.getByLabel('Track easing')).toHaveValue('steps(4, jump-end)')
+      }
 
       await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
       await expectMessage(page, 'Previewing')
@@ -163,7 +164,10 @@ test('ordinary property keyframes preserve the destination and typed easing on s
   try {
     await openProperty(page)
     await page.getByLabel('Playhead', { exact: true }).evaluate((element) => {
-      if (!(element instanceof HTMLInputElement)) throw new Error('Expected playhead')
+      if (!(element instanceof HTMLInputElement)) {
+        throw new Error('Expected playhead')
+      }
+
       element.value = '100'
       element.dispatchEvent(new Event('input', { bubbles: true }))
     })

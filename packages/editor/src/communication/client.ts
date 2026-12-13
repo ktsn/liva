@@ -17,8 +17,11 @@ export function createEditorTransport(token: string) {
           : /* v8 ignore next -- @preserve: The editor server always returns a string error envelope. */ `Editor failed: ${response.status}`,
       )
     }
+
     /* v8 ignore if -- @preserve: The server constructs validated replies; malformed envelopes are covered by protocol validation. */
-    if (!isEditorReply(result)) throw new Error('Invalid editor response')
+    if (!isEditorReply(result)) {
+      throw new Error('Invalid editor response')
+    }
 
     return result
   }
@@ -33,8 +36,9 @@ export function subscribeToEditorEvents(
 ) {
   const sourceChanged = ({ sourceId }: { sourceId: string }) => handlers.sourceChanged(sourceId)
   const diagnostics = (event: { sourceId?: string; diagnostics: { message: string }[] }) => {
-    if (event.sourceId)
+    if (event.sourceId) {
       handlers.diagnostics(event.sourceId, event.diagnostics.map((item) => item.message).join('\n'))
+    }
   }
 
   hot?.on('liva:source-changed', sourceChanged)

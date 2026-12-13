@@ -107,7 +107,10 @@ describe('workspace sizing', () => {
     const field = host.querySelector<HTMLInputElement | HTMLSelectElement>(
       `[aria-label="${label}"]`,
     )
-    if (!field) throw new Error('Missing ' + label)
+
+    if (!field) {
+      throw new Error('Missing ' + label)
+    }
 
     return field
   }

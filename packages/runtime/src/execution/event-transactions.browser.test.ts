@@ -207,8 +207,14 @@ function setup(transform: (definition: Definition) => Definition = (definition) 
 }
 
 afterEach(() => {
-  for (const instance of instances.splice(0)) instance.runtime.dispose()
-  for (const element of elements.splice(0)) element.remove()
+  for (const instance of instances.splice(0)) {
+    instance.runtime.dispose()
+  }
+
+  for (const element of elements.splice(0)) {
+    element.remove()
+  }
+
   sourceState.source = undefined
 })
 
@@ -391,7 +397,9 @@ describe('event snapshot transactions', () => {
       expect(events).toEqual(['crossed:closed'])
       expect(session.isFinished).toBe(false)
 
-      for (const animation of element.getAnimations()) animation.finish()
+      for (const animation of element.getAnimations()) {
+        animation.finish()
+      }
 
       expect(await session.finished).toBe('completed')
     } finally {
@@ -403,7 +411,9 @@ describe('event snapshot transactions', () => {
     const { instance, update, errors } = setup((definition) => {
       const position = definition.layers[0]
 
-      if (!position.states || !position.transitions) throw new Error('Expected a stateful layer')
+      if (!position.states || !position.transitions) {
+        throw new Error('Expected a stateful layer')
+      }
 
       return {
         ...definition,
@@ -483,8 +493,13 @@ describe('event snapshot transactions', () => {
 
         during.push(instance.runtime.composition.states.position)
 
-        if (mode === 'replace') instance.executor.bind([])
-        if (mode === 'dispose') instance.runtime.dispose()
+        if (mode === 'replace') {
+          instance.executor.bind([])
+        }
+
+        if (mode === 'dispose') {
+          instance.runtime.dispose()
+        }
       }
       update(true, 0)
 
@@ -513,7 +528,11 @@ describe('event snapshot transactions', () => {
 
     expect(instance.runtime.composition.states.position).toBe('open')
     const animation = nativeEffects(instance.executor)[0]
-    if (!(animation?.effect instanceof KeyframeEffect)) throw new Error('Expected return spring')
+
+    if (!(animation?.effect instanceof KeyframeEffect)) {
+      throw new Error('Expected return spring')
+    }
+
     expect(String(animation.effect.getKeyframes()[0].translate)).toMatch(/^100px(?: |$)/)
 
     animation.finish()
@@ -574,7 +593,11 @@ describe('event snapshot transactions', () => {
 
     update(false, 20, true)
     const animation = nativeEffects(instance.executor)[0]
-    if (!(animation?.effect instanceof KeyframeEffect)) throw new Error('Expected momentum spring')
+
+    if (!(animation?.effect instanceof KeyframeEffect)) {
+      throw new Error('Expected momentum spring')
+    }
+
     const expected = springMotion(
       { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 },
       [20],

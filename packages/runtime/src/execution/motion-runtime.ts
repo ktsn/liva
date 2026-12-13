@@ -83,7 +83,9 @@ export class ResolvedMotionRuntime {
       this.values = this.#evaluateValues(variables, (values) => {
         this.#resolveLayers(definition, values)
 
-        for (const event of definition.events ?? []) evaluate(event.when, values)
+        for (const event of definition.events ?? []) {
+          evaluate(event.when, values)
+        }
       })
       this.definition = definition
       execution.configureFeatures(definition, this.values)
@@ -196,11 +198,16 @@ export class ResolvedMotionRuntime {
       this.#resolution.states,
       advance,
     )
-    if (advance) this.#stateEvaluationRevision++
+
+    if (advance) {
+      this.#stateEvaluationRevision++
+    }
 
     this.#execution.initialize(this.#resolution)
 
-    if (!this.#execution.bindingFacts.suspended) this.#connectBindings()
+    if (!this.#execution.bindingFacts.suspended) {
+      this.#connectBindings()
+    }
   }
 
   #connectBindings() {
@@ -225,7 +232,9 @@ export class ResolvedMotionRuntime {
   }
 
   updateParameters(inputs: Readonly<Record<string, unknown>>) {
-    if (this.disposed) return
+    if (this.disposed) {
+      return
+    }
 
     try {
       this.#applyValues(parameterValues(this.definition.parameters ?? [], this.values, inputs))
@@ -240,17 +249,23 @@ export class ResolvedMotionRuntime {
     for (const event of this.definition.events ?? []) {
       const next = evaluate(event.when, this.values) === true
 
-      if (emit && next && this.#events.get(event.name) === false) pending.push(event.name)
+      if (emit && next && this.#events.get(event.name) === false) {
+        pending.push(event.name)
+      }
 
       this.#events.set(event.name, next)
     }
 
-    for (const name of pending) this.onEvent?.(name)
+    for (const name of pending) {
+      this.onEvent?.(name)
+    }
   }
 
   #applyValues(values: VariableValues, notification?: ReactiveNotification) {
     /* v8 ignore if -- @preserve: Public updates guard disposal; graph subscriptions and queued updates are cleared before disposal completes. */
-    if (this.disposed) return
+    if (this.disposed) {
+      return
+    }
 
     if (this.#applying || this.#scheduled) {
       this.#queue.push({ values, notification })
@@ -276,8 +291,9 @@ export class ResolvedMotionRuntime {
           this.#scheduled = false
           const next = this.#queue.shift()
 
-          if (next)
+          if (next) {
             this.#runUpdate(next.notification ? this.values : next.values, next.notification)
+          }
         })
       }
     }
@@ -304,14 +320,18 @@ export class ResolvedMotionRuntime {
 
           this.#execution.validateUpdate(this.#resolution, resolution, snapshot, this.definition)
 
-          for (const event of this.definition.events ?? []) evaluate(event.when, snapshot)
+          for (const event of this.definition.events ?? []) {
+            evaluate(event.when, snapshot)
+          }
         },
         notification,
       )
       this.values = values
       this.#evaluateEvents()
 
-      if (this.disposed || bindingRevision !== this.#bindingRevision) return
+      if (this.disposed || bindingRevision !== this.#bindingRevision) {
+        return
+      }
 
       const time = notification?.time ?? performance.now()
       this.#execution.preparePresentation(time)
@@ -371,7 +391,9 @@ export class ResolvedMotionRuntime {
     const facts = this.#execution.presentationFacts()
     const plan = planner(this.#resolution, facts)
 
-    if (plan) this.#execution.applyPlan(plan)
+    if (plan) {
+      this.#execution.applyPlan(plan)
+    }
   }
 
   /**
@@ -381,7 +403,9 @@ export class ResolvedMotionRuntime {
    * Further disposal/parameter updates are inert.
    */
   dispose() {
-    if (this.disposed) return
+    if (this.disposed) {
+      return
+    }
 
     this.disposed = true
     this.#queue.length = 0

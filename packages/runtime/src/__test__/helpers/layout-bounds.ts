@@ -21,10 +21,15 @@ export function readLayoutBounds(
   reference: HTMLElement | undefined,
   batch = new LayoutReadBatch(),
 ): LayoutBounds {
-  if (!target?.isConnected || !reference?.contains(target)) return missingBounds
+  if (!target?.isConnected || !reference?.contains(target)) {
+    return missingBounds
+  }
 
   const boxes = batch.chain(target)
-  if (!boxes) return missingBounds
+
+  if (!boxes) {
+    return missingBounds
+  }
 
   // Walk from target back to reference, accumulating untransformed parent/child offsets.
   // The validated chain includes both elements; self-measurement skips the loop.

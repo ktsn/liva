@@ -62,7 +62,9 @@ describe('affine projection in real browsers', () => {
       const displayed = { x: oldFrame.e, y: oldFrame.f, width: oldWidth, height: oldHeight }
       const result = projectionTransform(displayed, destination, frame, parent, { x: 16, y: 12 })
 
-      if (result.kind !== 'projection') throw new Error('Expected projection')
+      if (result.kind !== 'projection') {
+        throw new Error('Expected projection')
+      }
 
       root.style.cssText = `position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: ${css(parent)}`
       wrapper.style.cssText = `position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: ${css(ancestor)}`
@@ -109,7 +111,9 @@ describe('affine projection in real browsers', () => {
       { kind: 'tween', durationMs: 200, easing: 'linear' },
     )
 
-    if (motion.kind !== 'motion') throw new Error('Expected motion')
+    if (motion.kind !== 'motion') {
+      throw new Error('Expected motion')
+    }
 
     root.style.cssText = 'position: absolute; left: 0; top: 0; transform-origin: 0 0'
     wrapper.style.cssText = `position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: ${css(ancestor)}`
@@ -135,7 +139,9 @@ describe('affine projection in real browsers', () => {
         const sample = motion.sample(time)
         const correction = projectionTransform(sample.box, destination, frame, parent)
 
-        if (correction.kind !== 'projection') throw new Error('Expected projection')
+        if (correction.kind !== 'projection') {
+          throw new Error('Expected projection')
+        }
 
         root.style.transform = css(parent)
         child.style.transform = correction.transform
@@ -175,7 +181,9 @@ describe('affine projection in real browsers', () => {
         { kind: 'tween', durationMs: 100, easing: 'linear' },
       )
 
-      if (motion.kind !== 'motion') throw new Error('Expected collapsed-axis motion')
+      if (motion.kind !== 'motion') {
+        throw new Error('Expected collapsed-axis motion')
+      }
 
       wrapper.style.cssText = `position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: ${css(ancestor)}`
       child.style.cssText = `position: absolute; left: 20px; top: 100px; width: ${width}px; height: ${height}px; transform-origin: 0 0`
@@ -187,7 +195,9 @@ describe('affine projection in real browsers', () => {
           const sample = motion.sample(time)
           const correction = projectionTransform(sample.box, destination, frame)
 
-          if (correction.kind !== 'projection') throw new Error('Expected collapsed-axis transform')
+          if (correction.kind !== 'projection') {
+            throw new Error('Expected collapsed-axis transform')
+          }
 
           child.style.transform = correction.transform
 
@@ -217,8 +227,9 @@ describe('affine projection in real browsers', () => {
     const result = projectionTransform(displayed, destination, frame, parent)
     const inverse = inverseProjection(frame)
 
-    if (result.kind !== 'projection' || !inverse)
+    if (result.kind !== 'projection' || !inverse) {
       throw new Error('Expected native matrix projection')
+    }
 
     const actual = parent
       .multiply(frame)

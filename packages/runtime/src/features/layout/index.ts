@@ -21,7 +21,9 @@ function setupLayoutMotion({ browser }: MotionContext) {
     aroundStyleWrite: (element, property, write) =>
       execution.writeOrdinary(element, property, write),
     beforeStyleWrite(element, property) {
-      if (property === 'transform') execution.layoutTransform(element, undefined)
+      if (property === 'transform') {
+        execution.layoutTransform(element, undefined)
+      }
     },
     beforeStyleRestore: (elements) => execution.suspendLayout(elements),
     releaseGeometry: () => execution.releaseLayout(),

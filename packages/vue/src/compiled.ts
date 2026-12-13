@@ -166,10 +166,16 @@ export function createGeneratedLivaPlugin(): ObjectPlugin {
       root: (component, name) => component.livaFeatures?.[name] ?? [],
       targets(component) {
         const motions = component.livaFeatures
-        if (!motions) return []
+
+        if (!motions) {
+          return []
+        }
 
         const cached = targetFeatures.get(motions)
-        if (cached) return cached
+
+        if (cached) {
+          return cached
+        }
 
         // Targets can be created before their Motion root. Share the union across
         // instances of this component until the emitted feature map is replaced.
@@ -199,7 +205,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       const whileActive =
         <Args extends unknown[]>(action: (...args: Args) => void) =>
         (...args: Args) => {
-          if (!disposed) action(...args)
+          if (!disposed) {
+            action(...args)
+          }
         }
       const roots = new Map<HTMLElement, RootBinding>()
       const targets = new Map<HTMLElement, NamedTargetBinding>()
@@ -256,12 +264,18 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
 
           const root = route.root && roots.get(route.root.root)
-          if (root?.owner === target.owner) bindings.get(root)!.push([target.name, element])
+
+          if (root?.owner === target.owner) {
+            bindings.get(root)!.push([target.name, element])
+          }
         }
 
         for (const [root, named] of bindings) {
           const declared = ordinary.get(root.owner)
-          if (!declared) continue
+
+          if (!declared) {
+            continue
+          }
 
           // VNodes preserve Teleport's declared parent. A component boundary
           // may render a slot, but only its author can supply a named target.
@@ -269,15 +283,23 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
             if (typeof vnode.type === 'string') {
               const element = vnode.el
               const registration = element && rootTargets.get(element)
-              if (element !== root.root && registration?.owner === root.owner) return
+
+              if (element !== root.root && registration?.owner === root.owner) {
+                return
+              }
 
               const binding = declared.get(element)
-              if (binding) named.push(binding)
+
+              if (binding) {
+                named.push(binding)
+              }
             }
 
             const branch = vnode.component?.subTree ?? vnode.suspense?.activeBranch
-            if (branch) visit(branch)
-            else if (Array.isArray(vnode.children)) {
+
+            if (branch) {
+              visit(branch)
+            } else if (Array.isArray(vnode.children)) {
               vnode.children.forEach((child) => isVNode(child) && visit(child))
             }
           }
@@ -290,7 +312,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 
         for (const [root, named] of bindings) {
           const entries = rootTargetBindings(root.root, named)
-          if (root.executor.hasCurrentBinding(entries)) continue
+
+          if (root.executor.hasCurrentBinding(entries)) {
+            continue
+          }
 
           try {
             root.executor.bind(entries)
@@ -317,7 +342,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       let bindingFlushScheduled = false
 
       const reconcile = () => {
-        if (bindingFlushScheduled) return
+        if (bindingFlushScheduled) {
+          return
+        }
+
         bindingFlushScheduled = true
 
         queueMicrotask(
@@ -365,7 +393,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         try {
           for (const feature of selected) {
             const hooks = feature.bindTargets ? installFeature(feature) : appHooks.get(feature)
-            if (!hooks?.bindTarget) continue
+
+            if (!hooks?.bindTarget) {
+              continue
+            }
 
             const cleanup = hooks.bindTarget({
               element,
@@ -376,7 +407,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
             })
 
             registered.push(hooks)
-            if (cleanup) cleanups.push(cleanup)
+
+            if (cleanup) {
+              cleanups.push(cleanup)
+            }
           }
         } catch (error) {
           rollbackInitialization(cleanups.toReversed())
@@ -393,7 +427,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 
         // The element can have both directives. Capture once with both names and
         // keep the ordinary receiver available until capture has finished.
-        if (target) target.registration = undefined
+        if (target) {
+          target.registration = undefined
+        }
 
         const hooks = new Set(registrations.flatMap((registration) => registration?.hooks ?? []))
 
@@ -462,10 +498,15 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           for (const hook of hooks) {
             const cleanup = hook.bindRoot?.(record)
 
-            if (cleanup) cleanups.push(cleanup)
+            if (cleanup) {
+              cleanups.push(cleanup)
+            }
           }
 
-          if (observation) instance.onUpdate = whileActive(() => observation.updated())
+          if (observation) {
+            instance.onUpdate = whileActive(() => observation.updated())
+          }
+
           roots.set(element, record)
 
           reconcile()
@@ -478,7 +519,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       const unmount = (element: HTMLElement) => {
         const record = roots.get(element)
 
-        if (!record) return
+        if (!record) {
+          return
+        }
 
         // Capture while the old binding can still resolve its receivers. Capture
         // failures cannot skip another target, registration invalidation, or any
@@ -503,7 +546,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       }
 
       const bindRootTarget = (element: HTMLElement, binding: DirectiveBinding<MotionInputs>) => {
-        if (rootTargets.has(element)) return
+        if (rootTargets.has(element)) {
+          return
+        }
 
         // The target belongs to the Vue node even if initial inputs prevent a Motion mount.
         /* v8 ignore else -- @preserve: Vue withDirectives records the rendering instance before running directive hooks. */
@@ -529,7 +574,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         beforeUpdate: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
             const record = roots.get(element)
-            if (!record || record.definition.name !== binding.arg) return
+
+            if (!record || record.definition.name !== binding.arg) {
+              return
+            }
 
             record.vnode = vnode
             releaseResources(
@@ -551,7 +599,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 
             const value = motionInputs(binding)
             record.runtime.updateParameters(value ?? {})
-            if (bindingsDirty) reconcile()
+
+            if (bindingsDirty) {
+              reconcile()
+            }
           },
         ),
         beforeUnmount(element) {
@@ -564,7 +615,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         const previous = targets.get(element)
 
         if (previous && previous.name === name && previous.owner === owner) {
-          if (bindingsDirty) reconcile()
+          if (bindingsDirty) {
+            reconcile()
+          }
+
           return
         }
 

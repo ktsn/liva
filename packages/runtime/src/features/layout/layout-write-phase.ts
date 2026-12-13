@@ -43,8 +43,13 @@ export function batchLayoutWrites(write: (finish: Completion) => void) {
   const finish: Completion = (element, properties, completed) => {
     const entry = getOrAdd(phase, element, () => ({ properties: new Set(), callbacks: new Set() }))
 
-    for (const property of properties) entry.properties.add(property)
-    if (completed) entry.callbacks.add(completed)
+    for (const property of properties) {
+      entry.properties.add(property)
+    }
+
+    if (completed) {
+      entry.callbacks.add(completed)
+    }
   }
   current = finish
   releaseResources([
@@ -70,13 +75,16 @@ export function batchLayoutWrites(write: (finish: Completion) => void) {
             style,
           )
           const addresses = new Set(properties)
-          for (const property of properties)
+
+          for (const property of properties) {
             addresses.add(
               logicalComponents.reduce(
                 (name, [logical], index) => name.replace(logical, physical[index]),
                 property,
               ),
             )
+          }
+
           const transitions = element
             .getAnimations()
             .filter(
@@ -87,7 +95,10 @@ export function batchLayoutWrites(write: (finish: Completion) => void) {
             )
           cleanups.push(() => {
             releaseResources(transitions.map((animation) => () => animation.cancel()))
-            for (const complete of callbacks) complete(addresses)
+
+            for (const complete of callbacks) {
+              complete(addresses)
+            }
           })
         }),
         () => releaseResources(cleanups),

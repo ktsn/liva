@@ -40,7 +40,9 @@ export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
     source: (component) => component.livaSource,
     observe: (event, binding) => {
       /* v8 ignore else -- @preserve: This adapter supplies both the observer and its inspection. */
-      if (hasInspection(binding)) controller.observe(event, binding)
+      if (hasInspection(binding)) {
+        controller.observe(event, binding)
+      }
     },
     onDiagnostic: (diagnostic) => controller.report(diagnostic.message),
   })

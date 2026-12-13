@@ -89,14 +89,20 @@ export class PresenceOperation implements EffectOwner {
     const seen = new Set<PresenceCapture>()
 
     for (const capture of captures) {
-      if (seen.has(capture)) continue
+      if (seen.has(capture)) {
+        continue
+      }
 
       seen.add(capture)
       const registration = ParticipantCapture.registration(capture)
 
-      if (!registration) throw new Error('Unknown presence capture')
-      if (registration.phase !== phase)
+      if (!registration) {
+        throw new Error('Unknown presence capture')
+      }
+
+      if (registration.phase !== phase) {
         throw new Error('Presence capture phase does not match operation')
+      }
 
       const { participant } = registration
       const owned = this.#participants.get(participant) ?? []
@@ -119,9 +125,18 @@ export class PresenceOperation implements EffectOwner {
   }
 
   replace(previous: readonly EffectId[], next: readonly EffectId[]) {
-    if (this.#ended) return
-    for (const id of previous) this.#effects.delete(id)
-    for (const id of next) this.#effects.add(id)
+    if (this.#ended) {
+      return
+    }
+
+    for (const id of previous) {
+      this.#effects.delete(id)
+    }
+
+    for (const id of next) {
+      this.#effects.add(id)
+    }
+
     this.#check()
   }
 
@@ -135,28 +150,41 @@ export class PresenceOperation implements EffectOwner {
   }
 
   end(result: PresenceResult) {
-    if (this.#ended) return
+    if (this.#ended) {
+      return
+    }
+
     this.#ended = true
     this.#effects.clear()
     this.complete(result)
   }
 
   #check() {
-    if (this.#scheduled || !this.#sealed || this.#ended) return
+    if (this.#scheduled || !this.#sealed || this.#ended) {
+      return
+    }
+
     this.#scheduled = true
     queueMicrotask(() => {
       this.#scheduled = false
-      if (!this.#ended && this.#effects.size === 0) this.end('completed')
+
+      if (!this.#ended && this.#effects.size === 0) {
+        this.end('completed')
+      }
     })
   }
 
   initialize(previous?: PresenceOperation) {
-    if (this.isFinished || this.#initialized) return
+    if (this.isFinished || this.#initialized) {
+      return
+    }
 
     this.#initialized = true
 
     try {
-      for (const [participant, captures] of this.#participants) participant.release(captures)
+      for (const [participant, captures] of this.#participants) {
+        participant.release(captures)
+      }
 
       previous?.cancel('superseded')
 
@@ -171,14 +199,18 @@ export class PresenceOperation implements EffectOwner {
   }
 
   play() {
-    if (this.isFinished || this.#started) return
+    if (this.isFinished || this.#started) {
+      return
+    }
 
     this.#started = true
 
     try {
       this.initialize()
 
-      if (this.isFinished) return
+      if (this.isFinished) {
+        return
+      }
 
       for (const participant of this.#participants.keys()) {
         participant.play(this)
@@ -192,7 +224,9 @@ export class PresenceOperation implements EffectOwner {
 
   /** Reports a browser failure while resolving the operation's failed result. */
   fail(error: unknown) {
-    if (this.isFinished) return
+    if (this.isFinished) {
+      return
+    }
 
     this.end('failed')
     this.report(error)

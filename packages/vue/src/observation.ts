@@ -27,7 +27,10 @@ export function prepareObservation(options: LivaOptions): PrepareObservation<Mot
       const inspection = hooks
         .find((hook) => typeof hook.inspect === 'function')
         ?.inspect?.(runtime)
-      if (!options.observe) return undefined
+
+      if (!options.observe) {
+        return undefined
+      }
 
       const binding = {
         label: definition.name,
@@ -38,7 +41,9 @@ export function prepareObservation(options: LivaOptions): PrepareObservation<Mot
           return runtime.definition
         },
         bounds() {
-          if (!registered()) return undefined
+          if (!registered()) {
+            return undefined
+          }
 
           const { top, bottom, left, right, width, height } = element.getBoundingClientRect()
 

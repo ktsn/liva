@@ -59,7 +59,9 @@ export class LayoutExecution {
   presentationChanged() {
     // Physical aliases, preview and retained Presence can suppress projection.
     for (const candidate of this.layoutCandidates()) {
-      if (candidate.blocked) this.layoutTransform(candidate.element, undefined)
+      if (candidate.blocked) {
+        this.layoutTransform(candidate.element, undefined)
+      }
     }
 
     this.onLayoutChange?.()
@@ -115,7 +117,9 @@ export class LayoutExecution {
       for (const element of elements) {
         const projection = this.#layoutEffects.get(element)?.styles
 
-        if (projection) this.#readPaintSource(element, projection)
+        if (projection) {
+          this.#readPaintSource(element, projection)
+        }
       }
     })
   }
@@ -129,7 +133,9 @@ export class LayoutExecution {
           : [],
     )
 
-    for (const { element } of projections) this.layoutTransform(element, undefined)
+    for (const { element } of projections) {
+      this.layoutTransform(element, undefined)
+    }
 
     return () => {
       readLayoutStyleObservations(
@@ -138,8 +144,9 @@ export class LayoutExecution {
           styles && this.layoutStyleObservation(element, styles.width, styles.height),
       )
       batchLayoutWrites(() => {
-        for (const { element, transform, constraints, styles } of projections)
+        for (const { element, transform, constraints, styles } of projections) {
           this.layoutTransform(element, transform, constraints, styles)
+        }
       })
     }
   }
@@ -172,7 +179,9 @@ export class LayoutExecution {
 
   /** Potential targets include inactive declarations, so enablement captures a fresh shape. */
   layoutCandidates(transactionRevision?: number): readonly LayoutCandidate[] {
-    if (this.#host.disposed || this.#host.bindingInterrupted) return []
+    if (this.#host.disposed || this.#host.bindingInterrupted) {
+      return []
+    }
 
     const { definition, values, layerResolution } = this.#host
     const configurations =
@@ -240,7 +249,9 @@ export class LayoutExecution {
   }
 
   #dropInline(element: HTMLElement, owned = this.#layoutOwned.get(element)) {
-    if (this.#layoutOwned.get(element) === owned) this.#layoutOwned.delete(element)
+    if (this.#layoutOwned.get(element) === owned) {
+      this.#layoutOwned.delete(element)
+    }
   }
 
   layoutTransform(
@@ -277,8 +288,12 @@ export class LayoutExecution {
 
         // Retain ownership until restoration succeeds, so failed cleanup remains
         // retryable by the executor's later teardown rather than becoming orphaned.
-        if (output) output.transform = undefined
-        else this.#layoutStyleSources.delete(element)
+        if (output) {
+          output.transform = undefined
+        } else {
+          this.#layoutStyleSources.delete(element)
+        }
+
         return
       }
 
@@ -301,7 +316,11 @@ export class LayoutExecution {
         )
       if (sizingChanged) {
         const owned = this.#restoreInline(element)
-        if (owned) this.#dropInline(element, owned)
+
+        if (owned) {
+          this.#dropInline(element, owned)
+        }
+
         finishLayoutWrites(element, [
           'transform',
           ...(output?.addresses ?? []),
@@ -336,7 +355,9 @@ export class LayoutExecution {
           element,
           ['transform', ...(constraints?.keys() ?? []), ...correction.keys()],
           (addresses) => {
-            for (const address of addresses) owner.addresses.add(address)
+            for (const address of addresses) {
+              owner.addresses.add(address)
+            }
           },
         )
       }
@@ -352,10 +373,21 @@ export class LayoutExecution {
       // carry the identical numeric output and have one Executor-owned lifetime.
       output.effect.setKeyframes(projectionFrames(transform, constraints, correction))
       this.write(element, 'transform', transform)
-      if (sizingChanged)
-        for (const [property, value] of constraints ?? []) this.write(element, property, value)
-      for (const [property, value] of correction) this.write(element, property, value)
-      if (sizingChanged) output.constraints = constraints ? new Map(constraints) : undefined
+
+      if (sizingChanged) {
+        for (const [property, value] of constraints ?? []) {
+          this.write(element, property, value)
+        }
+      }
+
+      for (const [property, value] of correction) {
+        this.write(element, property, value)
+      }
+
+      if (sizingChanged) {
+        output.constraints = constraints ? new Map(constraints) : undefined
+      }
+
       output.correction = correction
       output.styles = projection
       output.transform = transform
@@ -370,8 +402,10 @@ export class LayoutExecution {
   ): LayoutStyleObservation | undefined {
     const baseline = this.#layoutStyleSource(element)
     const times = layoutStyleSourceTimes(element)
-    if (baseline.matches(width, height, layoutStyleSourceRevision(element.ownerDocument), times))
+
+    if (baseline.matches(width, height, layoutStyleSourceRevision(element.ownerDocument), times)) {
       return undefined
+    }
 
     return {
       element,
@@ -397,15 +431,19 @@ export class LayoutExecution {
     const output = this.#layoutEffects.get(element)
     const owned = this.#layoutOwned.get(element)
     const transform = output?.transform
-    if (!output || !owned || output.correction.size === 0 || transform === undefined)
+
+    if (!output || !owned || output.correction.size === 0 || transform === undefined) {
       return () => {}
+    }
+
     const restore = () => {
       if (
         !this.#host.disposed &&
         this.#layoutEffects.get(element) === output &&
         output.transform !== undefined
-      )
+      ) {
         this.layoutTransform(element, output.transform, output.constraints, output.styles)
+      }
     }
 
     try {
@@ -414,8 +452,9 @@ export class LayoutExecution {
       element.style.cssText = source.cssText
 
       // Preserve all geometry declarations with their existing important priority.
-      for (const [property, value] of [['transform', transform], ...(output.constraints ?? [])])
+      for (const [property, value] of [['transform', transform], ...(output.constraints ?? [])]) {
         element.style.setProperty(property, value, 'important')
+      }
     } catch (error) {
       releaseResources([
         () => {
@@ -445,12 +484,14 @@ export class LayoutExecution {
     try {
       animation.pause()
       animation.currentTime = 0
+
       // Neutralize only generated visual projection. Keep its fixed logical size
       // constraints/padding during this collector read so destination text/containing-block
       // layout stays stable. The shared natural-measurement prepare phase releases
       // all output instead. Unrelated authored effects keep their own clocks.
-      if (projection !== undefined)
+      if (projection !== undefined) {
         this.layoutTransform(element, 'matrix(1, 0, 0, 1, 0, 0)', constraints)
+      }
     } catch (error) {
       releaseResources([
         () => {
@@ -467,8 +508,9 @@ export class LayoutExecution {
       }
 
       try {
-        if (projection !== undefined && !this.#host.disposed)
+        if (projection !== undefined && !this.#host.disposed) {
           this.layoutTransform(element, projection, constraints)
+        }
       } finally {
         this.#cancelLayoutMeasurement(animation)
       }
@@ -481,7 +523,9 @@ export class LayoutExecution {
   }
 
   #cancelLayoutMeasurement(animation: Animation) {
-    if (!this.#layoutMeasurements.has(animation)) return
+    if (!this.#layoutMeasurements.has(animation)) {
+      return
+    }
 
     this.#layoutMeasurements.set(animation, 'releasing')
     animation.cancel()
@@ -526,7 +570,10 @@ function projectionFrames(
       value,
     ]),
   )
-  if (transform !== undefined) frame.transform = transform
+
+  if (transform !== undefined) {
+    frame.transform = transform
+  }
 
   return [frame, frame]
 }

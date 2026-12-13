@@ -17,7 +17,10 @@ describe('controller capability validation', () => {
 
   it('copies readable fields without transferring the controller capability', () => {
     const snapshot = link({ input: 1 }).value
-    if (typeof snapshot !== 'object') throw new Error('Link must expose a readable record')
+
+    if (typeof snapshot !== 'object') {
+      throw new Error('Link must expose a readable record')
+    }
 
     const copied = { ...snapshot }
 

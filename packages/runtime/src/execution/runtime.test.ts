@@ -14,7 +14,9 @@ import { testAppContext } from '../__test__/helpers/assembly.ts'
 const runtimes: MotionRuntime[] = []
 
 afterEach(() => {
-  for (const runtime of runtimes.splice(0)) runtime.dispose()
+  for (const runtime of runtimes.splice(0)) {
+    runtime.dispose()
+  }
 })
 
 const definition: Definition = {
@@ -254,7 +256,9 @@ describe('Runtime presentation coordination', () => {
           evaluateCandidate(runtime, runtimeFeatures, candidate, (values) => {
             expect(dispose).not.toHaveBeenCalled()
 
-            if (reject) throw failure
+            if (reject) {
+              throw failure
+            }
 
             return values.resource
           })
@@ -308,7 +312,9 @@ describe('Runtime presentation coordination', () => {
       try {
         const evaluate = () =>
           evaluateCandidate(runtime, runtimeFeatures, candidate, () => {
-            if (reject) throw failure
+            if (reject) {
+              throw failure
+            }
 
             return 1
           })
@@ -430,7 +436,9 @@ describe('Runtime presentation coordination', () => {
       const failure = new Error('Controller configuration failed')
       const cleanupFailure = new Error('Call cleanup failed')
       const dispose = vi.fn<() => void>(() => {
-        if (cleanupFails) throw cleanupFailure
+        if (cleanupFails) {
+          throw cleanupFailure
+        }
       })
       const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
         value: 1,

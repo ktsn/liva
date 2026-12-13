@@ -24,9 +24,13 @@ const apps: App[] = []
 const hosts: HTMLElement[] = []
 
 afterEach(() => {
-  for (const app of apps.splice(0)) app.unmount()
+  for (const app of apps.splice(0)) {
+    app.unmount()
+  }
 
-  for (const host of hosts.splice(0)) host.remove()
+  for (const host of hosts.splice(0)) {
+    host.remove()
+  }
 })
 
 async function mount(
@@ -115,7 +119,9 @@ describe('Vue motion directives', () => {
       const app = createApp(component).use(
         createTestLivaPlugin({
           observe(event, binding) {
-            if (event === 'mount') records.push(binding)
+            if (event === 'mount') {
+              records.push(binding)
+            }
           },
         }),
       )
@@ -127,7 +133,11 @@ describe('Vue motion directives', () => {
 
       const binding = records[0]
       const element = host.firstElementChild
-      if (!(element instanceof HTMLElement)) throw new Error('Expected mounted motion root')
+
+      if (!(element instanceof HTMLElement)) {
+        throw new Error('Expected mounted motion root')
+      }
+
       const read = vi.spyOn(element, 'getBoundingClientRect')
 
       expect(binding.label).toBe(label ?? 'metadata Ready')
@@ -208,7 +218,11 @@ describe('Vue motion directives', () => {
       await nextTick()
 
       const effects = host.getAnimations({ subtree: true })
-      for (const effect of effects) effect.pause()
+
+      for (const effect of effects) {
+        effect.pause()
+      }
+
       expect(effects.length).toBeGreaterThan(0)
 
       apps.splice(apps.indexOf(app), 1)
@@ -258,7 +272,9 @@ describe('Vue motion directives', () => {
       const failure = new Error('Media query setup failed')
       const cleanupFailure = new Error('Call cleanup failed')
       const dispose = vi.fn<() => void>(() => {
-        if (cleanupFails) throw cleanupFailure
+        if (cleanupFails) {
+          throw cleanupFailure
+        }
       })
       const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
         value: 1,
@@ -534,7 +550,9 @@ describe('compiled and full Vue integration', () => {
               bindTargets: true,
               setupApp: () => ({
                 bindTarget(target) {
-                  if (target.name === name && !ready.value) throw failure
+                  if (target.name === name && !ready.value) {
+                    throw failure
+                  }
                 },
               }),
             },
@@ -599,7 +617,9 @@ describe('compiled and full Vue integration', () => {
             bindTargets: true,
             setupApp: () => ({
               bindTarget(binding) {
-                if (binding.name === 'invalid') throw failure
+                if (binding.name === 'invalid') {
+                  throw failure
+                }
               },
             }),
           },
@@ -671,7 +691,9 @@ describe('compiled and full Vue integration', () => {
               id: 'failure',
               setupApp: () => ({
                 setupMotion() {
-                  if (phase === 'motion') throw failure
+                  if (phase === 'motion') {
+                    throw failure
+                  }
 
                   return {
                     bindRoot: () => {
@@ -785,7 +807,9 @@ describe('compiled and full Vue integration', () => {
       createCompiledLivaPlugin({
         features: [createPreviewFeature([])],
         observe(event, binding) {
-          if (event === 'mount') records.push(binding)
+          if (event === 'mount') {
+            records.push(binding)
+          }
         },
       }),
     )

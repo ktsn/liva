@@ -24,7 +24,10 @@ export class PresenceEntry implements PresenceBindingEntry {
       return capture ? [capture] : []
     })
 
-    if (phase === 'leave') work.push(...this.snapshots.values())
+    if (phase === 'leave') {
+      work.push(...this.snapshots.values())
+    }
+
     this.snapshots.clear()
     return work
   }

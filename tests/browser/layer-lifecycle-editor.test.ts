@@ -12,7 +12,9 @@ async function open(page: Page) {
 
 async function seek(page: Page, time: number) {
   await page.getByLabel('Playhead', { exact: true }).evaluate((element, value) => {
-    if (!(element instanceof HTMLInputElement)) throw new Error('Expected playhead')
+    if (!(element instanceof HTMLInputElement)) {
+      throw new Error('Expected playhead')
+    }
 
     element.value = String(value)
     element.dispatchEvent(new Event('input', { bubbles: true }))
@@ -30,7 +32,9 @@ async function expectCapturedStart(page: Page, value: string) {
         [...window.__LIVA_EDITOR__!.entries.values()].map(({ binding }) => {
           const composition = binding.runtime.composition
 
-          if (!composition) throw new Error('Missing lifecycle composition')
+          if (!composition) {
+            throw new Error('Missing lifecycle composition')
+          }
 
           return binding.inspection
             .inspectLifecycle('enter', composition)
@@ -132,7 +136,9 @@ test(
           .getByRole('option', { name: new RegExp(label) })
         const id = await option.getAttribute('value')
 
-        if (!id) throw new Error(`Missing preview instance: ${label}`)
+        if (!id) {
+          throw new Error(`Missing preview instance: ${label}`)
+        }
 
         await page.getByLabel('Preview instance', { exact: true }).selectOption(id)
         await page.getByLabel('Existing transition').selectOption('enter-default')

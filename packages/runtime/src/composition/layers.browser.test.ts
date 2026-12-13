@@ -221,7 +221,9 @@ function setup(
 }
 
 afterEach(() => {
-  for (const dispose of cleanup.splice(0)) dispose()
+  for (const dispose of cleanup.splice(0)) {
+    dispose()
+  }
 })
 
 describe('reactive layer instances', () => {
@@ -354,7 +356,9 @@ describe('reactive layer instances', () => {
     instance.inspection.previewComposition(from, to)
 
     for (const time of [0, 100, 0]) {
-      for (const animation of nativeEffects(instance.executor)) animation.currentTime = time
+      for (const animation of nativeEffects(instance.executor)) {
+        animation.currentTime = time
+      }
 
       expect(getComputedStyle(element).scale).toBe('2')
     }
@@ -1088,7 +1092,9 @@ describe('reactive layer instances', () => {
     expect(opening.effect?.getTiming().duration).toBe(225)
     const effect = opening.effect
 
-    if (!(effect instanceof KeyframeEffect)) throw new Error('Expected keyframe effect')
+    if (!(effect instanceof KeyframeEffect)) {
+      throw new Error('Expected keyframe effect')
+    }
 
     expect(effect.getKeyframes().some((frame) => frame.scale === '1.2')).toBe(true)
 
@@ -1183,7 +1189,9 @@ describe('reactive layer instances', () => {
 })
 
 function keyframeEffect(animation: Animation): KeyframeEffect {
-  if (!(animation.effect instanceof KeyframeEffect)) throw new Error('Expected keyframe effect')
+  if (!(animation.effect instanceof KeyframeEffect)) {
+    throw new Error('Expected keyframe effect')
+  }
 
   return animation.effect
 }
@@ -1197,8 +1205,9 @@ function registeredReceiverElements(instance: RuntimeAssembly): HTMLElement[] {
     executor === null ||
     !('receivers' in executor) ||
     !(executor.receivers instanceof Map)
-  )
+  ) {
     throw new Error('Expected executor receiver registry')
+  }
 
   return Array.from(executor.receivers.values(), (receiver: unknown) => {
     if (
@@ -1206,8 +1215,9 @@ function registeredReceiverElements(instance: RuntimeAssembly): HTMLElement[] {
       receiver === null ||
       !('element' in receiver) ||
       !(receiver.element instanceof HTMLElement)
-    )
+    ) {
       throw new Error('Expected registered receiving element')
+    }
 
     return receiver.element
   })
@@ -1272,7 +1282,9 @@ describe('layer lifecycle composition', () => {
     expect(getComputedStyle(element).scale).toBe('0.5')
     expect(element.style.opacity).toBe('0.5')
 
-    if (!(replacement.effect instanceof KeyframeEffect)) throw new Error('Expected keyframe effect')
+    if (!(replacement.effect instanceof KeyframeEffect)) {
+      throw new Error('Expected keyframe effect')
+    }
 
     expect(replacement.effect.getKeyframes().at(-1)?.scale).toBe('0.9')
     expect(replacement.effect.getTiming().duration).toBe(300)
@@ -1391,7 +1403,9 @@ describe('layer lifecycle composition', () => {
         if (reason === 'reduced motion') {
           await setReducedMotion(true)
         } else {
-          for (const animation of element.getAnimations()) animation.finish()
+          for (const animation of element.getAnimations()) {
+            animation.finish()
+          }
         }
 
         await session.finished
@@ -1422,7 +1436,9 @@ describe('layer lifecycle composition', () => {
 
     expect(getComputedStyle(element).scale).toBe('0.5')
 
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
 
     await session.finished
 
@@ -1461,7 +1477,9 @@ describe('layer lifecycle composition', () => {
     element.className = 'lifecycle-fallback'
     const session = start('enter', instance, element)
 
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
 
     await session.finished
 
@@ -1487,7 +1505,9 @@ describe('layer lifecycle composition', () => {
 
     const writes = vi.spyOn(element.style, 'setProperty')
 
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
 
     await session.finished
 
@@ -1554,10 +1574,14 @@ describe('layer lifecycle composition', () => {
 
       const writes = vi.spyOn(element.style, 'setProperty')
 
-      for (const animation of element.getAnimations()) animation.finish()
+      for (const animation of element.getAnimations()) {
+        animation.finish()
+      }
 
       if (together) {
-        for (const animation of other.getAnimations()) animation.finish()
+        for (const animation of other.getAnimations()) {
+          animation.finish()
+        }
       }
 
       await first.finished
@@ -1568,7 +1592,9 @@ describe('layer lifecycle composition', () => {
       ).toHaveLength(1)
       expect(getComputedStyle(other).scale).toBe(together ? '1.4' : '0.5')
 
-      for (const animation of other.getAnimations()) animation.finish()
+      for (const animation of other.getAnimations()) {
+        animation.finish()
+      }
 
       await second.finished
 
@@ -1758,7 +1784,9 @@ describe('layer lifecycle composition', () => {
 
       initial.currentTime = 50
 
-      if (disposed) instance.runtime.dispose()
+      if (disposed) {
+        instance.runtime.dispose()
+      }
 
       element.style.width = '200px'
 
@@ -1839,7 +1867,9 @@ describe('layer lifecycle composition', () => {
       .getAnimations()
       .find((animation) => keyframeEffect(animation).getKeyframes()[0]['left'] !== undefined)!
 
-    if (!left || !right) throw new Error('Expected physical inset effects')
+    if (!left || !right) {
+      throw new Error('Expected physical inset effects')
+    }
 
     expect(element.getAnimations()).toContain(right)
     expect(keyframeEffect(left).getKeyframes().at(-1)?.left).toBe('60px')
@@ -1942,7 +1972,9 @@ describe('layer lifecycle composition', () => {
         .getAnimations()
         .find((candidate) => keyframeEffect(candidate).getKeyframes()[0][unchanged] !== undefined)
 
-      if (!animation) throw new Error(`Expected enter effect for ${unchanged}`)
+      if (!animation) {
+        throw new Error(`Expected enter effect for ${unchanged}`)
+      }
 
       return {
         receiver,
@@ -1959,7 +1991,9 @@ describe('layer lifecycle composition', () => {
       expect(getComputedStyle(receiver).getPropertyValue(unchanged)).toBe(value)
 
       for (const changed of receiver.getAnimations()) {
-        if (changed !== animation) changed.finish()
+        if (changed !== animation) {
+          changed.finish()
+        }
       }
     }
 
@@ -2002,7 +2036,10 @@ describe('layer lifecycle composition', () => {
         },
       }
       const { instance, element } = setup(source)
-      if (rebased) element.style.scale = '0.7'
+
+      if (rebased) {
+        element.style.scale = '0.7'
+      }
 
       const work = capturePresence(instance, 'enter', ['body'], { interrupted: rebased })
 
@@ -2094,7 +2131,9 @@ describe('layer lifecycle composition', () => {
 
       await Promise.all(previews.map((animation) => animation.ready))
 
-      for (const animation of previews) animation.currentTime = 500
+      for (const animation of previews) {
+        animation.currentTime = 500
+      }
 
       const displayed = getComputedStyle(element).scale
       const translated = getComputedStyle(element).translate
@@ -2102,7 +2141,9 @@ describe('layer lifecycle composition', () => {
 
       element.style.width = '200px'
 
-      if (trigger === 'native completion') leave.finish()
+      if (trigger === 'native completion') {
+        leave.finish()
+      }
 
       await expect
         .poll(
@@ -2117,7 +2158,9 @@ describe('layer lifecycle composition', () => {
 
       const replacement = element.getAnimations().find((animation) => !previews.includes(animation))
 
-      if (!replacement) throw new Error('Expected retargeted live leave')
+      if (!replacement) {
+        throw new Error('Expected retargeted live leave')
+      }
 
       expect(session.isFinished).toBe(false)
       expect(element.style.cssText).toBe(inline.replace('width: 100px', 'width: 200px'))
@@ -2144,7 +2187,9 @@ describe('layer lifecycle composition', () => {
         parseFloat(translated),
       )
 
-      for (const animation of previews) animation.currentTime = 200
+      for (const animation of previews) {
+        animation.currentTime = 200
+      }
 
       expect(Number(getComputedStyle(element).scale)).toBeLessThan(Number(displayed))
       expect(parseFloat(getComputedStyle(element).translate)).toBeLessThan(parseFloat(translated))
@@ -2189,11 +2234,12 @@ describe('layer lifecycle composition', () => {
       expect(registered()).toEqual([element, replacement])
       expect(session.isFinished).toBe(false)
 
-      if (ending.startsWith('preview'))
+      if (ending.startsWith('preview')) {
         instance.inspection.previewComposition(
           instance.runtime.composition,
           instance.runtime.composition,
         )
+      }
 
       const failure = new Error('restoration failed')
       const restore =
@@ -2204,8 +2250,11 @@ describe('layer lifecycle composition', () => {
           : undefined
       // Session completion must still release executor resources when restoration throws.
       try {
-        if (ending.endsWith('completion')) leave.finish()
-        else session.cancel('owner-teardown')
+        if (ending.endsWith('completion')) {
+          leave.finish()
+        } else {
+          session.cancel('owner-teardown')
+        }
 
         await session.finished
 
@@ -2214,7 +2263,9 @@ describe('layer lifecycle composition', () => {
           ending.startsWith('preview') ? [element, replacement] : [replacement],
         )
 
-        if (ending.startsWith('preview')) instance.executor.endTransientPresentation()
+        if (ending.startsWith('preview')) {
+          instance.executor.endTransientPresentation()
+        }
 
         expect(registered()).toEqual([replacement])
 
@@ -2376,7 +2427,9 @@ describe('layer lifecycle composition', () => {
 
       await Promise.all(previews.map((animation) => animation.ready))
 
-      for (const animation of previews) animation.currentTime = 500
+      for (const animation of previews) {
+        animation.currentTime = 500
+      }
 
       const displayed = getComputedStyle(element).scale
 
@@ -2399,7 +2452,9 @@ describe('layer lifecycle composition', () => {
 
       expect(Number(getComputedStyle(element).scale)).toBeGreaterThan(Number(displayed))
 
-      for (const animation of previews) animation.currentTime = 200
+      for (const animation of previews) {
+        animation.currentTime = 200
+      }
 
       expect(Number(getComputedStyle(element).scale)).toBeLessThan(Number(displayed))
 
@@ -2539,7 +2594,9 @@ describe('layer lifecycle composition', () => {
 
     instance.runtime.updateParameters({ hover: true, press: false, size: 1 })
 
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
 
     await Promise.resolve()
 
@@ -2556,7 +2613,9 @@ describe('layer lifecycle composition', () => {
       ),
     ).toEqual(['0', '0.5', '0px'])
 
-    for (const animation of element.getAnimations()) animation.finish()
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
 
     expect(await session.finished).toBe('completed')
     expect(errors).toEqual([])
@@ -2628,21 +2687,28 @@ describe('layer lifecycle composition', () => {
         for (const animation of element.getAnimations()) {
           animation.pause()
 
-          if (keyframeEffect(animation).getKeyframes()[0].scale === undefined) animation.finish()
+          if (keyframeEffect(animation).getKeyframes()[0].scale === undefined) {
+            animation.finish()
+          }
         }
 
         expect(await first.finished).toBe('completed')
         expect(scale.isFinished).toBe(false)
 
-        if (change === 'edit') element.style.setProperty('inset', 'var(--external)', 'important')
-        else element.style.removeProperty('inset')
+        if (change === 'edit') {
+          element.style.setProperty('inset', 'var(--external)', 'important')
+        } else {
+          element.style.removeProperty('inset')
+        }
 
         next = new PresenceOperation(inset, 'leave')
         next.initialize()
         next.play()
 
         for (const animation of element.getAnimations()) {
-          if (keyframeEffect(animation).getKeyframes()[0].scale === undefined) animation.finish()
+          if (keyframeEffect(animation).getKeyframes()[0].scale === undefined) {
+            animation.finish()
+          }
         }
 
         expect(await next.finished).toBe('completed')
@@ -2847,7 +2913,9 @@ describe('layer lifecycle composition', () => {
       const observe = vi
         .spyOn(window, 'getComputedStyle')
         .mockImplementation((receiver, pseudo) => {
-          if (observed.has(receiver)) reads++
+          if (observed.has(receiver)) {
+            reads++
+          }
 
           return original.call(window, receiver, pseudo)
         })
@@ -2951,7 +3019,9 @@ describe('layer lifecycle composition', () => {
     ).toBe(true)
     expect(session.isFinished).toBe(false)
 
-    for (const animation of nativeEffects(instance.executor)) animation.finish()
+    for (const animation of nativeEffects(instance.executor)) {
+      animation.finish()
+    }
 
     expect(await session.finished).toBe('completed')
     expect(errors).toEqual([])
@@ -3052,7 +3122,9 @@ describe('layer lifecycle composition', () => {
         .getAnimations()
         .find((animation) => keyframeEffect(animation).getKeyframes()[0].opacity !== undefined)
 
-      if (!left || !opacity) throw new Error('Expected independent enter tracks')
+      if (!left || !opacity) {
+        throw new Error('Expected independent enter tracks')
+      }
 
       instance.runtime.updateParameters({ hover, press: false, size })
 
@@ -3064,7 +3136,9 @@ describe('layer lifecycle composition', () => {
       expect(getComputedStyle(element).right).toBe(right)
       expect(session.isFinished).toBe(false)
 
-      for (const animation of element.getAnimations()) animation.finish()
+      for (const animation of element.getAnimations()) {
+        animation.finish()
+      }
 
       expect(await session.finished).toBe('completed')
       expect(getComputedStyle(element).left).toBe(leftAfter)
@@ -3104,7 +3178,9 @@ describe('layer lifecycle composition', () => {
 
     expect(element.getAnimations()).toContain(effect)
 
-    if (!(effect.effect instanceof KeyframeEffect)) throw new Error('Expected keyframe effect')
+    if (!(effect.effect instanceof KeyframeEffect)) {
+      throw new Error('Expected keyframe effect')
+    }
 
     expect(effect.effect.getKeyframes().map((frame) => frame.scale)).toEqual(['1', '0.5'])
     expect(element.style.opacity).toBe('0.5')
@@ -3557,7 +3633,9 @@ describe('composition preview sessions', () => {
     vi.stubGlobal(
       'KeyframeEffect',
       vi.fn(function (...args: ConstructorParameters<typeof KeyframeEffect>) {
-        if (++created === 2) throw original
+        if (++created === 2) {
+          throw original
+        }
 
         return new NativeEffect(...args)
       }),
@@ -3902,7 +3980,9 @@ describe('composition lifecycle previews', () => {
 
     await Promise.all(nativeEffects(instance.executor).map((animation) => animation.ready))
 
-    for (const animation of nativeEffects(instance.executor)) animation.currentTime = 100
+    for (const animation of nativeEffects(instance.executor)) {
+      animation.currentTime = 100
+    }
 
     expect(Number(getComputedStyle(badge).opacity)).toBeCloseTo(0.3)
     expect(Number(getComputedStyle(element).scale)).toBeCloseTo(0.5)

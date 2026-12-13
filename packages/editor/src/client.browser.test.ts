@@ -19,7 +19,9 @@ it('mounts the development editor and observes real component lifetimes', async 
 
   expect(controller).toBeInstanceOf(EditorController)
 
-  if (!(controller instanceof EditorController)) throw new Error('Missing editor controller')
+  if (!(controller instanceof EditorController)) {
+    throw new Error('Missing editor controller')
+  }
 
   const host = document.createElement('div')
 

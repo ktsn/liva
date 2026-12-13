@@ -12,7 +12,9 @@ export function callBuiltin(
   const { reactive } = standardFeatureScope
   const implementation = Object.hasOwn(reactive, name) ? reactive[name] : undefined
 
-  if (!implementation) throw new Error(`Unknown function: ${name}`)
+  if (!implementation) {
+    throw new Error(`Unknown function: ${name}`)
+  }
 
   return implementation(args)
 }

@@ -101,12 +101,16 @@ export async function compare({
 
   for (const [side, sha, directory] of targets) {
     try {
-      if (prepareSources) await prepareRevision(sha, directory)
+      if (prepareSources) {
+        await prepareRevision(sha, directory)
+      }
 
       const resultFile = join(directory, '..', `${side}.measurement.json`)
       const workerArgs = [join(import.meta.dirname, 'measure.ts'), directory, sha, resultFile]
 
-      if (output) workerArgs.push(join(output, side))
+      if (output) {
+        workerArgs.push(join(output, side))
+      }
 
       // Fresh processes keep each revision's compiler and native tools isolated.
       run(process.execPath, workerArgs, process.cwd())
@@ -125,7 +129,9 @@ export async function compare({
     }
   }
 
-  if (single) sides.base = sides.head
+  if (single) {
+    sides.base = sides.head
+  }
 
   return validateResult({ ...result, ...sides })
 }
@@ -197,10 +203,14 @@ export async function main() {
     await writeFile(join(output, 'result.json'), `${JSON.stringify(result, null, 2)}\n`)
     console.log(JSON.stringify(result, null, 2))
 
-    if (result.status !== 'success') process.exitCode = 1
+    if (result.status !== 'success') {
+      process.exitCode = 1
+    }
   } finally {
     await rm(temporary, { recursive: true, force: true })
   }
 }
 
-if (process.argv[1] === import.meta.filename) await main()
+if (process.argv[1] === import.meta.filename) {
+  await main()
+}

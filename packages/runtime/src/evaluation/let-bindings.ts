@@ -120,8 +120,15 @@ export function prepareLetBindingNodes(
   // cycles before any call instances are created or borrowed.
   const visit = (name: string) => {
     const definition = pending.get(name)
-    if (!definition) return
-    if (visiting.has(name)) throw new Error(`Cyclic let binding dependency: ${name}`)
+
+    if (!definition) {
+      return
+    }
+
+    if (visiting.has(name)) {
+      throw new Error(`Cyclic let binding dependency: ${name}`)
+    }
+
     visiting.add(name)
 
     const callSites = new Map<CallExpression, CallExpression>()
@@ -137,7 +144,9 @@ export function prepareLetBindingNodes(
     nodes.push({ definition, callSites })
   }
 
-  for (const binding of letBindings) visit(binding.name)
+  for (const binding of letBindings) {
+    visit(binding.name)
+  }
 
   return nodes
 }
@@ -162,7 +171,10 @@ function visitDependencies(
     case 'call':
       call(expression)
       visit(expression.function)
-      for (const argument of expression.arguments) walk(argument.value)
+
+      for (const argument of expression.arguments) {
+        walk(argument.value)
+      }
   }
 }
 

@@ -11,7 +11,9 @@ async function bindInteraction(initiallyFocused = false) {
   // Establish native pointer state before counting notifications from the operation under test.
   await userEvent.unhover(element)
 
-  if (initiallyFocused) element.focus()
+  if (initiallyFocused) {
+    element.focus()
+  }
 
   await nextFrame()
 

@@ -9,7 +9,9 @@ function stringFields(value: object, path: string[] = []): string[][] {
   return Object.entries(value).flatMap(([name, item]: [string, unknown]) => {
     const field = [...path, name]
 
-    if (typeof item === 'string') return [field]
+    if (typeof item === 'string') {
+      return [field]
+    }
 
     return item && typeof item === 'object' ? stringFields(item, field) : []
   })

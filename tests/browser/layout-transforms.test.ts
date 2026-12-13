@@ -54,8 +54,9 @@ async function readTransformedFixture(page: Page, styles: Record<string, string>
 
       for (const element of [target, root]) {
         for (const [name, value] of Object.entries(appliedStyles)) {
-          if (!CSS.supports(name, value))
+          if (!CSS.supports(name, value)) {
             throw new Error(`Unsupported test style: ${name}: ${value}`)
+          }
 
           element.style.setProperty(name, value)
         }
@@ -67,7 +68,9 @@ async function readTransformedFixture(page: Page, styles: Record<string, string>
           preserved: css === root.outerHTML,
         })
 
-        for (const name of Object.keys(appliedStyles)) element.style.removeProperty(name)
+        for (const name of Object.keys(appliedStyles)) {
+          element.style.removeProperty(name)
+        }
       }
 
       return samples
@@ -161,7 +164,9 @@ for (const intermediaryPosition of ['static', 'relative'] as const) {
 
         root.style.transform = 'translate(13.25px, -4.5px) rotate(23deg) scale(-.7, 1.3)'
 
-        if (position === 'relative') middle.style.transform = 'rotate(-11deg) scale(1.1, .9)'
+        if (position === 'relative') {
+          middle.style.transform = 'rotate(-11deg) scale(1.1, .9)'
+        }
 
         target.style.translate = '50% 4.25px'
         target.style.transform = 'skew(12deg, -7deg) scale(-.7, 1.1)'

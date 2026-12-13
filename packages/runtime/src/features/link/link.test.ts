@@ -129,7 +129,9 @@ describe('unbound link inputs', () => {
         y.prepareUpdate({ input: sample.y }, sample),
       ]
 
-      for (const update of updates) update.commit()
+      for (const update of updates) {
+        update.commit()
+      }
 
       expect(vector.value).toMatchObject({ velocity: sample.velocity })
       expect(x.value).toMatchObject({ velocity: sample.velocity.x })

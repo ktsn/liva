@@ -47,7 +47,9 @@ onScopeDispose(() => {
 })
 
 function preventHandleSelection(event: MouseEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0) {
+    return
+  }
 
   const handle = event.currentTarget as HTMLElement
 
@@ -70,11 +72,15 @@ async function controlSheet(event: KeyboardEvent) {
   }
   const destination = destinations[event.key]
 
-  if (destination === undefined) return
+  if (destination === undefined) {
+    return
+  }
 
   event.preventDefault()
 
-  if (style.getPropertyValue('--dragging').trim() === '1') return
+  if (style.getPropertyValue('--dragging').trim() === '1') {
+    return
+  }
 
   command.value = destination
 

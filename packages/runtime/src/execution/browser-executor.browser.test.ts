@@ -29,7 +29,9 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
   assembly.runtime.updateParameters({ mode })
 
   if (options.paused) {
-    for (const animation of nativeEffects(assembly.executor)) animation.pause()
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.pause()
+    }
   }
 }
 
@@ -105,7 +107,9 @@ function capturedLeaveEffect(assembly: RuntimeAssembly) {
       (animation) => !previous.has(animation),
     )?.effect
 
-    if (!(effect instanceof KeyframeEffect)) throw new Error('Expected captured native effect')
+    if (!(effect instanceof KeyframeEffect)) {
+      throw new Error('Expected captured native effect')
+    }
 
     return effect
   } finally {
@@ -222,7 +226,9 @@ describe('BrowserExecutor', () => {
       ),
     ).toBe(true)
 
-    for (const animation of replacements) animation.finish()
+    for (const animation of replacements) {
+      animation.finish()
+    }
 
     await Promise.all(finished)
 
@@ -282,7 +288,9 @@ describe('BrowserExecutor', () => {
     const observe = vi.spyOn(window, 'getComputedStyle')
 
     try {
-      for (let update = 0; update < 10; update++) assembly.runtime.updateParameters({})
+      for (let update = 0; update < 10; update++) {
+        assembly.runtime.updateParameters({})
+      }
 
       expect(observe).not.toHaveBeenCalled()
       expect(nativeEffects(assembly.executor)).toEqual([])
@@ -448,8 +456,9 @@ describe('BrowserExecutor', () => {
 
       const finished = animation.finished
 
-      if (operation === 'dispose') assembly.runtime.dispose()
-      else {
+      if (operation === 'dispose') {
+        assembly.runtime.dispose()
+      } else {
         presence = new PresenceOperation(capturePresence(assembly, 'leave', ['track']), 'leave')
         presence.initialize()
       }

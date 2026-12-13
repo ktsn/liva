@@ -27,12 +27,14 @@ function stableNames(before: readonly string[], after: readonly string[]): Reado
     Array.from({ length: after.length + 1 }, () => 0),
   )
 
-  for (let i = before.length - 1; i >= 0; i--)
-    for (let j = after.length - 1; j >= 0; j--)
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
       lengths[i][j] =
         before[i] === after[j]
           ? lengths[i + 1][j + 1] + 1
           : Math.max(lengths[i + 1][j], lengths[i][j + 1])
+    }
+  }
 
   const stable = new Set<string>()
   let i = 0
@@ -43,8 +45,11 @@ function stableNames(before: readonly string[], after: readonly string[]): Reado
       stable.add(before[i])
       i++
       j++
-    } else if (lengths[i + 1][j] >= lengths[i][j + 1]) i++
-    else j++
+    } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
+      i++
+    } else {
+      j++
+    }
   }
 
   return stable
@@ -79,14 +84,18 @@ export class InlineStyleHistory {
     for (const [name, entry] of written ?? []) {
       const writtenName = entry.pending?.name ?? name
       const { value, priority } = entry.pending ?? entry
+
       if (
         style.getPropertyValue(writtenName) === value &&
         style.getPropertyPriority(writtenName) === priority
-      )
+      ) {
         matches.push(name)
+      }
     }
 
-    for (const name of matches) style.removeProperty(name)
+    for (const name of matches) {
+      style.removeProperty(name)
+    }
 
     return style
   }
@@ -103,7 +112,11 @@ export class InlineStyleHistory {
 
     // Deleting even an obscured declaration is an authored deletion, so inspect
     // raw keys before excluding generated values.
-    for (const name of beforeNames) if (!afterSet.has(name)) source.removeProperty(name)
+    for (const name of beforeNames) {
+      if (!afterSet.has(name)) {
+        source.removeProperty(name)
+      }
+    }
 
     const previous = new Map(
       declarations(this.#exposed(beforeCss, written), this.#element.ownerDocument).map((entry) => [
@@ -115,8 +128,10 @@ export class InlineStyleHistory {
 
     for (const entry of next) {
       const old = previous.get(entry.name)
-      if (!old || old.value !== entry.value || old.priority !== entry.priority)
+
+      if (!old || old.value !== entry.value || old.priority !== entry.priority) {
         source.setProperty(entry.name, entry.value, entry.priority)
+      }
     }
 
     // cssText/setAttribute can explicitly reorder existing declarations or insert
@@ -158,7 +173,9 @@ export class InlineStyleHistory {
           (candidate) => moving.has(candidate) && matches(candidate, next[index].name),
         )
 
-        if (!part) continue
+        if (!part) {
+          continue
+        }
 
         moving.delete(part)
         const successors = next
@@ -169,8 +186,11 @@ export class InlineStyleHistory {
           successors.some((name) => matches(candidate, name)),
         )
 
-        if (at < 0) retained.push(part)
-        else retained.splice(at, 0, part)
+        if (at < 0) {
+          retained.push(part)
+        } else {
+          retained.splice(at, 0, part)
+        }
       }
 
       source.cssText = retained.map((entry) => entry.css).join(';')
@@ -210,7 +230,9 @@ export class InlineStyleHistory {
   updateAuthored(before: string, after: string) {
     this.current()
 
-    if (before !== after) this.change(before, after, undefined)
+    if (before !== after) {
+      this.change(before, after, undefined)
+    }
   }
 
   didWrite() {

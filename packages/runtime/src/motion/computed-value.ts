@@ -19,13 +19,20 @@ export function components(value: string): string[] {
 export function numeric(value: string, reference: number): number | undefined {
   // Numeric inputs are nonempty computed CSS values; even unsupported keywords tokenize.
   const tokens = value.match(/(?:\d*\.)?\d+(?:e[+-]?\d+)?(?:px|%|deg)?|[a-zA-Z]+|[()+*/,-]/g)
-  if (!tokens || tokens.join('') !== value.replace(/\s/g, '')) return undefined
+
+  if (!tokens || tokens.join('') !== value.replace(/\s/g, '')) {
+    return undefined
+  }
+
   let cursor = 0
 
   /** Reads a primary expression or unary minus, resolving percentages against reference. */
   const atom = (): number => {
     const token = tokens[cursor++]
-    if (token === '-') return -atom()
+
+    if (token === '-') {
+      return -atom()
+    }
 
     if (token === '(') {
       const result = parse()
@@ -43,9 +50,19 @@ export function numeric(value: string, reference: number): number | undefined {
       }
 
       cursor++ // Computed CSSOM math is syntactically balanced.
-      if (token === 'calc') return args[0]
-      if (token === 'min') return Math.min(...args)
-      if (token === 'max') return Math.max(...args)
+
+      if (token === 'calc') {
+        return args[0]
+      }
+
+      if (token === 'min') {
+        return Math.min(...args)
+      }
+
+      if (token === 'max') {
+        return Math.max(...args)
+      }
+
       return Math.max(args[0], Math.min(args[1], args[2]))
     }
 
@@ -59,7 +76,11 @@ export function numeric(value: string, reference: number): number | undefined {
     for (;;) {
       const token = tokens[cursor]
       const precedence = token === '*' ? 2 : token === '+' || token === '-' ? 1 : 0
-      if (precedence < minimum) return result
+
+      if (precedence < minimum) {
+        return result
+      }
+
       cursor++
       const right = parse(precedence + 1)
       result = token === '*' ? result * right : token === '+' ? result + right : result - right

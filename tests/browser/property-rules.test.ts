@@ -30,7 +30,9 @@ for (const writingMode of writingModes) {
       test('decodes logical sizes and insets like the browser', async ({ page }) => {
         const target = await openWritingContext(page, writingMode, direction)
         const samples = await target.evaluate(async (element) => {
-          if (!(element instanceof HTMLElement)) throw new Error('Expected an HTML target')
+          if (!(element instanceof HTMLElement)) {
+            throw new Error('Expected an HTML target')
+          }
 
           const { decodeProperty } =
             await import('../../packages/runtime/src/motion/property-codec.ts')
@@ -62,12 +64,18 @@ for (const writingMode of writingModes) {
       test('expands inset tracks to equivalent physical declarations', async ({ page }) => {
         const target = await openWritingContext(page, writingMode, direction)
         const samples = await target.evaluate(async (element) => {
-          if (!(element instanceof HTMLElement)) throw new Error('Expected an HTML target')
+          if (!(element instanceof HTMLElement)) {
+            throw new Error('Expected an HTML target')
+          }
 
           const { canonicalTracks } =
             await import('../../packages/runtime/src/motion/property-codec.ts')
           const container = element.parentElement
-          if (!container) throw new Error('Expected a writing context container')
+
+          if (!container) {
+            throw new Error('Expected a writing context container')
+          }
+
           const physical = ['top', 'right', 'bottom', 'left']
           const properties = [
             ['inset', '10% 2em 30px 4em', '3px 7px 11px 19px'],
@@ -90,8 +98,10 @@ for (const writingMode of writingModes) {
             return ['destination', 'midpoint'].map((phase) => {
               const authored = element.cloneNode()
               const split = element.cloneNode()
-              if (!(authored instanceof HTMLElement) || !(split instanceof HTMLElement))
+
+              if (!(authored instanceof HTMLElement) || !(split instanceof HTMLElement)) {
                 throw new Error('Expected HTML comparison elements')
+              }
 
               container.append(authored, split)
 

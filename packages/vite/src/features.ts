@@ -37,10 +37,21 @@ function selectedFeatureIds(facts: Features) {
     ...facts.reactive,
   ]
 
-  if (facts.spring) ids.push('spring')
-  if (facts.controllers) ids.push('controller')
-  if (facts.layout) ids.push('layout')
-  if (facts.presence) ids.push('presence')
+  if (facts.spring) {
+    ids.push('spring')
+  }
+
+  if (facts.controllers) {
+    ids.push('controller')
+  }
+
+  if (facts.layout) {
+    ids.push('layout')
+  }
+
+  if (facts.presence) {
+    ids.push('presence')
+  }
 
   return ids
 }
@@ -58,9 +69,18 @@ export function emitFeatures(
     const selected = new Map<string, string>()
     const seen = new Set<string>()
     function register(id: string, feature = featureById.get(id)) {
-      if (seen.has(id)) return
+      if (seen.has(id)) {
+        return
+      }
+
       seen.add(id)
-      if (folded) for (const required of feature?.requires ?? []) register(required.id, required)
+
+      if (folded) {
+        for (const required of feature?.requires ?? []) {
+          register(required.id, required)
+        }
+      }
+
       const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
       const name =
         id === 'spring' && folded && !facts.timings.has('spring')
@@ -69,7 +89,11 @@ export function emitFeatures(
       imports.set(name, `liva:runtime/features/${file}`)
       selected.set(id, name)
     }
-    for (const id of selectedFeatureIds(facts)) register(id)
+
+    for (const id of selectedFeatureIds(facts)) {
+      register(id)
+    }
+
     const names = [...selected.values()]
 
     return `[${JSON.stringify(definition.name)}]: [${names.join(', ')}]`
@@ -105,12 +129,16 @@ export function motionFeatures(
   ])
 
   const expression = (node?: Expression) => {
-    if (!node) return
+    if (!node) {
+      return
+    }
 
     const constant = folded?.get(node)
     if (typeof constant === 'object') {
-      if (constant.kind === 'spring-duration' || constant.kind === 'spring-physics')
+      if (constant.kind === 'spring-duration' || constant.kind === 'spring-physics') {
         features.spring = true
+      }
+
       return
     }
 
@@ -118,7 +146,9 @@ export function motionFeatures(
       case 'reference': {
         const [name] = node.path
 
-        if (!scope.has(name) && knownConstants.has(name)) features.constants.add(name)
+        if (!scope.has(name) && knownConstants.has(name)) {
+          features.constants.add(name)
+        }
 
         break
       }
@@ -126,11 +156,21 @@ export function motionFeatures(
         const name = node.function
 
         // The compiler rejects calls to parameters, targets and let values.
-        if (knownTimings.has(name)) features.timings.add(name)
-        if (knownReactive.has(name)) features.reactive.add(name)
-        if (name === 'spring') features.spring = true
+        if (knownTimings.has(name)) {
+          features.timings.add(name)
+        }
 
-        for (const argument of node.arguments) expression(argument.value)
+        if (knownReactive.has(name)) {
+          features.reactive.add(name)
+        }
+
+        if (name === 'spring') {
+          features.spring = true
+        }
+
+        for (const argument of node.arguments) {
+          expression(argument.value)
+        }
 
         break
       }
@@ -145,7 +185,9 @@ export function motionFeatures(
   }
 
   const timing = (provider: { timing?: Timing; timingExpression?: Expression }) => {
-    if (provider.timing && provider.timing.kind !== 'tween') features.spring = true
+    if (provider.timing && provider.timing.kind !== 'tween') {
+      features.spring = true
+    }
 
     expression(provider.timingExpression)
   }
@@ -153,7 +195,9 @@ export function motionFeatures(
   const css = (value: CssValue) => {
     if (value.kind === 'template') {
       for (const part of value.parts) {
-        if (typeof part !== 'string') expression(part)
+        if (typeof part !== 'string') {
+          expression(part)
+        }
       }
     }
   }
@@ -164,7 +208,9 @@ export function motionFeatures(
   }
 
   const transition = (item?: Transition) => {
-    if (!item) return
+    if (!item) {
+      return
+    }
 
     timing(item)
 
@@ -172,11 +218,15 @@ export function motionFeatures(
       timing(target)
 
       for (const property of target.properties) {
-        if (property.name === '$layout') features.layout = true
+        if (property.name === '$layout') {
+          features.layout = true
+        }
 
         timing(property)
 
-        for (const value of property.keyframes ?? []) frame(value)
+        for (const value of property.keyframes ?? []) {
+          frame(value)
+        }
       }
     }
   }
@@ -201,7 +251,10 @@ export function motionFeatures(
             expression(value.expression)
             break
           case 'keyframes':
-            for (const item of value.frames) frame(item)
+            for (const item of value.frames) {
+              frame(item)
+            }
+
             break
           default:
             css(value)
@@ -210,9 +263,13 @@ export function motionFeatures(
     }
   }
 
-  for (const binding of definition.letBindings ?? []) expression(binding.initializer)
+  for (const binding of definition.letBindings ?? []) {
+    expression(binding.initializer)
+  }
 
-  for (const event of definition.events ?? []) expression(event.when)
+  for (const event of definition.events ?? []) {
+    expression(event.when)
+  }
 
   for (const layer of definition.layers) {
     timing(layer)

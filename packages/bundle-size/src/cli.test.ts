@@ -57,10 +57,20 @@ beforeEach(() => {
   )
   vi.mocked(readFile).mockImplementation(async (path) => {
     const name = text(path)
-    if (name.endsWith('Cargo.toml')) return manifest
-    if (name.endsWith('package.json')) return JSON.stringify({ scripts })
-    if (name.endsWith('pins.json')) return JSON.stringify(pins)
-    if (name === '/event.json')
+
+    if (name.endsWith('Cargo.toml')) {
+      return manifest
+    }
+
+    if (name.endsWith('package.json')) {
+      return JSON.stringify({ scripts })
+    }
+
+    if (name.endsWith('pins.json')) {
+      return JSON.stringify(pins)
+    }
+
+    if (name === '/event.json') {
       return JSON.stringify({
         pull_request: {
           number: 92,
@@ -69,21 +79,36 @@ beforeEach(() => {
           head: { ref: 'feature', sha: head, repo: { id: 2, full_name: 'fork/liva' } },
         },
       })
+    }
+
     const value = writtenWorkers.get(name)
-    if (value === undefined) throw new Error(`No worker result at ${name}`)
+
+    if (value === undefined) {
+      throw new Error(`No worker result at ${name}`)
+    }
+
     return value
   })
   vi.mocked(execFileSync).mockImplementation((command, args) => {
     const values = Array.isArray(args) ? args : []
     if (command === 'git') {
-      if (values.includes('--show-toplevel')) return '/repository\n'
-      if (values.includes('archive')) return Buffer.from('revision archive')
+      if (values.includes('--show-toplevel')) {
+        return '/repository\n'
+      }
+
+      if (values.includes('archive')) {
+        return Buffer.from('revision archive')
+      }
+
       return values.some((value) => value === `${head}^{commit}` || value === 'HEAD^{commit}')
         ? head
         : base
     }
     if (command === process.execPath) {
-      if (failDirectory && String(values[1]).includes(failDirectory)) throw workerFailure
+      if (failDirectory && String(values[1]).includes(failDirectory)) {
+        throw workerFailure
+      }
+
       const measurement = { ...example().head, sha: values[2] }
       const features = Object.fromEntries(
         Object.keys(featureFixtures).map((name, index) => [

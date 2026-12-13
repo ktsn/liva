@@ -42,8 +42,9 @@ describe('layout configuration execution boundary', () => {
     assembly.runtime.updateParameters({ active: true, duration: 150 })
 
     const frames = nativeEffects(assembly.executor).flatMap((animation) => {
-      if (!(animation.effect instanceof KeyframeEffect))
+      if (!(animation.effect instanceof KeyframeEffect)) {
         throw new Error('Expected native keyframes')
+      }
 
       return animation.effect.getKeyframes()
     })
@@ -91,7 +92,9 @@ describe('layout configuration execution boundary', () => {
     const { assembly, targets, errors } = harness.setup(compiled, { active: false, duration: 150 })
     const root = targets.get('self')
 
-    if (!root) throw new Error('Expected the bound root')
+    if (!root) {
+      throw new Error('Expected the bound root')
+    }
 
     assembly.executor.bind([['self', root]])
 

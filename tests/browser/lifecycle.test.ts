@@ -3,7 +3,11 @@ import { expect, test, type Page } from '@playwright/test'
 async function finishAnimations(page: Page) {
   await page.evaluate(async () => {
     const animations = document.getAnimations()
-    for (const animation of animations) animation.finish()
+
+    for (const animation of animations) {
+      animation.finish()
+    }
+
     await Promise.all(animations.map((animation) => animation.finished))
   })
 }
@@ -65,12 +69,14 @@ for (const [button, id, removal] of [
 
     await expect.poll(() => card.evaluate((element) => element.getAnimations().length)).toBe(3)
     expect(await presentation(page, id)).toEqual({ opacity: '0.42', scale: '1', translate: '0px' })
-    if (removal)
+
+    if (removal) {
       expect(
         await page.evaluate(() =>
           [...window.records].some((record) => record.label === 'panel Card Badge'),
         ),
       ).toBe(false)
+    }
 
     await page.locator('#distance').click()
     await page.locator('#toggle-state').click()
@@ -87,13 +93,19 @@ for (const [button, id, removal] of [
     expect(endpoints.some((frame) => frame?.translate === (removal ? '40px' : '90px'))).toBe(true)
     expect(endpoints.some((frame) => frame?.scale === '1.2')).toBe(true)
     await card.evaluate((element) => {
-      for (const animation of element.getAnimations()) animation.currentTime = 999
+      for (const animation of element.getAnimations()) {
+        animation.currentTime = 999
+      }
     })
     expect(Number((await presentation(page, id)).scale)).toBeCloseTo(1.2, 2)
     await finishAnimations(page)
 
-    if (removal) await expect(card).toHaveCount(0)
-    else await expect(card).toBeHidden()
+    if (removal) {
+      await expect(card).toHaveCount(0)
+    } else {
+      await expect(card).toBeHidden()
+    }
+
     expect(await page.evaluate(() => window.diagnostics)).toEqual([])
   })
 }
@@ -110,7 +122,9 @@ test('untimed ordinary changes cancel only their enter tracks while the boundary
           candidate.effect.getKeyframes()[0].scale !== undefined,
       )
 
-    if (!animation) throw new Error('Expected enter scale effect')
+    if (!animation) {
+      throw new Error('Expected enter scale effect')
+    }
 
     return animation
   })

@@ -113,19 +113,27 @@ export class BrowserExecutor {
   environment?: ExecutionEnvironment
 
   get definition() {
-    if (this.#frozen) return this.#frozen.definition
+    if (this.#frozen) {
+      return this.#frozen.definition
+    }
 
     /* v8 ignore if -- @preserve: Integration attaches before binding; detached execution installs frozen data before requesting definition or values. */
-    if (!this.environment) throw new Error('Presentation executor is not attached')
+    if (!this.environment) {
+      throw new Error('Presentation executor is not attached')
+    }
 
     return this.environment.definition()
   }
 
   get values() {
-    if (this.#frozen) return this.#frozen.values
+    if (this.#frozen) {
+      return this.#frozen.values
+    }
 
     /* v8 ignore if -- @preserve: Integration attaches before binding; detached execution installs frozen data before requesting definition or values. */
-    if (!this.environment) throw new Error('Presentation executor is not attached')
+    if (!this.environment) {
+      throw new Error('Presentation executor is not attached')
+    }
 
     return this.environment.values()
   }
@@ -167,14 +175,18 @@ export class BrowserExecutor {
 
     this.receivers.clear()
 
-    for (const receiver of retained) this.receivers.set(receiver.id, receiver)
+    for (const receiver of retained) {
+      this.receivers.set(receiver.id, receiver)
+    }
 
     this.targetReceivers.clear()
 
     const register = (element: HTMLElement): Receiver => {
       const previous = byElement.get(element)
 
-      if (previous) return previous
+      if (previous) {
+        return previous
+      }
 
       const receiver = { id: this.nextReceiverId++, element }
       byElement.set(element, receiver)
@@ -198,7 +210,9 @@ export class BrowserExecutor {
     ])
 
     for (const [id, receiver] of this.receivers) {
-      if (retained.has(id)) continue
+      if (retained.has(id)) {
+        continue
+      }
 
       this.receivers.delete(id)
 
@@ -357,8 +371,13 @@ export class BrowserExecutor {
     targets: ReadonlyMap<string, unknown>,
     repeated: boolean,
   ): BindingStatus {
-    if (this.#hooks.allowsIncompleteBindings?.(definition)) return 'ready'
-    if (repeated) return 'duplicate'
+    if (this.#hooks.allowsIncompleteBindings?.(definition)) {
+      return 'ready'
+    }
+
+    if (repeated) {
+      return 'duplicate'
+    }
 
     const optional = this.#hooks.optionalTargets?.(definition)
     const missing = definitionFacts(definition).required.some(
@@ -374,7 +393,9 @@ export class BrowserExecutor {
     receiver: number,
     presence: readonly EvaluatedLayer[],
   ): LayerResolution {
-    if (!presence.length) return resolution
+    if (!presence.length) {
+      return resolution
+    }
 
     const evaluated = [
       { id: '@application', targets: resolution.presentation.targets },
@@ -449,17 +470,25 @@ export class BrowserExecutor {
             )
           : []
       for (const { name, addresses } of declarations) {
-        if (preparation.changed.has(layerPropertyKey(receiver.target, name)))
-          for (const address of addresses) changed.add(layerPropertyKey(receiver.target, address))
+        if (preparation.changed.has(layerPropertyKey(receiver.target, name))) {
+          for (const address of addresses) {
+            changed.add(layerPropertyKey(receiver.target, address))
+          }
+        }
       }
       const sources = preparation.templates.map((template) => {
         const source = template.implicitStart ? displayed.get(template.property) : ''
-        if (source === undefined)
+
+        if (source === undefined) {
           throw new Error(`Missing displayed snapshot: ${template.target}.${template.property}`)
+        }
+
         return completeLayerTrack(template, source)
       })
-      for (const message of preparation.diagnostics)
+
+      for (const message of preparation.diagnostics) {
         this.report({ code: 'runtime.endpoint', message })
+      }
 
       const timings = sources.map((source) => trackTiming(source, this.playback))
       const requests: TrackObservationRequest[] = []
@@ -467,9 +496,16 @@ export class BrowserExecutor {
       if (!facts.suspended && !facts.reduced) {
         for (const [index, source] of sources.entries()) {
           const timing = timings[index]
-          if (timing.durationMs === 0) continue
+
+          if (timing.durationMs === 0) {
+            continue
+          }
+
           for (const track of canonicalTracks(element, source)) {
-            if (!ownsCanonicalProperty(declarations, source.property, track.property)) continue
+            if (!ownsCanonicalProperty(declarations, source.property, track.property)) {
+              continue
+            }
+
             changed.add(layerPropertyKey(track.target, track.property))
             const interrupted = active.some((effect) => effect.track.property === track.property)
             requests.push({
@@ -485,23 +521,29 @@ export class BrowserExecutor {
           }
         }
       }
-      for (const [index, snapshot] of this.observeTracks(requests).entries())
+
+      for (const [index, snapshot] of this.observeTracks(requests).entries()) {
         start.push(planTrack(snapshot, requestedTimings[index], 'both', this.playback)!)
+      }
 
       const removed = preparation.removedProperties
       for (const effect of active) {
         const propertyKey = layerPropertyKey(receiver.target, effect.track.property)
         const authored = layerPropertyKey(receiver.target, effect.sourceProperty)
+
         if (!(
           removed.has(propertyKey) ||
           removed.has(authored) ||
           changed.has(propertyKey) ||
           changed.has(authored)
-        ))
+        )) {
           continue
+        }
+
         const declaration = declarations.findLast(({ addresses }) =>
           addresses.includes(effect.track.property),
         )
+
         if (
           declaration &&
           !preparation.forced.has(propertyKey) &&
@@ -511,13 +553,18 @@ export class BrowserExecutor {
               row.owner === effect.track.owner &&
               row.sourceProperty === effect.sourceProperty,
           )
-        )
+        ) {
           continue
+        }
+
         cancel.add(effect.id)
       }
       if (!facts.suspended) {
         restore ||= removed.size > 0
-        if (!restore) writes.push(...presentationWrites(to, [receiver], changed))
+
+        if (!restore) {
+          writes.push(...presentationWrites(to, [receiver], changed))
+        }
       }
       accepted.set(key, to)
     }
@@ -544,14 +591,19 @@ export class BrowserExecutor {
     )
     this.presented.clear()
 
-    for (const [key, resolution] of accepted) this.presented.set(key, resolution)
+    for (const [key, resolution] of accepted) {
+      this.presented.set(key, resolution)
+    }
   }
 
   /** Detaches native handles from active ownership before any callback may observe them. */
   takeEffects(select: (entry: ActiveTrack) => boolean): ActiveTrack[] {
     const removed: ActiveTrack[] = []
     const retained = this.active.filter((entry) => {
-      if (!select(entry)) return true
+      if (!select(entry)) {
+        return true
+      }
+
       removed.push(entry)
       return false
     })
@@ -574,8 +626,9 @@ export class BrowserExecutor {
       () => this.propertyMotion.read(entry.element, entry.track.property, time),
     )
 
-    if (sample)
+    if (sample) {
       this.propertyMotion.endControl(entry.element, entry.track.property, sample.velocity, time)
+    }
   }
 
   /** Metadata has no live style values; Runtime chooses which CSS observations follow. */
@@ -587,8 +640,9 @@ export class BrowserExecutor {
     const retained = this.#retainedBindings()
 
     for (const { receiver, target } of retained) {
-      if (!receivers.some((item) => item.id === receiver.id && item.target === target))
+      if (!receivers.some((item) => item.id === receiver.id && item.target === target)) {
         receivers.push({ id: receiver.id, target })
+      }
     }
 
     return {
@@ -678,7 +732,10 @@ export class BrowserExecutor {
   }
 
   clearReferenceFrame() {
-    if (this.referenceFrame !== undefined) cancelAnimationFrame(this.referenceFrame)
+    if (this.referenceFrame !== undefined) {
+      cancelAnimationFrame(this.referenceFrame)
+    }
+
     this.referenceFrame = undefined
   }
 
@@ -688,8 +745,13 @@ export class BrowserExecutor {
     const retargets = new Set<string>()
 
     for (const entry of this.active) {
-      if (entry.preview || entry.reference === undefined || entry.animation.playState === 'paused')
+      if (
+        entry.preview ||
+        entry.reference === undefined ||
+        entry.animation.playState === 'paused'
+      ) {
         continue
+      }
 
       const next = propertyReference(
         entry.element,
@@ -717,7 +779,9 @@ export class BrowserExecutor {
           changed.flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),
         )
 
-        for (const operation of operations) operation.fail(error)
+        for (const operation of operations) {
+          operation.fail(error)
+        }
       }
     }
 
@@ -728,15 +792,17 @@ export class BrowserExecutor {
     if (
       this.referenceFrame !== undefined ||
       !this.active.some((entry) => !entry.preview && entry.reference !== undefined)
-    )
+    ) {
       return
+    }
+
     this.referenceFrame = requestAnimationFrame(this.#refreshReferences)
   }
 
   motionChanged = () => {
     this.presentationContextChanged()
     if (this.disposed) {
-      if (this.motion.matches)
+      if (this.motion.matches) {
         this.present(
           this.layerResolution,
           this.layerResolution,
@@ -745,18 +811,23 @@ export class BrowserExecutor {
             this.active.map((entry) => layerPropertyKey(entry.track.target, entry.sourceProperty)),
           ),
         )
+      }
 
       return
     }
 
-    if (!this.#presentationSession?.motionChanged()) this.environment?.motionChanged()
+    if (!this.#presentationSession?.motionChanged()) {
+      this.environment?.motionChanged()
+    }
   }
 
   /** Shared resource reset for explicit teardown and planned motion-policy changes. */
   #clearMotionHistory(preserveControllerSnapshot = false) {
     this.clearReferenceFrame()
 
-    if (!preserveControllerSnapshot) this.#presentationSession?.releaseSnapshots()
+    if (!preserveControllerSnapshot) {
+      this.#presentationSession?.releaseSnapshots()
+    }
 
     this.propertyMotion.reset()
     this.dirtyProperties.clear()
@@ -765,26 +836,31 @@ export class BrowserExecutor {
   cancel(cancelEnter = true, preserveControllerSnapshot = false) {
     this.#clearMotionHistory(preserveControllerSnapshot)
 
-    if (cancelEnter) this.#cancelTransientEffects('superseded')
+    if (cancelEnter) {
+      this.#cancelTransientEffects('superseded')
+    }
 
     const retained = this.active.filter(
       (entry) => entry.effectOwner && (!cancelEnter || entry.effectOwner.retainOnDispose),
     )
 
     for (const entry of this.active) {
-      if (!retained.includes(entry)) entry.animation.cancel()
+      if (!retained.includes(entry)) {
+        entry.animation.cancel()
+      }
     }
 
     this.active = retained
     this.pruneReceivers()
 
-    for (const entry of retained)
+    for (const entry of retained) {
       this.propertyMotion.register(
         entry.element,
         entry.track.property,
         entry.animation,
         entry.trajectory,
       )
+    }
 
     this.#presentationSession?.reset()
     this.#scheduleReferences()
@@ -792,7 +868,10 @@ export class BrowserExecutor {
 
   write(element: HTMLElement, property: string, value: string, priority = '') {
     const write = () => {
-      if (isLayoutStyleProperty(property)) changeLayoutStyleSource(element)
+      if (isLayoutStyleProperty(property)) {
+        changeLayoutStyleSource(element)
+      }
+
       this.#hooks.beforeStyleWrite?.(element, property)
 
       writeOwnedStyle(this.owned, element, property, value, priority)
@@ -804,8 +883,11 @@ export class BrowserExecutor {
 
     const around = this.#hooks.aroundStyleWrite
 
-    if (around) around(element, property, write)
-    else write()
+    if (around) {
+      around(element, property, write)
+    } else {
+      write()
+    }
   }
 
   flushMotionSamples(time = performance.now()) {
@@ -824,8 +906,9 @@ export class BrowserExecutor {
               .flatMap((entry) => [...propertyAddresses(element, entry.track.property)]),
           )
 
-          for (const property of properties)
+          for (const property of properties) {
             this.propertyMotion.record(element, property, time, protectedAddresses)
+          }
         }
       },
     )
@@ -852,17 +935,26 @@ export class BrowserExecutor {
       const { written } = entry
       const dirty = this.dirtyProperties.get(element) ?? new Set<string>()
 
-      for (const property of written.keys()) dirty.add(property)
+      for (const property of written.keys()) {
+        dirty.add(property)
+      }
 
       this.dirtyProperties.set(element, dirty)
-      if ([...written.keys()].some(isLayoutStyleProperty)) changeLayoutStyleSource(element)
+
+      if ([...written.keys()].some(isLayoutStyleProperty)) {
+        changeLayoutStyleSource(element)
+      }
+
       element.style.cssText = entry.history.current().cssText
     }
 
     // Rebase retained ownership on the restored baseline. Retired declarations no
     // longer retain old originals when another session continues on the element.
-    for (const [element, entry] of owned)
-      if (this.owned.get(element) === entry) this.owned.delete(element)
+    for (const [element, entry] of owned) {
+      if (this.owned.get(element) === entry) {
+        this.owned.delete(element)
+      }
+    }
 
     for (const { element, property, value, priority } of protectedValues) {
       this.write(element, property, value, priority)
@@ -911,7 +1003,9 @@ export class BrowserExecutor {
   }
 
   bind(entries: readonly (readonly [string, HTMLElement])[]) {
-    if (this.disposed) return
+    if (this.disposed) {
+      return
+    }
 
     const next = new Map<string, TargetElements>()
 
@@ -926,7 +1020,10 @@ export class BrowserExecutor {
     }
 
     const status = this.#resolveBindingStatus(this.definition, next, next.size !== entries.length)
-    if (status === 'ready' && this.hasCurrentBinding(entries)) return
+
+    if (status === 'ready' && this.hasCurrentBinding(entries)) {
+      return
+    }
 
     const change = this.#beginBindingChange()
 
@@ -958,8 +1055,9 @@ export class BrowserExecutor {
   }
 
   applyWrites(writes: readonly StyleWrite[]) {
-    for (const write of writes)
+    for (const write of writes) {
       this.write(this.receiver(write.receiver).element, write.property, write.value)
+    }
   }
 
   applyPlan(
@@ -973,7 +1071,7 @@ export class BrowserExecutor {
     const prepared: ActiveTrack[] = []
 
     try {
-      for (const track of plan.start)
+      for (const track of plan.start) {
         prepared.push(
           this.#prepareEffect(
             track,
@@ -981,8 +1079,11 @@ export class BrowserExecutor {
             effects?.startTransient !== undefined,
           ),
         )
+      }
     } catch (error) {
-      for (const entry of prepared) entry.animation.cancel()
+      for (const entry of prepared) {
+        entry.animation.cancel()
+      }
 
       throw error
     }
@@ -1001,7 +1102,9 @@ export class BrowserExecutor {
       this.layerResolution = plan.resolution
       this.#hooks.onResolutionAccepted?.()
 
-      if (!this.disposed) this.environment?.acceptPresentation(plan.resolution)
+      if (!this.disposed) {
+        this.environment?.acceptPresentation(plan.resolution)
+      }
     }
 
     this.#hooks.beforeStyleCommit?.()
@@ -1017,15 +1120,21 @@ export class BrowserExecutor {
       )
     }
 
-    for (const entry of replaced) entry.animation.cancel()
+    for (const entry of replaced) {
+      entry.animation.cancel()
+    }
 
     effects?.reuseHandles?.(prepared)
 
-    if (plan.restore) this.restore(plan.preserveLifecycle)
+    if (plan.restore) {
+      this.restore(plan.preserveLifecycle)
+    }
 
     this.applyWrites(plan.writes)
 
-    if (plan.mode === 'maintenance') return
+    if (plan.mode === 'maintenance') {
+      return
+    }
 
     this.active.push(...prepared)
 
@@ -1050,7 +1159,10 @@ export class BrowserExecutor {
         .then(
           () => {
             untrack?.()
-            if (!this.active.includes(entry)) return undefined
+
+            if (!this.active.includes(entry)) {
+              return undefined
+            }
 
             if (
               entry.reference !== undefined &&
@@ -1099,7 +1211,10 @@ export class BrowserExecutor {
           },
           (error) => {
             untrack?.()
-            if (!this.active.includes(entry)) return undefined
+
+            if (!this.active.includes(entry)) {
+              return undefined
+            }
 
             if (entry.effectOwner) {
               entry.effectOwner.fail(error)
@@ -1116,8 +1231,11 @@ export class BrowserExecutor {
         // Reconciliation may already have removed the effect before a write fails.
         // Such failures must be reported independently of expected cancellation.
         .catch((error) => {
-          if (entry.effectOwner && !entry.effectOwner.isFinished) entry.effectOwner.fail(error)
-          else this.report({ code: 'runtime.animation', message: String(error), error })
+          if (entry.effectOwner && !entry.effectOwner.isFinished) {
+            entry.effectOwner.fail(error)
+          } else {
+            this.report({ code: 'runtime.animation', message: String(error), error })
+          }
         })
     }
     this.#hooks.afterEffectsStarted?.(prepared)
@@ -1140,7 +1258,10 @@ export class BrowserExecutor {
         // attempting it, while retaining failed handles for a later Executor retry.
         const ending = this.takeEffects((entry) => !entry.effectOwner?.retainOnDispose)
         const pending = [...this.#disposalAnimations]
-        for (const entry of ending) this.#disposalAnimations.add(entry.animation)
+
+        for (const entry of ending) {
+          this.#disposalAnimations.add(entry.animation)
+        }
 
         const cancel = (animation: Animation) => () => {
           animation.cancel()
@@ -1177,7 +1298,9 @@ export class BrowserExecutor {
           releaseResources([
             () => this.clearReferenceFrame(),
             () => {
-              if (this.attached) this.motion.removeEventListener('change', this.motionChanged)
+              if (this.attached) {
+                this.motion.removeEventListener('change', this.motionChanged)
+              }
             },
             () => this.receivers.clear(),
           ])

@@ -18,7 +18,9 @@ function numeric(
 export function tween(args: FunctionArguments): RuntimeValue {
   const durationMs = numeric(args, 'duration', 300)
 
-  if (durationMs < 0) throw new Error('Tween duration must be non-negative milliseconds')
+  if (durationMs < 0) {
+    throw new Error('Tween duration must be non-negative milliseconds')
+  }
 
   return Object.freeze({
     kind: 'tween',

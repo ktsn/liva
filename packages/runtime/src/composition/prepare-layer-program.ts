@@ -14,11 +14,18 @@ import { collectDefinitionFacts } from '../model/targets.ts'
 export function prepareLayerProgram(definitions: readonly Definition[]) {
   const records = new Map(definitionRecords(definitions).map((record, index) => [record, index]))
   const orders = new Map<Declaration, number>()
-  for (const definition of definitions)
-    for (const layer of definition.layers)
-      for (const scope of [layer, ...(layer.states ?? [])])
-        for (const target of scope.targets)
-          for (const property of target.properties) orders.set(property, orders.size)
+
+  for (const definition of definitions) {
+    for (const layer of definition.layers) {
+      for (const scope of [layer, ...(layer.states ?? [])]) {
+        for (const target of scope.targets) {
+          for (const property of target.properties) {
+            orders.set(property, orders.size)
+          }
+        }
+      }
+    }
+  }
 
   const groups = (
     selected: LayerSelection,

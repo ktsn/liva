@@ -79,7 +79,11 @@ function parentMotion(
 
   while (parent) {
     const motion = motions.get(parent)
-    if (motion) return motion
+
+    if (motion) {
+      return motion
+    }
+
     parent = parent.parentElement
   }
 
@@ -89,7 +93,9 @@ function parentMotion(
 /** The target itself is excluded. A change to its own frame is handled by its owner. */
 function hasAncestor(element: HTMLElement, ancestors: ReadonlySet<HTMLElement>): boolean {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    if (ancestors.has(parent)) return true
+    if (ancestors.has(parent)) {
+      return true
+    }
   }
 
   return false
@@ -99,7 +105,9 @@ function projectionAncestors(element: HTMLElement, projected: ReadonlySet<HTMLEl
   const ancestors: HTMLElement[] = []
 
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    if (projected.has(parent)) ancestors.push(parent)
+    if (projected.has(parent)) {
+      ancestors.push(parent)
+    }
   }
 
   return ancestors
@@ -130,7 +138,9 @@ function inAncestorOrder<Entry>(
       current = current.parentElement
     }
 
-    for (const ancestor of path.toReversed()) depths.set(ancestor, ++value)
+    for (const ancestor of path.toReversed()) {
+      depths.set(ancestor, ++value)
+    }
 
     return value
   }
@@ -230,7 +240,11 @@ export class LayoutCoordinator {
       const removed = [...this.#motions].filter(
         ([, motion]) => motion.candidate.participant === participant,
       )
-      for (const [element] of removed) this.#forgetMotion(element)
+
+      for (const [element] of removed) {
+        this.#forgetMotion(element)
+      }
+
       this.#stopIfIdle()
 
       releaseResources([
@@ -277,7 +291,10 @@ export class LayoutCoordinator {
   private read(candidates: readonly Candidate[], shared?: LayoutReadBatch) {
     const result = new Map<HTMLElement, LayoutProjectionSnapshot | undefined>()
     const first = candidates[0]
-    if (!first) return result
+
+    if (!first) {
+      return result
+    }
 
     const initial = shared ?? new LayoutReadBatch()
     const phase = new ProjectionReadPhase(
@@ -313,27 +330,40 @@ export class LayoutCoordinator {
           })
 
           const batch = phase.suspensions.length ? new LayoutReadBatch() : initial
-          for (const { element } of candidates) result.set(element, phase.read(element, batch))
+
+          for (const { element } of candidates) {
+            result.set(element, phase.read(element, batch))
+          }
 
           return result
         },
       )
     } finally {
-      if (phase.suspensions.length) shared?.invalidate()
+      if (phase.suspensions.length) {
+        shared?.invalidate()
+      }
     }
   }
 
   /** Captures one registered Motion at most once until finish. Returns whether it is pending. */
   begin(participant: LayoutParticipant): boolean {
     try {
-      if (!this.#participants.has(participant)) return false
-      if (this.#captures.has(participant)) return true
+      if (!this.#participants.has(participant)) {
+        return false
+      }
+
+      if (this.#captures.has(participant)) {
+        return true
+      }
 
       const candidates = participant.layoutCandidates().map((candidate) => ({
         ...candidate,
         participant,
       }))
-      if (candidates.length === 0) return false
+
+      if (candidates.length === 0) {
+        return false
+      }
 
       const time = performance.now()
       const affected = this.#relatedMotions(candidates)
@@ -343,7 +373,10 @@ export class LayoutCoordinator {
 
       for (const candidate of candidates) {
         const visual = displayed.get(candidate.element)
-        if (!visual) continue
+
+        if (!visual) {
+          continue
+        }
 
         const motion = this.#motions.get(candidate.element)
         const parent = parentMotion(candidate.element, this.#motions)
@@ -363,7 +396,10 @@ export class LayoutCoordinator {
             : shape
               ? { shape, velocity: zero }
               : undefined
-        if (state) states.set(candidate.element, state)
+
+        if (state) {
+          states.set(candidate.element, state)
+        }
       }
 
       this.#captures.set(participant, { revision: participant.layoutRevision, states })
@@ -384,7 +420,9 @@ export class LayoutCoordinator {
   }
 
   #commit() {
-    if (this.#captures.size === 0) return
+    if (this.#captures.size === 0) {
+      return
+    }
 
     const captures = new Map(this.#captures)
     this.#captures.clear()
@@ -413,13 +451,21 @@ export class LayoutCoordinator {
         : this.#plan(candidates, stable, captures, previousMotions, excluded)
     })
 
-    for (const [element, motion] of plan.motions) this.#motions.set(element, motion)
-    if (this.#motions.size > plan.motions.size && plan.motions.size)
+    for (const [element, motion] of plan.motions) {
+      this.#motions.set(element, motion)
+    }
+
+    if (this.#motions.size > plan.motions.size && plan.motions.size) {
       this.#motions = new Map(inAncestorOrder(this.#motions, ([element]) => element))
+    }
 
     this.#installFrames(plan.motions)
     const start = performance.now()
-    for (const motion of plan.fresh) motion.start = start
+
+    for (const motion of plan.fresh) {
+      motion.start = start
+    }
+
     this.#render(start, plan.motions)
 
     // Retained descendants need new frames only when a projecting ancestor's
@@ -440,11 +486,17 @@ export class LayoutCoordinator {
     }
 
     for (const [element] of plan.motions) {
-      if (!previousMotions.has(element)) changed.add(element)
+      if (!previousMotions.has(element)) {
+        changed.add(element)
+      }
     }
 
     const dependents = this.#dependentMotions(changed)
-    for (const [element] of plan.motions) dependents.delete(element)
+
+    for (const [element] of plan.motions) {
+      dependents.delete(element)
+    }
+
     this.#queueFrameRepair(dependents)
     this.#refreshObservation()
     this.#schedule()
@@ -466,7 +518,10 @@ export class LayoutCoordinator {
 
   #relatedMotions(candidates: readonly Candidate[]): Map<HTMLElement, Motion> {
     const related = new Map<HTMLElement, Motion>()
-    if (this.#motions.size === 0) return related
+
+    if (this.#motions.size === 0) {
+      return related
+    }
 
     for (const candidate of candidates) {
       for (
@@ -475,7 +530,10 @@ export class LayoutCoordinator {
         element = element.parentElement
       ) {
         const motion = this.#motions.get(element)
-        if (motion) related.set(element, motion)
+
+        if (motion) {
+          related.set(element, motion)
+        }
       }
     }
 
@@ -487,7 +545,9 @@ export class LayoutCoordinator {
     include?: MotionEntries,
     scope: MotionEntries = this.#motions,
   ): Map<HTMLElement, Motion> {
-    if (changed.size === 0) return new Map()
+    if (changed.size === 0) {
+      return new Map()
+    }
 
     return new Map(
       [...scope].filter(
@@ -499,7 +559,9 @@ export class LayoutCoordinator {
   }
 
   #queueFrameRepair(motions: MotionEntries, verify = false) {
-    if (motions.size === 0) return
+    if (motions.size === 0) {
+      return
+    }
 
     queueMicrotask(() => {
       const current = new Map(
@@ -555,7 +617,9 @@ export class LayoutCoordinator {
     const lostAncestor = (element: HTMLElement, motion: Motion) =>
       motion.destinationAncestors.some((ancestor) => !ownsAncestor(element, ancestor))
 
-    if (![...motions].some(([element, motion]) => lostAncestor(element, motion))) return
+    if (![...motions].some(([element, motion]) => lostAncestor(element, motion))) {
+      return
+    }
 
     const candidates = [...motions.values()].map((motion) => motion.candidate)
     const natural = this.#withoutMotionOutput(this.#relatedMotions(candidates), () =>
@@ -564,7 +628,9 @@ export class LayoutCoordinator {
     const settled = new Map<HTMLElement, Motion>()
 
     for (const [element, motion] of motions) {
-      if (!lostAncestor(element, motion)) continue
+      if (!lostAncestor(element, motion)) {
+        continue
+      }
 
       const retained = motion.destinationAncestors.filter((ancestor) =>
         ownsAncestor(element, ancestor),
@@ -605,7 +671,10 @@ export class LayoutCoordinator {
     const owned = [...motions.values()].filter(
       (motion) => snapshots.get(motion.candidate.element)?.cssTransform,
     )
-    if (owned.length === 0) return snapshots
+
+    if (owned.length === 0) {
+      return snapshots
+    }
 
     try {
       return withLayoutOverrides(
@@ -640,7 +709,10 @@ export class LayoutCoordinator {
       const baseline = snapshots.get(candidate.element)
       const destination = baseline?.withoutTransforms(excluded)
       const previous = captures.get(candidate.participant)?.states.get(candidate.element)
-      if (!enabled(candidate) || !destination || !baseline || !previous) continue
+
+      if (!enabled(candidate) || !destination || !baseline || !previous) {
+        continue
+      }
 
       const configuration = candidate.configuration!
       const existing = previousMotions.get(candidate.element)
@@ -666,7 +738,10 @@ export class LayoutCoordinator {
       }
 
       const shape = projectVector(destination.box, destination.frame)
-      if (!shape) continue
+
+      if (!shape) {
+        continue
+      }
 
       const timing = configuration.timing
       const tween =
@@ -681,12 +756,14 @@ export class LayoutCoordinator {
         tween,
         candidate.spring,
       )
+
       if (
         motion.kind === 'settle' &&
         !parentMotion(candidate.element, motions) &&
         !parentMotion(candidate.element, this.#motions)
-      )
+      ) {
         continue
+      }
 
       const entry: Motion = {
         candidate,
@@ -709,7 +786,9 @@ export class LayoutCoordinator {
   }
 
   #installFrames(motions: MotionEntries) {
-    if (motions.size === 0) return
+    if (motions.size === 0) {
+      return
+    }
 
     const candidates = [...motions.values()].map((motion) => motion.candidate)
     const retained = new Set([...this.#motions.keys()].filter((element) => !motions.has(element)))
@@ -736,16 +815,25 @@ export class LayoutCoordinator {
         for (const [element, motion] of motions) {
           const natural = motion.destination.absolute
           const actual = frames.get(element)?.absolute
-          if (!natural || !actual || natural.containingBlock === actual.containingBlock) continue
+
+          if (!natural || !actual || natural.containingBlock === actual.containingBlock) {
+            continue
+          }
 
           const constraints = motion.constraints ?? new Map<LayoutConstraintProperty, string>()
           let constrained = false
           for (const [property, source] of rules) {
-            if (natural.lengths[source] === actual.lengths[source]) continue
+            if (natural.lengths[source] === actual.lengths[source]) {
+              continue
+            }
+
             constraints.set(property, natural.lengths[source])
             constrained = true
           }
-          if (!constrained) continue
+
+          if (!constrained) {
+            continue
+          }
 
           motion.constraints = constraints
           motion.candidate.participant.layoutTransform(
@@ -757,7 +845,9 @@ export class LayoutCoordinator {
         }
       })
 
-      if (changed) frames = this.read(candidates)
+      if (changed) {
+        frames = this.read(candidates)
+      }
     }
 
     batchLayoutWrites(() => {
@@ -779,7 +869,10 @@ export class LayoutCoordinator {
       for (const [element, motion] of entries) {
         const running =
           motion.motion.kind === 'motion' && time - motion.start < motion.motion.durationMs
-        if (running || parentMotion(element, this.#motions)) continue
+
+        if (running || parentMotion(element, this.#motions)) {
+          continue
+        }
 
         this.#forgetMotion(element)
         motion.candidate.participant.layoutTransform(element, undefined)
@@ -790,8 +883,12 @@ export class LayoutCoordinator {
     // Refresh only at this ownership boundary, never on ordinary playback frames.
     if (this.#releasedFrames.size) {
       const dependents = this.#dependentMotions(this.#releasedFrames, undefined, entries)
+
       // Only a full render visits every branch that can use a released frame.
-      if (entries === this.#motions) this.#releasedFrames.clear()
+      if (entries === this.#motions) {
+        this.#releasedFrames.clear()
+      }
+
       this.#settleObsoleteDestinations(dependents)
       this.#installFrames(dependents)
     }
@@ -804,7 +901,9 @@ export class LayoutCoordinator {
     }[] = []
 
     for (const [element, motion] of entries) {
-      if (this.#motions.get(element) !== motion) continue
+      if (this.#motions.get(element) !== motion) {
+        continue
+      }
 
       const parent = parentMotion(element, this.#motions)
       const output = projectionVectorTransform(
@@ -825,8 +924,9 @@ export class LayoutCoordinator {
     }
 
     batchLayoutWrites(() => {
-      for (const { element, motion } of settled)
+      for (const { element, motion } of settled) {
         motion.candidate.participant.layoutTransform(element, undefined)
+      }
     })
 
     readLayoutStyleObservations(outputs, ({ element, motion }) =>
@@ -838,7 +938,7 @@ export class LayoutCoordinator {
     )
 
     batchLayoutWrites(() => {
-      for (const { element, motion, output } of outputs)
+      for (const { element, motion, output } of outputs) {
         motion.candidate.participant.layoutTransform(
           element,
           output.transform,
@@ -849,11 +949,14 @@ export class LayoutCoordinator {
             distortion: output.distortion,
           },
         )
+      }
     })
   }
 
   #schedule() {
-    if (this.#frame !== undefined || this.#motions.size === 0) return
+    if (this.#frame !== undefined || this.#motions.size === 0) {
+      return
+    }
 
     this.#frame = requestAnimationFrame((time) => {
       this.#frame = undefined
@@ -861,7 +964,11 @@ export class LayoutCoordinator {
       try {
         const count = this.#motions.size
         this.#render(time)
-        if (this.#motions.size !== count) this.#refreshObservation()
+
+        if (this.#motions.size !== count) {
+          this.#refreshObservation()
+        }
+
         this.#schedule()
       } catch (error) {
         this.#observationFailed(error)
@@ -873,7 +980,10 @@ export class LayoutCoordinator {
     const owned = [...this.#motions].filter(
       ([, motion]) => motion.candidate.participant === participant,
     )
-    if (owned.length === 0) return
+
+    if (owned.length === 0) {
+      return
+    }
 
     const candidates = new Map(
       participant.layoutCandidates().map((candidate) => [candidate.element, candidate]),
@@ -894,13 +1004,17 @@ export class LayoutCoordinator {
 
     // Retire the renderer entries before touching CSS. A failed restoration
     // must not let a later frame reacquire any of the old outputs.
-    for (const [element] of retired) this.#forgetMotion(element)
+    for (const [element] of retired) {
+      this.#forgetMotion(element)
+    }
 
     releaseResources([() => this.#release(retired), () => this.#refreshObservation()])
   }
 
   #stopIfIdle() {
-    if (this.#motions.size > 0) return
+    if (this.#motions.size > 0) {
+      return
+    }
 
     this.#releasedFrames.clear()
     if (this.#frame !== undefined) {
@@ -912,16 +1026,21 @@ export class LayoutCoordinator {
   #refreshObservation() {
     this.#stopIfIdle()
     const elements = [...this.#motions.keys()]
+
     if (
       elements.length === this.#observed.size &&
       elements.every((element) => this.#observed.has(element))
-    )
+    ) {
       return
+    }
 
     this.#cleanup?.()
     this.#cleanup = undefined
     this.#observed = new Set(elements)
-    if (elements.length === 0) return
+
+    if (elements.length === 0) {
+      return
+    }
 
     this.#cleanup = registerLayoutRead(
       elements[0].ownerDocument,
@@ -956,7 +1075,10 @@ export class LayoutCoordinator {
         )
 
         return () => {
-          for (const [element] of changed) this.#forgetMotion(element)
+          for (const [element] of changed) {
+            this.#forgetMotion(element)
+          }
+
           this.#release(changed)
 
           // Reorder active parents first when the DOM moved. Verify the actual
@@ -966,14 +1088,18 @@ export class LayoutCoordinator {
 
           for (const [element, motion] of this.#motions) {
             const parent = parentMotion(element, this.#motions)?.candidate.element
-            if (motion.frameParent === parent) continue
+
+            if (motion.frameParent === parent) {
+              continue
+            }
 
             motion.frameParent = parent
             orderChanged = true
           }
 
-          if (orderChanged)
+          if (orderChanged) {
             this.#motions = new Map(inAncestorOrder(this.#motions, ([element]) => element))
+          }
 
           this.#queueFrameRepair(new Map(this.#motions), true)
           this.#refreshObservation()
@@ -984,7 +1110,9 @@ export class LayoutCoordinator {
         initial: false,
         prepare: () => {
           // Keep the displayed before-state owned until the Vue transaction commits.
-          if (this.#captures.size) return undefined
+          if (this.#captures.size) {
+            return undefined
+          }
 
           this.#release()
           return () => this.#render(performance.now())
@@ -1027,7 +1155,11 @@ export class LayoutCoordinator {
     this.#captures.clear()
     this.#observed.clear()
     const participants = [...this.#participants]
-    for (const participant of participants) participant.onLayoutChange = undefined
+
+    for (const participant of participants) {
+      participant.onLayoutChange = undefined
+    }
+
     this.#participants.clear()
 
     releaseResources([() => this.settle(participants), () => cleanup?.()])

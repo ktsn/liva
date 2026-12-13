@@ -95,8 +95,9 @@ test('canonical previews seek both directions and restore overlapping declaratio
 
       const count = window.nativeEffects(instance.executor).length
       const samples = [750, 250].map((time) => {
-        for (const animation of window.nativeEffects(instance.executor))
+        for (const animation of window.nativeEffects(instance.executor)) {
           animation.currentTime = time
+        }
 
         const style = getComputedStyle(element)
 

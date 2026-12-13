@@ -52,29 +52,46 @@ function linkPresenceReferences(code: string, id: string, parse: Parse) {
 
   while (pending.length) {
     const node = pending.pop()
-    if (!node || typeof node !== 'object') continue
 
-    if (isNode<Identifier>(node, 'Identifier')) identifiers.add(node.name)
+    if (!node || typeof node !== 'object') {
+      continue
+    }
 
-    if (importsReference(node, presenceBoundaryReference)) boundaries.push(node)
+    if (isNode<Identifier>(node, 'Identifier')) {
+      identifiers.add(node.name)
+    }
+
+    if (importsReference(node, presenceBoundaryReference)) {
+      boundaries.push(node)
+    }
 
     // Client render functions emit directive tuples. Vue's SSR renderer can
     // also pass the same directive and value after its render context argument.
-    if (isNode<ArrayExpression>(node, 'ArrayExpression'))
+    if (isNode<ArrayExpression>(node, 'ArrayExpression')) {
       recordEntry(node.elements[0], node.elements[1])
-    if (isNode<CallExpression>(node, 'CallExpression'))
-      recordEntry(node.arguments[1], node.arguments[2])
+    }
 
-    for (const child of Object.values(node)) pending.push(child)
+    if (isNode<CallExpression>(node, 'CallExpression')) {
+      recordEntry(node.arguments[1], node.arguments[2])
+    }
+
+    for (const child of Object.values(node)) {
+      pending.push(child)
+    }
   }
 
-  if (!boundaries.length && !entries.length) return undefined
+  if (!boundaries.length && !entries.length) {
+    return undefined
+  }
 
   const output = new MagicString(code)
   const imports: string[] = []
   const bind = (exportName: string, base: string) => {
     let binding = base
-    while (identifiers.has(binding)) binding += '_'
+
+    while (identifiers.has(binding)) {
+      binding += '_'
+    }
 
     imports.push(`${exportName} as ${binding}`)
 
@@ -84,7 +101,9 @@ function linkPresenceReferences(code: string, id: string, parse: Parse) {
   if (boundaries.length) {
     const binding = bind('LivaPresenceBoundary', 'livaPresenceBoundary')
 
-    for (const { start, end } of boundaries) output.overwrite(start, end, binding)
+    for (const { start, end } of boundaries) {
+      output.overwrite(start, end, binding)
+    }
   }
 
   if (entries.length) {

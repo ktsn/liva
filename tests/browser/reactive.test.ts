@@ -394,18 +394,24 @@ test('lost capture and target rebinding clear the dragging state', async ({ page
     const snapshot = await page.evaluate((action) => {
       const { instance, track } = window
       const id = Number(track.dataset.pointer)
-      if (action === 'lost') track.releasePointerCapture(id)
-      else {
+
+      if (action === 'lost') {
+        track.releasePointerCapture(id)
+      } else {
         instance.executor.bind([])
         instance.executor.bind([['body', track]])
       }
+
       return {
         captured: track.hasPointerCapture(id),
         selected: instance.runtime.composition.states.interaction,
       }
     }, operation)
     expect(snapshot.captured).toBe(false)
-    if (operation !== 'lost') expect(snapshot.selected).toBe('idle')
+
+    if (operation !== 'lost') {
+      expect(snapshot.selected).toBe('idle')
+    }
 
     await page.mouse.up()
     await expect
@@ -543,8 +549,14 @@ test('typed parameter instances update CSS independently and retain values after
       label: element.style.getPropertyValue('--label'),
     }))
 
-    for (const instance of instances) instance.runtime.dispose()
-    for (const element of elements) element.remove()
+    for (const instance of instances) {
+      instance.runtime.dispose()
+    }
+
+    for (const element of elements) {
+      element.remove()
+    }
+
     return { snapshot, errors }
   })
 
@@ -674,7 +686,9 @@ test('built-in subscriptions keep values local to their Motion instances', async
   await page.mouse.up()
 
   await page.evaluate(() => {
-    for (const instance of window.letInstances) instance.runtime.dispose()
+    for (const instance of window.letInstances) {
+      instance.runtime.dispose()
+    }
   })
   expect(await page.evaluate(() => window.errors)).toEqual([])
 })
@@ -739,6 +753,8 @@ test('derived let bindings follow parameters and drag through aliases and preser
   ])
 
   await page.evaluate(() => {
-    for (const instance of window.letInstances) instance.runtime.dispose()
+    for (const instance of window.letInstances) {
+      instance.runtime.dispose()
+    }
   })
 })

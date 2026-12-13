@@ -45,12 +45,20 @@ export function collectDefinitionFacts(definition: Definition): DefinitionFacts 
 
   for (const { name, properties } of declarationTargets(definition)) {
     names.add(name)
-    if (properties.length) required.add(name)
-    if (properties.some((property) => !isCssProperty(property))) projected.push(name)
+
+    if (properties.length) {
+      required.add(name)
+    }
+
+    if (properties.some((property) => !isCssProperty(property))) {
+      projected.push(name)
+    }
+
     for (const property of properties) {
-      if (isCssProperty(property) && property.value.kind === 'binding')
+      if (isCssProperty(property) && property.value.kind === 'binding') {
         // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The check above narrows the CSS property and its nested binding value together.
         controllers.push({ target: name, property: property as ControllerDeclaration['property'] })
+      }
     }
   }
 

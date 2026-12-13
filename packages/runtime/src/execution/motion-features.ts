@@ -23,16 +23,22 @@ export function resolveFeatures(features: MotionFeatures): MotionFeatures {
   const resolved: Feature[] = []
 
   const register = (feature: Feature) => {
-    if (seen.has(feature.id)) return
+    if (seen.has(feature.id)) {
+      return
+    }
 
     seen.add(feature.id)
 
-    for (const dependency of feature.requires ?? []) register(dependency)
+    for (const dependency of feature.requires ?? []) {
+      register(dependency)
+    }
 
     resolved.push(feature)
   }
 
-  for (const feature of features) register(feature)
+  for (const feature of features) {
+    register(feature)
+  }
 
   return resolved
 }
@@ -57,7 +63,9 @@ export function deriveLayers(features: MotionFeatures) {
   return (input: LayerSelectionInput) => {
     const result: LayerLayoutResolution = {}
 
-    for (const derive of hooks) Object.assign(result, derive(input))
+    for (const derive of hooks) {
+      Object.assign(result, derive(input))
+    }
 
     return result
   }
@@ -70,7 +78,9 @@ export function presentationResolver<T extends LivePresentationInput>(
   return (input: T) => {
     let resolution = orderedResolution(input.resolution, input.definition)
 
-    for (const resolve of features) resolution = resolve({ ...input, resolution })
+    for (const resolve of features) {
+      resolution = resolve({ ...input, resolution })
+    }
 
     return resolution
   }
@@ -102,14 +112,19 @@ function combineExternalHooks(hooks: readonly MotionHooks[]): MotionHooks {
       return {
         layers: contributions.flatMap(({ layers }) => layers),
         accept: () => {
-          for (const contribution of contributions) contribution.accept?.()
+          for (const contribution of contributions) {
+            contribution.accept?.()
+          }
         },
       }
     },
     effectOwner: (receiver, property) => {
       for (const hook of hooks) {
         const owner = hook.effectOwner?.(receiver, property)
-        if (owner) return owner
+
+        if (owner) {
+          return owner
+        }
       }
       return undefined
     },
@@ -124,7 +139,11 @@ function combineExternalHooks(hooks: readonly MotionHooks[]): MotionHooks {
       let action = write
       for (const hook of hooks.toReversed()) {
         const around = hook.aroundStyleWrite
-        if (!around) continue
+
+        if (!around) {
+          continue
+        }
+
         const next = action
         action = () => around(element, property, next)
       }
@@ -169,7 +188,10 @@ export function installPreparedMotionFeatures(
 
     if (hook) {
       hooks.push(hook)
-      if (!combine) browser.addLiveHooks(hook)
+
+      if (!combine) {
+        browser.addLiveHooks(hook)
+      }
     }
   }
 

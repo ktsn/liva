@@ -124,7 +124,9 @@ describe('timeout', () => {
     timer.bind(new Map(), publish)
     const callback = scheduled.mock.calls[0]?.[0]
 
-    if (typeof callback !== 'function') throw new Error('Expected scheduled callback')
+    if (typeof callback !== 'function') {
+      throw new Error('Expected scheduled callback')
+    }
 
     timer.prepareUpdate({ when: false, duration }).commit()
     vi.advanceTimersByTime(duration)

@@ -10,7 +10,9 @@ export function easingCss(value: RuntimeValue): string {
 }
 
 export function timingValue(value: RuntimeValue): Timing {
-  if (typeof value !== 'object') throw new Error('Expected timing value')
+  if (typeof value !== 'object') {
+    throw new Error('Expected timing value')
+  }
 
   if (
     value.kind === 'spring-duration' &&

@@ -27,11 +27,12 @@ async function loadLivaPlugin(source: boolean) {
           ) {
             const alias = sourceAliases.find(({ find }) => find.test(id))
 
-            if (alias)
+            if (alias) {
               return nextResolve(
                 pathToFileURL(id.replace(alias.find, alias.replacement)).href,
                 context,
               )
+            }
           }
 
           return nextResolve(id, context)
@@ -59,7 +60,9 @@ function watchEditor(root: string): Plugin {
       ])
     },
     hotUpdate({ file, timestamp }) {
-      if (!file.startsWith(normalizePath(root))) return
+      if (!file.startsWith(normalizePath(root))) {
+        return
+      }
 
       // Invalidate style modules before Vize reloads the SFC.
       for (const module of this.environment.moduleGraph.idToModuleMap.values()) {
@@ -78,7 +81,9 @@ export function configurePlayground(editorSource = editorRoot) {
       const source = command === 'serve' && !isPreview
       const plugins = [VueRouter({ dts: false }), await loadLivaPlugin(source)]
 
-      if (!source) return { plugins }
+      if (!source) {
+        return { plugins }
+      }
 
       return {
         plugins: [...plugins, watchEditor(fileURLToPath(editorSource))],

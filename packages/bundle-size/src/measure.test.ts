@@ -49,18 +49,41 @@ beforeEach(() => {
       vi.fn((id: string) => {
         const extension = entryDirectory === 'src' ? 'ts' : 'js'
 
-        if (id === '@liva/runtime')
+        if (id === '@liva/runtime') {
           return join(target, 'packages/runtime', entryDirectory, `index.${extension}`)
-        if (id === '@liva/vue')
+        }
+
+        if (id === '@liva/vue') {
           return join(target, 'packages/vue', entryDirectory, `index.${extension}`)
-        if (id === '@liva/vue/runtime')
+        }
+
+        if (id === '@liva/vue/runtime') {
           return join(target, 'packages/vue', entryDirectory, `runtime.${extension}`)
-        if (id === '@liva/vite') return join(target, 'packages/vite/src/index.ts')
-        if (id === 'vite-plus/package.json') return join(tools, 'package.json')
-        if (id === '@vizejs/vite-plugin') return join(tools, 'vue.ts')
-        if (id === 'vue/package.json') return join(target, 'vue/package.json')
-        if (id === 'vite/package.json') return join(tools, 'vite/package.json')
-        if (id === 'oxc-transform/package.json') return join(tools, 'oxc/package.json')
+        }
+
+        if (id === '@liva/vite') {
+          return join(target, 'packages/vite/src/index.ts')
+        }
+
+        if (id === 'vite-plus/package.json') {
+          return join(tools, 'package.json')
+        }
+
+        if (id === '@vizejs/vite-plugin') {
+          return join(tools, 'vue.ts')
+        }
+
+        if (id === 'vue/package.json') {
+          return join(target, 'vue/package.json')
+        }
+
+        if (id === 'vite/package.json') {
+          return join(tools, 'vite/package.json')
+        }
+
+        if (id === 'oxc-transform/package.json') {
+          return join(tools, 'oxc/package.json')
+        }
 
         throw new Error(`Unexpected dependency ${id}`)
       }),
@@ -140,8 +163,10 @@ describe('production measurement', () => {
     )
     const larger = await measure(target, sha)
 
-    for (const key of ['minified', 'gzip', 'brotli'] as const)
+    for (const key of ['minified', 'gzip', 'brotli'] as const) {
       expect(larger.bytes[key]).toBeGreaterThan(first.bytes[key])
+    }
+
     expect(larger.bytes.definitions).toBe(first.bytes.definitions)
 
     configure((config) => output(config))
@@ -165,8 +190,11 @@ describe('production measurement', () => {
   )
 
   it.each(['vue', 'liva'])('rejects an incompatible %s plugin factory', async (name) => {
-    if (name === 'vue') setVue(null)
-    else setLiva(null)
+    if (name === 'vue') {
+      setVue(null)
+    } else {
+      setLiva(null)
+    }
 
     await expect(measure(target, sha)).rejects.toThrow('Unsupported production plugin API')
   })
@@ -296,7 +324,9 @@ describe('production measurement', () => {
     const cause = new Error('feature build failed')
     let builds = 0
     configure((config) => {
-      if (++builds === 1) return output(config)
+      if (++builds === 1) {
+        return output(config)
+      }
 
       throw cause
     })

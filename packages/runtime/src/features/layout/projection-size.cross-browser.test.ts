@@ -31,7 +31,9 @@ describe('physical size overshoot rendering', () => {
       const start = projectionShape({ ...destination, width: from[0], height: from[1] }, frame)
       const end = projectionShape(destination, frame)
 
-      if (!start || !end) throw new Error('Expected native shapes')
+      if (!start || !end) {
+        throw new Error('Expected native shapes')
+      }
 
       const motion = projectionShapeMotion({ shape: start, velocity: zero }, end, all, {
         kind: 'spring-physics',
@@ -40,7 +42,9 @@ describe('physical size overshoot rendering', () => {
         mass: 1,
       })
 
-      if (motion.kind !== 'motion') throw new Error('Expected spring motion')
+      if (motion.kind !== 'motion') {
+        throw new Error('Expected spring motion')
+      }
 
       const root = document.createElement('div')
       const controlRoot = document.createElement('div')

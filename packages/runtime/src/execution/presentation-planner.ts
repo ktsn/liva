@@ -60,7 +60,9 @@ export function orderedResolution(
       targets: resolution.presentation.targets.map((target) => ({
         ...target,
         properties: target.properties.toSorted((left, right) => {
-          if (left.order !== undefined && right.order !== undefined) return left.order - right.order
+          if (left.order !== undefined && right.order !== undefined) {
+            return left.order - right.order
+          }
 
           const a = priority(target.name, left)
           const b = priority(target.name, right)
@@ -128,7 +130,9 @@ export function planDeclarationTakeovers(
     const oldName = canonicalPropertyOwner(oldSources, address)
     const newName = canonicalPropertyOwner(newSources, address)
 
-    if (oldName !== newName) return true
+    if (oldName !== newName) {
+      return true
+    }
 
     // The address came from at least one side's declarations; equal names are
     // therefore both defined, including when ownership remains unchanged.
@@ -182,16 +186,23 @@ export function prepareLayerChange(snapshot: LayerPlanningSnapshot) {
 
   for (const change of layerChanges(previous, next)) {
     const { target, property, key } = change
-    if (change.changed) changed.add(key)
+
+    if (change.changed) {
+      changed.add(key)
+    }
+
     const template = layerTrackTemplate(change, next.states, snapshot.values, warn, retarget)
-    if (template) templates.push(template)
-    else if (!changed.has(key))
+
+    if (template) {
+      templates.push(template)
+    } else if (!changed.has(key)) {
       unchanged.push({
         target,
         property: property.name,
         sourceProperty: property.sourceProperty ?? property.name,
         owner: property.owner,
       })
+    }
   }
 
   return { changed, removedProperties, templates, diagnostics, unchanged, forced }
@@ -224,8 +235,9 @@ export function planLayerChange(
       ? displayed.get(layerPropertyKey(template.target, template.property))
       : ''
 
-    if (source === undefined)
+    if (source === undefined) {
       throw new Error(`Missing displayed snapshot: ${template.target}.${template.property}`)
+    }
 
     return completeLayerTrack(template, source)
   })
@@ -237,20 +249,22 @@ export function planLayerChange(
       )
 
       for (const address of declaration.addresses) {
-        if (preparation.changed.has(layerPropertyKey(receiver.target, declaration.name)))
+        if (preparation.changed.has(layerPropertyKey(receiver.target, declaration.name))) {
           changed.add(layerPropertyKey(receiver.target, address))
+        }
 
         if (
           unchanged &&
           !preparation.forced.has(layerPropertyKey(receiver.target, address)) &&
           ownsCanonicalProperty(receiver.addresses, declaration.name, address)
-        )
+        ) {
           preserved.push({
             target: receiver.target,
             property: address,
             sourceProperty: unchanged.sourceProperty,
             owner: unchanged.owner,
           })
+        }
       }
     }
   }
@@ -330,7 +344,9 @@ export function planTrackObservations(
   for (const candidate of candidates) {
     const { source, track, receiver, declarations } = candidate
 
-    if (!ownsCanonicalProperty(declarations, source.property, track.property)) continue
+    if (!ownsCanonicalProperty(declarations, source.property, track.property)) {
+      continue
+    }
 
     changed.add(layerPropertyKey(track.target, track.property))
 
@@ -365,7 +381,9 @@ export function presentationWrites(
 ): StyleWrite[] {
   return resolution.presentation.targets.flatMap((target) =>
     target.properties.flatMap((property) => {
-      if (changed && !changed.has(layerPropertyKey(target.name, property.name))) return []
+      if (changed && !changed.has(layerPropertyKey(target.name, property.name))) {
+        return []
+      }
 
       return receivers
         .filter((receiver) => receiver.target === target.name)
@@ -427,7 +445,9 @@ export function planEffectCompletion(
 ): PresentationPlan | undefined {
   const effect = facts.active.find((entry) => entry.id === id)
 
-  if (!effect) return undefined
+  if (!effect) {
+    return undefined
+  }
 
   return {
     resolution,
@@ -475,7 +495,9 @@ export function planMotionChange(
   resolution: LayerResolution,
   facts: PresentationFacts,
 ): PresentationPlan | undefined {
-  if (!facts.reduced) return undefined
+  if (!facts.reduced) {
+    return undefined
+  }
 
   return {
     resolution,
@@ -543,10 +565,13 @@ export interface TrackSnapshot {
 }
 
 export function trackTiming(track: ResolvedTrack, spring?: SpringPlayback) {
-  if (track.timing.kind === 'tween')
+  if (track.timing.kind === 'tween') {
     return { durationMs: track.timing.durationMs, easing: 'linear' }
+  }
 
-  if (!spring) throw new Error('Missing spring playback capability')
+  if (!spring) {
+    throw new Error('Missing spring playback capability')
+  }
 
   return spring.timing(track.timing)
 }
@@ -580,8 +605,9 @@ export function planTrack(
 ): TrackPlan | undefined {
   const { source, track } = snapshot
 
-  if (!ownsCanonicalProperty(snapshot.declarations, source.property, track.property))
+  if (!ownsCanonicalProperty(snapshot.declarations, source.property, track.property)) {
     return undefined
+  }
 
   const needs = trackObservationNeeds(track, snapshot.interrupted, snapshot.motion !== undefined)
 
@@ -590,8 +616,9 @@ export function planTrack(
   if (needs.displayed) {
     const displayed = snapshot.displayed
 
-    if (displayed === undefined)
+    if (displayed === undefined) {
       throw new Error(`Missing displayed track snapshot: ${track.target}.${track.property}`)
+    }
 
     frames = frames.map((frame, index) => (index === 0 ? { ...frame, value: displayed } : frame))
   }

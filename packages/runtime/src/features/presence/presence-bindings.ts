@@ -54,7 +54,9 @@ export class PresenceBindings {
   }
 
   registerTarget({ element, owner, name, routeKey, entries }: FeatureTarget) {
-    if (routeKey === undefined || !entries) return undefined
+    if (routeKey === undefined || !entries) {
+      return undefined
+    }
 
     const existing = this.targets.get(element)
 
@@ -90,11 +92,16 @@ export class PresenceBindings {
 
     return () => {
       target.names.delete(alias)
-      if (target.names.size > 0) return
+
+      if (target.names.size > 0) {
+        return
+      }
 
       this.targets.delete(element)
 
-      for (const entry of target.entries) entry.targets.delete(target.registration)
+      for (const entry of target.entries) {
+        entry.targets.delete(target.registration)
+      }
     }
   }
 
@@ -111,7 +118,9 @@ export class PresenceBindings {
   snapshotTarget(element: HTMLElement) {
     const target = this.targets.get(element)
 
-    if (!target) return
+    if (!target) {
+      return
+    }
 
     // A failed observation cannot leave the target registered with retained entries.
     releaseResources([
@@ -122,8 +131,9 @@ export class PresenceBindings {
         )
 
         for (const entry of target.entries) {
-          if (work && !entry.snapshots.has(target.registration))
+          if (work && !entry.snapshots.has(target.registration)) {
             entry.snapshots.set(target.registration, work)
+          }
         }
       },
       () => {

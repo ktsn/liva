@@ -6,7 +6,9 @@ async function openLikeDemo(page: Page) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
+    if (message.type() === 'error') {
+      errors.push(message.text())
+    }
   })
 
   await page.goto(`${base}/like-button`)
@@ -51,7 +53,9 @@ test.describe('like button', () => {
     await expect(heart).toHaveCSS('color', 'rgb(213, 75, 112)')
     await expect(button).toHaveAttribute('aria-pressed', 'true')
 
-    for (const particle of await particles.all()) await expect(particle).toHaveCSS('opacity', '0')
+    for (const particle of await particles.all()) {
+      await expect(particle).toHaveCSS('opacity', '0')
+    }
 
     expect(errors).toEqual([])
   })

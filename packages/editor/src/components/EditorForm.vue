@@ -205,7 +205,9 @@ async function changeZoom(value: number) {
 }
 
 function beginPan(event: PointerEvent) {
-  if (event.button !== 0) return
+  if (event.button !== 0) {
+    return
+  }
 
   if (
     event
@@ -219,7 +221,9 @@ function beginPan(event: PointerEvent) {
 }
 
 function movePan(event: PointerEvent) {
-  if (!pan.value || Math.abs(event.clientX - pan.value.x) < 3) return
+  if (!pan.value || Math.abs(event.clientX - pan.value.x) < 3) {
+    return
+  }
 
   timeline.value!.setPointerCapture(event.pointerId)
   timeline.value!.scrollLeft = pan.value.scrollLeft + pan.value.x - event.clientX
@@ -260,21 +264,31 @@ async function prepare() {
       candidateInspection.value = reply
       model.value = reply.definition
     }
-    if (current !== generation || !props.controller.previewActive) return false
+
+    if (current !== generation || !props.controller.previewActive) {
+      return false
+    }
+
     props.controller.seek(time.value)
     return true
   } catch (error) {
     report(error)
     return false
   } finally {
-    if (current === generation) busy.value = false
+    if (current === generation) {
+      busy.value = false
+    }
   }
 }
 
 async function seek(value: number) {
   stop()
   time.value = Math.max(0, Math.min(duration.value, value))
-  if (!props.controller.previewActive) await prepare()
+
+  if (!props.controller.previewActive) {
+    await prepare()
+  }
+
   props.controller.seek(time.value)
 }
 
@@ -283,8 +297,15 @@ async function play() {
     stop()
     return
   }
-  if (time.value >= duration.value) time.value = 0
-  if (!props.controller.previewActive && !(await prepare())) return
+
+  if (time.value >= duration.value) {
+    time.value = 0
+  }
+
+  if (!props.controller.previewActive && !(await prepare())) {
+    return
+  }
+
   if (duration.value === 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     await seek(duration.value)
     return
@@ -305,9 +326,11 @@ async function play() {
       !matchMedia('(prefers-reduced-motion: reduce)').matches &&
       duration.value > 0 &&
       (loop.value || time.value < duration.value)
-    )
+    ) {
       frameId = requestAnimationFrame(tick)
-    else stop()
+    } else {
+      stop()
+    }
   }
   frameId = requestAnimationFrame(tick)
 }
@@ -357,20 +380,23 @@ async function editComposition(edits: Edit[]) {
   props.controller.setDraft(candidate)
   const succeeded = await prepare()
 
-  if (!succeeded && props.controller.draft === candidate) props.controller.setDraft(previous)
+  if (!succeeded && props.controller.draft === candidate) {
+    props.controller.setDraft(previous)
+  }
 
   if (succeeded && selected.value === editingSelection && editingSelection) {
     for (const edit of edits) {
-      if (edit.op === 'addFrame')
+      if (edit.op === 'addFrame') {
         selected.value = { ...editingSelection, offset: (edit.offset * 100) / 100, pending: false }
-      else if (edit.op === 'set' && edit.path.endsWith('/offset'))
+      } else if (edit.op === 'set' && edit.path.endsWith('/offset')) {
         selected.value = {
           ...editingSelection,
           offset: parseFloat(edit.value) / 100,
           pending: false,
         }
-      else if (edit.op === 'removeFrame')
+      } else if (edit.op === 'removeFrame') {
         selected.value = { target: editingSelection.target, property: editingSelection.property }
+      }
     }
   }
 }
@@ -381,7 +407,9 @@ function choose(track: TimelineTrack, offset?: number) {
 
 function add(track: TimelineTrack, offset: number) {
   // Only the tween inspector emits add; its playhead is nonnegative.
-  if (track.duration === 0 || offset > 1) return
+  if (track.duration === 0 || offset > 1) {
+    return
+  }
 
   choose(track, offset)
 
@@ -391,7 +419,9 @@ function add(track: TimelineTrack, offset: number) {
       field.path === `${selectionProvenance.value!.frameDestination}/frame/${offset}/value`,
   )
 
-  if (!existing) selected.value!.pending = true
+  if (!existing) {
+    selected.value!.pending = true
+  }
 }
 
 function changeDirection() {
@@ -403,8 +433,11 @@ function changeDirection() {
 function changeComposition(side: 'from' | 'to', composition: Composition) {
   endPreview()
 
-  if (side === 'from') compositionFrom.value = composition
-  else compositionTo.value = composition
+  if (side === 'from') {
+    compositionFrom.value = composition
+  } else {
+    compositionTo.value = composition
+  }
 
   selectedTransition.value = compatibleTransition(
     model.value,

@@ -19,12 +19,15 @@ export function controllerAddresses(
   // not just to the currently effective style. Duplicate declarations share a key.
   for (const target of targets) {
     for (const property of target.properties) {
-      if (property.value.kind !== 'binding') continue
+      if (property.value.kind !== 'binding') {
+        continue
+      }
 
       const expression = property.value.expression
 
-      if (expression.kind === 'reference' && expression.path.length === 1)
+      if (expression.kind === 'reference' && expression.path.length === 1) {
         add(expression.path[0], JSON.stringify([target.name, property.name]))
+      }
     }
   }
 
@@ -34,7 +37,9 @@ export function controllerAddresses(
     const expression = definition.initializer
 
     if (expression.kind === 'reference' && expression.path.length === 1) {
-      for (const address of addresses.get(definition.name) ?? []) add(expression.path[0], address)
+      for (const address of addresses.get(definition.name) ?? []) {
+        add(expression.path[0], address)
+      }
     }
   }
 

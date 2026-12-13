@@ -39,7 +39,10 @@ function interpretExpression(
     }
     case 'call': {
       const name = expression.function
-      if (Object.hasOwn(values, name)) throw new Error(`Value is not callable: ${name}`)
+
+      if (Object.hasOwn(values, name)) {
+        throw new Error(`Value is not callable: ${name}`)
+      }
 
       const functions = builtins.functions
       if (functions && Object.hasOwn(functions, name)) {
@@ -50,15 +53,24 @@ function interpretExpression(
     }
     case 'unary': {
       const value = evaluateScalar(expression.operand, values, invoke)
-      if (expression.operator === '!') return !value
+
+      if (expression.operator === '!') {
+        return !value
+      }
+
       return finite(expression.operator === '-' ? -Number(value) : Number(value))
     }
     case 'binary': {
       const left = evaluateScalar(expression.left, values, invoke)
-      if (expression.operator === '&&')
+
+      if (expression.operator === '&&') {
         return Boolean(left && evaluateScalar(expression.right, values, invoke))
-      if (expression.operator === '||')
+      }
+
+      if (expression.operator === '||') {
         return Boolean(left || evaluateScalar(expression.right, values, invoke))
+      }
+
       const right = evaluateScalar(expression.right, values, invoke)
       switch (expression.operator) {
         case '==':

@@ -24,14 +24,20 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
+
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    cleanup()
+  }
 })
 
 function frame(milliseconds: number) {
   time += milliseconds
   const pending = [...callbacks.values()]
   callbacks.clear()
-  for (const callback of pending) callback(time)
+
+  for (const callback of pending) {
+    callback(time)
+  }
 }
 
 function fixture(
@@ -63,7 +69,11 @@ function fixture(
     ],
   }
   const root = options.element ?? document.createElement('div')
-  if (!options.element) root.style.cssText = 'width:100px;height:40px'
+
+  if (!options.element) {
+    root.style.cssText = 'width:100px;height:40px'
+  }
+
   document.body.append(root)
   const failures: unknown[] = []
   const assembly = assembleRuntime(source)
@@ -358,9 +368,12 @@ describe('LayoutCoordinator failure and registration ownership', () => {
       bindings.push([`level${depth}`, child])
       parent = child
     }
-    for (const element of elements)
+
+    for (const element of elements) {
       element.style.cssText =
         'width:100px;height:40px;scale:.0001;transform:scale(10000);transform-origin:0 0'
+    }
+
     const source: Definition = {
       name: 'deep',
       layers: [
@@ -383,7 +396,11 @@ describe('LayoutCoordinator failure and registration ownership', () => {
     const { coordinator, assembly, failures } = fixture({ source, element: root, bindings })
 
     coordinator.begin(assembly.layout)
-    for (const element of elements) element.style.width = '200px'
+
+    for (const element of elements) {
+      element.style.width = '200px'
+    }
+
     coordinator.finish()
 
     expect(parent.style.transform).toBe('scale(10000)')

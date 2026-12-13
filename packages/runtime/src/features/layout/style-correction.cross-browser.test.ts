@@ -42,12 +42,16 @@ describe('computed style correction', () => {
         { x: 3, y: 6, blur: 0, spread: 0, inset: true },
       ])
 
-      if (!corners || !shadows) throw new Error('Expected supported browser serialization')
+      if (!corners || !shadows) {
+        throw new Error('Expected supported browser serialization')
+      }
 
       const corrected = correctCornerRadii(corners, { x: 2, y: 0.5 })
       const correctedShadows = correctBoxShadows(shadows, { x: 2, y: 0.5 })
 
-      if (!corrected || !correctedShadows) throw new Error('Expected correction')
+      if (!corrected || !correctedShadows) {
+        throw new Error('Expected correction')
+      }
 
       cornerProperties.forEach((property, index) =>
         target.style.setProperty(property, corrected[index]),
@@ -86,7 +90,9 @@ describe('computed style correction', () => {
         const corners = readCorners(target)
         const shadows = decodeBoxShadows(getComputedStyle(target).boxShadow)
 
-        if (!corners || !shadows) throw new Error('Expected animated computed styles')
+        if (!corners || !shadows) {
+          throw new Error('Expected animated computed styles')
+        }
 
         const correctedCorners = correctCornerRadii(corners, { x: 2, y: 0.5 })
         const correctedShadows = correctBoxShadows(shadows, { x: 2, y: 0.5 })
@@ -111,17 +117,23 @@ describe('computed style correction', () => {
     const radiusMatrix = new Matrix([3, 4, 0, 2, 80, -20])
     const shadowMatrix = new Matrix([2, 1, 1, 3, 100, -20])
 
-    if (!corners || !shadows) throw new Error('Expected decoded baseline styles')
+    if (!corners || !shadows) {
+      throw new Error('Expected decoded baseline styles')
+    }
 
     expect(correctCornerRadii(corners, radiusMatrix)?.[0]).toBe('2px 10px')
 
     const output = correctBoxShadows(shadows, shadowMatrix)
 
-    if (!output) throw new Error('Expected native matrix shadow correction')
+    if (!output) {
+      throw new Error('Expected native matrix shadow correction')
+    }
 
     const corrected = decodeBoxShadows(output)
 
-    if (!corrected) throw new Error('Expected corrected shadows')
+    if (!corrected) {
+      throw new Error('Expected corrected shadows')
+    }
 
     expect(corrected[0].x).toBeCloseTo(4, 12)
     expect(corrected[0].y).toBeCloseTo(1, 12)

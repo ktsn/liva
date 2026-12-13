@@ -10,7 +10,10 @@ async function size(page: Page) {
 async function drag(page: Page, name: string, x: number, y: number) {
   const handle = page.getByRole('button', { name: 'Resize ' + name, exact: true })
   const box = await handle.boundingBox()
-  if (!box) throw new Error('Resize handle is missing')
+
+  if (!box) {
+    throw new Error('Resize handle is missing')
+  }
 
   const left = box.x + box.width / 2
   const top = box.y + box.height / 2
@@ -103,7 +106,10 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
     document.getAnimations().map((a) => Number(a.currentTime)),
   )
   expect(times.length).toBeGreaterThan(0)
-  for (const time of times) expect(Math.abs(time - Number(position))).toBeLessThanOrEqual(1)
+
+  for (const time of times) {
+    expect(Math.abs(time - Number(position))).toBeLessThanOrEqual(1)
+  }
 })
 
 test('centers Fit without enlarging and keeps each edge reachable at 200%', async ({ page }) => {
@@ -122,7 +128,10 @@ test('centers Fit without enlarging and keeps each edge reachable at 200%', asyn
   await expect.poll(() => size(page)).toEqual([240, 140])
   const box = await frame.boundingBox()
   const bounds = await scroll.boundingBox()
-  if (!box || !bounds) throw new Error('Missing preview')
+
+  if (!box || !bounds) {
+    throw new Error('Missing preview')
+  }
 
   expect(box.width).toBe(240)
   expect(box.height).toBe(140)
@@ -135,7 +144,11 @@ test('centers Fit without enlarging and keeps each edge reachable at 200%', asyn
 
   await page.getByLabel('Viewport zoom').selectOption({ label: '200%' })
   const start = await frame.boundingBox()
-  if (!start) throw new Error('Missing zoomed frame')
+
+  if (!start) {
+    throw new Error('Missing zoomed frame')
+  }
+
   expect(start.width).toBe(2880)
   expect(start.height).toBe(1800)
   expect(start.x).toBeGreaterThanOrEqual(bounds.x)
@@ -143,7 +156,11 @@ test('centers Fit without enlarging and keeps each edge reachable at 200%', asyn
 
   await scroll.evaluate((element) => element.scrollTo(element.scrollWidth, element.scrollHeight))
   const end = await frame.boundingBox()
-  if (!end) throw new Error('Missing scrolled frame')
+
+  if (!end) {
+    throw new Error('Missing scrolled frame')
+  }
+
   expect(end.x + end.width).toBeLessThanOrEqual(bounds.x + bounds.width)
   expect(end.y + end.height).toBeLessThanOrEqual(bounds.y + bounds.height)
   expect(await size(page)).toEqual([1440, 900])

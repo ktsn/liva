@@ -64,7 +64,9 @@ describe('typed timing values', () => {
     const value = evaluate(call('spring', { stiffness: number(400) }), {})
     const timing = timingValue(value)
 
-    if (timing.kind !== 'spring-physics') throw new Error('Expected physical spring')
+    if (timing.kind !== 'spring-physics') {
+      throw new Error('Expected physical spring')
+    }
 
     const sampled = sampleSpring(timing)
 

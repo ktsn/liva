@@ -15,7 +15,10 @@ export function createTestLivaPlugin(options?: LivaOptions) {
       app.mixin({
         beforeCreate() {
           const component: ComponentCustomOptions = this.$options
-          if (!component.livaDefinitions || component.livaFeatures) return
+
+          if (!component.livaDefinitions || component.livaFeatures) {
+            return
+          }
 
           component.livaFeatures = Object.fromEntries(
             component.livaDefinitions.map(({ name }) => [name, features]),

@@ -34,8 +34,13 @@ export interface EditorReply extends Inspection {
 }
 
 function isEdit(value: unknown): value is Edit {
-  if (!isRecord(value)) return false
-  if (typeof value.path !== 'string') return false
+  if (!isRecord(value)) {
+    return false
+  }
+
+  if (typeof value.path !== 'string') {
+    return false
+  }
 
   switch (value.op) {
     case 'easing':

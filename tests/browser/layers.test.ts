@@ -77,7 +77,9 @@ test.describe('interactive button', () => {
     await page.mouse.down()
     await page.mouse.up()
     await button.evaluate((element) => {
-      if (!(element instanceof HTMLButtonElement)) throw new Error('Unexpected control element')
+      if (!(element instanceof HTMLButtonElement)) {
+        throw new Error('Unexpected control element')
+      }
 
       element.click()
     })
@@ -116,7 +118,9 @@ test.describe('interactive button', () => {
 
     // Toggle the separate native control while the pointer is still held on the button.
     await disabled.evaluate((element) => {
-      if (!(element instanceof HTMLInputElement)) throw new Error('Unexpected control element')
+      if (!(element instanceof HTMLInputElement)) {
+        throw new Error('Unexpected control element')
+      }
 
       element.click()
     })

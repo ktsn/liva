@@ -83,7 +83,10 @@ describe('editor revision lifecycle', () => {
       response: ReturnType<typeof deferred<EditorReply>>
     }[] = []
     const { controller, first } = await setup(async (request) => {
-      if (request.action === 'inspect') return reply
+      if (request.action === 'inspect') {
+        return reply
+      }
+
       const response = deferred<EditorReply>()
       requests.push({ request, response })
       return response.promise
@@ -129,7 +132,11 @@ describe('editor revision lifecycle', () => {
       )
       controller.setDraft(edits)
       const saving = controller.commit()
-      if (change === 'selection') await controller.select(b)
+
+      if (change === 'selection') {
+        await controller.select(b)
+      }
+
       const newer: Edit[] = [{ ...edits[0], value: 'tween(duration: 300)' }]
       controller.setDraft(newer)
 
@@ -144,7 +151,10 @@ describe('editor revision lifecycle', () => {
     const inspection = deferred<EditorReply>()
     let loading = false
     const { controller, b } = await setup(async (request) => {
-      if (request.action === 'commit') throw new Error('Conflict')
+      if (request.action === 'commit') {
+        throw new Error('Conflict')
+      }
+
       return loading ? inspection.promise : reply
     })
     controller.setDraft(edits)
@@ -202,11 +212,15 @@ describe('editor selection and saves', () => {
     const requests: EditorRequest[] = []
     let fail = true
     const { controller } = await setup(async (request) => {
-      if (request.action !== 'commit') return reply
+      if (request.action !== 'commit') {
+        return reply
+      }
 
       requests.push(request)
 
-      if (fail) throw new Error('Connection lost')
+      if (fail) {
+        throw new Error('Connection lost')
+      }
 
       return saved.promise
     })
@@ -569,7 +583,10 @@ describe('composition preview coordination', () => {
     const pending: ReturnType<typeof deferred<EditorReply>>[] = []
     const requests: EditorRequest[] = []
     const { controller, first } = await setup(async (request) => {
-      if (request.action === 'inspect') return reply
+      if (request.action === 'inspect') {
+        return reply
+      }
+
       const item = deferred<EditorReply>()
       pending.push(item)
       requests.push(request)
@@ -599,21 +616,37 @@ describe('composition preview coordination', () => {
       const pending = deferred<EditorReply>()
       let sequence: number | undefined
       const { controller, first, second } = await setup(async (request) => {
-        if (request.action === 'inspect') return reply
+        if (request.action === 'inspect') {
+          return reply
+        }
+
         sequence = request.sequence
         return pending.promise
       })
 
       const preview = controller.previewComposition(fromComposition, toComposition)
 
-      if (action === 'close') controller.endPreview()
-      if (action === 'discard') await controller.cancel()
-      if (action === 'selection')
+      if (action === 'close') {
+        controller.endPreview()
+      }
+
+      if (action === 'discard') {
+        await controller.cancel()
+      }
+
+      if (action === 'selection') {
         await controller.select(
           [...controller.entries.values()].find((entry) => entry.binding === second)!.id,
         )
-      if (action === 'update') controller.observe('update', first)
-      if (action === 'unmount') controller.observe('unmount', first)
+      }
+
+      if (action === 'update') {
+        controller.observe('update', first)
+      }
+
+      if (action === 'unmount') {
+        controller.observe('unmount', first)
+      }
 
       pending.resolve({ ...reply, sequence })
       await preview

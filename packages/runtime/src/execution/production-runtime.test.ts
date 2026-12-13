@@ -201,7 +201,9 @@ it.each([
     expect(evaluate(initializer, standalone)).toBe(3)
     expect(() => evaluate(initializer, generated)).toThrow('Missing generated Liva expression')
   } finally {
-    for (const instance of runtime.values()) instance.dispose()
+    for (const instance of runtime.values()) {
+      instance.dispose()
+    }
   }
 })
 
@@ -266,7 +268,9 @@ it('disposes a prepared feature when a later feature fails during installation',
     expect(() =>
       installPreparedMotionFeatures(browser, [first, second], (feature) => ({
         setupMotion() {
-          if (feature === second) throw failure
+          if (feature === second) {
+            throw failure
+          }
 
           return { dispose }
         },

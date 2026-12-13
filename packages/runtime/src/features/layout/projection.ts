@@ -56,12 +56,15 @@ export function multiplyProjection(
  * determinant/inverse returns undefined; small finite scales are not replaced by epsilons.
  */
 export function inverseProjection(matrix: ProjectionMatrix): ProjectionMatrix | undefined {
-  if (![matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].every(Number.isFinite))
+  if (![matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].every(Number.isFinite)) {
     return undefined
+  }
 
   const determinant = matrix.a * matrix.d - matrix.b * matrix.c
 
-  if (determinant === 0 || !Number.isFinite(determinant)) return undefined
+  if (determinant === 0 || !Number.isFinite(determinant)) {
+    return undefined
+  }
 
   const result = {
     a: matrix.d / determinant,
@@ -99,7 +102,9 @@ function dimensionComponents(
   destination: number,
   velocity: number,
 ): readonly [number, number] | undefined {
-  if (destination === 0) return value === 0 && velocity === 0 ? [1, 0] : undefined
+  if (destination === 0) {
+    return value === 0 && velocity === 0 ? [1, 0] : undefined
+  }
 
   const scale = value / destination
   const rate = velocity / destination
@@ -142,17 +147,21 @@ export function projectionMotion(
   timing: Timing | undefined,
   tween?: ProjectionTweenSampler,
 ): ProjectionMotionResult {
-  if (!start || !destination) return { kind: 'settle', reason: 'missing' }
+  if (!start || !destination) {
+    return { kind: 'settle', reason: 'missing' }
+  }
 
   if (
     !measurableBox(start.box) ||
     !measurableBox(destination) ||
     !vector(start.velocity).every(Number.isFinite)
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
-  if (!timing || !axes.some((axis) => selection[axis]))
+  if (!timing || !axes.some((axis) => selection[axis])) {
     return { kind: 'settle', reason: 'inactive' }
+  }
 
   const end = vector(destination)
   const initial = axes.map((axis) => (selection[axis] ? start.box[axis] : destination[axis]))
@@ -161,12 +170,15 @@ export function projectionMotion(
   if (
     !dimensionComponents(initial[2], end[2], velocity[2]) ||
     !dimensionComponents(initial[3], end[3], velocity[3])
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
   const trajectory = projectionTrajectory(initial, end, velocity, timing, tween, springMotion)
 
-  if (!trajectory) return { kind: 'settle', reason: 'inactive' }
+  if (!trajectory) {
+    return { kind: 'settle', reason: 'inactive' }
+  }
 
   return {
     kind: 'motion',
@@ -207,13 +219,16 @@ export function projectionComponents(
     !measurableBox(state.box) ||
     !measurableBox(destination) ||
     !vector(state.velocity).every(Number.isFinite)
-  )
+  ) {
     return undefined
+  }
 
   const horizontal = dimensionComponents(state.box.width, destination.width, state.velocity.width)
   const vertical = dimensionComponents(state.box.height, destination.height, state.velocity.height)
 
-  if (!horizontal || !vertical) return undefined
+  if (!horizontal || !vertical) {
+    return undefined
+  }
 
   const result = {
     translateX: state.box.x - destination.x,
@@ -240,16 +255,18 @@ export function projectionState(
   components: ProjectionComponents,
   destination: ProjectionBox,
 ): ProjectionState | undefined {
-  if (!measurableBox(destination) || !Object.values(components).every(Number.isFinite))
+  if (!measurableBox(destination) || !Object.values(components).every(Number.isFinite)) {
     return undefined
+  }
 
   if (
     components.scaleX <= 0 ||
     components.scaleY <= 0 ||
     (destination.width === 0 && (components.scaleX !== 1 || components.velocityScaleX !== 0)) ||
     (destination.height === 0 && (components.scaleY !== 1 || components.velocityScaleY !== 0))
-  )
+  ) {
     return undefined
+  }
 
   const result = {
     box: {
@@ -325,13 +342,16 @@ export function projectionTransform(
     !measurableBox(displayed) ||
     !measurableBox(destination) ||
     ![origin.x, origin.y].every(Number.isFinite)
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
   const horizontal = dimensionComponents(displayed.width, destination.width, 0)
   const vertical = dimensionComponents(displayed.height, destination.height, 0)
 
-  if (!horizontal || !vertical) return { kind: 'settle', reason: 'geometry' }
+  if (!horizontal || !vertical) {
+    return { kind: 'settle', reason: 'geometry' }
+  }
 
   const sx = horizontal[0]
   const sy = vertical[0]
@@ -362,7 +382,9 @@ export function projectionFrameTransform(
   const inverseFrame = inverseProjection(localToReference)
   const inverseAncestor = inverseProjection(ancestorCorrection)
 
-  if (!inverseFrame || !inverseAncestor) return { kind: 'settle', reason: 'singular' }
+  if (!inverseFrame || !inverseAncestor) {
+    return { kind: 'settle', reason: 'singular' }
+  }
 
   const cumulative = multiplyProjection(desiredFrame, inverseFrame)
   const totalLocal = multiplyProjection(inverseFrame, desiredFrame)
@@ -381,10 +403,13 @@ export function projectionFrameTransform(
     ![...Object.values(matrix), ...Object.values(cumulative), scale.x, scale.y].every(
       Number.isFinite,
     )
-  )
+  ) {
     return { kind: 'settle', reason: 'geometry' }
+  }
 
-  if (scale.x === 0 || scale.y === 0) return { kind: 'settle', reason: 'geometry' }
+  if (scale.x === 0 || scale.y === 0) {
+    return { kind: 'settle', reason: 'geometry' }
+  }
 
   return {
     kind: 'projection',

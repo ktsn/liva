@@ -109,19 +109,22 @@ export function compositionLifecycleTracks(
   const pairs = new Map<string, { target: string; property: string; value: string }>()
 
   for (const target of presentation.targets) {
-    for (const property of target.properties)
+    for (const property of target.properties) {
       pairs.set(`${target.name}/${property.name}`, {
         target: target.name,
         property: property.name,
         value: property.value,
       })
+    }
   }
 
   for (const target of transition?.targets ?? []) {
     for (const property of target.properties) {
       const key = `${target.name}/${property.name}`
-      if (!pairs.has(key))
+
+      if (!pairs.has(key)) {
         pairs.set(key, { target: target.name, property: property.name, value: '' })
+      }
     }
   }
 
@@ -165,10 +168,18 @@ export function compositionLifecycleTracks(
 }
 
 export function timingText(timing: Timing): string {
-  if (timing.kind === 'tween' && timing.durationMs === 0) return 'Instant'
-  if (timing.kind === 'tween') return `Tween: ${timing.durationMs} ms, ${timing.easing}`
-  if (timing.kind === 'spring-duration')
+  if (timing.kind === 'tween' && timing.durationMs === 0) {
+    return 'Instant'
+  }
+
+  if (timing.kind === 'tween') {
+    return `Tween: ${timing.durationMs} ms, ${timing.easing}`
+  }
+
+  if (timing.kind === 'spring-duration') {
     return `Spring: ${timing.durationMs} ms, bounce ${timing.bounce}`
+  }
+
   return `Spring: stiffness ${timing.stiffness}, damping ${timing.damping}, mass ${timing.mass}`
 }
 

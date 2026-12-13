@@ -5,7 +5,10 @@ export function getOrAdd<Key, Value>(
   create: () => Value,
 ): Value {
   const previous = map.get(key)
-  if (previous !== undefined) return previous
+
+  if (previous !== undefined) {
+    return previous
+  }
 
   const value = create()
   map.set(key, value)

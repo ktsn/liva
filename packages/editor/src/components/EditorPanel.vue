@@ -38,19 +38,26 @@ const unsubscribe = controller.subscribe(() => {
   const wasEmpty = !state.value.entries.length
   state.value = next
 
-  if (wasEmpty) selectFirst()
+  if (wasEmpty) {
+    selectFirst()
+  }
 })
 
 function select(id: string, reveal = false) {
   void controller.select(id).catch((error) => controller.report(error))
 
-  if (reveal) controller.revealSelected()
+  if (reveal) {
+    controller.revealSelected()
+  }
 }
 
 // Instances may first appear after an asynchronous route has mounted.
 function selectFirst() {
   const first = state.value.entries[0]
-  if (!controller.selected && first) select(first.id)
+
+  if (!controller.selected && first) {
+    select(first.id)
+  }
 }
 
 onMounted(selectFirst)

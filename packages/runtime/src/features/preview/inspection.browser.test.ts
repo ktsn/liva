@@ -143,7 +143,10 @@ describe('scoped preview operations', () => {
       browser.bind([['body', element]])
       const [preview] = hooks
       const inspection = preview.inspect?.(runtime)
-      if (!inspection) throw new Error('Expected the preview feature to provide inspection')
+
+      if (!inspection) {
+        throw new Error('Expected the preview feature to provide inspection')
+      }
 
       const result = inspection.inspectComposition(
         { layers: { base: true, controlled: true }, states: {} },
@@ -296,7 +299,9 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
   assembly.runtime.updateParameters({ mode })
 
   if (options.paused) {
-    for (const animation of nativeEffects(assembly.executor)) animation.pause()
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.pause()
+    }
   }
 }
 
@@ -365,7 +370,9 @@ describe('composition and lifecycle previews', () => {
 
     await Promise.all(nativeEffects(assembly.executor).map((animation) => animation.ready))
 
-    for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.currentTime = 500
+    }
 
     expect(nativeEffects(assembly.executor)).toHaveLength(2)
     expect(getComputedStyle(root).opacity).toBe('0.5')
@@ -428,7 +435,9 @@ describe('composition and lifecycle previews', () => {
 
     await Promise.all(nativeEffects(assembly.executor).map((animation) => animation.ready))
 
-    for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.currentTime = 500
+    }
 
     expect(nativeEffects(assembly.executor)).toHaveLength(8)
     expect(getComputedStyle(root).left).toBe('5px')
@@ -502,7 +511,9 @@ describe('composition and lifecycle previews', () => {
 
       await Promise.all(nativeEffects(assembly.executor).map((animation) => animation.ready))
 
-      for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 100
+      for (const animation of nativeEffects(assembly.executor)) {
+        animation.currentTime = 100
+      }
 
       // Only the phase's opacity can need a displayed snapshot; ordinary lengths
       // and the target without phase tracks require no writing-context observation.
@@ -557,7 +568,9 @@ describe('composition and lifecycle previews', () => {
     )
     await Promise.all(nativeEffects(assembly.executor).map((animation) => animation.ready))
 
-    for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 500
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.currentTime = 500
+    }
 
     expect(nativeEffects(assembly.executor)).toHaveLength(4)
     expect(getComputedStyle(element!).left).toBe('15px')
@@ -582,7 +595,9 @@ describe('composition and lifecycle previews', () => {
       states: {},
     })
 
-    for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 100
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.currentTime = 100
+    }
 
     // Default tween easing is ease, so use actual effect timings rather than assume linear interpolation.
     expect(
@@ -705,7 +720,9 @@ describe('composition and lifecycle previews', () => {
       const preview = assembly.inspection.previewLifecycle(phase)
       expect(nativeEffects(assembly.executor)).toHaveLength(2)
 
-      for (const animation of nativeEffects(assembly.executor)) animation.currentTime = 100
+      for (const animation of nativeEffects(assembly.executor)) {
+        animation.currentTime = 100
+      }
 
       for (const element of [targets.get('body')!, second]) {
         expect(Number(getComputedStyle(element).opacity)).toBeCloseTo(0.6)

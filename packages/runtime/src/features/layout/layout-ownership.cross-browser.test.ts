@@ -101,7 +101,11 @@ describe('Executor temporary layout ownership', () => {
     })
 
     expect(events).toEqual(['write0', 'write1', 'read0', 'read1'])
-    for (const read of reads) read.mockRestore()
+
+    for (const read of reads) {
+      read.mockRestore()
+    }
+
     expect(elements.every((element) => element.getAnimations().length === 1)).toBe(true)
   })
 
@@ -132,8 +136,11 @@ describe('Executor temporary layout ownership', () => {
       setup(layoutDefinition(), { active: false }),
     ]
     const elements = owners.map(({ targets }) => targets.get('self')!)
-    for (const [index, { assembly }] of owners.entries())
+
+    for (const [index, { assembly }] of owners.entries()) {
       assembly.layout.layoutTransform(elements[index], 'scale(.5)')
+    }
+
     const cause = new Error('Projection write failed')
     const readCause = new Error('Transition materialization failed')
     const failed = vi.spyOn(elements[0], 'getAnimations').mockImplementationOnce(() => {
@@ -143,8 +150,10 @@ describe('Executor temporary layout ownership', () => {
 
     expect(() =>
       batchLayoutWrites(() => {
-        for (const [index, { assembly }] of owners.entries())
+        for (const [index, { assembly }] of owners.entries()) {
           assembly.layout.layoutTransform(elements[index], undefined)
+        }
+
         throw cause
       }),
     ).toThrow(
@@ -154,7 +163,11 @@ describe('Executor temporary layout ownership', () => {
     expect(independent).toHaveBeenCalledTimes(1)
     failed.mockRestore()
     independent.mockRestore()
-    for (const { assembly } of owners) assembly.layout.layoutCleanup()
+
+    for (const { assembly } of owners) {
+      assembly.layout.layoutCleanup()
+    }
+
     expect(
       elements.every(
         (element) => element.getAnimations().length === 0 && element.style.transform === '',
@@ -559,7 +572,10 @@ describe('Executor temporary layout ownership', () => {
       const root = targets.get('self')!
       assembly.layout.layoutTransform(root, 'matrix(.5,0,0,.5,0,0)')
       assembly.runtime.updateParameters({ active: true })
-      for (const animation of nativeEffects(assembly.executor)) animation.pause()
+
+      for (const animation of nativeEffects(assembly.executor)) {
+        animation.pause()
+      }
 
       expect(nativeEffects(assembly.executor)).toHaveLength(1)
       expect(assembly.layout.layoutCandidates()[0].blocked).toBe(property === 'transform')
@@ -638,7 +654,11 @@ describe('Executor temporary layout ownership', () => {
         new Map([['transform', 'matrix(1,0,0,1,0,0)']]),
       )
       const held = root.getAnimations().find((animation) => !before.has(animation))
-      if (!held) throw new Error('Expected live native observation')
+
+      if (!held) {
+        throw new Error('Expected live native observation')
+      }
+
       const cause = new Error('Native cancellation failed once')
       const cancel = vi.spyOn(held, 'cancel').mockImplementationOnce(() => {
         throw cause
@@ -653,10 +673,13 @@ describe('Executor temporary layout ownership', () => {
       expect(held.playState).toBe('paused')
       let next: (() => void) | undefined
 
-      if (retry === 'cleanup') assembly.layout.layoutCleanup()
-      else if (retry === 'next-read')
+      if (retry === 'cleanup') {
+        assembly.layout.layoutCleanup()
+      } else if (retry === 'next-read') {
         next = assembly.layout.layoutMeasure(root, new Map([['transform', 'matrix(1,0,0,1,0,0)']]))
-      else assembly.runtime.dispose()
+      } else {
+        assembly.runtime.dispose()
+      }
 
       expect(held.playState).toBe('idle')
       expect(cancel).toHaveBeenCalledTimes(2)
@@ -724,31 +747,46 @@ describe('Executor temporary layout ownership', () => {
           animation.effect instanceof KeyframeEffect &&
           animation.effect.getKeyframes().some((keyframe) => 'transform' in keyframe),
       )
-    if (!output) throw new Error('Expected native layout output')
+
+    if (!output) {
+      throw new Error('Expected native layout output')
+    }
+
     const cause = new Error('Final layout cleanup failed')
     const notificationCause = new Error('Final ownership notification failed')
     const cancel = vi.spyOn(output, 'cancel')
     const restore = vi.spyOn(root.style, 'cssText', 'set')
     const notification = vi.fn<() => void>(() => {
       expect(assembly.layout.layoutCandidates()).toEqual([])
-      if (failure === 'notification' || failure === 'combined') throw notificationCause
+
+      if (failure === 'notification' || failure === 'combined') {
+        throw notificationCause
+      }
     })
     assembly.layout.onLayoutChange = notification
 
-    if (failure === 'layout cancel' || failure === 'combined')
+    if (failure === 'layout cancel' || failure === 'combined') {
       cancel.mockImplementationOnce(() => {
         throw cause
       })
-    if (failure === 'inline restore')
+    }
+
+    if (failure === 'inline restore') {
       restore.mockImplementationOnce(() => {
         throw cause
       })
+    }
+
     if (failure === 'ordinary restore') {
       const set = Object.getOwnPropertyDescriptor(
         CSSStyleDeclaration.prototype,
         'cssText',
       )?.set?.bind(root.style)
-      if (!set) throw new Error('Expected native CSSOM setter')
+
+      if (!set) {
+        throw new Error('Expected native CSSOM setter')
+      }
+
       restore
         .mockImplementationOnce((value: string) => {
           set(value)
@@ -818,7 +856,11 @@ describe('Executor temporary layout ownership', () => {
     const { assembly } = setup(timed, { active: false })
     assembly.runtime.updateParameters({ active: true })
     const effect = nativeEffects(assembly.executor)[0]
-    if (!effect) throw new Error('Expected ordinary animated ownership')
+
+    if (!effect) {
+      throw new Error('Expected ordinary animated ownership')
+    }
+
     const cause = new Error('Ordinary native cancel failed once')
     const cancel = vi.spyOn(effect, 'cancel').mockImplementationOnce(() => {
       throw cause

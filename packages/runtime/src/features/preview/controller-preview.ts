@@ -31,7 +31,9 @@ export function* holdControllerSnapshots(
   )
   const time = performance.now()
 
-  for (const controller of controllers) yield controller.holdSnapshot(time)
+  for (const controller of controllers) {
+    yield controller.holdSnapshot(time)
+  }
 }
 
 /** Formats an attached controller observation for the candidate cascade. */
@@ -39,11 +41,16 @@ export function renderControllerSnapshot(
   property: string,
   snapshot: RuntimeValue,
 ): string | undefined {
-  if (typeof snapshot !== 'object' || snapshot.attached !== true) return undefined
+  if (typeof snapshot !== 'object' || snapshot.attached !== true) {
+    return undefined
+  }
 
   const value = snapshot.value
 
-  if (typeof value === 'number') return encodeProperty(property, [value])
+  if (typeof value === 'number') {
+    return encodeProperty(property, [value])
+  }
+
   if (
     typeof value === 'object' &&
     typeof value.x === 'number' &&

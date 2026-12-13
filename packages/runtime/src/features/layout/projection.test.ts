@@ -21,7 +21,9 @@ const start = {
 }
 
 function moving(result: ProjectionMotionResult) {
-  if (result.kind !== 'motion') throw new Error('Expected motion')
+  if (result.kind !== 'motion') {
+    throw new Error('Expected motion')
+  }
 
   return result
 }
@@ -38,11 +40,15 @@ describe('projection motion', () => {
   it('retargets physical size and velocity into a changed destination basis', () => {
     const old = projectionComponents(start, destination)
 
-    if (!old) throw new Error('Expected components')
+    if (!old) {
+      throw new Error('Expected components')
+    }
 
     const retained = projectionState(old, destination)
 
-    if (!retained) throw new Error('Expected physical state')
+    if (!retained) {
+      throw new Error('Expected physical state')
+    }
 
     const next = projectionComponents(retained, { ...destination, width: 50, height: 200 })
 
@@ -238,7 +244,9 @@ describe('projection coordinates and ancestor compensation', () => {
       origin,
     )
 
-    if (result.kind !== 'projection') throw new Error('Expected projection')
+    if (result.kind !== 'projection') {
+      throw new Error('Expected projection')
+    }
 
     // Undo CSS's target-pivot convention before composing into the shared plane.
     const local = {
@@ -267,11 +275,15 @@ describe('projection coordinates and ancestor compensation', () => {
     const frame = { ...identityProjection, e: destination.x, f: destination.y }
     const parent = projectionTransform(start.box, destination, frame)
 
-    if (parent.kind !== 'projection') throw new Error('Expected projection')
+    if (parent.kind !== 'projection') {
+      throw new Error('Expected projection')
+    }
 
     const child = projectionTransform(start.box, destination, frame, parent.cumulative)
 
-    if (child.kind !== 'projection') throw new Error('Expected projection')
+    if (child.kind !== 'projection') {
+      throw new Error('Expected projection')
+    }
 
     expectMatrix(child.matrix, identityProjection)
     expect(child.scale).toEqual({ x: 0.5, y: 0.5 })
@@ -282,7 +294,9 @@ describe('projection coordinates and ancestor compensation', () => {
     const frame = { ...identityProjection, e: unchanged.x, f: unchanged.y }
     const result = projectionTransform(unchanged, unchanged, frame)
 
-    if (result.kind !== 'projection') throw new Error('Expected projection')
+    if (result.kind !== 'projection') {
+      throw new Error('Expected projection')
+    }
 
     expect(result.scale).toEqual({ x: 1, y: 1 })
     expectMatrix(result.matrix, identityProjection)
@@ -346,7 +360,9 @@ describe('projection numeric boundaries', () => {
   it('rejects invalid or overflowing physical reconstruction', () => {
     const components = projectionComponents(start, destination)
 
-    if (!components) throw new Error('Expected components')
+    if (!components) {
+      throw new Error('Expected components')
+    }
 
     expect(projectionState(components, { ...destination, width: 0 })).toBeUndefined()
     expect(projectionState({ ...components, scaleX: Infinity }, destination)).toBeUndefined()
@@ -372,7 +388,9 @@ describe('measurable collapsed axes', () => {
     const first = motion.sample(0)
     const components = projectionComponents(first, next)
 
-    if (!components) throw new Error('Expected position components')
+    if (!components) {
+      throw new Error('Expected position components')
+    }
 
     expect(first.box).toEqual(previous)
     expect(motion.sample(40).box.x).toBeGreaterThan(previous.x)
@@ -387,7 +405,9 @@ describe('measurable collapsed axes', () => {
 
     const transform = projectionTransform(first.box, next)
 
-    if (transform.kind !== 'projection') throw new Error('Expected position projection')
+    if (transform.kind !== 'projection') {
+      throw new Error('Expected position projection')
+    }
 
     expectMatrix(transform.matrix, { ...identityProjection, e: -20, f: -80 })
   })
@@ -405,7 +425,9 @@ describe('measurable collapsed axes', () => {
     )
     const first = projectionTransform(motion.sample(0).box, next)
 
-    if (first.kind !== 'projection') throw new Error('Expected y-only transform')
+    if (first.kind !== 'projection') {
+      throw new Error('Expected y-only transform')
+    }
 
     expect(motion.sample(40).box.y).toBeGreaterThan(previous.y)
     expect(motion.sample(40).box.x).toBe(previous.x)
@@ -443,7 +465,9 @@ describe('measurable collapsed axes', () => {
     const first = motion.sample(0)
     const transform = projectionTransform(first.box, next)
 
-    if (transform.kind !== 'projection') throw new Error('Expected mixed-axis projection')
+    if (transform.kind !== 'projection') {
+      throw new Error('Expected mixed-axis projection')
+    }
 
     expect(first.velocity.width).toBe(0)
     expect(motion.sample(40).box.width).toBe(0)
@@ -487,7 +511,9 @@ describe('measurable collapsed axes', () => {
     const collapsed = { x: 10, y: 20, width: 0, height: 0 }
     const canonical = projectionComponents({ box: collapsed, velocity: rest }, collapsed)
 
-    if (!canonical) throw new Error('Expected canonical components')
+    if (!canonical) {
+      throw new Error('Expected canonical components')
+    }
 
     expect(projectionState({ ...canonical, scaleX: 2 }, collapsed)).toBeUndefined()
     expect(projectionState({ ...canonical, scaleY: 2 }, collapsed)).toBeUndefined()

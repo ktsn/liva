@@ -12,7 +12,10 @@ const cleanups: (() => void)[] = []
 
 afterEach(() => {
   vi.restoreAllMocks()
-  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
+
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    cleanup()
+  }
 })
 
 function fixture() {
@@ -186,7 +189,10 @@ describe('paint source observation phases', () => {
     const failed = vi
       .spyOn(animation, 'addEventListener')
       .mockImplementation((type, listener, options) => {
-        if (type === 'cancel') throw cause
+        if (type === 'cancel') {
+          throw cause
+        }
+
         add(type, listener, options)
       })
 

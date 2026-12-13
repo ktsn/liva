@@ -101,7 +101,9 @@ test('retains Presence after a template hot update contains the old generated na
 
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
-    if (message.type() === 'warning' || message.type() === 'error') errors.push(message.text())
+    if (message.type() === 'warning' || message.type() === 'error') {
+      errors.push(message.text())
+    }
   })
 
   try {

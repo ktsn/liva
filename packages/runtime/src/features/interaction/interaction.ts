@@ -40,12 +40,16 @@ export function interaction(args: Readonly<Record<string, RuntimeValue>>): React
       const element = targets.get(targetName)
       value = snapshot(element)
 
-      if (!element) return () => {}
+      if (!element) {
+        return () => {}
+      }
 
       const document = element.ownerDocument
       const view = document.defaultView
 
-      if (!view) throw new Error('interaction requires a target with a browsing context')
+      if (!view) {
+        throw new Error('interaction requires a target with a browsing context')
+      }
 
       let frame: number | undefined
       let disposed = false
@@ -53,7 +57,9 @@ export function interaction(args: Readonly<Record<string, RuntimeValue>>): React
       const recheck = () => {
         const next = snapshot(element)
 
-        if (members.every((key) => next[key] === value[key])) return
+        if (members.every((key) => next[key] === value[key])) {
+          return
+        }
 
         value = next
         update(next)
@@ -62,7 +68,9 @@ export function interaction(args: Readonly<Record<string, RuntimeValue>>): React
       const trigger = () => {
         recheck()
 
-        if (disposed || frame !== undefined) return
+        if (disposed || frame !== undefined) {
+          return
+        }
 
         // Default actions and pseudo-class updates can run after event dispatch.
         frame = view.requestAnimationFrame(() => {
@@ -92,7 +100,9 @@ export function interaction(args: Readonly<Record<string, RuntimeValue>>): React
         'lostpointercapture',
       ]
 
-      for (const event of events) document.addEventListener(event, trigger, true)
+      for (const event of events) {
+        document.addEventListener(event, trigger, true)
+      }
 
       view.addEventListener('blur', trigger)
       view.addEventListener('focus', trigger)
@@ -100,12 +110,16 @@ export function interaction(args: Readonly<Record<string, RuntimeValue>>): React
       return () => {
         disposed = true
 
-        for (const event of events) document.removeEventListener(event, trigger, true)
+        for (const event of events) {
+          document.removeEventListener(event, trigger, true)
+        }
 
         view.removeEventListener('blur', trigger)
         view.removeEventListener('focus', trigger)
 
-        if (frame !== undefined) view.cancelAnimationFrame(frame)
+        if (frame !== undefined) {
+          view.cancelAnimationFrame(frame)
+        }
 
         value = snapshot()
       }

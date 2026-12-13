@@ -38,8 +38,11 @@ const keyOf = (node: Element) => {
   const key = node.props.find(
     (prop) => prop.type === NodeTypes.DIRECTIVE && prop.name === 'bind' && argument(prop) === 'key',
   )
-  if (key?.type === NodeTypes.DIRECTIVE && key.exp?.type === NodeTypes.SIMPLE_EXPRESSION)
+
+  if (key?.type === NodeTypes.DIRECTIVE && key.exp?.type === NodeTypes.SIMPLE_EXPRESSION) {
     return key.exp.content
+  }
+
   const fixed = node.props.find((prop) => prop.type === NodeTypes.ATTRIBUTE && prop.name === 'key')
   return fixed?.type === NodeTypes.ATTRIBUTE && fixed.value
     ? JSON.stringify(fixed.value.content)
@@ -75,17 +78,26 @@ export function planPresence(
         if (
           child.type !== NodeTypes.COMMENT &&
           !(child.type === NodeTypes.TEXT && !child.content.trim())
-        )
+        ) {
           chain = undefined
+        }
+
         continue
       }
       const path = [...ancestors, child]
       paths.set(child, path)
 
-      if (directive(child, 'if')) chain = [child]
-      else if (directive(child, 'else-if') || directive(child, 'else')) chain?.push(child)
-      else chain = undefined
-      if (chain) chains.set(child, chain)
+      if (directive(child, 'if')) {
+        chain = [child]
+      } else if (directive(child, 'else-if') || directive(child, 'else')) {
+        chain?.push(child)
+      } else {
+        chain = undefined
+      }
+
+      if (chain) {
+        chains.set(child, chain)
+      }
 
       const motionDirective = directive(child, 'liva')
       const name = argument(motionDirective)
@@ -93,7 +105,11 @@ export function planPresence(
         fail(child, 'Liva presence requires a static Motion directive argument.')
       }
       const definition = definitions.find((item) => item.name === name)
-      if (definition) roots.set(child, { id: roots.size, definition })
+
+      if (definition) {
+        roots.set(child, { id: roots.size, definition })
+      }
+
       visit(child.children, path)
     }
   }
@@ -115,13 +131,20 @@ export function planPresence(
       lifecycleTransitions(roots.get(target)!.definition, 'enter')
         .concat(lifecycleTransitions(roots.get(target)!.definition, 'leave'))
         .some((transition) => transition.targets.some((item) => item.name === ROOT_TARGET))
-    if (!targetDirective && !selfTarget) continue
+
+    if (!targetDirective && !selfTarget) {
+      continue
+    }
+
     const root = path.findLast((node) => directive(node, 'liva'))
     if (targetDirective && !root) {
       fail(target, 'Place v-liva-target on a Motion root or inside it in the same template.')
     }
 
-    if (!root || !roots.has(root)) continue
+    if (!root || !roots.has(root)) {
+      continue
+    }
+
     const { definition } = roots.get(root)!
     const declaredName = argument(targetDirective)
     if (targetDirective && !declaredName && hasLifecycle(definition)) {
@@ -131,14 +154,21 @@ export function planPresence(
       ...(selfTarget ? [ROOT_TARGET] : []),
       ...(declaredName ? [declaredName] : []),
     ]
-    if (!targetNames.length) continue
+
+    if (!targetNames.length) {
+      continue
+    }
+
     const enter = lifecycleTransitions(definition, 'enter').some((transition) =>
       transition.targets.some((item) => targetNames.includes(item.name)),
     )
     const leave = lifecycleTransitions(definition, 'leave').some((transition) =>
       transition.targets.some((item) => targetNames.includes(item.name)),
     )
-    if (!enter && !leave) continue
+
+    if (!enter && !leave) {
+      continue
+    }
 
     if (target.tagType !== ElementTypes.ELEMENT || root.tagType !== ElementTypes.ELEMENT) {
       fail(
@@ -148,7 +178,11 @@ export function planPresence(
     }
 
     const operations = path.filter((node) => operation(node))
-    if (!operations.length && enter) operations.push(target)
+
+    if (!operations.length && enter) {
+      operations.push(target)
+    }
+
     const associated: Element[] = []
 
     for (const node of operations) {
@@ -178,8 +212,10 @@ export function planPresence(
           'Separate combined v-if/v-for/v-show operations onto nested native elements for Liva presence.',
         )
       }
-      if (op === 'for' && !keyOf(node))
+
+      if (op === 'for' && !keyOf(node)) {
         fail(node, 'Liva leave/enter animations in v-for require an explicit :key.')
+      }
 
       const ancestors = paths.get(node)!.slice(0, -1).toReversed()
       for (const ancestor of ancestors) {
@@ -191,7 +227,10 @@ export function planPresence(
             'Vue Transition conflicts with Liva lifecycle ownership. Remove the Vue Transition and define enter/leave animations in Liva.',
           )
         }
-        if (ancestor.tagType === ElementTypes.ELEMENT) break
+
+        if (ancestor.tagType === ElementTypes.ELEMENT) {
+          break
+        }
       }
 
       const owner = chains.get(node)?.[0] ?? node
@@ -225,13 +264,14 @@ export function planPresence(
             transition.targets.some((item) => item.name === targetName),
           )
 
-          if (targetEnter || targetLeave)
+          if (targetEnter || targetLeave) {
             boundary.targets.push({
               motion: definition.name,
               target: targetName,
               enter: targetEnter,
               leave: targetLeave,
             })
+          }
         }
       }
       associated.push(owner)
@@ -245,8 +285,12 @@ export function planPresence(
       .filter((node) => directive(node, 'for'))
       .map((node) => {
         const key = keyOf(node)
+
         /* v8 ignore if -- @preserve: Every repeated ancestor was already checked while planning its structural boundary. */
-        if (!key) fail(node, 'Repeated Liva lifecycle Motion roots require an explicit :key.')
+        if (!key) {
+          fail(node, 'Repeated Liva lifecycle Motion roots require an explicit :key.')
+        }
+
         return key
       })
     return `[${roots.get(root)!.id}${keys.length ? ', ' + keys.join(', ') : ''}]`
@@ -295,7 +339,10 @@ export function planPresence(
   }
   for (const [target, association] of associations) {
     const entries = association.boundaries.map((owner) => entryExpression(owner, target))
-    if (!directive(target, 'liva-target')) continue
+
+    if (!directive(target, 'liva-target')) {
+      continue
+    }
 
     withPresence(
       target,

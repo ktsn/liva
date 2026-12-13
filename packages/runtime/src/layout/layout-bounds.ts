@@ -31,7 +31,10 @@ export function layoutAncestors(target: HTMLElement): HTMLElement[] {
 }
 
 function length(value: string, reference: number): number {
-  if (value.endsWith('%')) return (parseFloat(value) * reference) / 100
+  if (value.endsWith('%')) {
+    return (parseFloat(value) * reference) / 100
+  }
+
   // CSSOM serializes supported computed lengths as pixels or percentages.
   return parseFloat(value)
 }
@@ -54,11 +57,15 @@ function box(element: HTMLElement): BoxModel | undefined {
   const width = boxSize(style, 'width')
   const height = boxSize(style, 'height')
 
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined
+  if (!Number.isFinite(width) || !Number.isFinite(height)) {
+    return undefined
+  }
 
   // Engines disagree on percentage transforms for stroke-box on HTML elements.
   // Reject it explicitly rather than silently choosing one engine's reference size.
-  if (style.transformBox === 'stroke-box') return undefined
+  if (style.transformBox === 'stroke-box') {
+    return undefined
+  }
 
   // For HTML layout boxes, fill-box uses the content box and view-box uses the
   // border box. Percentage translations resolve against this reference box.
@@ -70,12 +77,19 @@ function box(element: HTMLElement): BoxModel | undefined {
 
   if (style.translate !== 'none') {
     const parts = style.translate.split(/\s+/)
-    if (parts.length > 2) return undefined
+
+    if (parts.length > 2) {
+      return undefined
+    }
+
     own.translateSelf(length(parts[0], referenceWidth), length(parts[1] ?? '0', referenceHeight))
   }
 
   if (style.rotate !== 'none') {
-    if (!/^[+-]?[\d.]+deg$/.test(style.rotate)) return undefined
+    if (!/^[+-]?[\d.]+deg$/.test(style.rotate)) {
+      return undefined
+    }
+
     // CSSOM normalizes computed angles (including authored rad/grad/turn) to degrees.
     const degrees = parseFloat(style.rotate)
     own.rotateSelf(degrees)
@@ -83,13 +97,23 @@ function box(element: HTMLElement): BoxModel | undefined {
 
   if (style.scale !== 'none') {
     const parts = style.scale.split(/\s+/).map(Number)
-    if (parts.length > 2) return undefined
+
+    if (parts.length > 2) {
+      return undefined
+    }
+
     own.scaleSelf(parts[0], parts[1] ?? parts[0])
   }
 
   const independent = DOMMatrix.fromMatrix(own)
-  if (style.transform !== 'none') own.multiplySelf(new DOMMatrix(style.transform))
-  if (!own.is2D) return undefined
+
+  if (style.transform !== 'none') {
+    own.multiplySelf(new DOMMatrix(style.transform))
+  }
+
+  if (!own.is2D) {
+    return undefined
+  }
 
   // Engines can resolve percentage origins against border-box dimensions even when
   // content-box is used for rendering, discarding whether the authored value was
@@ -175,13 +199,23 @@ export class LayoutReadBatch {
   inspect(element: HTMLElement) {
     return getOrAdd(this.#boxes, element, () => {
       const model = box(element)
-      if (!model) return {}
+
+      if (!model) {
+        return {}
+      }
 
       const parent = element.parentElement
       const parentLinear = parent ? this.#boxes.get(parent)?.linear : new DOMMatrix()
       const linear = parentLinear?.multiply(model.own)
-      if (!linear) return { model }
-      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) return { model }
+
+      if (!linear) {
+        return { model }
+      }
+
+      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) {
+        return { model }
+      }
+
       return { model, linear }
     })
   }
@@ -190,7 +224,10 @@ export class LayoutReadBatch {
     const boxes: Box[] = []
     for (const element of layoutAncestors(target)) {
       const entry = this.inspect(element)
-      if (!entry.linear) return undefined
+
+      if (!entry.linear) {
+        return undefined
+      }
 
       if (!entry.value) {
         const rect = element.getBoundingClientRect()
@@ -214,14 +251,20 @@ export class LayoutReadBatch {
       const child = boxes[index]
       const parent = boxes[index - 1]
       const offset = this.offset(child, parent)
-      if (child.position === 'absolute') containing = child.offsetParent
+
+      if (child.position === 'absolute') {
+        containing = child.offsetParent
+      }
 
       // Absolute descendants can skip scrollers before their containing block.
       // A document projection excludes root scroll, which already cancels in
       // the viewport-center difference used to recover the local displacement.
       const scroll =
         (containing === null || containing === parent.element) && parent.element !== scrollingRoot
-      if (containing === parent.element) containing = null
+
+      if (containing === parent.element) {
+        containing = null
+      }
 
       links.push({
         parent,

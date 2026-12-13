@@ -54,7 +54,10 @@ const hmrTest = test.extend<{ hmr: { file: string; pageUrl: string; componentUrl
       try {
         await server.listen()
         const origin = server.resolvedUrls?.local[0]
-        if (!origin) throw new Error('Expected the HMR server to listen on a local URL')
+
+        if (!origin) {
+          throw new Error('Expected the HMR server to listen on a local URL')
+        }
 
         await use({
           file: join(directory, 'Hmr.vue'),
@@ -155,7 +158,9 @@ test.describe('toggle demo', () => {
     await expect(first).toHaveAttribute('aria-checked', 'true')
     await expect(second).toHaveAttribute('aria-checked', 'true')
 
-    for (let i = 0; i < 5; i++) await first.click()
+    for (let i = 0; i < 5; i++) {
+      await first.click()
+    }
 
     await expect(first).toHaveAttribute('aria-checked', 'false')
     await expect
@@ -273,7 +278,9 @@ hmrTest(
         return {
           finished: new Promise<void>((resolve) => {
             const complete = ({ updates }: { updates: { path: string }[] }) => {
-              if (!updates.some(({ path }) => path.split('?')[0] === componentPath)) return
+              if (!updates.some(({ path }) => path.split('?')[0] === componentPath)) {
+                return
+              }
 
               hot.off('vite:afterUpdate', complete)
               resolve()
@@ -331,7 +338,9 @@ test('reflows a static sibling immediately when local Presence removes the leave
   const observation = await survivor.evaluateHandle((element) => ({
     done: new Promise<{ top: number; projected: boolean }>((resolve) => {
       const observer = new MutationObserver(() => {
-        if (element.parentElement?.querySelector('[data-testid="departing"]')) return
+        if (element.parentElement?.querySelector('[data-testid="departing"]')) {
+          return
+        }
 
         observer.disconnect()
         queueMicrotask(() =>

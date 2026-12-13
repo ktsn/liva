@@ -13,8 +13,9 @@ export function recentVelocity(
     !last ||
     now - last.time >= DIRECT_SAMPLE_WINDOW_MS ||
     last.time <= previous.time
-  )
+  ) {
     return 0
+  }
 
   return (last.value - previous.value) / (last.time - previous.time)
 }
@@ -29,7 +30,11 @@ export function acceptedSample<T extends Sample>(
 ) {
   const last = history.last
   const expired = !last || time - last.time >= DIRECT_SAMPLE_WINDOW_MS
-  if (!reset && !expired && last.value === value) return undefined
+
+  if (!reset && !expired && last.value === value) {
+    return undefined
+  }
+
   return {
     last: { value, time },
     previous:

@@ -28,7 +28,9 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
   assembly.runtime.updateParameters({ mode })
 
   if (options.paused) {
-    for (const animation of nativeEffects(assembly.executor)) animation.pause()
+    for (const animation of nativeEffects(assembly.executor)) {
+      animation.pause()
+    }
   }
 }
 

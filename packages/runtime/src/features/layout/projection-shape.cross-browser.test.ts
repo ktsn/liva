@@ -81,7 +81,9 @@ describe('full affine handoff against native controls', () => {
       const source = projectionShape({ x: 0, y: 0, width: 40, height: 20 }, oldFrame)
       const destination = projectionShape({ x: 0, y: 0, width: 60, height: 20 }, newBasis)
 
-      if (!source || !destination) throw new Error('Expected native source/destination shapes')
+      if (!source || !destination) {
+        throw new Error('Expected native source/destination shapes')
+      }
 
       const motion = projectionShapeMotion({ shape: source, velocity: zero }, destination, all, {
         kind: 'tween',
@@ -89,7 +91,9 @@ describe('full affine handoff against native controls', () => {
         easing: 'linear',
       })
 
-      if (motion.kind !== 'motion') throw new Error('Expected affine tween')
+      if (motion.kind !== 'motion') {
+        throw new Error('Expected affine tween')
+      }
 
       try {
         for (const time of [0, 250, 750, 1000]) {
@@ -133,7 +137,9 @@ describe('full affine handoff against native controls', () => {
             { x: width / 2, y: height / 2 },
           )
 
-          if (correction.kind !== 'projection') throw new Error('Expected affine transform')
+          if (correction.kind !== 'projection') {
+            throw new Error('Expected affine transform')
+          }
 
           projected.target.style.width = `${width}px`
           projected.target.style.height = `${height}px`

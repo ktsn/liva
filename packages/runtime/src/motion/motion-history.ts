@@ -106,7 +106,10 @@ export class MotionHistory {
     velocityTimes?: readonly number[],
   ) {
     const decoded = decodeProperty(element, property)
-    if (!decoded) return
+
+    if (!decoded) {
+      return
+    }
 
     for (const [index, address] of decoded.addresses.entries()) {
       const history = this.#history(element, address)
@@ -133,7 +136,10 @@ export class MotionHistory {
     protectedAddresses: ReadonlySet<string> = new Set(),
   ) {
     const decoded = decodeProperty(element, property)
-    if (!decoded) return
+
+    if (!decoded) {
+      return
+    }
 
     this.recordValues(element, decoded, decoded.values, time, protectedAddresses)
   }
@@ -151,12 +157,18 @@ export class MotionHistory {
     protectedAddresses: ReadonlySet<string> = new Set(),
   ) {
     for (const [index, address] of decoded.addresses.entries()) {
-      if (protectedAddresses.has(address)) continue
+      if (protectedAddresses.has(address)) {
+        continue
+      }
+
       const history = this.#history(element, address)
       history.animation = undefined
       history.trajectory = undefined
       const accepted = acceptedSample(history, values[index], time, false, true)
-      if (accepted) Object.assign(history, accepted)
+
+      if (accepted) {
+        Object.assign(history, accepted)
+      }
     }
   }
 
@@ -168,19 +180,26 @@ export class MotionHistory {
    */
   read(element: HTMLElement, property: string, time = performance.now()): MotionSample | undefined {
     const decoded = decodeProperty(element, property)
-    if (!decoded) return undefined
+
+    if (!decoded) {
+      return undefined
+    }
 
     const native = new Map<Animation, readonly number[]>()
     const velocity = decoded.addresses.map((address, index) => {
       const history = this.#history(element, address)
       const animation = history.animation
 
-      if (animation && (animation.playState === 'idle' || animation.playState === 'finished'))
+      if (animation && (animation.playState === 'idle' || animation.playState === 'finished')) {
         return 0
+      }
 
       if (animation) {
         const at = Number(animation.currentTime)
-        if (history.trajectory) return history.trajectory(at) * animation.playbackRate
+
+        if (history.trajectory) {
+          return history.trajectory(at) * animation.playbackRate
+        }
 
         const measured = getOrAdd(native, animation, () =>
           this.#nativeVelocity(element, property, decoded, animation),
@@ -218,7 +237,11 @@ export class MotionHistory {
     const duration = Number(animation.effect?.getComputedTiming().endTime)
     const left = Math.max(0, at - 0.5)
     const right = Math.min(duration, at + 0.5)
-    if (right <= left) return decoded.values.map(() => 0)
+
+    if (right <= left) {
+      return decoded.values.map(() => 0)
+    }
+
     const running = animation.playState === 'running'
 
     try {
@@ -227,15 +250,21 @@ export class MotionHistory {
       const before = decodeProperty(element, property)
       animation.currentTime = right
       const after = decodeProperty(element, property)
+
       /* v8 ignore if -- @preserve: These synchronous samples interpolate within the already-decoded numeric CSS space; no DOM mutation can intervene. */
-      if (!before || !after) return decoded.values.map(() => 0)
+      if (!before || !after) {
+        return decoded.values.map(() => 0)
+      }
 
       return before.values.map(
         (value, index) => ((after.values[index] - value) / (right - left)) * animation.playbackRate,
       )
     } finally {
       animation.currentTime = at
-      if (running) animation.play()
+
+      if (running) {
+        animation.play()
+      }
     }
   }
 
@@ -252,7 +281,10 @@ export class MotionHistory {
     trajectory?: (milliseconds: number) => MotionSample,
   ) {
     const decoded = decodeProperty(element, property)
-    if (!decoded) return
+
+    if (!decoded) {
+      return
+    }
 
     for (const [component, address] of decoded.addresses.entries()) {
       const history = this.#history(element, address)

@@ -27,7 +27,9 @@ async function sampleStatusTransition(button: Locator, status: string) {
         const observer = new MutationObserver(capture)
 
         function capture() {
-          if (statusElement?.textContent?.trim() !== expectedStatus) return
+          if (statusElement?.textContent?.trim() !== expectedStatus) {
+            return
+          }
 
           observer.disconnect()
           const animations = element.getAnimations({ subtree: true })
@@ -37,16 +39,24 @@ async function sampleStatusTransition(button: Locator, status: string) {
           }
 
           // Seek native effects synchronously instead of racing wall-clock delays.
-          for (const animation of animations) animation.pause()
+          for (const animation of animations) {
+            animation.pause()
+          }
+
           const samples = sampleTimes.map((time) => {
-            for (const animation of animations) animation.currentTime = time
+            for (const animation of animations) {
+              animation.currentTime = time
+            }
 
             return [...element.querySelectorAll('span')]
               .filter((label) => getComputedStyle(label).display !== 'none')
               .map((label) => label.textContent?.trim() ?? '')
           })
 
-          for (const animation of animations) animation.finish()
+          for (const animation of animations) {
+            animation.finish()
+          }
+
           resolve(samples)
         }
 
@@ -73,12 +83,16 @@ for (const outcome of outcomes) {
     await button.click()
     const completion = await sampleStatusTransition(button, outcome.status)
 
-    for (const labels of completion) expect(labels).toEqual([outcome.label])
+    for (const labels of completion) {
+      expect(labels).toEqual([outcome.label])
+    }
 
     await button.click()
     const retry = await sampleStatusTransition(button, 'Saving…')
 
-    for (const labels of retry) expect(labels).toEqual(['· Sending…'])
+    for (const labels of retry) {
+      expect(labels).toEqual(['· Sending…'])
+    }
   })
 
   test(`async submit editor preview keeps labels exclusive throughout pending to ${outcome.value}`, async ({
@@ -93,7 +107,10 @@ for (const outcome of outcomes) {
 
     for (const time of times) {
       await page.getByLabel('Playhead').evaluate((element, position) => {
-        if (!(element instanceof HTMLInputElement)) throw new Error('Expected playhead input')
+        if (!(element instanceof HTMLInputElement)) {
+          throw new Error('Expected playhead input')
+        }
+
         element.value = String(position)
         element.dispatchEvent(new Event('input', { bubbles: true }))
       }, time)

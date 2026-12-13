@@ -15,7 +15,9 @@ const visible = ref(true)
 const rowProps = {
   title: 'Authored attributes',
   onVnodeBeforeMount(vnode: VNode) {
-    if (vnode.el instanceof HTMLElement) vnode.el.dataset.authoredMount = 'true'
+    if (vnode.el instanceof HTMLElement) {
+      vnode.el.dataset.authoredMount = 'true'
+    }
   },
 }
 </script>

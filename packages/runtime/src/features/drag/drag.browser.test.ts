@@ -94,11 +94,14 @@ it.each(['cleanup', 'capture-lost'] as const)(
     let cleanup!: () => void
 
     cleanup = subscription.bind(new Map([['body', source]]), (value) => {
-      if (mode === 'cleanup' && typeof value === 'object' && value.active) cleanup()
+      if (mode === 'cleanup' && typeof value === 'object' && value.active) {
+        cleanup()
+      }
     })
     source.addEventListener('pointermove', (event) => {
-      if (mode === 'capture-lost' && source.hasPointerCapture(event.pointerId))
+      if (mode === 'capture-lost' && source.hasPointerCapture(event.pointerId)) {
         source.releasePointerCapture(event.pointerId)
+      }
     })
 
     try {
@@ -124,10 +127,15 @@ it('emits one typed release with terminal pointer-up displacement independently 
   const initial = subscription.value
   const occurrences: ReactiveNotification[] = []
   const cleanup = subscription.bind(new Map([['body', source]]), (_value, notification) => {
-    if (notification?.event) occurrences.push(notification)
+    if (notification?.event) {
+      occurrences.push(notification)
+    }
   })
   source.addEventListener('pointermove', (event) => {
-    if (!source.hasPointerCapture(event.pointerId)) return
+    if (!source.hasPointerCapture(event.pointerId)) {
+      return
+    }
+
     source.dispatchEvent(
       new PointerEvent('pointerup', { pointerId: event.pointerId, clientX: 177, clientY: 109 }),
     )

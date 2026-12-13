@@ -36,7 +36,9 @@ export class PreviewExecution implements PresentationSession {
     const releases = this.#snapshotReleases
     this.#snapshotReleases = undefined
 
-    if (releases) releaseResources(releases)
+    if (releases) {
+      releaseResources(releases)
+    }
   }
 
   reset() {
@@ -50,8 +52,9 @@ export class PreviewExecution implements PresentationSession {
     if (!this.#snapshotReleases) {
       this.#snapshotReleases = []
 
-      for (const release of holdControllerSnapshots(this.#host.definition, this.#host.values))
+      for (const release of holdControllerSnapshots(this.#host.definition, this.#host.values)) {
         this.#snapshotReleases.push(release)
+      }
     }
 
     this.#host.presented.clear()
@@ -75,7 +78,9 @@ export class PreviewExecution implements PresentationSession {
   }
 
   end(): void {
-    if (this.mode === 'live') return
+    if (this.mode === 'live') {
+      return
+    }
 
     this.abortPreview()
   }
@@ -90,19 +95,24 @@ export class PreviewExecution implements PresentationSession {
           effect.animation.currentTime = 0
 
           // A paused native clock still affects descendant layout reads on seek.
-          if (isLayoutStyleProperty(effect.track.property))
+          if (isLayoutStyleProperty(effect.track.property)) {
             trackLayoutStyleSource(effect.element, effect.animation)
+          }
         }
       },
     })
   }
 
   motionChanged(): boolean {
-    if (this.mode === 'live') return false
+    if (this.mode === 'live') {
+      return false
+    }
 
     const plan = planPreviewMotionChange(this.#host.layerResolution, this.#host.presentationFacts())
 
-    if (plan) this.#host.applyPlan(plan)
+    if (plan) {
+      this.#host.applyPlan(plan)
+    }
 
     return true
   }
@@ -175,15 +185,20 @@ export class PreviewExecution implements PresentationSession {
 
     return Object.freeze({
       seek: (milliseconds: number) => {
-        if (!current() || !Number.isFinite(milliseconds)) return
+        if (!current() || !Number.isFinite(milliseconds)) {
+          return
+        }
 
         for (const entry of this.#host.active) {
-          if (entry.preview && effects.has(entry.id))
+          if (entry.preview && effects.has(entry.id)) {
             entry.animation.currentTime = Math.max(0, milliseconds)
+          }
         }
       },
       end: () => {
-        if (current()) this.end()
+        if (current()) {
+          this.end()
+        }
       },
     })
   }
@@ -211,10 +226,15 @@ export function planPreviewMotionChange(
   resolution: LayerResolution,
   facts: PresentationFacts,
 ): PresentationPlan | undefined {
-  if (!facts.reduced) return undefined
+  if (!facts.reduced) {
+    return undefined
+  }
 
   const cancel = facts.active.filter((effect) => !effect.preview).map((effect) => effect.id)
-  if (!cancel.length) return undefined
+
+  if (!cancel.length) {
+    return undefined
+  }
 
   return {
     resolution,

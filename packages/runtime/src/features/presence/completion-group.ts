@@ -23,11 +23,17 @@ export class CompletionGroup<Result extends string> {
   }
 
   replace(previous: readonly number[], next: readonly number[]) {
-    if (this.#ended) return
+    if (this.#ended) {
+      return
+    }
 
-    for (const id of previous) this.#effects.delete(id)
+    for (const id of previous) {
+      this.#effects.delete(id)
+    }
 
-    for (const id of next) this.#effects.add(id)
+    for (const id of next) {
+      this.#effects.add(id)
+    }
 
     this.#check()
   }
@@ -38,7 +44,9 @@ export class CompletionGroup<Result extends string> {
   }
 
   end(result: Result) {
-    if (this.#ended) return
+    if (this.#ended) {
+      return
+    }
 
     this.#ended = true
     this.#effects.clear()
@@ -46,14 +54,18 @@ export class CompletionGroup<Result extends string> {
   }
 
   #check() {
-    if (this.#scheduled || !this.#sealed || this.#ended) return
+    if (this.#scheduled || !this.#sealed || this.#ended) {
+      return
+    }
 
     this.#scheduled = true
 
     queueMicrotask(() => {
       this.#scheduled = false
 
-      if (!this.#ended && this.#effects.size === 0) this.end(this.completed)
+      if (!this.#ended && this.#effects.size === 0) {
+        this.end(this.completed)
+      }
     })
   }
 }

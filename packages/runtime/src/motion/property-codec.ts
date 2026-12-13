@@ -71,9 +71,15 @@ export function decodeProperty(
   element: HTMLElement,
   property: string,
 ): NumericProperty | undefined {
-  if (!element.isConnected || element.getClientRects().length === 0) return undefined
+  if (!element.isConnected || element.getClientRects().length === 0) {
+    return undefined
+  }
+
   const rule = propertyRule(property)
-  if (!rule) return undefined
+
+  if (!rule) {
+    return undefined
+  }
 
   const style = getComputedStyle(element)
   const text = style.getPropertyValue(property).trim()
@@ -109,7 +115,10 @@ export function decodeProperty(
     values = addresses.map((name) => numeric(style.getPropertyValue(name).trim(), 0))
   }
 
-  if (values.some((value) => value === undefined)) return undefined
+  if (values.some((value) => value === undefined)) {
+    return undefined
+  }
+
   const numbers = values.filter((value): value is number => value !== undefined)
 
   return {
@@ -132,8 +141,10 @@ export function decodeDestination(
   property: string,
   value: string,
 ): NumericProperty | undefined {
-  if (value.trim() === 'auto' || value.includes('calc-size(') || !CSS.supports(property, value))
+  if (value.trim() === 'auto' || value.includes('calc-size(') || !CSS.supports(property, value)) {
     return undefined
+  }
+
   const probe = element.animate(
     [{ [waapiProperty(property)]: value }, { [waapiProperty(property)]: value }],
     {
@@ -165,7 +176,10 @@ export function propertyReference(
   destination: string,
 ): string | undefined {
   const rule = propertyRule(property)
-  if (!rule || !/%|(?:em|rem|vw|vh|vmin|vmax)\b|var\(/.test(destination)) return undefined
+
+  if (!rule || !/%|(?:em|rem|vw|vh|vmin|vmax)\b|var\(/.test(destination)) {
+    return undefined
+  }
 
   const style = getComputedStyle(element)
   const container =
@@ -205,7 +219,9 @@ export function propertyReference(
 export function propertyAddresses(element: HTMLElement, property: string): readonly string[] {
   const rule = propertyRule(property)
 
-  if (!rule) return [property]
+  if (!rule) {
+    return [property]
+  }
 
   // Static components need no CSSOM read; only length aliases depend on writing context.
   return rule.kind === 'length'
@@ -224,9 +240,16 @@ export function canonicalTracks(
   track: import('../composition/resolve.ts').ResolvedTrack,
 ): readonly import('../composition/resolve.ts').ResolvedTrack[] {
   const rule = propertyRule(track.property)
-  if (rule?.kind !== 'length') return [track]
+
+  if (rule?.kind !== 'length') {
+    return [track]
+  }
+
   const addresses = resolvePropertyComponents(rule, getComputedStyle(element))
-  if (addresses.length === 1 && addresses[0] === track.property) return [track]
+
+  if (addresses.length === 1 && addresses[0] === track.property) {
+    return [track]
+  }
 
   // Authored longhand names split the CSS value; resolved components determine
   // which physical tracks receive it. Neither step resolves authored units.
@@ -242,7 +265,10 @@ export function canonicalTracks(
   }
   const destination = split(track.destinationValue)
   const frames = track.keyframes.map((frame) => split(frame.value))
-  if (!destination || frames.some((frame) => frame === undefined)) return [track]
+
+  if (!destination || frames.some((frame) => frame === undefined)) {
+    return [track]
+  }
 
   return addresses.map((property, index) => ({
     ...track,
