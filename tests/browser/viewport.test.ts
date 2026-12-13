@@ -52,13 +52,15 @@ test('resizes the actual viewport during scaled dragging and restores the worksp
   expect(await frame.evaluate(() => matchMedia('(min-width: 450px)').matches)).toBe(true)
   await page.mouse.up()
 
-  await page.getByLabel('Rotate viewport').click()
-  await expect.poll(() => size(page)).toEqual([844, 470])
+  const height = page.getByRole('spinbutton', { name: 'Viewport height', exact: true })
+  await height.fill('390')
+  await height.press('Tab')
+  await expect.poll(() => size(page)).toEqual([470, 390])
   expect(await frame.evaluate(() => document.body.dataset.session)).toBe('original')
 
   await page.reload()
   await expect(page.getByLabel('Playhead')).toBeVisible()
-  await expect.poll(() => size(page)).toEqual([844, 470])
+  await expect.poll(() => size(page)).toEqual([470, 390])
   await expect(zoom).toHaveValue('50')
   await mode.selectOption('responsive')
   await expect.poll(() => size(page)).toEqual([initial[0] - 50, initial[1] - 20])
@@ -77,7 +79,7 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   await page.getByRole('button', { name: 'Select thumb.scale', exact: true }).click()
   await page.getByLabel('Track duration', { exact: true }).fill(String(scaleDuration))
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-  await page.getByRole('button', { name: '↻ Loop' }).click()
+  await page.getByRole('button', { name: 'Loop' }).click()
   await page.getByRole('button', { name: 'Play', exact: true }).click()
 
   const head = page.getByLabel('Playhead')

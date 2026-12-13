@@ -40,20 +40,21 @@ async function tick() {
   await nextTick()
 }
 
-function button(text: string) {
+function button(name: string) {
   const found = [...host!.querySelectorAll('button')].find(
-    (element) => element.textContent?.trim() === text,
+    (element) =>
+      element.getAttribute('aria-label') === name || element.textContent?.trim() === name,
   )
 
   if (!found) {
-    throw new Error(`Missing button: ${text}`)
+    throw new Error(`Missing button: ${name}`)
   }
 
   return found
 }
 
-async function click(text: string) {
-  button(text).click()
+async function click(name: string) {
+  button(name).click()
 
   await tick()
 }
@@ -183,15 +184,15 @@ it('changes speed and loop while playing without editing source', async () => {
 
   await input('To toggle state', 'on')
   await input('Speed', '0.1')
-  await click('↻ Loop')
+  await click('Loop')
   await click('Play')
   await new Promise(requestAnimationFrame)
 
   await input('Speed', '0.5')
-  await click('↻ Loop')
+  await click('Loop')
   await click('Pause')
   await input('Speed', '0.25')
-  await click('↻ Loop')
+  await click('Loop')
 
   expect(controller.previewActive).toBe(true)
   expect(button('Play')).toBeDefined()
@@ -201,24 +202,24 @@ it('changes speed and loop while playing without editing source', async () => {
 it('retains playback preferences when the editor form remounts', async () => {
   const { controller } = await setupEditor()
   await input('Speed', '0.25')
-  await click('↻ Loop')
+  await click('Loop')
 
   await controller.select(controller.selected!.id)
   await tick()
 
   expect(selectValue('Speed')).toBe('0.25')
-  expect(button('↻ Loop').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Loop').getAttribute('aria-pressed')).toBe('true')
 })
 
 it('scrubbing pauses looping playback without clearing its preference', async () => {
   await setupEditor()
-  await click('↻ Loop')
+  await click('Loop')
   await click('Play')
 
   await input('Playhead', '50')
 
   expect(button('Play')).toBeDefined()
-  expect(button('↻ Loop').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Loop').getAttribute('aria-pressed')).toBe('true')
 })
 
 it('does not repeat zero-duration previews with loop enabled', async () => {
@@ -245,7 +246,7 @@ it('does not repeat zero-duration previews with loop enabled', async () => {
     ],
   })
 
-  await click('↻ Loop')
+  await click('Loop')
   await click('Play')
   await new Promise(requestAnimationFrame)
   await tick()
@@ -874,7 +875,6 @@ it('initializes independent composition selectors and swaps complete selections'
 
   expect(toHover.checked).toBe(true)
   expect(fromHover.checked).toBe(false)
-  expect(host!.querySelectorAll('.different')).toHaveLength(2)
 
   await input('To machine state', 'active')
   await click('Swap')

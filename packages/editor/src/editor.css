@@ -59,6 +59,19 @@ button:hover {
   background: var(--liva-surface-button-hover);
 }
 
+.icon-button {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+
+  &[aria-pressed='true'] {
+    background: var(--liva-surface-target);
+    border-color: var(--liva-accent);
+  }
+}
+
 input,
 select,
 textarea {

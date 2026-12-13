@@ -118,10 +118,8 @@ onScopeDispose(disconnect)
     :style="{ '--inspector': settings.inspector + 'px', '--timeline': settings.timeline + 'px' }"
   >
     <header class="tools">
-      <strong>Liva editor</strong>
       <form class="address" @submit.prevent="navigate">
         <input v-model="address" aria-label="Application URL" :aria-invalid="invalid" />
-        <button type="submit">Go</button>
       </form>
       <span v-if="invalid" role="alert">Enter a same-origin application URL.</span>
       <select
@@ -152,11 +150,6 @@ onScopeDispose(disconnect)
         :value="viewport.height"
         @change="changeDimension('height', $event.target as HTMLInputElement)"
       />
-      <button
-        aria-label="Rotate viewport"
-        title="Rotate viewport"
-        @click="resize(viewport.height, viewport.width)"
-      >↻</button>
       <select v-model.number="settings.zoom" aria-label="Viewport zoom" class="zoom">
         <option :value="0"
         >Fit{{ settings.zoom ? '' : ' (' + Math.round(scale * 100) + '%)' }}</option>
@@ -249,15 +242,11 @@ onScopeDispose(disconnect)
   grid-column: 1/-1;
 }
 
-.tools,
-.address {
+.tools {
   display: flex;
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-}
-
-.tools {
   padding: 8px 14px;
   border-block-end: 1px solid var(--liva-border-panel);
   flex-wrap: wrap;

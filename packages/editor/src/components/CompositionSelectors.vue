@@ -53,7 +53,27 @@ function choose(value: string) {
           }}</option>
         </select>
       </label>
-      <button v-if="!phase" class="composition-action-control" @click="emit('swap')">Swap</button>
+      <button
+        v-if="!phase"
+        aria-label="Swap"
+        class="composition-action-control icon-button"
+        title="Swap"
+        @click="emit('swap')"
+      >
+        <svg
+          aria-hidden="true"
+          fill="none"
+          height="16"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="1.5"
+          viewBox="0 0 16 16"
+          width="16"
+        >
+          <path d="M2 5h12m-3-3 3 3-3 3M14 11H2m3-3-3 3 3 3" />
+        </svg>
+      </button>
     </div>
     <CompositionChoice
       v-if="phase"
@@ -69,7 +89,6 @@ function choose(value: string) {
         :layers="layers"
         :label="sideLabels[side]"
         :value="props[side]"
-        :compare="props[side === 'from' ? 'to' : 'from']"
         @change="emit('change', side, $event)"
       />
     </div>
