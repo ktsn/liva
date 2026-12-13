@@ -1,16 +1,20 @@
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue'
+
+const props = defineProps<{
   compact?: boolean
   icon?: boolean
   type?: 'button' | 'submit'
 }>()
+
+const buttonType = computed(() => props.type ?? 'button')
 </script>
 
 <template>
   <button
     class="editor-button"
     :class="{ 'compact-control': compact, 'icon-button': icon }"
-    :type="type ?? 'button'"
+    :type="buttonType"
   >
     <slot />
   </button>

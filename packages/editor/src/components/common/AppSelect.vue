@@ -1,13 +1,16 @@
 <script setup lang="ts" generic="Value extends string | number">
+import { computed } from 'vue'
+
 defineProps<{ ariaLabel?: string; compact?: boolean }>()
 
 // With no model, the caller supplies the native value and handles the change event.
 const model = defineModel<Value>()
+const hasModel = computed(() => model.value !== undefined)
 </script>
 
 <template>
   <select
-    v-if="model !== undefined"
+    v-if="hasModel"
     v-model="model"
     :aria-label="ariaLabel"
     class="editor-select"
