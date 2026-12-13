@@ -15,19 +15,20 @@ import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import {
   prepareLayerChange,
-  ownsCanonicalProperty,
-  trackObservationNeeds,
+  planLayerChange,
+  planTrackObservations,
+  planPresentation,
+  planEffectCompletion,
   planTrack,
   trackTiming,
-  presentationWrites,
 } from './presentation-planner.ts'
 import type {
   TrackPlan,
-  EffectId,
   DeclarationAddresses,
   PresentationPlan,
   PresentationFacts,
   ReceiverAddresses,
+  ReceiverPresentationChange,
   StyleWrite,
   TrackCandidate,
   TrackObservationRequest,
@@ -42,7 +43,6 @@ import type {
 } from './execution-contracts.ts'
 import { propertyReference, propertyAddresses, canonicalTracks } from '../motion/property-codec.ts'
 import {
-  completeLayerTrack,
   composeEvaluatedLayers,
   type EvaluatedLayer,
   type LayerResolution,
@@ -425,10 +425,7 @@ export class BrowserExecutor {
     const contribution = this.#presentationContribution({ previous, next, values })
     const overlays = contribution?.layers ?? []
     const facts = this.presentationFacts()
-    const cancel = new Set<EffectId>()
-    const writes: StyleWrite[] = []
-    const start: TrackPlan[] = []
-    let restore = false
+    const changes: ReceiverPresentationChange[] = []
     const accepted = new Map<string, LayerResolution>()
 
     for (const receiver of facts.receivers) {
@@ -462,133 +459,44 @@ export class BrowserExecutor {
         ).map(({ property, value }) => [property, value]),
       )
       const element = this.receiver(receiver.id).element
-      const changed = new Set(preparation.changed)
-      const declarations: DeclarationAddresses =
-        changed.size || preparation.templates.length
+      const addresses: DeclarationAddresses =
+        preparation.changed.size || preparation.templates.length
           ? to.presentation.targets.flatMap(({ properties }) =>
               properties.map(({ name }) => ({ name, addresses: propertyAddresses(element, name) })),
             )
           : []
-      for (const { name, addresses } of declarations) {
-        if (preparation.changed.has(layerPropertyKey(receiver.target, name))) {
-          for (const address of addresses) {
-            changed.add(layerPropertyKey(receiver.target, address))
-          }
-        }
-      }
-      const sources = preparation.templates.map((template) => {
-        const source = template.implicitStart ? displayed.get(template.property) : ''
-
-        if (source === undefined) {
-          throw new Error(`Missing displayed snapshot: ${template.target}.${template.property}`)
-        }
-
-        return completeLayerTrack(template, source)
-      })
+      const scoped = { ...receiver, addresses }
+      const { tracks, changed } = planLayerChange(preparation, scoped, displayed)
 
       for (const message of preparation.diagnostics) {
         this.report({ code: 'runtime.endpoint', message })
       }
 
-      const timings = sources.map((source) => trackTiming(source, this.playback))
-      const requests: TrackObservationRequest[] = []
-      const requestedTimings: ReturnType<typeof trackTiming>[] = []
-      if (!facts.suspended && !facts.reduced) {
-        for (const [index, source] of sources.entries()) {
-          const timing = timings[index]
+      const timings = new Map(tracks.map((track) => [track, trackTiming(track, this.playback)]))
+      const candidates =
+        facts.suspended || facts.reduced
+          ? []
+          : this.expandTracks(
+              tracks
+                .filter((track) => timings.get(track)!.durationMs !== 0)
+                .map((source) => ({ receiver: receiver.id, source, declarations: addresses })),
+            )
+      const observations = planTrackObservations(candidates, active, true)
 
-          if (timing.durationMs === 0) {
-            continue
-          }
-
-          for (const track of canonicalTracks(element, source)) {
-            if (!ownsCanonicalProperty(declarations, source.property, track.property)) {
-              continue
-            }
-
-            changed.add(layerPropertyKey(track.target, track.property))
-            const interrupted = active.some((effect) => effect.track.property === track.property)
-            requests.push({
-              receiver: receiver.id,
-              source,
-              track,
-              declarations,
-              interrupted,
-              needs: trackObservationNeeds(track, interrupted, true),
-              reference: true,
-            })
-            requestedTimings.push(timing)
-          }
-        }
+      for (const property of observations.changed) {
+        changed.add(property)
       }
 
-      for (const [index, snapshot] of this.observeTracks(requests).entries()) {
-        start.push(planTrack(snapshot, requestedTimings[index], 'both', this.playback)!)
-      }
+      const start = this.observeTracks(observations.requests).map((snapshot) =>
+        // Requests already passed canonical ownership and retain their original source timing.
+        planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!,
+      )
 
-      const removed = preparation.removedProperties
-      for (const effect of active) {
-        const propertyKey = layerPropertyKey(receiver.target, effect.track.property)
-        const authored = layerPropertyKey(receiver.target, effect.sourceProperty)
-
-        if (!(
-          removed.has(propertyKey) ||
-          removed.has(authored) ||
-          changed.has(propertyKey) ||
-          changed.has(authored)
-        )) {
-          continue
-        }
-
-        const declaration = declarations.findLast(({ addresses }) =>
-          addresses.includes(effect.track.property),
-        )
-
-        if (
-          declaration &&
-          !preparation.forced.has(propertyKey) &&
-          preparation.unchanged.some(
-            (row) =>
-              row.property === declaration.name &&
-              row.owner === effect.track.owner &&
-              row.sourceProperty === effect.sourceProperty,
-          )
-        ) {
-          continue
-        }
-
-        cancel.add(effect.id)
-      }
-      if (!facts.suspended) {
-        restore ||= removed.size > 0
-
-        if (!restore) {
-          writes.push(...presentationWrites(to, [receiver], changed))
-        }
-      }
+      changes.push({ receiver: scoped, resolution: to, changed, preparation, active, start })
       accepted.set(key, to)
     }
 
-    this.applyPlan(
-      {
-        resolution: next,
-        mode: 'live',
-        cancel: [...cancel],
-        restore,
-        preserveLifecycle: facts.preserveLifecycle,
-        // Restoration affects all receivers, so reapply every accepted scoped cascade.
-        writes: restore
-          ? facts.receivers.flatMap((receiver) =>
-              presentationWrites(
-                accepted.get(layerPropertyKey(String(receiver.id), receiver.target))!,
-                [receiver],
-              ),
-            )
-          : writes,
-        start,
-      },
-      () => contribution?.accept?.(),
-    )
+    this.applyPlan(planPresentation(next, facts, changes), () => contribution?.accept?.())
     this.presented.clear()
 
     for (const [key, resolution] of accepted) {
@@ -1189,22 +1097,9 @@ export class BrowserExecutor {
               this.values,
             )
             const resolution = this.project(this.layerResolution, entry.receiver, layers)
-            const receiver = entry.receiver
-            this.applyPlan({
-              resolution,
-              mode: 'maintenance',
-              cancel: [entry.id],
-              restore: false,
-              preserveLifecycle: false,
-              writes: [
-                { receiver, property: entry.sourceProperty, value: entry.sourceDestination },
-                ...presentationWrites(
-                  resolution,
-                  this.presentationFacts().receivers.filter((fact) => fact.id === receiver),
-                ),
-              ],
-              start: [],
-            })
+            this.applyPlan(
+              planEffectCompletion(resolution, this.presentationFacts().receivers, entry),
+            )
             this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
 
             return undefined

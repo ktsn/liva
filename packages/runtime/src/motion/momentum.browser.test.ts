@@ -24,6 +24,7 @@ function setup(
   options?: {
     configure: (definition: Definition) => Definition
     targets?: readonly (readonly [string, HTMLElement])[]
+    parameters?: Readonly<Record<string, boolean>>
   },
 ) {
   const parent = document.createElement('div')
@@ -80,7 +81,9 @@ function setup(
     ],
   }
   const source = options ? options.configure(definition) : definition
-  const instance = assembleRuntime(source, { enabled: false }, (error) => errors.push(error))
+  const instance = assembleRuntime(source, { enabled: false, ...options?.parameters }, (error) =>
+    errors.push(error),
+  )
   instances.push(instance)
   instance.executor.bind([['self', element], ...(options?.targets ?? [])])
 
@@ -91,6 +94,21 @@ async function frames() {
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   )
+}
+
+function animationFor(receiver: HTMLElement, property: string) {
+  const animation = receiver
+    .getAnimations()
+    .find(
+      ({ effect }) =>
+        effect instanceof KeyframeEffect && effect.getKeyframes()[0][property] !== undefined,
+    )
+
+  if (!animation) {
+    throw new Error(`Expected ${property} animation for ${receiver.dir} receiver`)
+  }
+
+  return animation
 }
 
 afterEach(() => {
@@ -272,6 +290,108 @@ describe('displayed momentum integration', () => {
       expect(errors).toEqual([])
     },
   )
+
+  it('interrupts only the changed shorthand components on receivers with different directions', async () => {
+    const other = document.createElement('div')
+    other.dir = 'rtl'
+    other.style.position = 'relative'
+    document.body.append(other)
+    elements.push(other)
+
+    const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
+    const { instance, element, errors } = setup('inset-inline', '100px 200px', timing, [], {
+      targets: [['self', other]],
+      parameters: { shifted: false },
+      configure: (definition) => ({
+        ...definition,
+        enter: { targets: [] },
+        parameters: [...(definition.parameters ?? []), { name: 'shifted', type: 'boolean' }],
+        layers: [
+          ...definition.layers,
+          {
+            name: 'shifted',
+            when: { kind: 'reference', path: ['shifted'] },
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  {
+                    name: 'inset-inline',
+                    value: { kind: 'literal', value: '60px 180px' },
+                    timing,
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            name: 'override',
+            when: { kind: 'reference', path: ['enabled'] },
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  {
+                    name: 'inset-inline-end',
+                    value: { kind: 'literal', value: '80px' },
+                    timing,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    })
+    element.dir = 'ltr'
+
+    instance.runtime.updateParameters({ enabled: true, shifted: false })
+
+    const initial = [element, other].map((receiver, index) => {
+      const start = index === 0 ? 'left' : 'right'
+      const end = index === 0 ? 'right' : 'left'
+      const running = animationFor(receiver, start)
+      const retained = animationFor(receiver, end)
+
+      for (const animation of [running, retained]) {
+        animation.pause()
+        animation.currentTime = index === 0 ? 250 : 750
+      }
+
+      const displayed = getComputedStyle(receiver).getPropertyValue(start)
+
+      expect(displayed).toBe(index === 0 ? '25px' : '75px')
+
+      return {
+        receiver,
+        start,
+        end,
+        running,
+        retained,
+        displayed,
+      }
+    })
+
+    instance.runtime.updateParameters({ enabled: true, shifted: true })
+
+    for (const { receiver, start, end, running, retained, displayed } of initial) {
+      const replacement = animationFor(receiver, start)
+      replacement.pause()
+      replacement.currentTime = 0
+
+      expect(running.playState).toBe('idle')
+      expect(animationFor(receiver, end)).toBe(retained)
+      expect(getComputedStyle(receiver).getPropertyValue(start)).toBe(displayed)
+
+      replacement.finish()
+      await replacement.finished
+
+      expect(getComputedStyle(receiver).getPropertyValue(start)).toBe('60px')
+      expect(animationFor(receiver, end)).toBe(retained)
+    }
+
+    expect(errors).toEqual([])
+  })
 
   it('reconciles a completed track without rewriting unrelated receiving elements', async () => {
     const other = document.createElement('div')
