@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from './common/AppSelect.vue'
 import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import type { EditorController } from '../controller.ts'
 import EditorForm from './EditorForm.vue'
@@ -71,7 +72,7 @@ onScopeDispose(() => {
 <template>
   <section aria-label="Liva motion editor" class="panel">
     <div class="top">
-      <select
+      <AppSelect
         class="instance"
         :value="state.selectedId"
         aria-label="Preview instance"
@@ -81,7 +82,7 @@ onScopeDispose(() => {
         <option v-for="entry in state.entries" :key="entry.id" :value="entry.id">
           {{ entry.label }}
         </option>
-      </select>
+      </AppSelect>
     </div>
     <EditorForm
       v-if="state.inspection"

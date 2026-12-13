@@ -886,8 +886,8 @@ editorHmrTest.describe('editor source HMR', () => {
     {
       name: 'child template',
       file: 'EditorForm.vue',
-      from: '>End preview</button>',
-      to: '>Stop preview</button>',
+      from: '>End preview</AppButton>',
+      to: '>Stop preview</AppButton>',
       role: 'button',
       label: 'Stop preview',
     },

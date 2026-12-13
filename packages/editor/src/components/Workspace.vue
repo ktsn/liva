@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppInput from './common/AppInput.vue'
+import AppSelect from './common/AppSelect.vue'
 import { onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
 import type { EditorController } from '../controller.ts'
 import ResizeHandle from './ResizeHandle.vue'
@@ -119,12 +121,13 @@ onScopeDispose(disconnect)
   >
     <header class="tools">
       <form class="address" @submit.prevent="navigate">
-        <input v-model="address" aria-label="Application URL" :aria-invalid="invalid" />
+        <AppInput v-model="address" aria-label="Application URL" compact :aria-invalid="invalid" />
       </form>
       <span v-if="invalid" role="alert">Enter a same-origin application URL.</span>
-      <select
+      <AppSelect
         aria-label="Viewport mode"
         class="mode"
+        compact
         :value="settings.fixed ? 'fixed' : 'responsive'"
         @change="choose(($event.target as HTMLSelectElement).value)"
       >
@@ -132,29 +135,31 @@ onScopeDispose(disconnect)
         <option value="fixed">Fixed</option>
         <option v-for="([width,height], index) in presets" :key="index" :value="index"
         >{{ width }} × {{ height }}</option>
-      </select>
-      <input
+      </AppSelect>
+      <AppInput
         aria-label="Viewport width"
         class="dimension"
+        compact
         min="1"
         type="number"
         :value="viewport.width"
         @change="changeDimension('width', $event.target as HTMLInputElement)"
       />
       ×
-      <input
+      <AppInput
         aria-label="Viewport height"
         class="dimension"
+        compact
         min="1"
         type="number"
         :value="viewport.height"
         @change="changeDimension('height', $event.target as HTMLInputElement)"
       />
-      <select v-model.number="settings.zoom" aria-label="Viewport zoom" class="zoom">
+      <AppSelect v-model.number="settings.zoom" aria-label="Viewport zoom" class="zoom" compact>
         <option :value="0"
         >Fit{{ settings.zoom ? '' : ' (' + Math.round(scale * 100) + '%)' }}</option>
         <option v-for="zoom in zooms" :key="zoom" :value="zoom">{{ zoom }}%</option>
-      </select>
+      </AppSelect>
     </header>
     <div ref="stage" class="stage">
       <div class="scroll">
@@ -245,9 +250,9 @@ onScopeDispose(disconnect)
 .tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--liva-toolbar-spacing);
   white-space: nowrap;
-  padding: 8px 14px;
+  padding: var(--liva-toolbar-spacing);
   border-block-end: 1px solid var(--liva-border-panel);
   flex-wrap: wrap;
 }
@@ -286,7 +291,7 @@ onScopeDispose(disconnect)
   position: relative;
   margin: auto;
   flex: none;
-  box-shadow: 0 1px 8px #19372a20;
+  box-shadow: 0 1px 8px #0002;
 }
 
 .surface {

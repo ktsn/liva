@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useId } from 'vue'
+import AppInput from './common/AppInput.vue'
+import AppSelect from './common/AppSelect.vue'
 import type { Composition, Layer } from '@liva/runtime'
 
 const props = defineProps<{
@@ -7,6 +10,7 @@ const props = defineProps<{
   label: string
 }>()
 const emit = defineEmits<{ change: [composition: Composition] }>()
+const id = useId()
 
 function active(name: string, enabled: boolean) {
   emit('change', {
@@ -32,9 +36,10 @@ function state(name: string, selected: string) {
       class="composition-layer"
       :class="{ inactive: !layer.states?.length && !value.layers[layer.name] }"
     >
-      <label v-if="layer.states?.length" class="composition-control">
+      <label v-if="layer.states?.length" class="composition-control" :for="id + '-' + layer.name">
         {{ layer.name }}
-        <select
+        <AppSelect
+          :id="id + '-' + layer.name"
           class="composition-state"
           :aria-label="`${label} ${layer.name} state`"
           :value="value.states[layer.name]"
@@ -43,10 +48,11 @@ function state(name: string, selected: string) {
           <option v-for="item in layer.states" :key="item.name" :value="item.name">{{
             item.name
           }}</option>
-        </select>
+        </AppSelect>
       </label>
-      <label v-else class="composition-control">
-        <input
+      <label v-else class="composition-control" :for="id + '-' + layer.name">
+        <AppInput
+          :id="id + '-' + layer.name"
           class="composition-checkbox"
           type="checkbox"
           :aria-label="`${label} ${layer.name} enabled`"

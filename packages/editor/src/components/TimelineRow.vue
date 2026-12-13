@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 import type { TimelineTrack } from '../timeline.ts'
 
 defineProps<{
@@ -11,20 +12,16 @@ const emit = defineEmits<{ select: [offset?: number] }>()
 
 <template>
   <div class="row">
-    <button
+    <AppButton
       class="name"
       :aria-label="`Select ${track.target}.${track.property}`"
       @click="emit('select')"
     >
       {{ track.property }}
-    </button>
+    </AppButton>
     <div class="lane" :data-track="`${track.target}.${track.property}`">
-      <div
-        class="band"
-        :class="{ spring: track.timing?.kind !== 'tween' }"
-        :style="{ inlineSize: `${(track.duration / extent) * 100}%` }"
-      />
-      <button
+      <div class="band" :style="{ inlineSize: `${(track.duration / extent) * 100}%` }" />
+      <AppButton
         v-for="frame in track.frames"
         :key="frame.offset"
         class="key"
@@ -48,8 +45,7 @@ const emit = defineEmits<{ select: [offset?: number] }>()
 .row {
   display: grid;
   grid-template-columns: var(--timeline-label-width) minmax(250px, 1fr);
-  block-size: 38px;
-  border-block-end: 1px solid var(--liva-border-row);
+  block-size: var(--liva-timeline-row-size);
 }
 
 .name {
@@ -57,12 +53,13 @@ const emit = defineEmits<{ select: [offset?: number] }>()
   inset-inline-start: 0;
   z-index: 7;
   text-align: start;
-  padding-inline-start: 30px;
+  padding-block: 0;
+  padding-inline: 30px 10px;
   border: 0;
   border-radius: 0;
-  background: var(--liva-surface-property);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lane {
@@ -75,36 +72,43 @@ const emit = defineEmits<{ select: [offset?: number] }>()
 
 .band {
   position: absolute;
-  inset-block-start: 10px;
-  block-size: 18px;
-  background: var(--liva-track-tween);
+  inset-block-start: 50%;
+  block-size: 2px;
+  background: var(--liva-playhead);
   min-inline-size: 1px;
-
-  &.spring {
-    background: var(--liva-track-spring);
-  }
+  transform: translateY(-50%);
 }
 
 .key {
   position: absolute;
-  inset-block-start: 13px;
-  inline-size: 12px;
-  block-size: 12px;
+  inset-block-start: 50%;
+  display: grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
   padding: 0;
-  border: 2px solid var(--liva-accent);
-  border-radius: 1px;
-  background: var(--liva-accent);
-  transform: translateX(-50%) rotate(45deg);
+  background: transparent;
+  transform: translate(-50%, -50%);
   z-index: 4;
-  cursor: pointer;
 
-  &.implicit {
+  /* Center the diamond independently of its pointer target. */
+  &::before {
+    content: '';
+    box-sizing: border-box;
+    inline-size: 6px;
+    block-size: 6px;
+    border: 1px solid var(--liva-playhead);
+    background: var(--liva-playhead);
+    transform: rotate(45deg);
+  }
+
+  &.implicit::before {
     background: var(--liva-surface-input);
   }
 
   &.selected {
     outline: 2px solid var(--liva-keyframe-selected);
-    outline-offset: 3px;
+    outline-offset: 1px;
     z-index: 5;
   }
 }

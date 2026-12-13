@@ -1,29 +1,25 @@
 body {
   margin: 0;
 
-  --liva-text: #244238;
-  --liva-text-muted: #627568;
-  --liva-surface-panel: #fffefa;
+  --liva-text: #292929;
+  --liva-text-muted: #5c5c5c;
+  --liva-surface-panel: #fafafa;
   --liva-surface-input: #fff;
-  --liva-surface-button: #f5f8f0;
-  --liva-surface-button-hover: #e5eddf;
-  --liva-surface-inspector: #fafbf8;
-  --liva-surface-ruler: #f1f5f0;
-  --liva-surface-target: #e9f0e9;
-  --liva-surface-property: #f5f7f4;
-  --liva-border-control: #cbd6c7;
-  --liva-border-button: #bacbbb;
-  --liva-border-panel: #ccd9d1;
-  --liva-border-row: #e2e8e4;
-  --liva-grid: #d4e0d7;
-  --liva-accent: #326653;
-  --liva-focus: #b87043;
-  --liva-playhead: #bd6540;
-  --liva-playhead-focus: #934626;
-  --liva-keyframe-summary: #839a8b;
-  --liva-keyframe-selected: #d98d3a;
-  --liva-track-tween: #bed7cb;
-  --liva-track-spring: #d7cfeb;
+  --liva-surface-control-hover: #0000000d;
+  --liva-surface-control-active: #0000001a;
+  --liva-surface-inspector: #f7f7f7;
+  --liva-surface-ruler: #f0f0f0;
+  --liva-border-control: #c9c9c9;
+  --liva-border-panel: #d0d0d0;
+  --liva-grid: #d6d6d6;
+  --liva-accent: #505050;
+  --liva-focus: #606060;
+  --liva-playhead: #4d4d4d;
+  --liva-playhead-focus: #222;
+  --liva-keyframe-selected: #333;
+  --liva-compact-control-size: 24px;
+  --liva-toolbar-spacing: 4px;
+  --liva-timeline-row-size: 24px;
 
   display: block;
   font: 12px/1.5 system-ui;
@@ -34,56 +30,14 @@ body {
   box-sizing: border-box;
 }
 
-button,
-input,
-select,
 textarea {
   font: inherit;
-}
-
-button {
-  cursor: pointer;
-  border: 1px solid var(--liva-border-button);
-  border-radius: 6px;
-  padding: 7px 10px;
-  background: var(--liva-surface-button);
-  color: var(--liva-text);
-}
-
-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-button:hover {
-  background: var(--liva-surface-button-hover);
-}
-
-.icon-button {
-  display: grid;
-  place-items: center;
-  inline-size: 34px;
-  block-size: 34px;
-  padding: 0;
-
-  &[aria-pressed='true'] {
-    background: var(--liva-surface-target);
-    border-color: var(--liva-accent);
-  }
-}
-
-input,
-select,
-textarea {
-  width: 100%;
+  inline-size: 100%;
   border: 1px solid var(--liva-border-control);
   border-radius: 5px;
   background: var(--liva-surface-input);
   padding: 7px;
   color: var(--liva-text);
-}
-
-textarea {
   min-height: 65px;
   resize: vertical;
 }
@@ -95,10 +49,7 @@ label {
   color: var(--liva-text-muted);
 }
 
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
+textarea:focus-visible {
   outline: 2px solid var(--liva-focus);
   outline-offset: 2px;
 }

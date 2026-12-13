@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import AppButton from './common/AppButton.vue'
+import AppInput from './common/AppInput.vue'
+import AppSelect from './common/AppSelect.vue'
+import { ref, useId, watch } from 'vue'
 import type { Timing } from '@liva/runtime'
 
 const props = withDefaults(defineProps<{ timing?: Timing; actionLabel?: string }>(), {
   actionLabel: 'Apply timing',
 })
 const emit = defineEmits<{ apply: [timing: Timing] }>()
+const id = useId()
 const kind = ref<Timing['kind'] | 'instant'>('tween')
 const duration = ref(350)
 const bounce = ref(0.25)
@@ -59,19 +63,25 @@ function applyTiming() {
 </script>
 
 <template>
-  <label>Timing<select v-model="kind" aria-label="Timing mode">
+  <label :for="id + '-kind'">Timing<AppSelect
+      :id="id + '-kind'"
+      v-model="kind"
+      aria-label="Timing mode"
+    >
       <option value="tween">Tween</option>
       <option value="instant">Instant</option>
       <option value="spring-duration">Duration spring</option>
       <option value="spring-physics">Physics spring</option>
-    </select></label>
-  <label v-if="kind === 'tween' || kind === 'spring-duration'">Duration (ms)<input
+    </AppSelect></label>
+  <label v-if="kind === 'tween' || kind === 'spring-duration'" :for="id + '-duration'">Duration (ms)<AppInput
+      :id="id + '-duration'"
       v-model.number="duration"
       aria-label="Track duration"
       min="0"
       type="number"
     /></label>
-  <label v-if="kind === 'tween'">Default easing<select
+  <label v-if="kind === 'tween'" :for="id + '-easing'">Default easing<AppSelect
+      :id="id + '-easing'"
       v-model="defaultEasing"
       aria-label="Track easing"
     >
@@ -86,8 +96,9 @@ function applyTiming() {
         )"
         :value="defaultEasing"
       >Current expression</option>
-    </select></label>
-  <label v-if="kind === 'spring-duration'">Bounce<input
+    </AppSelect></label>
+  <label v-if="kind === 'spring-duration'" :for="id + '-bounce'">Bounce<AppInput
+      :id="id + '-bounce'"
       v-model.number="bounce"
       max="0.99"
       min="0"
@@ -95,10 +106,28 @@ function applyTiming() {
       type="number"
     /></label>
   <template v-if="kind === 'spring-physics'">
-    <label>Stiffness<input v-model.number="stiffness" min="0.01" step="1" type="number" /></label>
-    <label>Damping<input v-model.number="damping" min="0.01" step="1" type="number" /></label>
-    <label>Mass<input v-model.number="mass" min="0.01" step="0.1" type="number" /></label>
+    <label :for="id + '-stiffness'">Stiffness<AppInput
+        :id="id + '-stiffness'"
+        v-model.number="stiffness"
+        min="0.01"
+        step="1"
+        type="number"
+      /></label>
+    <label :for="id + '-damping'">Damping<AppInput
+        :id="id + '-damping'"
+        v-model.number="damping"
+        min="0.01"
+        step="1"
+        type="number"
+      /></label>
+    <label :for="id + '-mass'">Mass<AppInput
+        :id="id + '-mass'"
+        v-model.number="mass"
+        min="0.01"
+        step="0.1"
+        type="number"
+      /></label>
     <p>Duration is calculated from the spring parameters.</p>
   </template>
-  <button @click="applyTiming">{{ actionLabel }}</button>
+  <AppButton @click="applyTiming">{{ actionLabel }}</AppButton>
 </template>
