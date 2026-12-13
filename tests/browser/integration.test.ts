@@ -462,6 +462,9 @@ hmrTest(
     const code = await hmrLoaderCode(page, hmr.componentUrl)
     expect(code).not.toContain('presenceFeature')
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+
+    await button.click()
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
     await writeFile(hmr.file, corrected)
