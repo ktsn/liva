@@ -15,7 +15,9 @@ export function installEditorPage(server: ViteDevServer) {
 
   server.middlewares.use((request, response, next) => {
     if (request.url!.split('?')[0] !== path) {
-      return next()
+      next()
+
+      return
     }
 
     response.setHeader('Content-Type', 'text/html; charset=utf-8')
