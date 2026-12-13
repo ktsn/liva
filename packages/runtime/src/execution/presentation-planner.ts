@@ -10,7 +10,7 @@ import {
   type LayerTrackTemplate,
   type LayerResolution,
 } from '../composition/layers.ts'
-import type { ResolvedTrack, TrackIdentity } from '../composition/resolve.ts'
+import type { ResolvedTrack } from '../composition/resolve.ts'
 import type { Definition } from '../model/definition.ts'
 import type { SpringPlayback } from '../motion/spring-playback.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
@@ -140,15 +140,13 @@ export function planDeclarationTakeovers(
   })
 }
 
-/** One unchanged effective owner; source identity is distinct from its canonical address. */
-export interface CanonicalOwner {
+interface UnchangedDeclaration {
   readonly sourceProperty: string
-  readonly target: string
   readonly property: string
   readonly owner: string
 }
 
-export interface LayerPlanningSnapshot {
+interface LayerPlanningSnapshot {
   readonly previous: LayerResolution
   readonly next: LayerResolution
   readonly values: VariableValues
@@ -162,7 +160,7 @@ export interface LayerPlanningSnapshot {
  * Returned templates identify the omitted endpoints that need displayed snapshots;
  * unchanged declarations need no observation.
  */
-export function prepareLayerChange(snapshot: LayerPlanningSnapshot) {
+export function prepareLayerChange(snapshot: LayerPlanningSnapshot): LayerChangePreparation {
   const { previous, next } = snapshot
   const changed = new Set(snapshot.retargets)
 
@@ -179,13 +177,13 @@ export function prepareLayerChange(snapshot: LayerPlanningSnapshot) {
   const removedProperties = removedLayerProperties(previous, next)
   const diagnostics: string[] = []
   const templates: LayerTrackTemplate[] = []
-  const unchanged: CanonicalOwner[] = []
+  const unchanged: UnchangedDeclaration[] = []
   const retarget = (target: string, property: string) =>
     forced.has(layerPropertyKey(target, property))
   const warn = (message: string) => diagnostics.push(message)
 
   for (const change of layerChanges(previous, next)) {
-    const { target, property, key } = change
+    const { property, key } = change
 
     if (change.changed) {
       changed.add(key)
@@ -197,7 +195,6 @@ export function prepareLayerChange(snapshot: LayerPlanningSnapshot) {
       templates.push(template)
     } else if (!changed.has(key)) {
       unchanged.push({
-        target,
         property: property.name,
         sourceProperty: property.sourceProperty ?? property.name,
         owner: property.owner,
@@ -208,32 +205,38 @@ export function prepareLayerChange(snapshot: LayerPlanningSnapshot) {
   return { changed, removedProperties, templates, diagnostics, unchanged, forced }
 }
 
-export interface LayerChangePreparation {
+interface LayerChangePreparation {
   readonly changed: ReadonlySet<string>
   readonly removedProperties: ReadonlySet<string>
   readonly templates: readonly LayerTrackTemplate[]
   readonly diagnostics: readonly string[]
-  readonly unchanged: readonly CanonicalOwner[]
+  readonly unchanged: readonly UnchangedDeclaration[]
   /** Explicit reference/directional invalidations must not be preserved as unchanged owners. */
   readonly forced: ReadonlySet<string>
 }
 
 /**
- * Completes a prepared change with post-controller displayed/canonical facts.
- * Only implicit starting endpoints require displayed observations. Receiver facts
- * cover affected targets and include all their declarations in cascade order.
+ * Completes authored tracks with displayed values keyed by property name on one
+ * receiver. Expands changed declarations to that receiver's canonical addresses.
+ * Missing implicit starts fail before any effects or styles are replaced.
  */
 export function planLayerChange(
   preparation: LayerChangePreparation,
+  receiver: ReceiverDeclarationAddresses,
   displayed: ReadonlyMap<string, string>,
-  receivers: readonly { readonly target: string; readonly addresses: DeclarationAddresses }[],
 ) {
   const changed = new Set(preparation.changed)
-  const preserved: CanonicalOwner[] = []
+
+  for (const { name, addresses } of receiver.addresses) {
+    if (preparation.changed.has(layerPropertyKey(receiver.target, name))) {
+      for (const address of addresses) {
+        changed.add(layerPropertyKey(receiver.target, address))
+      }
+    }
+  }
+
   const tracks = preparation.templates.map((template) => {
-    const source = template.implicitStart
-      ? displayed.get(layerPropertyKey(template.target, template.property))
-      : ''
+    const source = template.implicitStart ? displayed.get(template.property) : ''
 
     if (source === undefined) {
       throw new Error(`Missing displayed snapshot: ${template.target}.${template.property}`)
@@ -242,50 +245,11 @@ export function planLayerChange(
     return completeLayerTrack(template, source)
   })
 
-  for (const receiver of receivers) {
-    for (const declaration of receiver.addresses) {
-      const unchanged = preparation.unchanged.find(
-        (entry) => entry.target === receiver.target && entry.property === declaration.name,
-      )
-
-      for (const address of declaration.addresses) {
-        if (preparation.changed.has(layerPropertyKey(receiver.target, declaration.name))) {
-          changed.add(layerPropertyKey(receiver.target, address))
-        }
-
-        if (
-          unchanged &&
-          !preparation.forced.has(layerPropertyKey(receiver.target, address)) &&
-          ownsCanonicalProperty(receiver.addresses, declaration.name, address)
-        ) {
-          preserved.push({
-            target: receiver.target,
-            property: address,
-            sourceProperty: unchanged.sourceProperty,
-            owner: unchanged.owner,
-          })
-        }
-      }
-    }
-  }
-
-  return {
-    changed,
-    removedProperties: preparation.removedProperties,
-    tracks,
-    diagnostics: preparation.diagnostics,
-    preserved,
-  }
+  return { changed, tracks }
 }
 
 /** One planned effect's identity, unique across executors and replacements. */
 export type EffectId = symbol
-
-export interface ActiveEffectMetadata {
-  readonly id: EffectId
-  readonly sourceProperty: string
-  readonly track: TrackIdentity
-}
 
 /** Receiver identities; no browser objects cross this boundary. */
 export interface ReceiverFacts {
@@ -310,13 +274,15 @@ export interface PresentationFacts {
   readonly reduced: boolean
   readonly preserveLifecycle: boolean
   readonly receivers: readonly ReceiverFacts[]
-  readonly active: readonly (ActiveEffectMetadata & {
+  readonly active: readonly {
+    readonly id: EffectId
     /** Frozen manual effects remain seekable even when live playback settles. */
     readonly preview: boolean
     readonly receiver: number
+    readonly sourceProperty: string
     readonly sourceDestination: string
     readonly track: ResolvedTrack
-  })[]
+  }[]
 }
 
 export interface TrackCandidate {
@@ -410,49 +376,91 @@ export interface PresentationPlan {
   readonly resetMotion?: boolean
 }
 
+export interface ReceiverPresentationChange {
+  readonly receiver: ReceiverDeclarationAddresses
+  /** Cascade restricted to this receiver's logical target. */
+  readonly resolution: LayerResolution
+  /** Includes accepted canonical tracks as well as changed authored declarations. */
+  readonly changed: ReadonlySet<string>
+  readonly preparation: LayerChangePreparation
+  /** Effects on this physical receiver and logical target only. */
+  readonly active: PresentationFacts['active']
+  readonly start: readonly TrackPlan[]
+}
+
 /**
- * Combines changed/removed target-property keys and completed tracks into a live plan.
- * Removing a declaration restores the owned presentation, then reapplies the full
- * cascade. Other updates write only changed declarations. Callers omit start tracks
- * when suspended or reduced motion is active; suspended plans still accept resolution.
+ * Plans live cancellation and writes from the scoped cascades. Restoration affects
+ * every receiver, so any removal requires a full reapply outside suspension.
  */
 export function planPresentation(
   resolution: LayerResolution,
   facts: PresentationFacts,
-  changed: ReadonlySet<string>,
-  removed: ReadonlySet<string>,
-  start: readonly TrackPlan[],
-  preserved: readonly CanonicalOwner[] = [],
+  changes: readonly ReceiverPresentationChange[],
 ): PresentationPlan {
+  const cancel = new Set<EffectId>()
+  const writes: StyleWrite[] = []
+  const restore =
+    !facts.suspended && changes.some(({ preparation }) => preparation.removedProperties.size > 0)
+
+  for (const { receiver, resolution: scoped, preparation, active, changed } of changes) {
+    const removed = preparation.removedProperties
+
+    for (const effect of active) {
+      const propertyKey = layerPropertyKey(receiver.target, effect.track.property)
+      const authored = layerPropertyKey(receiver.target, effect.sourceProperty)
+
+      if (
+        !removed.has(propertyKey) &&
+        !removed.has(authored) &&
+        !changed.has(propertyKey) &&
+        !changed.has(authored)
+      ) {
+        continue
+      }
+
+      const declaration = canonicalPropertyOwner(receiver.addresses, effect.track.property)
+
+      if (
+        !preparation.forced.has(propertyKey) &&
+        preparation.unchanged.some(
+          (row) =>
+            row.property === declaration &&
+            row.owner === effect.track.owner &&
+            row.sourceProperty === effect.sourceProperty,
+        )
+      ) {
+        continue
+      }
+
+      cancel.add(effect.id)
+    }
+
+    if (!facts.suspended) {
+      writes.push(...presentationWrites(scoped, [receiver], restore ? undefined : changed))
+    }
+  }
+
   return {
     resolution,
     mode: 'live',
-    cancel: replacedEffects(facts.active, changed, removed, preserved),
-    restore: !facts.suspended && removed.size > 0,
+    cancel: [...cancel],
+    restore,
     preserveLifecycle: facts.preserveLifecycle,
-    writes: facts.suspended
-      ? []
-      : presentationWrites(resolution, facts.receivers, removed.size > 0 ? undefined : changed),
-    start,
+    writes,
+    start: changes.flatMap((change) => change.start),
   }
 }
 
-/** Reconciles only the completed receiver; stale effect IDs have no presentation work. */
+/** Reconciles the completed effect's physical receiver across its accepted target aliases. */
 export function planEffectCompletion(
   resolution: LayerResolution,
-  facts: PresentationFacts,
-  id: EffectId,
-): PresentationPlan | undefined {
-  const effect = facts.active.find((entry) => entry.id === id)
-
-  if (!effect) {
-    return undefined
-  }
-
+  receivers: readonly ReceiverFacts[],
+  effect: PresentationFacts['active'][number],
+): PresentationPlan {
   return {
     resolution,
-    mode: 'live',
-    cancel: [id],
+    mode: 'maintenance',
+    cancel: [effect.id],
     restore: false,
     preserveLifecycle: false,
     writes: [
@@ -463,7 +471,7 @@ export function planEffectCompletion(
       },
       ...presentationWrites(
         resolution,
-        facts.receivers.filter((receiver) => receiver.id === effect.receiver),
+        receivers.filter((receiver) => receiver.id === effect.receiver),
       ),
     ],
     start: [],
@@ -509,31 +517,6 @@ export function planMotionChange(
     start: [],
     resetMotion: true,
   }
-}
-
-/** Selects affected effect identities after receiver-specific track expansion. */
-export function replacedEffects(
-  active: readonly ActiveEffectMetadata[],
-  changed: ReadonlySet<string>,
-  removed: ReadonlySet<string>,
-  preserved: readonly CanonicalOwner[] = [],
-): readonly EffectId[] {
-  return active
-    .filter(
-      (effect) =>
-        !preserved.some(
-          (owner) =>
-            owner.target === effect.track.target &&
-            owner.property === effect.track.property &&
-            owner.owner === effect.track.owner &&
-            owner.sourceProperty === effect.sourceProperty,
-        ) &&
-        (removed.has(layerPropertyKey(effect.track.target, effect.sourceProperty)) ||
-          removed.has(layerPropertyKey(effect.track.target, effect.track.property)) ||
-          changed.has(layerPropertyKey(effect.track.target, effect.sourceProperty)) ||
-          changed.has(layerPropertyKey(effect.track.target, effect.track.property))),
-    )
-    .map((effect) => effect.id)
 }
 
 /** Final, browser-independent playback instructions for one canonical property. */

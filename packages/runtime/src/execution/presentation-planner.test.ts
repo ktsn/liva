@@ -23,13 +23,12 @@ import {
   trackTiming,
   trackObservationNeeds,
   type TrackSnapshot,
-  replacedEffects,
   layerPropertyKey,
   orderedResolution,
   ownsCanonicalProperty,
   planLayerChange,
   prepareLayerChange,
-  type LayerPlanningSnapshot,
+  type ReceiverDeclarationAddresses,
 } from './presentation-planner.ts'
 
 const timing = { kind: 'tween', durationMs: 300, easing: 'linear' } as const
@@ -58,47 +57,41 @@ function resolution(properties: readonly [string, string][]): LayerResolution {
   )
 }
 
-function layerSnapshot(
-  previous: LayerResolution,
-  next: LayerResolution,
-): LayerPlanningSnapshot & {
-  displayed: ReadonlyMap<string, string>
-  receivers: readonly {
-    target: string
-    addresses: readonly { name: string; addresses: readonly string[] }[]
-  }[]
-} {
+function receiverDeclarations(next: LayerResolution, id = 1): ReceiverDeclarationAddresses {
+  const target = next.presentation.targets[0]
+
   return {
-    previous,
-    next,
-    values: {},
-    displayed: new Map(
-      next.presentation.targets.flatMap((target) =>
-        target.properties.map((property) => [layerPropertyKey(target.name, property.name), '0.4']),
-      ),
-    ),
-    receivers: [
-      {
-        target: 'box',
-        addresses: next.presentation.targets.flatMap((target) =>
-          target.properties.map((property) => ({
-            name: property.name,
-            addresses: [property.name],
-          })),
-        ),
-      },
-    ],
-    active: [],
-    retargets: new Set(),
+    id,
+    target: 'box',
+    addresses: target?.properties.map(({ name }) => ({ name, addresses: [name] })) ?? [],
   }
 }
 
-function planObservedChange(observations: ReturnType<typeof layerSnapshot>) {
-  return planLayerChange(
-    prepareLayerChange(observations),
-    observations.displayed,
-    observations.receivers,
-  )
+function observeLayerChange(
+  previous: LayerResolution,
+  next: LayerResolution,
+  {
+    receiver = receiverDeclarations(next),
+    displayed = new Map(receiver.addresses.map(({ name }) => [name, '0.4'])),
+    active = [],
+    retargets = new Set<string>(),
+  }: {
+    receiver?: ReceiverDeclarationAddresses
+    displayed?: ReadonlyMap<string, string>
+    active?: PresentationFacts['active']
+    retargets?: ReadonlySet<string>
+  } = {},
+) {
+  const preparation = prepareLayerChange({ previous, next, active, values: {}, retargets })
+
+  return {
+    ...planLayerChange(preparation, receiver, displayed),
+    preparation,
+    resolution: next,
+    receiver,
+    active,
+    start: [],
+  }
 }
 
 describe('pure presentation planning', () => {
@@ -157,9 +150,9 @@ describe('pure presentation planning', () => {
     const previous = resolution([['opacity', '0']])
     const next = resolution([['opacity', '1']])
 
-    expect(() =>
-      planObservedChange({ ...layerSnapshot(previous, next), displayed: new Map() }),
-    ).toThrow('Missing displayed snapshot: box.opacity')
+    expect(() => observeLayerChange(previous, next, { displayed: new Map() })).toThrow(
+      'Missing displayed snapshot: box.opacity',
+    )
   })
 
   it('uses the supplied displayed start and preserves unrelated properties', () => {
@@ -172,13 +165,13 @@ describe('pure presentation planning', () => {
       ['color', 'red'],
     ])
 
-    const plan = planObservedChange(layerSnapshot(previous, next))
+    const plan = observeLayerChange(previous, next)
 
     expect(plan.tracks).toMatchObject([
       { property: 'opacity', keyframes: [{ value: '0.4' }, { value: '1' }] },
     ])
     expect([...plan.changed]).toEqual([layerPropertyKey('box', 'opacity')])
-    expect(plan.removedProperties.size).toBe(0)
+    expect(plan.preparation.removedProperties.size).toBe(0)
   })
 
   it('marks removed declarations without generating a replacement track', () => {
@@ -188,48 +181,43 @@ describe('pure presentation planning', () => {
     ])
     const next = resolution([['opacity', '1']])
 
-    const plan = planObservedChange(layerSnapshot(previous, next))
+    const plan = observeLayerChange(previous, next)
 
-    expect([...plan.removedProperties]).toEqual([layerPropertyKey('box', 'color')])
+    expect([...plan.preparation.removedProperties]).toEqual([layerPropertyKey('box', 'color')])
     expect(plan.tracks).toEqual([])
   })
 
   it('creates a track when unchanged values are explicitly retargeted', () => {
     const current = resolution([['opacity', '1']])
-    const observations = layerSnapshot(current, current)
 
-    const plan = planObservedChange({
-      ...observations,
+    const plan = observeLayerChange(current, current, {
       retargets: new Set([layerPropertyKey('box', 'opacity')]),
     })
 
     expect(plan.tracks).toMatchObject([{ property: 'opacity', timing }])
   })
 
-  it('expands changed declarations using every receiver writing context', () => {
-    const previous = resolution([['margin-inline-start', '0px']])
-    const next = resolution([['margin-inline-start', '20px']])
-    const observations = layerSnapshot(previous, next)
+  it.each(['margin-left', 'margin-right'])(
+    'expands changed declarations to the receiving element’s %s address',
+    (address) => {
+      const previous = resolution([['margin-inline-start', '0px']])
+      const next = resolution([['margin-inline-start', '20px']])
 
-    const plan = planObservedChange({
-      ...observations,
-      displayed: new Map([[layerPropertyKey('box', 'margin-inline-start'), '0px']]),
-      receivers: [
-        { target: 'box', addresses: [{ name: 'margin-inline-start', addresses: ['margin-left'] }] },
-        {
+      const change = observeLayerChange(previous, next, {
+        receiver: {
+          id: 1,
           target: 'box',
-          addresses: [{ name: 'margin-inline-start', addresses: ['margin-right'] }],
+          addresses: [{ name: 'margin-inline-start', addresses: [address] }],
         },
-        { target: 'other', addresses: [] },
-      ],
-    })
+        displayed: new Map([['margin-inline-start', '0px']]),
+      })
 
-    expect([...plan.changed]).toEqual([
-      'box\0margin-inline-start',
-      'box\0margin-left',
-      'box\0margin-right',
-    ])
-  })
+      expect([...change.changed]).toEqual([
+        'box\0margin-inline-start',
+        layerPropertyKey('box', address),
+      ])
+    },
+  )
 
   it('preserves explicit equal-endpoint tracks', () => {
     const previous = resolution([['opacity', '1']])
@@ -257,11 +245,11 @@ describe('pure presentation planning', () => {
       },
     }
 
-    const plan = planObservedChange(layerSnapshot(previous, next))
+    const plan = observeLayerChange(previous, next)
 
     expect(plan.tracks).toHaveLength(1)
     expect(plan.tracks[0].keyframes.map((frame) => frame.value)).toEqual(['1', '1'])
-    expect(plan.diagnostics).toEqual([])
+    expect(plan.preparation.diagnostics).toEqual([])
   })
 
   it('invalidates canonical directional effects even when their logical declaration is unchanged', () => {
@@ -286,117 +274,31 @@ describe('pure presentation planning', () => {
         { offset: 1, value: '0px' },
       ],
     }
-    const preparation = prepareLayerChange({
-      previous,
-      next,
-      values: {},
-      active: [{ track: directional }],
-      retargets: new Set(),
-    })
-    const change = planLayerChange(preparation, new Map(), [
+    const facts = executionFacts()
+    const active = [
+      { ...facts.active[0], sourceProperty: 'inset-inline', track: directional },
       {
+        ...facts.active[0],
+        id: Symbol(),
+        sourceProperty: 'right',
+        track: { ...directional, property: 'right', directionalOwner: undefined },
+      },
+    ]
+    const change = observeLayerChange(previous, next, {
+      active,
+      receiver: {
+        id: 1,
         target: 'box',
         addresses: [
           { name: 'inset-inline', addresses: ['left', 'right'] },
           { name: 'right', addresses: ['right'] },
         ],
       },
-    ])
+    })
 
-    const left = Symbol()
+    const plan = planPresentation(next, facts, [change])
 
-    const replaced = replacedEffects(
-      [
-        {
-          id: left,
-          sourceProperty: 'inset-inline',
-          track: { target: 'box', property: 'left', owner: 'base' },
-        },
-        {
-          id: Symbol(),
-          sourceProperty: 'right',
-          track: { target: 'box', property: 'right', owner: 'base' },
-        },
-      ],
-      change.changed,
-      change.removedProperties,
-      change.preserved,
-    )
-
-    expect(replaced).toEqual([left])
-  })
-
-  it('preserves only the unchanged canonical owner, independently of lower writes and other targets', () => {
-    const active = [
-      {
-        id: Symbol(),
-        sourceProperty: 'inset-inline',
-        track: { target: 'box', property: 'left', owner: 'presence' },
-      },
-      {
-        id: Symbol(),
-        sourceProperty: 'inset-inline',
-        track: { target: 'box', property: 'right', owner: 'base' },
-      },
-      {
-        id: Symbol(),
-        sourceProperty: 'inset-inline',
-        track: { target: 'other', property: 'left', owner: 'presence' },
-      },
-      {
-        id: Symbol(),
-        sourceProperty: 'color',
-        track: { target: 'box', property: 'color', owner: 'base' },
-      },
-      {
-        id: Symbol(),
-        sourceProperty: 'left',
-        track: { target: 'box', property: 'left', owner: 'new' },
-      },
-      {
-        id: Symbol(),
-        sourceProperty: 'left',
-        track: { target: 'box', property: 'left', owner: 'presence' },
-      },
-    ]
-
-    const replaced = replacedEffects(
-      active,
-      new Set(['box\0inset-inline', 'other\0inset-inline', 'box\0left']),
-      new Set(),
-      [
-        { target: 'box', property: 'left', sourceProperty: 'inset-inline', owner: 'presence' },
-        { target: 'box', property: 'right', sourceProperty: 'inset-inline', owner: 'other' },
-      ],
-    )
-
-    expect(replaced).toEqual([active[1].id, active[2].id, active[4].id, active[5].id])
-  })
-
-  it('selects replacement effects by authored/canonical properties and removed declarations', () => {
-    const active = [
-      { id: Symbol(), sourceProperty: 'margin', track: { target: 'box', property: 'margin-left' } },
-      {
-        id: Symbol(),
-        sourceProperty: 'margin-inline',
-        track: { target: 'box', property: 'margin-right' },
-      },
-      { id: Symbol(), sourceProperty: 'color', track: { target: 'box', property: 'color' } },
-      {
-        id: Symbol(),
-        sourceProperty: 'margin',
-        track: { target: 'other', property: 'margin-left' },
-      },
-      { id: Symbol(), sourceProperty: 'opacity', track: { target: 'box', property: 'opacity' } },
-    ]
-
-    const replaced = replacedEffects(
-      active,
-      new Set(['box\0margin-left', 'box\0margin-inline']),
-      new Set(['box\0color']),
-    )
-
-    expect(replaced).toEqual([active[0].id, active[1].id, active[2].id])
+    expect(plan.cancel).toEqual([active[0].id])
   })
 })
 
@@ -1009,59 +911,70 @@ describe('complete presentation planning', () => {
     expect(plan?.writes).toEqual([])
   })
 
-  it('restores removed declarations and reapplies the ordered cascade', () => {
+  it('restores removed declarations and reapplies each receiver’s cascade', () => {
     const next = resolution([
       ['opacity', '1'],
       ['color', 'red'],
     ])
-
+    const other = resolution([['color', 'blue']])
     const facts = executionFacts()
+    const first = observeLayerChange(resolution([['width', '20px']]), next, {
+      active: [facts.active[0]],
+      displayed: new Map([
+        ['opacity', '0'],
+        ['color', 'green'],
+      ]),
+    })
+    const second = observeLayerChange(other, other, {
+      receiver: receiverDeclarations(other, 2),
+      active: [facts.active[1]],
+    })
 
-    const plan = planPresentation(
-      next,
-      facts,
-      new Set(['box\0opacity']),
-      new Set(['box\0width']),
-      [],
-    )
+    const plan = planPresentation(next, facts, [first, second])
 
     expect(plan.cancel).toEqual([facts.active[0].id])
     expect(plan.restore).toBe(true)
     expect(plan.preserveLifecycle).toBe(true)
     expect(plan.writes).toEqual([
       { receiver: 1, property: 'opacity', value: '1' },
-      { receiver: 2, property: 'opacity', value: '1' },
       { receiver: 1, property: 'color', value: 'red' },
-      { receiver: 2, property: 'color', value: 'red' },
+      { receiver: 2, property: 'color', value: 'blue' },
     ])
   })
 
   it('writes only changed declarations when existing ownership is retained', () => {
+    const previous = resolution([
+      ['opacity', '0'],
+      ['color', 'blue'],
+    ])
     const next = resolution([
       ['opacity', '1'],
       ['color', 'blue'],
     ])
-    const plan = planPresentation(next, executionFacts(), new Set(['box\0opacity']), new Set(), [])
+    const facts = executionFacts()
+    const change = observeLayerChange(previous, next, { active: [facts.active[0]] })
+
+    const plan = planPresentation(next, facts, [change])
 
     expect(plan.restore).toBe(false)
-    expect(plan.writes).toEqual([
-      { receiver: 1, property: 'opacity', value: '1' },
-      { receiver: 2, property: 'opacity', value: '1' },
-    ])
+    expect(plan.writes).toEqual([{ receiver: 1, property: 'opacity', value: '1' }])
   })
 
   it('accepts suspended presentation changes without restoring or writing DOM styles', () => {
+    const previous = resolution([
+      ['opacity', '0'],
+      ['color', 'blue'],
+    ])
     const next = resolution([['opacity', '1']])
-
     const facts = { ...executionFacts(), suspended: true }
-
-    const plan = planPresentation(
-      next,
-      facts,
-      new Set(['box\0opacity']),
-      new Set(['box\0color']),
-      [],
+    const changes = facts.receivers.map(({ id }) =>
+      observeLayerChange(previous, next, {
+        receiver: receiverDeclarations(next, id),
+        active: facts.active.filter((effect) => effect.receiver === id),
+      }),
     )
+
+    const plan = planPresentation(next, facts, changes)
 
     expect(plan.resolution).toBe(next)
     expect(plan.cancel).toEqual(facts.active.map(({ id }) => id))
@@ -1069,24 +982,22 @@ describe('complete presentation planning', () => {
     expect(plan.writes).toEqual([])
   })
 
-  it('reconciles completion only on the completed receiver and ignores stale effect IDs', () => {
+  it('reconciles completion only on the completed receiver', () => {
     const next = resolution([
       ['opacity', '1'],
       ['color', 'red'],
     ])
     const facts = executionFacts()
+    const completed = facts.active[1]
 
-    const completed = facts.active[1].id
+    const plan = planEffectCompletion(next, facts.receivers, completed)
 
-    const plan = planEffectCompletion(next, facts, completed)
-
-    expect(plan?.cancel).toEqual([completed])
-    expect(plan?.writes).toEqual([
+    expect(plan.cancel).toEqual([completed.id])
+    expect(plan.writes).toEqual([
       { receiver: 2, property: 'color', value: 'blue' },
       { receiver: 2, property: 'opacity', value: '1' },
       { receiver: 2, property: 'color', value: 'red' },
     ])
-    expect(planEffectCompletion(next, facts, Symbol(completed.description))).toBeUndefined()
   })
 
   it('plans an isolated preview baseline for every current receiver', () => {
