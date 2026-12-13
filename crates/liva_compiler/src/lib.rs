@@ -41,6 +41,11 @@ struct BindingView {
     initializer: Expr,
 }
 
+enum KeyframeTrack {
+    Style,
+    Transition,
+}
+
 struct Compiler {
     diagnostics: Vec<Diagnostic>,
     mappings: BTreeMap<String, Mapping>,
@@ -560,8 +565,6 @@ impl Compiler {
             self.animation_declarations(&property, &property_path);
             let timing_expression =
                 self.decorator_expression(&property, scope, expression::Type::Timing);
-            let mut frames = vec![];
-            let mut offsets = BTreeMap::new();
 
             for block in property.blocks() {
                 self.error(
@@ -571,52 +574,20 @@ impl Compiler {
                 );
             }
 
-            for frame in property.keyframes() {
-                if name == "$layout" {
+            let frames = if name == "$layout" {
+                for frame in property.keyframes() {
                     self.error(
                         "semantic.layout",
                         "$layout selection cannot use keyframes",
                         &frame,
                     );
-                    continue;
                 }
 
-                let invalid_attachment = self.reject_frame_attachment(&frame);
-                let Some(offset) = self.keyframe_offset(&frame, &mut offsets) else {
-                    continue;
-                };
+                vec![]
+            } else {
+                self.lower_keyframes(&property, &property_path, scope, KeyframeTrack::Transition)
+            };
 
-                let frame_path = format!("{property_path}/frame/{offset}");
-                self.mapping(&frame_path, &frame, "block");
-                self.mapping(
-                    &format!("{frame_path}/offset"),
-                    &frame.header_node().unwrap(),
-                    "value",
-                );
-                let value_node = frame.value_node().unwrap();
-                let value = frame.value_text().unwrap_or_default();
-
-                if value.is_empty() {
-                    self.error("semantic.frame", "Frame requires a value", &value_node);
-                }
-
-                self.mapping(&format!("{frame_path}/value"), &value_node, "value");
-                let easing_expression =
-                    self.decorator_expression(&frame, scope, expression::Type::Easing);
-
-                if invalid_attachment {
-                    continue;
-                }
-
-                frames.push(Frame {
-                    easing_expression: easing_expression.clone(),
-                    offset,
-                    value: self.css_value(&frame, scope),
-                    easing: None,
-                });
-            }
-
-            frames.sort_by(|a, b| a.offset.total_cmp(&b.offset));
             properties.push(PropertyTransition {
                 timing_expression,
                 name,
@@ -630,6 +601,65 @@ impl Compiler {
         }
 
         properties
+    }
+
+    /// Lowers explicit CSS frames in source order for diagnostics and mappings, then sorts
+    /// the output by normalized offset. The track kind selects the empty-value diagnostic.
+    /// The caller handles track admission and endpoint requirements.
+    fn lower_keyframes(
+        &mut self,
+        track: &syn::PropertyBlock,
+        track_path: &str,
+        scope: &expression::Scope,
+        kind: KeyframeTrack,
+    ) -> Vec<Frame> {
+        let mut frames = vec![];
+        let mut offsets = BTreeMap::new();
+
+        for frame in track.keyframes() {
+            let invalid_attachment = self.reject_frame_attachment(&frame);
+            let Some(offset) = self.keyframe_offset(&frame, &mut offsets) else {
+                continue;
+            };
+
+            // The keyframe AST requires a header, and the parser emits a value node
+            // for every declaration, even when its value is missing.
+            let header = frame.header_node().unwrap();
+            let value_node = frame.value_node().unwrap();
+            let frame_path = format!("{track_path}/frame/{offset}");
+            self.mapping(&frame_path, &frame, "block");
+            self.mapping(&format!("{frame_path}/offset"), &header, "value");
+            self.mapping(&format!("{frame_path}/value"), &value_node, "value");
+
+            if frame.value_text().unwrap_or_default().is_empty() {
+                match kind {
+                    KeyframeTrack::Style => {
+                        self.error("semantic.value", "Value must not be empty", &frame);
+                    }
+                    KeyframeTrack::Transition => {
+                        self.error("semantic.frame", "Frame requires a value", &value_node);
+                    }
+                }
+            }
+
+            let easing_expression =
+                self.decorator_expression(&frame, scope, expression::Type::Easing);
+
+            // Invalid attachments omit IR while preserving their other diagnostics.
+            if invalid_attachment {
+                continue;
+            }
+
+            frames.push(Frame {
+                offset,
+                value: self.css_value(&frame, scope),
+                easing_expression,
+                easing: None,
+            });
+        }
+
+        frames.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        frames
     }
 
     /// Returns the offset in 0..=1 and reports invalid or repeated offsets in this track.
@@ -833,49 +863,9 @@ impl Compiler {
 
                     self.animation_declarations(&track, &track_path);
 
-                    let mut frames = vec![];
-                    let mut offsets = BTreeMap::new();
+                    let frames =
+                        self.lower_keyframes(&track, &track_path, scope, KeyframeTrack::Style);
 
-                    for frame in track.keyframes() {
-                        let invalid_attachment = self.reject_frame_attachment(&frame);
-                        let Some(offset) = self.keyframe_offset(&frame, &mut offsets) else {
-                            continue;
-                        };
-
-                        let frame_path = format!("{track_path}/frame/{offset}");
-                        self.mapping(&frame_path, &frame, "block");
-                        self.mapping(
-                            &format!("{frame_path}/offset"),
-                            &frame.header_node().unwrap(),
-                            "value",
-                        );
-                        self.mapping(
-                            &format!("{frame_path}/value"),
-                            &frame.value_node().unwrap(),
-                            "value",
-                        );
-                        let value = frame.value_text().unwrap_or_default();
-
-                        if value.is_empty() {
-                            self.error("semantic.value", "Value must not be empty", &frame);
-                        }
-
-                        let easing_expression =
-                            self.decorator_expression(&frame, scope, expression::Type::Easing);
-
-                        if invalid_attachment {
-                            continue;
-                        }
-
-                        frames.push(Frame {
-                            offset,
-                            value: self.css_value(&frame, scope),
-                            easing_expression,
-                            easing: None,
-                        });
-                    }
-
-                    frames.sort_by(|a, b| a.offset.total_cmp(&b.offset));
                     if !frames.iter().any(|frame| frame.offset == 1.0) {
                         self.error("semantic.endpoint", "A style keyframe track requires a 100% destination; use a transition track for implicit destinations", &track);
                         continue;
