@@ -431,10 +431,13 @@ hmrTest(
     const conflict = withLeave
       .replace('<button v-liva', '<Transition><button v-if="true" v-liva')
       .replace('</button>', '</button></Transition>')
-    const corrected = withLeave.replace('<button v-liva', '<button v-if="true" v-liva')
+    const corrected = conflict.replace('<Transition>', '').replace('</Transition>', '')
+
     await page.goto(hmr.pageUrl)
     const button = page.getByRole('button')
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    await button.click()
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
     const rejected = await page.evaluateHandle(async (origin) => {
       const { createHotContext } = await import(`${origin}/@vite/client`)
@@ -459,12 +462,18 @@ hmrTest(
     const code = await hmrLoaderCode(page, hmr.componentUrl)
     expect(code).not.toContain('presenceFeature')
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+
     await button.click()
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
     await writeFile(hmr.file, corrected)
+
     await expect.poll(() => hmrLoaderCode(page, hmr.componentUrl)).toContain('presenceFeature')
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+
+    await button.click()
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
   },
 )
 
