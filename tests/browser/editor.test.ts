@@ -242,7 +242,7 @@ test('loop carries elapsed time, preserves speed, and stops after the current pa
 }) => {
   await controlledPlayback(page)
   const duration = await timelineDuration(page)
-  const loop = page.getByRole('button', { name: '↻ Loop', exact: true })
+  const loop = page.getByRole('button', { name: 'Loop', exact: true })
   await expect(loop).toHaveAttribute('aria-pressed', 'false')
   await page.getByRole('combobox', { name: 'Speed', exact: true }).selectOption('0.5')
   await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
@@ -271,7 +271,7 @@ test('loop carries elapsed time, preserves speed, and stops after the current pa
 
 test('ending loop playback cancels future frames and releases effects', async ({ page }) => {
   await controlledPlayback(page)
-  await page.getByRole('button', { name: '↻ Loop', exact: true }).click({ force: true })
+  await page.getByRole('button', { name: 'Loop', exact: true }).click({ force: true })
   await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
   await page.getByRole('button', { name: 'End preview', exact: true }).click({ force: true })
   const ended = await playhead(page)
@@ -284,7 +284,7 @@ test('ending loop playback cancels future frames and releases effects', async ({
 test('playback preferences survive form remounts and reset on reload', async ({ page }) => {
   await open(page)
   await page.getByRole('combobox', { name: 'Speed', exact: true }).selectOption('0.25')
-  const loop = page.getByRole('button', { name: '↻ Loop', exact: true })
+  const loop = page.getByRole('button', { name: 'Loop', exact: true })
   await loop.focus()
   await page.keyboard.press('Space')
   await expect(loop).toBeFocused()
@@ -754,7 +754,7 @@ for (const phase of ['enter', 'leave']) {
     const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
 
     await page.clock.pauseAt(playbackStart)
-    await page.getByRole('button', { name: '↻ Loop', exact: true }).click({ force: true })
+    await page.getByRole('button', { name: 'Loop', exact: true }).click({ force: true })
     await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
     await page.clock.runFor(duration * 3 + 100)
 
@@ -773,7 +773,7 @@ for (const phase of ['enter', 'leave']) {
 test('loop settles under reduced motion and permits manual scrubbing', async ({ page }) => {
   await controlledPlayback(page)
   const duration = await timelineDuration(page)
-  await page.getByRole('button', { name: '↻ Loop', exact: true }).click({ force: true })
+  await page.getByRole('button', { name: 'Loop', exact: true }).click({ force: true })
   await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
   await page.clock.runFor(100)
 
@@ -886,8 +886,8 @@ editorHmrTest.describe('editor source HMR', () => {
     {
       name: 'child template',
       file: 'EditorForm.vue',
-      from: '>End preview</button>',
-      to: '>Stop preview</button>',
+      from: '>End preview</AppButton>',
+      to: '>Stop preview</AppButton>',
       role: 'button',
       label: 'Stop preview',
     },

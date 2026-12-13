@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useId } from 'vue'
+import AppButton from './common/AppButton.vue'
+import AppSelect from './common/AppSelect.vue'
 import CompositionChoice from './CompositionChoice.vue'
 import type { Composition, CompositionTransition, Layer } from '@liva/runtime'
 
@@ -18,6 +21,7 @@ const emit = defineEmits<{
 
 const sides = ['from', 'to'] as const
 const sideLabels = { from: 'From', to: 'To' }
+const transitionId = useId()
 const transitions = props.layers.flatMap((layer) =>
   (layer.transitions ?? []).map((transition, index) => ({
     identity: { layer: layer.name, index },
@@ -38,8 +42,9 @@ function choose(value: string) {
 <template>
   <section aria-label="Composition selection" class="composition-selectors">
     <div class="composition-actions">
-      <label class="composition-transition">Existing transition
-        <select
+      <label class="composition-transition" :for="transitionId">Existing transition
+        <AppSelect
+          :id="transitionId"
           aria-label="Existing transition"
           class="composition-shortcut composition-action-control"
           :value="phase ? `${phase}-default` : transition ? JSON.stringify(transition) : ''"
@@ -51,9 +56,30 @@ function choose(value: string) {
           <option v-for="item in transitions" :key="item.value" :value="item.value">{{
             item.label
           }}</option>
-        </select>
+        </AppSelect>
       </label>
-      <button v-if="!phase" class="composition-action-control" @click="emit('swap')">Swap</button>
+      <AppButton
+        v-if="!phase"
+        aria-label="Swap"
+        class="composition-action-control"
+        icon
+        title="Swap"
+        @click="emit('swap')"
+      >
+        <svg
+          aria-hidden="true"
+          fill="none"
+          height="16"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="1.5"
+          viewBox="0 0 16 16"
+          width="16"
+        >
+          <path d="M2 5h12m-3-3 3 3-3 3M14 11H2m3-3-3 3 3 3" />
+        </svg>
+      </AppButton>
     </div>
     <CompositionChoice
       v-if="phase"
@@ -69,7 +95,6 @@ function choose(value: string) {
         :layers="layers"
         :label="sideLabels[side]"
         :value="props[side]"
-        :compare="props[side === 'from' ? 'to' : 'from']"
         @change="emit('change', side, $event)"
       />
     </div>

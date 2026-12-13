@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
 const { axis } = defineProps<{ axis: 'x' | 'y' | 'both' }>()
 const emit = defineEmits<{ start: []; move: [x: number, y: number] }>()
 let startX = 0
@@ -43,9 +44,9 @@ function step(event: KeyboardEvent) {
 </script>
 
 <template>
-  <button
-    type="button"
+  <AppButton
     class="handle"
+    type="button"
     :class="axis"
     @pointerdown="start"
     @pointermove="move"

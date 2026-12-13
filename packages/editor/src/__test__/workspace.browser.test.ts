@@ -1,6 +1,7 @@
 import { createApp, nextTick, type App } from 'vue'
 import Workspace from '../components/Workspace.vue'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 
 it('opens the requested application and tracks same-document changes', async () => {
   const original = location.href
@@ -60,7 +61,8 @@ it('opens the requested application and tracks same-document changes', async () 
     ]) {
       input.value = url
       input.dispatchEvent(new Event('input'))
-      host.querySelector('button')!.click()
+      input.focus()
+      await userEvent.keyboard('{Enter}')
 
       await expect.poll(() => host.querySelector('[role=alert]')).not.toBeNull()
       expect(frame.contentWindow!.location.pathname).toBe('//route')

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AppButton from './common/AppButton.vue'
+import AppInput from './common/AppInput.vue'
+import AppSelect from './common/AppSelect.vue'
 import {
   computed,
   nextTick,
@@ -93,6 +96,7 @@ const timelineResult = computed(() => {
 const tracks = computed(() => timelineResult.value.tracks)
 
 const duration = computed(() => Math.max(0, ...tracks.value.map((track) => track.duration)))
+const roundedDuration = computed(() => Math.round(duration.value))
 const timelineLabelWidth = 190
 
 const zoom = ref(1)
@@ -542,34 +546,69 @@ onScopeDispose(() => {
   <Teleport :to="timelineHost" :disabled="!timelineHost">
     <div class="playback">
       <div class="toolbar">
-
-        <button
+        <AppButton
+          compact
+          icon
+          :aria-label="playing ? 'Pause' : 'Play'"
+          :title="playing ? 'Pause' : 'Play'"
           :disabled="
             busy || stale || !!timelineResult.error || tracks.some((track) => track.diagnostic)
           "
           @click="play"
         >
-          {{ playing ? 'Pause' : 'Play' }}
-        </button>
-        <label class="speed-control">Speed
-          <select
-            aria-label="Speed"
-            class="speed-select"
-            :value="speed"
-            @change="changeSpeed(Number(($event.target as HTMLSelectElement).value))"
+          <svg aria-hidden="true" fill="currentColor" height="16" viewBox="0 0 16 16" width="16">
+            <path v-if="playing" d="M4 3h3v10H4zM9 3h3v10H9z" />
+            <path v-else d="M5 3v10l8-5z" />
+          </svg>
+        </AppButton>
+        <AppSelect
+          aria-label="Speed"
+          class="speed-select"
+          compact
+          title="Speed"
+          :value="speed"
+          @change="changeSpeed(Number(($event.target as HTMLSelectElement).value))"
+        >
+          <option v-for="rate in [0.1, 0.25, 0.5, 1]" :key="rate" :value="rate">{{ rate }}×</option>
+        </AppSelect>
+        <AppButton
+          aria-label="Loop"
+          compact
+          icon
+          title="Loop"
+          :aria-pressed="loop"
+          @click="toggleLoop"
+        >
+          <svg
+            aria-hidden="true"
+            fill="none"
+            height="16"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.5"
+            viewBox="0 0 16 16"
+            width="16"
           >
-            <option v-for="rate in [0.1, 0.25, 0.5, 1]" :key="rate" :value="rate"
-            >{{ rate }}×</option>
-          </select>
-        </label>
-        <button class="loop-toggle" :aria-pressed="loop" @click="toggleLoop">↻ Loop</button>
-        <button :disabled="stale" @click="seek(0)">To start</button>
-        <button @click="endPreview">End preview</button>
-        <span aria-label="Playback time" class="readout" role="timer"
-        >{{ Math.round(time) }} / {{ Math.round(duration) }} ms</span>
+            <path d="M2 6l3-3v2h6a3 3 0 0 1 3 3M2 8a3 3 0 0 0 3 3h6v2l3-3" />
+          </svg>
+        </AppButton>
+        <AppButton
+          aria-label="To start"
+          compact
+          icon
+          title="To start"
+          :disabled="stale"
+          @click="seek(0)"
+        >
+          <svg aria-hidden="true" fill="currentColor" height="16" viewBox="0 0 16 16" width="16">
+            <path d="M3 3h2v10H3zM13 3v10L5 8z" />
+          </svg>
+        </AppButton>
         <div aria-label="Timeline zoom" class="zoom-controls" role="group">
-          <button aria-label="Zoom out timeline" @click="changeZoom(zoom / 1.25)">−</button>
-          <input
+          <AppButton aria-label="Zoom out timeline" compact icon @click="changeZoom(zoom / 1.25)"
+          >−</AppButton>
+          <AppInput
             aria-label="Timeline zoom level"
             class="zoom-slider"
             type="range"
@@ -579,13 +618,18 @@ onScopeDispose(() => {
             :value="Math.log2(zoom)"
             @input="changeZoom(2 ** Number(($event.target as HTMLInputElement).value))"
           />
-          <button aria-label="Zoom in timeline" @click="changeZoom(zoom * 1.25)">+</button>
+          <AppButton aria-label="Zoom in timeline" compact icon @click="changeZoom(zoom * 1.25)"
+          >+</AppButton>
         </div>
+        <span aria-label="Playback time" class="readout" role="timer"
+          ><span class="elapsed" :style="{ inlineSize: String(roundedDuration).length + 'ch' }">{{
+            Math.round(time)
+          }}</span> / {{ roundedDuration }} ms</span>
         <div class="actions">
-          <button @click="discard">Discard changes</button><button
-            :disabled="stale || !controller.draft.length"
-            @click="save"
-          >Save to source</button>
+          <AppButton compact @click="endPreview">End preview</AppButton>
+          <AppButton compact @click="discard">Discard changes</AppButton>
+          <AppButton compact :disabled="stale || !controller.draft.length" @click="save"
+          >Save to source</AppButton>
         </div>
       </div>
 
@@ -617,7 +661,6 @@ onScopeDispose(() => {
           }"
         >
           <div class="ruler">
-            <span>Targets / properties</span>
             <div ref="rulerLane" class="ruler-lane" data-testid="timeline-ruler-lane">
               <div class="ticks">
                 <span
@@ -628,7 +671,7 @@ onScopeDispose(() => {
                 >{{ tick }}</span>
               </div>
               <span aria-hidden="true" class="playhead-marker" />
-              <input
+              <AppInput
                 aria-label="Playhead"
                 min="0"
                 type="range"
@@ -641,7 +684,7 @@ onScopeDispose(() => {
             </div>
           </div>
           <template v-for="target in targets" :key="target">
-            <button
+            <AppButton
               class="target-row"
               :aria-expanded="expanded.includes(target)"
               :aria-label="`Toggle ${target} tracks`"
@@ -660,7 +703,7 @@ onScopeDispose(() => {
                   :style="{ left: `${(mark / extent) * 100}%` }"
                 />
               </span>
-            </button>
+            </AppButton>
             <template v-if="expanded.includes(target)"><TimelineRow
                 v-for="track in tracks.filter((track) => track.target === target)"
                 :key="track.path"
@@ -692,40 +735,31 @@ onScopeDispose(() => {
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--liva-toolbar-spacing);
   align-items: center;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--liva-border-panel);
-}
-
-.speed-control {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  margin: 0;
+  padding: var(--liva-toolbar-spacing);
+  border-block-end: 1px solid var(--liva-border-panel);
 }
 
 .speed-select {
   inline-size: auto;
-  max-inline-size: 180px;
-}
-
-.loop-toggle {
-  &[aria-pressed='true'] {
-    background: var(--liva-surface-target);
-    border-color: var(--liva-accent);
-  }
 }
 
 .actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
-  gap: 8px;
+  gap: var(--liva-toolbar-spacing);
 }
 
 .readout {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
+  white-space: nowrap;
+}
+
+.elapsed {
+  display: inline-block;
+  text-align: end;
 }
 
 .playback {
@@ -735,6 +769,8 @@ onScopeDispose(() => {
 }
 
 .timeline {
+  --ruler-size: 24px;
+
   overflow: auto;
   padding: 0 0 20px;
   cursor: grab;
@@ -754,10 +790,13 @@ onScopeDispose(() => {
 
 .ruler {
   position: sticky;
-  top: 0;
+  inset-block-start: 0;
   z-index: 12;
-  height: 36px;
-  background: var(--liva-surface-ruler);
+  block-size: var(--ruler-size);
+
+  /* Match the canvas while covering tracks that scroll under the ruler. */
+  background: var(--liva-surface-panel);
+  border-block-end: 1px solid var(--liva-border-panel);
   align-items: center;
 }
 
@@ -767,21 +806,10 @@ onScopeDispose(() => {
   min-width: 440px;
 }
 
-.ruler > span {
-  padding-left: 10px;
-  position: sticky;
-  left: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  background: var(--liva-surface-ruler);
-  z-index: 10;
-}
-
 .zoom-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--liva-toolbar-spacing);
 }
 
 .zoom-slider {
@@ -789,32 +817,21 @@ onScopeDispose(() => {
   min-width: 0;
   padding: 0;
   margin: 0;
-  accent-color: var(--liva-accent);
   cursor: pointer;
 }
 
 .ruler-lane {
+  grid-column: 2;
   position: relative;
   z-index: 11;
   clip-path: inset(0 0 0 calc(var(--scroll-left) - 24px));
-  height: 36px;
-}
-
-.ruler-lane::after {
-  content: '';
-  position: absolute;
-  left: var(--playhead);
-  top: 32px;
-  bottom: 0;
-  width: 1px;
-  transform: translateX(-50%);
-  background: var(--liva-playhead);
-  pointer-events: none;
+  block-size: 100%;
 }
 
 .playhead-overlay {
   position: absolute;
-  inset: 36px 0 0 var(--timeline-label-width);
+  inset-block: var(--ruler-size) 0;
+  inset-inline: var(--timeline-label-width) 0;
   pointer-events: none;
   z-index: 9;
   clip-path: inset(0 0 0 calc(var(--scroll-left) - 1px));
@@ -866,10 +883,10 @@ onScopeDispose(() => {
 
 .playhead-marker {
   position: absolute;
-  left: var(--playhead);
-  top: 16px;
-  width: 14px;
-  height: 16px;
+  inset-inline-start: var(--playhead);
+  inset-block-end: 0;
+  inline-size: 14px;
+  block-size: 11px;
   transform: translateX(-50%);
   background: var(--liva-playhead);
   clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
@@ -882,14 +899,14 @@ onScopeDispose(() => {
 
 .ticks {
   position: relative;
-  height: 16px;
   font-size: 10px;
+  line-height: 12px;
 }
 
 .ticks span {
   position: absolute;
   transform: translateX(-50%);
-  background: var(--liva-surface-ruler);
+  background: var(--liva-surface-panel);
 }
 
 .ruler-lane,
@@ -899,28 +916,24 @@ onScopeDispose(() => {
 }
 
 .target-row {
-  width: 100%;
+  inline-size: 100%;
+  block-size: var(--liva-timeline-row-size);
   padding: 0;
   border: 0;
   border-radius: 0;
-  text-align: left;
-  height: 36px;
-  background: var(--liva-surface-target);
-  border-bottom: 1px solid var(--liva-border-row);
+  text-align: start;
 }
 
 .target-name {
-  display: flex;
-  align-items: center;
-  padding: 7px 10px;
   position: sticky;
-  left: 0;
+  inset-inline-start: 0;
   z-index: 7;
-  text-align: left;
+  align-content: center;
+  padding-inline: 10px;
   font-weight: 600;
-  border: 0;
-  border-radius: 0;
-  background: var(--liva-surface-target);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .summary {
@@ -930,16 +943,13 @@ onScopeDispose(() => {
   pointer-events: none;
 }
 
-.summary span::before {
-  content: '◆';
-}
-
 .summary span {
   position: absolute;
-  top: 10px;
-  transform: translateX(-50%);
-  font-size: 10px;
-  color: var(--liva-keyframe-summary);
+  inset-block-start: 50%;
+  inline-size: 4px;
+  block-size: 4px;
+  background: var(--liva-playhead);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .empty {

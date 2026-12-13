@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import AppButton from './common/AppButton.vue'
+import AppInput from './common/AppInput.vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { Timing } from '@liva/runtime'
 import { type TimelineTrack } from '../timeline.ts'
 import type { Edit } from '../communication/protocol.ts'
@@ -13,6 +15,7 @@ const props = defineProps<{
   pending?: boolean
 }>()
 const emit = defineEmits<{ edit: [edits: Edit[]]; add: []; error: [error: unknown] }>()
+const id = useId()
 const sourceValue = ref('')
 const frameValue = ref('')
 const frameEasing = ref('')
@@ -155,9 +158,13 @@ function saveFrame() {
       "
     >
       <template v-if="valueSource">
-        <label>Source value<input v-model="sourceValue" aria-label="Source value" required /></label
-        >
-        <button type="submit">Apply value</button>
+        <label :for="id + '-source'">Source value<AppInput
+            :id="id + '-source'"
+            v-model="sourceValue"
+            aria-label="Source value"
+            required
+          /></label>
+        <AppButton type="submit">Apply value</AppButton>
       </template>
       <p v-else>{{
         (offset === 0 ? provenance.fromDescription : provenance.toDescription) ||
@@ -167,12 +174,14 @@ function saveFrame() {
       }}</p>
     </form>
     <form v-if="editingFrame && canChangeFrame && offset !== undefined" @submit.prevent="saveFrame">
-      <label>Keyframe source value<input
+      <label :for="id + '-frame'">Keyframe source value<AppInput
+          :id="id + '-frame'"
           v-model="frameValue"
           aria-label="Keyframe source value"
           required
         /></label>
-      <label>Position (%)<input
+      <label :for="id + '-position'">Position (%)<AppInput
+          :id="id + '-position'"
           v-model.number="framePercent"
           aria-label="Keyframe percentage"
           max="100"
@@ -181,19 +190,20 @@ function saveFrame() {
           step="0.001"
           type="number"
         /></label>
-      <label>Segment easing expression<input
+      <label :for="id + '-easing'">Segment easing expression<AppInput
+          :id="id + '-easing'"
           v-model="frameEasing"
           aria-label="Keyframe easing expression"
           placeholder="Use track easing"
         /></label>
-      <button type="submit">{{
+      <AppButton type="submit">{{
         frameSource && !pending ? 'Apply keyframe' : 'Add keyframe'
-      }}</button>
-      <button
+      }}</AppButton>
+      <AppButton
         v-if="frameSource"
         type="button"
         @click="emit('edit', [{ op: 'removeFrame', path: framePath! }])"
-      >Delete keyframe</button>
+      >Delete keyframe</AppButton>
     </form>
     <h4>Timing</h4>
     <p v-if="provenance.timingUnavailable">{{ provenance.timingUnavailable }}</p>
@@ -206,11 +216,11 @@ function saveFrame() {
         :timing="track.timing"
         @apply="replaceTiming"
       />
-      <button
+      <AppButton
         v-if="provenance.localTiming"
         type="button"
         @click="emit('edit', [{ op: 'timing', path: provenance.timingDestination! }])"
-      >Remove timing override</button>
+      >Remove timing override</AppButton>
     </template>
     <p v-if="provenance.framesUnavailable">{{ provenance.framesUnavailable }}</p>
 
@@ -220,12 +230,12 @@ function saveFrame() {
         track.explicit.some((frame) => frame.offset === 1 && frame.value !== track.toValue)
       "
     >Completion restores the property’s resolved value after this keyframe.</p>
-    <button
+    <AppButton
       v-if="provenance.frameDestination"
       class="add-keyframe"
       :disabled="!canChangeFrame"
       @click="emit('add')"
-    >New keyframe at playhead</button>
+    >New keyframe at playhead</AppButton>
     <p v-if="provenance.frameDestination && !canChangeFrame"
     >Keyframe editing requires tween timing. Springs use their solver curve.</p>
   </aside>
