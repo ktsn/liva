@@ -7,7 +7,7 @@ import { emitFeatures } from './features.ts'
 import { staticTiming } from './static-timing.ts'
 import { installEditorPage } from './editor/page.ts'
 import { EditorService } from './editor/communication/server.ts'
-import type { Plugin, Rollup, ViteDevServer } from 'vite-plus'
+import type { HmrContext, Plugin, Rollup, ViteDevServer } from 'vite-plus'
 import { normalizePath } from 'vite-plus'
 import {
   compile,
@@ -28,6 +28,15 @@ const editorEntry = editorAsset('@liva/editor/client')
 const compiledVue = '@liva/vue/compiled'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
+
+/** Accepted inputs for a file's component and custom-block transforms. */
+interface AcceptedSfc {
+  // A standalone block request can advance the loader without accepting an SFC.
+  block: { source: string; result: Compilation }
+  component?: SourceSnapshot
+  rejectedPresenceBlock?: string
+}
+
 const editorClient = 'virtual:liva-editor'
 
 function transformPresence(source: string, file: string, definitions: readonly Definition[]) {
@@ -43,15 +52,44 @@ function isLivaBlockRequest(parameters: URLSearchParams) {
 export default function liva(): [Plugin, Plugin] {
   let server: ViteDevServer | undefined
   let editor: EditorService | undefined
-  const valid = new Map<string, SourceSnapshot>()
+  const acceptedSfcs = new Map<string, AcceptedSfc>()
 
-  const blocks = new Map<string, { source: string; result: Compilation }>()
-  const rejectedPresence = new Map<string, string>()
+  const acceptBlock = (file: string, source: string, result: Compilation) => {
+    acceptedSfcs.set(file, { ...acceptedSfcs.get(file), block: { source, result } })
+  }
 
-  const remember = (file: string, snapshot: SourceSnapshot) => {
-    rejectedPresence.delete(file)
-    valid.set(file, snapshot)
-    blocks.set(file, { source: snapshot.block, result: snapshot.result })
+  const acceptComponent = (file: string, snapshot: SourceSnapshot, hotUpdate?: HmrContext) => {
+    if (hotUpdate && acceptedSfcs.get(file)?.rejectedPresenceBlock !== undefined) {
+      // Vize can classify the correction as template-only when its raw custom
+      // block matches the rejected edit. Invalidate the old loader before publishing.
+      for (const module of hotUpdate.modules) {
+        const [, query] = module.url.split('?', 2)
+
+        if (isLivaBlockRequest(new URLSearchParams(query))) {
+          hotUpdate.server.moduleGraph.invalidateModule(
+            module,
+            new Set(),
+            hotUpdate.timestamp,
+            true,
+          )
+        }
+      }
+    }
+
+    acceptedSfcs.set(file, {
+      component: snapshot,
+      block: { source: snapshot.block, result: snapshot.result },
+    })
+  }
+
+  const rejectPresence = (file: string, block: string) => {
+    const previous = acceptedSfcs.get(file)
+
+    // Vue's HMR hooks can still request this loader. Keep serving the accepted
+    // compilation when they supply the rejected block.
+    if (previous?.component) {
+      previous.rejectedPresenceBlock = block
+    }
   }
 
   const preprocess = (context: TransformContext, source: string, file: string) => {
@@ -59,7 +97,7 @@ export default function liva(): [Plugin, Plugin] {
       return undefined
     }
 
-    const previous = valid.get(file)
+    const previous = acceptedSfcs.get(file)?.component
     const snapshot = previous?.source === source ? previous : compileSfc(source, file, !!server)
 
     const accepted = !hasErrors(snapshot)
@@ -83,7 +121,7 @@ export default function liva(): [Plugin, Plugin] {
       const planned = transformPresence(source, file, current.result.definitions)
 
       if (accepted) {
-        remember(file, snapshot)
+        acceptComponent(file, snapshot)
       }
 
       return planned
@@ -99,9 +137,7 @@ export default function liva(): [Plugin, Plugin] {
         context.error(diagnostic)
       }
 
-      // Vue's HMR hooks can still request a module after a rejected update.
-      // Keep its template, definitions, and generated imports on the same snapshot.
-      rejectedPresence.set(file, snapshot.block)
+      rejectPresence(file, snapshot.block)
       context.warn(diagnostic)
 
       return transformPresence(previous.source, file, previous.result.definitions)
@@ -114,8 +150,9 @@ export default function liva(): [Plugin, Plugin] {
     file: string,
     id: string,
   ) => {
-    const previous = blocks.get(file)
-    const rejected = rejectedPresence.get(file) === code
+    const state = acceptedSfcs.get(file)
+    const previous = state?.block
+    const rejected = state?.rejectedPresenceBlock === code
     const reused = previous && (previous.source === code || rejected)
     let result = reused ? previous.result : compile(code, !!server)
     const diagnostic = result.diagnostics.find((d) => d.severity === 'error')
@@ -134,7 +171,7 @@ export default function liva(): [Plugin, Plugin] {
       context.warn(error)
       result = previous.result
     } else if (!reused) {
-      blocks.set(file, { source: code, result })
+      acceptBlock(file, code, result)
     }
 
     const bundle = JSON.stringify({ schemaVersion: 3, definitions: result.definitions })
@@ -306,28 +343,10 @@ export default function liva(): [Plugin, Plugin] {
         // template has invalid target ownership or lifecycle boundaries.
         transformPresence(source, context.file, snapshot.result.definitions)
 
-        if (rejectedPresence.has(context.file)) {
-          // Vize can classify the correction as template-only when its raw
-          // custom block matches the rejected edit. The served loader still
-          // contains the last accepted block and must be reloaded.
-          for (const module of context.modules) {
-            const [, query] = module.url.split('?', 2)
-
-            if (isLivaBlockRequest(new URLSearchParams(query))) {
-              context.server.moduleGraph.invalidateModule(
-                module,
-                new Set(),
-                context.timestamp,
-                true,
-              )
-            }
-          }
-        }
-
-        remember(context.file, snapshot)
+        acceptComponent(context.file, snapshot, context)
       } catch (error) {
-        if (error instanceof PresenceError && snapshot && valid.has(context.file)) {
-          rejectedPresence.set(context.file, snapshot.block)
+        if (error instanceof PresenceError && snapshot) {
+          rejectPresence(context.file, snapshot.block)
         }
 
         server?.ws.send({

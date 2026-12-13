@@ -290,6 +290,22 @@ describe('Vite compilation hooks', () => {
     ).toEqual([])
     expect(events).toEqual([expect.objectContaining({ event: 'liva:diagnostics' })])
   })
+
+  it('does not use a standalone block as the fallback for rejected Presence', async () => {
+    const { call } = hooks()
+    const events = development(call)
+    const loader = `${file}?vue&type=liva`
+    const lifecycle = 'motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }'
+    const conflict = `<template><Transition><div v-if="true" v-liva:fade /></Transition></template><liva>${lifecycle}</liva>`
+
+    await call('transform', block, loader)
+
+    expect(await call('handleHotUpdate', { file, read: async () => conflict })).toEqual([])
+    expect(events.at(-1)).toMatchObject({ event: 'liva:diagnostics' })
+
+    await expect(call('transform', conflict, file)).rejects.toThrow('Vue Transition conflicts')
+    expect((await call('transform', lifecycle, loader)).code).toContain('presenceFeature')
+  })
 })
 
 it('reports presence ownership conflicts with the source location', async () => {
