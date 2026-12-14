@@ -77,7 +77,7 @@ it.each([
 
   try {
     const frame = host.querySelector('iframe')!
-    const input = host.querySelector('input[aria-label="Application URL"]')!
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Application URL"]')!
 
     await expect.poll(() => frame.contentDocument?.URL).toBe(application.href)
     await expect.poll(() => frame.contentDocument?.readyState).toBe('complete')
