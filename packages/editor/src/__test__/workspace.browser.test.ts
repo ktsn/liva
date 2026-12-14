@@ -52,24 +52,55 @@ it('opens the requested application and tracks same-document changes', async () 
 
     await expect.poll(() => input.value).toBe(absolute)
     expect(new URL(location.href).searchParams.get('url')).toBe(absolute)
-
-    for (const url of [
-      'https://example.org/',
-      location.pathname,
-      'http://[',
-      'blob:' + location.origin + '/id',
-    ]) {
-      input.value = url
-      input.dispatchEvent(new Event('input'))
-      input.focus()
-      await userEvent.keyboard('{Enter}')
-
-      await expect.poll(() => host.querySelector('[role=alert]')).not.toBeNull()
-      expect(frame.contentWindow!.location.pathname).toBe('//route')
-    }
   } finally {
     host.remove()
     history.replaceState(history.state, '', original)
+  }
+})
+
+it.each([
+  { kind: 'cross-origin', url: 'https://example.org/' },
+  { kind: 'editor', url: location.pathname },
+  { kind: 'malformed', url: 'http://[' },
+  { kind: 'same-origin blob', url: 'blob:' + location.origin + '/id' },
+])('rejects a $kind URL without navigating the application', async ({ url }) => {
+  const original = location.href
+  const originalState = history.state
+  const application = new URL('/tests/browser/?initial', original)
+  const editor = new URL(original)
+  editor.searchParams.set('url', application.pathname + application.search)
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp(Workspace, { editor })
+  app.mount(host)
+
+  try {
+    const frame = host.querySelector('iframe')!
+    const input = host.querySelector('input[aria-label="Application URL"]')!
+
+    await expect.poll(() => frame.contentDocument?.URL).toBe(application.href)
+    await expect.poll(() => frame.contentDocument?.readyState).toBe('complete')
+    const initialDocument = frame.contentDocument
+    expect(host.querySelector('[role=alert]')).toBeNull()
+
+    input.value = url
+    input.dispatchEvent(new Event('input'))
+    input.focus()
+    await userEvent.keyboard('{Enter}')
+
+    await expect
+      .poll(() => host.querySelector('[role=alert]')?.textContent)
+      .toBe('Enter a same-origin application URL.')
+
+    // The source attribute changes when navigation starts, before the new document commits.
+    expect(frame.src).toBe(application.href)
+    expect(frame.contentDocument).toBe(initialDocument)
+    expect(frame.contentDocument?.URL).toBe(application.href)
+  } finally {
+    app.unmount()
+    host.remove()
+    history.replaceState(originalState, '', original)
   }
 })
 
