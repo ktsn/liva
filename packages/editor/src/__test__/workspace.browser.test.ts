@@ -235,6 +235,26 @@ describe('workspace sizing', () => {
     expect(control('Viewport width').value).toBe('400')
   })
 
+  it.each([
+    { invalid: 'an unsupported zoom', fixed: { width: 800, height: 600 }, zoom: 80 },
+    { invalid: 'a zero fixed width', fixed: { width: 0, height: 600 }, zoom: 75 },
+  ])(
+    'falls back to responsive sizing and Fit when saved preferences contain $invalid',
+    ({ fixed, zoom }) => {
+      localStorage.setItem(
+        'liva.workspace',
+        JSON.stringify({ fixed, zoom, inspector: 280, timeline: 180 }),
+      )
+
+      mount()
+
+      expect(control('Viewport mode').value).toBe('responsive')
+      expect(control('Viewport zoom').querySelector('option:checked')?.textContent).toMatch(
+        /^Fit\b/,
+      )
+    },
+  )
+
   it('remains usable when storage is corrupted or unavailable', async () => {
     localStorage.setItem('liva.workspace', '{')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
