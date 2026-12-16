@@ -1,3 +1,4 @@
+import * as address from './source-address.ts'
 import {
   compositionLayerSelection,
   targetTiming,
@@ -55,29 +56,37 @@ function field(fields: Inspection['fields'], path: string): DeclarationSource | 
 }
 
 function timingField(fields: Inspection['fields'], path: string): DeclarationSource | undefined {
-  return field(fields, `${path}/timing`) ?? field(fields, `${path}/blockTiming`)
+  return (
+    field(fields, address.field(path, 'timing')) ??
+    field(fields, address.field(path, 'blockTiming'))
+  )
 }
 
 function scopePath(motion: string, source: TimingSource | PropertySource) {
-  let path = `${motion}/layer/${source.layer.name}`
+  let path = address.layer(motion, source.layer.name)
 
   if (source.state) {
-    path += `/state/${source.state.name}`
+    path = address.state(path, source.state.name)
   }
 
   if (source.target) {
-    path += `/target/${source.target.name}`
+    path = address.target(path, source.target.name)
   }
 
   if (source.property) {
-    path += `/property/${source.property.name}`
+    path = address.property(path, source.property.name)
   }
 
   return path
 }
 
 function valuePath(motion: string, source: PropertySource) {
-  return `${scopePath(motion, source)}${source.property.value.kind === 'keyframes' ? '/frame/1/value' : '/value'}`
+  const path = scopePath(motion, source)
+
+  return address.field(
+    source.property.value.kind === 'keyframes' ? address.frame(path, 1) : path,
+    'value',
+  )
 }
 
 export function trackProvenance(
@@ -106,7 +115,7 @@ export function trackProvenance(
   const effectiveTransition = transition?.transition
   const transitionPath =
     selected && effectiveTransition
-      ? `${definition.name}/layer/${selected.layer}/transition/${selected.index}`
+      ? address.transition(address.layer(definition.name, selected.layer), selected.index)
       : undefined
   let timingSource = after?.timing
     ? timingField(fields, scopePath(definition.name, after.timing))
@@ -116,13 +125,15 @@ export function trackProvenance(
     const transitionSources = transitionPropertySources(effectiveTransition, target, property)
 
     if (transitionSources.timing) {
-      const suffix =
+      const targetPath = address.target(transitionPath, target)
+      const timingPath =
         transitionSources.timing === transitionSources.property
-          ? `/target/${target}/property/${property}`
+          ? address.property(targetPath, property)
           : transitionSources.timing === transitionSources.target
-            ? `/target/${target}`
-            : ''
-      timingSource = timingField(fields, `${transitionPath}${suffix}`)
+            ? targetPath
+            : transitionPath
+
+      timingSource = timingField(fields, timingPath)
     }
   }
 
@@ -132,17 +143,20 @@ export function trackProvenance(
   const declaredStylePath = owner ? scopePath(definition.name, owner) : undefined
   const stylePath = mapped(declaredStylePath) ? declaredStylePath : undefined
   const timingDestination = availableTransition
-    ? `${availableTransition}/target/${target}/property/${property}`
+    ? address.property(address.target(availableTransition, target), property)
     : stylePath
-  const localTiming = timingDestination ? field(fields, `${timingDestination}/timing`) : undefined
+  const localTiming = timingDestination
+    ? field(fields, address.field(timingDestination, 'timing'))
+    : undefined
   const stateMasksCommon =
     !availableTransition &&
     owner?.layer.states?.length &&
     stylePath &&
-    !stylePath.includes('/state/') &&
-    timingSource?.path.includes('/state/')
+    address.owner(stylePath).scope !== 'state' &&
+    timingSource &&
+    address.owner(timingSource.path).scope === 'state'
   const frameDestination = availableTransition
-    ? `${availableTransition}/target/${target}/property/${property}`
+    ? timingDestination
     : owner?.layer.states?.length
       ? undefined
       : stylePath
@@ -221,24 +235,25 @@ export function lifecycleProvenance(
     target,
     property,
   )
-  const path = `${inspection.definition.name}/${phase}`
-  const destination = `${path}/target/${target}/property/${property}`
-  const localTiming = field(fields, `${destination}/timing`)
+  const path = address.lifecycle(inspection.definition.name, phase)
+  const destination = address.property(address.target(path, target), property)
+  const localTiming = field(fields, address.field(destination, 'timing'))
   const lifecycleTarget = inspection.definition[phase]?.targets.find((item) => item.name === target)
   const timingSource =
     timingField(fields, destination) ??
     (targetTiming(lifecycleTarget, property)
-      ? field(fields, `${path}/target/${target}/timing`)
+      ? field(fields, address.field(address.target(path, target), 'timing'))
       : undefined) ??
-    field(fields, `${path}/timing`)
+    field(fields, address.field(path, 'timing'))
 
   return {
     timingBindings: timingBindings(inspection.definition),
     fromDeclarationPath: baselineSource.fromDeclarationPath,
     toDeclarationPath: baselineSource.toDeclarationPath,
     frameDeclarationPath: destination,
-    from: field(fields, `${destination}/frame/0/value`) ?? baselineSource.from,
-    to: field(fields, `${destination}/frame/1/value`) ?? baselineSource.to,
+    from:
+      field(fields, address.field(address.frame(destination, 0), 'value')) ?? baselineSource.from,
+    to: field(fields, address.field(address.frame(destination, 1), 'value')) ?? baselineSource.to,
     sharedValue: false,
     owner: `Motion ${phase}`,
     overridden: [],

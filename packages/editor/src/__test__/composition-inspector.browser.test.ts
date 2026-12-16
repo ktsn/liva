@@ -297,6 +297,31 @@ describe('composition source inspector', () => {
     ])
   })
 
+  it.each([
+    { offset: 0, key: '-0' },
+    { offset: 1.0000000000000001e-7, key: '0.00000010000000000000001' },
+    { offset: 0.33299999999999996, key: '0.33299999999999996' },
+  ])('edits frame $key without moving it', async ({ offset, key }) => {
+    const frame = `${path}/frame/${key}`
+    const { edits } = setup({
+      offset,
+      provenance: {
+        ...provenance,
+        fields: [{ path: `${frame}/value`, kind: 'value', value: '0.2' }],
+      },
+    })
+
+    await input('Keyframe source value', '0.4')
+    await click('Apply keyframe')
+
+    expect(edits).toEqual([
+      [
+        { op: 'set', path: `${frame}/value`, value: '0.4' },
+        { op: 'easing', path: frame, value: undefined },
+      ],
+    ])
+  })
+
   it('clears segment easing without moving the frame', async () => {
     const { edits } = setup({ offset: 0.5 })
 

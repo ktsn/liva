@@ -1,12 +1,15 @@
+import assert from 'node:assert/strict'
 import { resolveComposition, resolveLayerTracks } from '@liva/runtime'
 import { describe, expect, it } from 'vite-plus/test'
-import { compile } from '../../vite/src/compiler.ts'
+import { applyEdits, compile } from '../../vite/src/compiler.ts'
 import {
   trackProvenance,
   lifecycleProvenance,
   typedEasingText,
   typedTimingText,
 } from './provenance.ts'
+import { compositionTimelineTracks } from './timeline.ts'
+import * as address from './source-address.ts'
 import type { Inspection } from './communication/protocol.ts'
 
 function inspection(source: string): Inspection {
@@ -42,6 +45,65 @@ const from = { layers: { base: true, hover: false }, states: { machine: 'idle' }
 const to = { layers: { base: true, hover: true }, states: { machine: 'active' } }
 
 describe('composition source provenance', () => {
+  it.each([
+    { property: 'scale', index: 0, offset: -0, key: '-0' },
+    { property: 'opacity', index: 0, offset: 0, key: '0' },
+    {
+      property: 'scale',
+      index: 1,
+      offset: 1.0000000000000001e-7,
+      key: '0.00000010000000000000001',
+    },
+    { property: 'scale', index: 2, offset: 0.33299999999999996, key: '0.33299999999999996' },
+  ])(
+    'resolves $property frame $key after inspection JSON transport',
+    ({ property, index, offset, key }) => {
+      const source = `motion sample { @tween() layer base {
+      scale ~> { -0%: 0; 0.00001%: .1; 33.3%: .3; 100%: 1 }
+      opacity ~> { 0%: 0; 100%: 1 }
+    } }`
+      const compiled = inspection(source)
+      const transmitted: Inspection = JSON.parse(JSON.stringify(compiled))
+      const selection = { layers: { base: true }, states: {} }
+
+      function timelineOffset(info: Inspection) {
+        const resolved = resolveComposition(info.definition, {}, selection)
+        const track = compositionTimelineTracks(resolved, resolved).find(
+          (item) => item.property === property,
+        )
+
+        assert(track)
+
+        return track.explicit[index].offset
+      }
+
+      expect(timelineOffset(compiled)).toBe(offset)
+
+      const received = timelineOffset(transmitted)
+      const provenance = trackProvenance(
+        transmitted,
+        selection,
+        selection,
+        undefined,
+        'self',
+        property,
+      )
+
+      expect(received).toBe(offset === 0 ? 0 : offset)
+      assert(provenance.frameDestination)
+
+      const frame = address.inspectedFrame(provenance.frameDestination, received, provenance.fields)
+      const path = address.field(frame, 'value')
+
+      expect(path).toBe(`sample/layer/base/target/self/property/${property}/frame/${key}/value`)
+
+      const edited = applyEdits(source, [{ op: 'set', path, value: '.8' }])
+
+      expect(edited.compilation.diagnostics).toEqual([])
+      expect(edited.source).toContain('.8')
+    },
+  )
+
   it('keeps controller expressions source-owned on both sides of an editor selection', () => {
     const info = inspection(
       'motion sample(enabled: boolean) { let c = link(input: 1); layer base { width: 100px } layer active when enabled { width := c } }',

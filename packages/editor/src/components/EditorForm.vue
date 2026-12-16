@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import * as address from '../source-address.ts'
 import AppButton from './common/AppButton.vue'
 import AppInput from './common/AppInput.vue'
 import AppSelect from './common/AppSelect.vue'
@@ -392,7 +393,7 @@ async function editComposition(edits: Edit[]) {
     for (const edit of edits) {
       if (edit.op === 'addFrame') {
         selected.value = { ...editingSelection, offset: (edit.offset * 100) / 100, pending: false }
-      } else if (edit.op === 'set' && edit.path.endsWith('/offset')) {
+      } else if (edit.op === 'set' && address.isOffset(edit.path)) {
         selected.value = {
           ...editingSelection,
           offset: parseFloat(edit.value) / 100,
@@ -418,10 +419,11 @@ function add(track: TimelineTrack, offset: number) {
   choose(track, offset)
 
   // choose selects an existing track, so a layered selection has provenance.
-  const existing = selectionProvenance.value!.fields.some(
-    (field) =>
-      field.path === `${selectionProvenance.value!.frameDestination}/frame/${offset}/value`,
-  )
+  const { fields, frameDestination } = selectionProvenance.value!
+  // Only the add button with an editable frame destination emits this event.
+  const path = address.inspectedFrame(frameDestination!, offset, fields)
+  const value = address.field(path, 'value')
+  const existing = fields.some((field) => field.path === value)
 
   if (!existing) {
     selected.value!.pending = true

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import * as address from '../source-address.ts'
 import AppButton from './common/AppButton.vue'
 import AppInput from './common/AppInput.vue'
 import { computed, ref, useId, watch } from 'vue'
@@ -22,11 +23,27 @@ const frameEasing = ref('')
 const framePercent = ref(50)
 const framePath = computed(() =>
   props.provenance.frameDestination && props.offset !== undefined
-    ? `${props.provenance.frameDestination}/frame/${props.offset}`
+    ? address.inspectedFrame(
+        props.provenance.frameDestination,
+        props.offset,
+        props.provenance.fields,
+      )
     : undefined,
 )
-const frameSource = computed(() =>
-  props.provenance.fields.find((field) => field.path === `${framePath.value}/value`),
+
+function frameField(name: 'value' | 'easing') {
+  if (framePath.value) {
+    const path = address.field(framePath.value, name)
+
+    return props.provenance.fields.find((field) => field.path === path)
+  }
+}
+
+const frameSource = computed(() => frameField('value'))
+// Existing source percentages may be finer than the editor's step for new positions.
+const unchangedPosition = computed(
+  () =>
+    !!frameSource.value && props.offset !== undefined && framePercent.value === props.offset * 100,
 )
 const explicitFrame = computed(() =>
   props.track.explicit.find((frame) => frame.offset === props.offset),
@@ -59,7 +76,7 @@ function locationLabel(path?: string) {
     return 'External CSS'
   }
 
-  const [, kind, layer, scope, name] = path.split('/')
+  const { kind, layer, scope, name } = address.owner(path)
 
   if (kind === 'enter' || kind === 'leave') {
     return `Motion ${kind}`
@@ -94,9 +111,7 @@ watch(
     sourceValue.value = valueSource.value?.text ?? ''
     frameValue.value =
       frameSource.value?.value ?? explicitFrame.value?.value ?? valueSource.value?.text ?? ''
-    frameEasing.value =
-      props.provenance.fields.find((field) => field.path === `${framePath.value}/easing`)?.value ??
-      ''
+    frameEasing.value = frameField('easing')?.value ?? ''
     framePercent.value = (props.offset ?? 0.5) * 100
   },
   { immediate: true },
@@ -132,14 +147,15 @@ function saveFrame() {
     return
   }
 
-  const path = `${destination}/frame/${props.offset}`
+  // An existing frame source requires a resolved frame path.
+  const path = framePath.value!
   const edits: Edit[] = [
-    { op: 'set', path: `${path}/value`, value: frameValue.value },
+    { op: 'set', path: address.field(path, 'value'), value: frameValue.value },
     { op: 'easing', path, value: frameEasing.value || undefined },
   ]
 
-  if (offset !== props.offset) {
-    edits.push({ op: 'set', path: `${path}/offset`, value: `${offset * 100}%` })
+  if (!unchangedPosition.value && offset !== props.offset) {
+    edits.push({ op: 'set', path: address.field(path, 'offset'), value: `${offset * 100}%` })
   }
 
   emit('edit', edits)
@@ -187,7 +203,7 @@ function saveFrame() {
           max="100"
           min="0"
           required
-          step="0.001"
+          :step="unchangedPosition ? 'any' : '0.001'"
           type="number"
         /></label>
       <label :for="id + '-easing'">Segment easing expression<AppInput
