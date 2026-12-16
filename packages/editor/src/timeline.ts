@@ -1,3 +1,4 @@
+import * as address from './source-address.ts'
 import {
   sampleSpring,
   resolveLayerTracks,
@@ -155,7 +156,7 @@ export function compositionLifecycleTracks(
       lifecycle: phase,
       target,
       property,
-      path: `${name}/${phase}/target/${target}/property/${property}`,
+      path: address.property(address.target(address.lifecycle(name, phase), target), property),
       timing,
       duration,
       diagnostic,
