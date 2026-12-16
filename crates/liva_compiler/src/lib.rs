@@ -1,3 +1,4 @@
+mod address;
 pub mod analysis;
 pub mod builtins;
 mod controller_bindings;
@@ -300,7 +301,7 @@ impl Compiler {
 
         for declaration in node.properties() {
             let name = declaration.header().unwrap_or_default();
-            if name.ends_with('%') && path.contains("/property/") {
+            if name.ends_with('%') && address::has_property(path) {
                 continue;
             }
             self.error(
@@ -330,7 +331,7 @@ impl Compiler {
     }
 
     fn source_header(&self, path: &str) -> Range {
-        if let Some((_, name)) = path.rsplit_once("/target/")
+        if let Some(name) = address::target_header(path)
             && let Some(target) = syn::Target::cast(self.sources[path].clone())
             && let Some((_, range)) = target
                 .references()
@@ -382,12 +383,12 @@ impl Compiler {
                 "timing"
             };
             self.mapping(
-                &format!("{path}/{field}/decorator"),
+                &address::decorator(path, field),
                 &decorator,
                 if kind == "layout" { "layout" } else { "block" },
             );
             self.mappings.insert(
-                format!("{path}/{field}"),
+                address::child(path, field),
                 Mapping {
                     range: decorator.expression_range(),
                     kind: if kind == "layout" {
@@ -424,7 +425,7 @@ impl Compiler {
         let mut seen = BTreeMap::new();
         let mut declarations = BTreeMap::new();
 
-        if path.is_empty() || path.contains('/') {
+        if !address::is_motion(path) {
             for binding in node.bindings() {
                 self.error(
                     "semantic.structure",
@@ -447,7 +448,7 @@ impl Compiler {
             }
 
             if let Some(value) = declaration.value_node() {
-                self.mapping(&format!("{path}/{name}"), &value, "value");
+                self.mapping(&address::child(path, &name), &value, "value");
                 if value.semantic_text().is_empty() {
                     self.error("semantic.value", "Value must not be empty", &value);
                 }
@@ -520,7 +521,7 @@ impl Compiler {
                     }
 
                     self.unique(property_names, &name, &property);
-                    let property_path = format!("{target_path}/property/{name}");
+                    let property_path = address::property(target_path, &name);
                     self.mapping(&property_path, &property, "block");
                     if !liva_syntax::is_property(&name) {
                         self.error("semantic.declaration", "Expected a CSS property", &property);
@@ -531,9 +532,9 @@ impl Compiler {
                     if value.is_empty() {
                         self.error("semantic.value", "Value must not be empty", &value_node);
                     }
-                    let frame_path = format!("{property_path}/frame/{offset}");
+                    let frame_path = address::frame(&property_path, offset);
                     self.mapping(&frame_path, &property, "block");
-                    self.mapping(&format!("{frame_path}/value"), &value_node, "value");
+                    self.mapping(&address::child(&frame_path, "value"), &value_node, "value");
                     properties.push(PropertyTransition {
                         timing_expression: self.decorator_expression(
                             &property,
@@ -560,7 +561,7 @@ impl Compiler {
             }
 
             self.unique(property_names, &name, &property);
-            let property_path = format!("{target_path}/property/{name}");
+            let property_path = address::property(target_path, &name);
             self.mapping(&property_path, &property, "block");
             self.animation_declarations(&property, &property_path);
             let timing_expression =
@@ -626,10 +627,10 @@ impl Compiler {
             // for every declaration, even when its value is missing.
             let header = frame.header_node().unwrap();
             let value_node = frame.value_node().unwrap();
-            let frame_path = format!("{track_path}/frame/{offset}");
+            let frame_path = address::frame(track_path, offset);
             self.mapping(&frame_path, &frame, "block");
-            self.mapping(&format!("{frame_path}/offset"), &header, "value");
-            self.mapping(&format!("{frame_path}/value"), &value_node, "value");
+            self.mapping(&address::child(&frame_path, "offset"), &header, "value");
+            self.mapping(&address::child(&frame_path, "value"), &value_node, "value");
 
             if frame.value_text().unwrap_or_default().is_empty() {
                 match kind {
@@ -714,11 +715,15 @@ impl Compiler {
         path: &str,
         scope: &expression::Scope,
     ) -> Option<LayoutDeclaration> {
-        let property_path = format!("{path}/property/$layout");
+        let property_path = address::property(path, "$layout");
         self.mapping(&property_path, declaration, "layout");
 
         if let Some(value) = declaration.value_node() {
-            self.mapping(&format!("{property_path}/value"), &value, "layout-value");
+            self.mapping(
+                &address::child(&property_path, "value"),
+                &value,
+                "layout-value",
+            );
         }
 
         let timing_expression =
@@ -779,10 +784,10 @@ impl Compiler {
                         continue;
                     }
 
-                    let property_path = format!("{path}/property/{name}");
+                    let property_path = address::property(path, &name);
                     self.mapping(&property_path, &property, "block");
                     if let Some(value) = property.value_node() {
-                        self.mapping(&format!("{property_path}/value"), &value, "value");
+                        self.mapping(&address::child(&property_path, "value"), &value, "value");
                         if property.value_text().unwrap_or_default().is_empty() {
                             self.error("semantic.value", "Value must not be empty", &value);
                         }
@@ -843,7 +848,7 @@ impl Compiler {
 
                     let timing_expression =
                         self.decorator_expression(&track, scope, expression::Type::Timing);
-                    let track_path = format!("{path}/property/{name}");
+                    let track_path = address::property(path, &name);
                     self.mapping(&track_path, &track, "block");
                     for block in track.blocks() {
                         self.error(
@@ -1060,7 +1065,7 @@ impl Compiler {
         for (id, origin, source) in declarations {
             let name = id.name();
 
-            let target_path = format!("{path}/target/{name}");
+            let target_path = address::target(path, name);
             self.mapping(&target_path, &source, origin.mapping_kind());
 
             let timing = match origin {
@@ -1087,7 +1092,10 @@ impl Compiler {
                         && let Some(decorator) = source.decorators().next()
                     {
                         self.mappings.insert(
-                            format!("{target_path}/property/{}/blockTiming", property.name()),
+                            address::child(
+                                &address::property(&target_path, property.name()),
+                                "blockTiming",
+                            ),
                             Mapping {
                                 range: decorator.expression_range(),
                                 kind: "value".into(),
@@ -1095,9 +1103,10 @@ impl Compiler {
                         );
                     }
                 }
-                self.mappings.remove(&format!("{target_path}/timing"));
                 self.mappings
-                    .remove(&format!("{target_path}/timing/decorator"));
+                    .remove(&address::child(&target_path, "timing"));
+                self.mappings
+                    .remove(&address::decorator(&target_path, "timing"));
             }
             let timing = if merged { None } else { timing };
             let timing_properties = if timing.is_some() {
@@ -1207,7 +1216,7 @@ impl Compiler {
                 syn::MotionItem::Layer(layer) => {
                     let layer_name = layer.name().unwrap();
                     self.unique(&mut layers, &layer_name, &layer);
-                    let layer_path = format!("{name}/layer/{layer_name}");
+                    let layer_path = address::layer(&name, &layer_name);
                     self.mapping(&layer_path, &layer, "block");
 
                     let layer_index = definition.layers.len();
@@ -1244,7 +1253,7 @@ impl Compiler {
                     for state in layer.states() {
                         let state_name = state.name().unwrap_or_default();
                         self.unique(&mut state_names, &state_name, &state);
-                        let state_path = format!("{layer_path}/state/{state_name}");
+                        let state_path = address::state(&layer_path, &state_name);
                         self.mapping(&state_path, &state, "block");
 
                         if state.condition().is_some() {
@@ -1374,7 +1383,7 @@ impl Compiler {
                             continue;
                         };
 
-                        let path = format!("{layer_path}/transition/{}", guarded.len());
+                        let path = address::transition(&layer_path, guarded.len());
                         let animation = self.transition(&transition, &path, &scope);
 
                         for target in &animation.targets {
@@ -1438,7 +1447,7 @@ impl Compiler {
 
                         self.unique(&mut transitions, phase, &transition);
                         let value =
-                            self.transition(&transition, &format!("{name}/{phase}"), &scope);
+                            self.transition(&transition, &address::child(&name, phase), &scope);
 
                         if phase == "enter" {
                             definition.enter = Some(value);
@@ -1480,10 +1489,10 @@ impl Compiler {
 
         for (phase, lifecycle) in [("enter", &def.enter), ("leave", &def.leave)] {
             if let Some(animation) = lifecycle {
-                let path = format!("{}/{phase}", def.name);
+                let path = address::child(&def.name, phase);
 
                 for target in &animation.targets {
-                    let target_path = format!("{path}/target/{}", target.name);
+                    let target_path = address::target(&path, &target.name);
 
                     if TargetId::from_name(target.name.clone()) != TargetId::Root
                         && !def
@@ -1504,7 +1513,7 @@ impl Compiler {
                         );
                     }
                     for property in &target.properties {
-                        let property_path = format!("{target_path}/property/{}", property.name);
+                        let property_path = address::property(&target_path, &property.name);
                         if property.timing_expression.is_none()
                             && target.timing_expression.is_none()
                             && animation.timing_expression.is_none()

@@ -1,0 +1,250 @@
+[
+  {
+    "source": "// 日本語😀\r\nmotion slide_2 {\r\n @tween() layer Base2 {\r\n @spring() self, icon2 { background-color: red }\r\n self { opacity: 1 @tween(duration: 80) }\r\n }\r\n}",
+    "motion": "slide_2",
+    "cases": [
+      {
+        "input": {
+          "layer": "Base2"
+        },
+        "expected": "slide_2/layer/Base2"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "field": "timing"
+        },
+        "expected": "slide_2/layer/Base2/timing",
+        "text": "tween()"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "icon2"
+        },
+        "expected": "slide_2/layer/Base2/target/icon2"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "icon2",
+          "field": "timing"
+        },
+        "expected": "slide_2/layer/Base2/target/icon2/timing",
+        "text": "spring()"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "icon2",
+          "property": "background-color",
+          "field": "value"
+        },
+        "expected": "slide_2/layer/Base2/target/icon2/property/background-color/value",
+        "text": "red"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "background-color",
+          "field": "blockTiming"
+        },
+        "expected": "slide_2/layer/Base2/target/self/property/background-color/blockTiming",
+        "text": "spring()"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "opacity",
+          "field": "timing"
+        },
+        "expected": "slide_2/layer/Base2/target/self/property/opacity/timing",
+        "text": "tween(duration: 80)"
+      }
+    ]
+  },
+  {
+    "source": "motion pulse { layer Base2 { scale ~> { 0%: 0; 0.00001%: .1; 33.3%: .3 @stepEnd; 100%: 1 } } }",
+    "motion": "pulse",
+    "cases": [
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self"
+        },
+        "expected": "pulse/layer/Base2/target/self"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale"
+        },
+        "expected": "pulse/layer/Base2/target/self/property/scale"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale",
+          "offset": "0"
+        },
+        "expected": "pulse/layer/Base2/target/self/property/scale/frame/0"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale",
+          "offset": "1.0000000000000001e-7",
+          "field": "value"
+        },
+        "expected": "pulse/layer/Base2/target/self/property/scale/frame/0.00000010000000000000001/value",
+        "text": ".1"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale",
+          "offset": "0.33299999999999996",
+          "field": "offset"
+        },
+        "expected": "pulse/layer/Base2/target/self/property/scale/frame/0.33299999999999996/offset",
+        "text": "33.3%"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale",
+          "offset": "0.33299999999999996",
+          "field": "easing"
+        },
+        "expected": "pulse/layer/Base2/target/self/property/scale/frame/0.33299999999999996/easing",
+        "text": "stepEnd"
+      },
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale",
+          "offset": "1",
+          "field": "value"
+        },
+        "expected": "pulse/layer/Base2/target/self/property/scale/frame/1/value",
+        "text": "1"
+      }
+    ]
+  },
+  {
+    "source": "motion zero { layer Base2 { scale ~> { -0%: 0; 100%: 1 } } }",
+    "motion": "zero",
+    "cases": [
+      {
+        "input": {
+          "layer": "Base2",
+          "target": "self",
+          "property": "scale",
+          "offset": "-0",
+          "field": "offset"
+        },
+        "expected": "zero/layer/Base2/target/self/property/scale/frame/-0/offset",
+        "text": "-0%"
+      }
+    ]
+  },
+  {
+    "source": "motion fade { layer machine { @tween() state idle initial { opacity: 1 } @spring() transition idle -> idle when false { opacity: .5 } @tween() transition idle -> idle when false { opacity ~> { 12.5%: .7 } } } @spring() enter { opacity: .2 } @tween() leave { opacity: 0 } }",
+    "motion": "fade",
+    "cases": [
+      {
+        "input": {
+          "layer": "machine",
+          "state": "idle"
+        },
+        "expected": "fade/layer/machine/state/idle"
+      },
+      {
+        "input": {
+          "layer": "machine",
+          "state": "idle",
+          "field": "timing"
+        },
+        "expected": "fade/layer/machine/state/idle/timing",
+        "text": "tween()"
+      },
+      {
+        "input": {
+          "layer": "machine",
+          "state": "idle",
+          "target": "self",
+          "property": "opacity",
+          "field": "value"
+        },
+        "expected": "fade/layer/machine/state/idle/target/self/property/opacity/value",
+        "text": "1"
+      },
+      {
+        "input": {
+          "layer": "machine",
+          "transition": 0,
+          "field": "timing"
+        },
+        "expected": "fade/layer/machine/transition/0/timing",
+        "text": "spring()"
+      },
+      {
+        "input": {
+          "layer": "machine",
+          "transition": 1
+        },
+        "expected": "fade/layer/machine/transition/1"
+      },
+      {
+        "input": {
+          "layer": "machine",
+          "transition": 1,
+          "target": "self",
+          "property": "opacity",
+          "offset": "0.125",
+          "field": "value"
+        },
+        "expected": "fade/layer/machine/transition/1/target/self/property/opacity/frame/0.125/value",
+        "text": ".7"
+      },
+      {
+        "input": {
+          "phase": "enter",
+          "field": "timing"
+        },
+        "expected": "fade/enter/timing",
+        "text": "spring()"
+      },
+      {
+        "input": {
+          "phase": "enter",
+          "target": "self",
+          "property": "opacity",
+          "offset": "0",
+          "field": "value"
+        },
+        "expected": "fade/enter/target/self/property/opacity/frame/0/value",
+        "text": ".2"
+      },
+      {
+        "input": {
+          "phase": "leave",
+          "target": "self",
+          "property": "opacity",
+          "offset": "1",
+          "field": "value"
+        },
+        "expected": "fade/leave/target/self/property/opacity/frame/1/value",
+        "text": "0"
+      }
+    ]
+  }
+]

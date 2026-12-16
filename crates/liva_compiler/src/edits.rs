@@ -1,3 +1,4 @@
+use crate::address::{self, Scope};
 use crate::{Compilation, Mapping, compile};
 use liva_syntax::ast::{AstNode, HasHeader, HasValue};
 use liva_syntax::semantic_text;
@@ -111,10 +112,8 @@ fn set(source: &str, compiled: &Compilation, path: &str, value: &str) -> Result<
             value.trim(),
         );
     } else {
-        let frame_path = path
-            .strip_suffix("/easing")
-            .ok_or("Unknown editable field")?;
-        let field = mapping(compiled, &format!("{frame_path}/value"), "value")?;
+        let frame_path = address::easing_parent(path).ok_or("Unknown editable field")?;
+        let field = mapping(compiled, &address::child(frame_path, "value"), "value")?;
         preserve_comments(&source[field.range.start..field.range.end])?;
         preserve_comments(value)?;
         result.insert_str(field.range.end, &format!(" @{}", value.trim()));
@@ -122,20 +121,7 @@ fn set(source: &str, compiled: &Compilation, path: &str, value: &str) -> Result<
 
     let updated = compile(&result, true);
     check(&updated)?;
-    let updated_path = if let Some(frame) = path.strip_suffix("/offset") {
-        let (parent, _) = frame
-            .rsplit_once("/frame/")
-            .ok_or("Invalid frame offset path")?;
-        let offset = value
-            .trim()
-            .strip_suffix('%')
-            .and_then(|v| v.parse::<f64>().ok())
-            .ok_or("Expected a percentage")?
-            / 100.0;
-        format!("{parent}/frame/{offset}/offset")
-    } else {
-        path.to_string()
-    };
+    let updated_path = address::after_set(path, value)?;
     let actual = mapping(&updated, &updated_path, "value")?;
     if semantic_text(&result[actual.range.start..actual.range.end]) != semantic_text(value) {
         return Err(
@@ -145,89 +131,54 @@ fn set(source: &str, compiled: &Compilation, path: &str, value: &str) -> Result<
     Ok(result)
 }
 
-fn typed_destination(compiled: &Compilation, path: &str) -> Result<(String, String), String> {
-    let parts: Vec<_> = path.split('/').collect();
-
-    if let [
-        name,
-        phase @ ("enter" | "leave"),
-        "target",
-        target,
-        "property",
-        property,
-    ] = parts.as_slice()
-    {
-        let definition = compiled
-            .definitions
-            .iter()
-            .find(|item| item.name == *name)
-            .ok_or("Unknown motion")?;
-        let declared = definition
-            .layers
-            .iter()
-            .flat_map(|layer| {
-                layer
-                    .targets
-                    .iter()
-                    .chain(layer.states.iter().flat_map(|state| &state.targets))
-            })
-            .any(|item| {
-                item.name == *target
-                    && item
-                        .properties
-                        .iter()
-                        .any(|item| item.css().is_some_and(|item| item.name == *property))
-            });
-
-        if !declared {
-            return Err("Cannot add an undeclared CSS property".into());
-        }
-
-        return Ok((format!("{name}/{phase}"), (*target).into()));
-    }
-
-    let (definition_name, layer_name, transition_index, target_name, property_name) =
-        match parts.as_slice() {
-            [
-                definition,
-                "layer",
-                layer,
-                "transition",
-                index,
-                "target",
-                target,
-                "property",
-                property,
-            ] => (*definition, *layer, *index, *target, *property),
-            _ => return Err("Select an existing layer transition for this property".into()),
-        };
+fn typed_destination(
+    compiled: &Compilation,
+    destination: &address::Destination<'_>,
+) -> Result<String, String> {
     let definition = compiled
         .definitions
         .iter()
-        .find(|item| item.name == definition_name)
+        .find(|item| item.name == destination.motion)
         .ok_or("Unknown motion")?;
-    let layer = definition
-        .layers
+
+    let (path, layers) = match destination.scope {
+        Scope::Lifecycle(phase) => (
+            address::child(destination.motion, phase),
+            definition.layers.as_slice(),
+        ),
+        Scope::Layer { name, index } => {
+            let layer = definition
+                .layers
+                .iter()
+                .find(|item| item.name == name)
+                .ok_or("Unknown layer")?;
+            let index = address::transition_index(index)?;
+            layer
+                .transitions
+                .get(index)
+                .ok_or("Unknown transition declaration identity")?;
+
+            (
+                address::transition(&address::layer(destination.motion, name), index),
+                std::slice::from_ref(layer),
+            )
+        }
+    };
+
+    let declared = layers
         .iter()
-        .find(|item| item.name == layer_name)
-        .ok_or("Unknown layer")?;
-    let index: usize = transition_index
-        .parse()
-        .map_err(|_| "Invalid transition declaration identity")?;
-    layer
-        .transitions
-        .get(index)
-        .ok_or("Unknown transition declaration identity")?;
-    let declared = layer
-        .targets
-        .iter()
-        .chain(layer.states.iter().flat_map(|state| &state.targets))
+        .flat_map(|layer| {
+            layer
+                .targets
+                .iter()
+                .chain(layer.states.iter().flat_map(|state| &state.targets))
+        })
         .any(|target| {
-            target.name == target_name
+            target.name == destination.target
                 && target.properties.iter().any(|property| {
                     property
                         .css()
-                        .is_some_and(|property| property.name == property_name)
+                        .is_some_and(|property| property.name == destination.property)
                 })
         });
 
@@ -235,10 +186,7 @@ fn typed_destination(compiled: &Compilation, path: &str) -> Result<(String, Stri
         return Err("Cannot add an undeclared CSS property".into());
     }
 
-    Ok((
-        format!("{definition_name}/layer/{layer_name}/transition/{index}"),
-        target_name.into(),
-    ))
+    Ok(path)
 }
 
 fn ensure_typed_property(
@@ -250,25 +198,25 @@ fn ensure_typed_property(
         return Ok(source.into());
     }
 
-    let (transition_path, target_name) = typed_destination(compiled, path)?;
-    let (target_path, property_name) = path
-        .rsplit_once("/property/")
-        .ok_or("Invalid property path")?;
+    let destination = address::destination(path)?;
+    let transition_path = typed_destination(compiled, &destination)?;
+    let target_path = destination.target_path;
+    let property_name = destination.property;
+
     let property = format!("{property_name} ~> {{}}");
 
     if let Ok(target) = mapping(compiled, target_path, "block") {
         return insert(source, target, &property);
     }
 
-    let target = match crate::target::TargetId::from_name(target_name) {
+    let target = match crate::target::TargetId::from_name(destination.target.into()) {
         crate::target::TargetId::Root => property,
         crate::target::TargetId::Named(name) => format!("{name} {{ {property} }}"),
     };
 
     if mapping(compiled, &transition_path, "block").is_err() {
-        let (name, phase) = transition_path
-            .split_once('/')
-            .ok_or("Invalid lifecycle path")?;
+        let (name, phase) = address::lifecycle_parts(&transition_path)?;
+
         return insert(
             source,
             mapping(compiled, name, "block")?,
@@ -327,7 +275,7 @@ fn edit_typed_timing(
     path: &str,
     value: Option<&str>,
 ) -> Result<String, String> {
-    if !path.contains("/property/") || path.contains("/frame/") {
+    if !address::is_track(path) {
         return Err("Timing overrides belong to a property".into());
     }
 
@@ -386,7 +334,7 @@ fn edit_typed_timing(
     check(&updated)?;
 
     if let Some(value) = value {
-        let actual = mapping(&updated, &format!("{path}/timing"), "value")?;
+        let actual = mapping(&updated, &address::child(path, "timing"), "value")?;
         if semantic_text(&result[actual.range.start..actual.range.end]) != semantic_text(value) {
             return Err("A timing edit must contain one expression".into());
         }
@@ -412,7 +360,7 @@ fn prepare_typed_track(source: &str, compiled: &Compilation, path: &str) -> Resu
         return Ok(prepared);
     }
 
-    if path.contains("/state/") {
+    if address::in_state(path) {
         return Err(
             "Select an existing transition instead of converting a state declaration to a track"
                 .into(),
@@ -431,7 +379,7 @@ fn prepare_typed_track(source: &str, compiled: &Compilation, path: &str) -> Resu
             structural_decorator(&prepared, field.range.start, &decorator.expression_text())
         })
         .unwrap_or_default();
-    let endpoint = if path.contains("/enter/") { 0 } else { 100 };
+    let endpoint = if address::in_enter(path) { 0 } else { 100 };
     let body = format!("{timing}{name} ~> {{ {endpoint}%: {value} }}");
     let mut result = prepared;
     result.replace_range(field.range.start..field.range.end, &body);
@@ -455,12 +403,9 @@ fn grouped_source(
     compiled: &Compilation,
     path: &str,
 ) -> Option<liva_syntax::ast::Target> {
-    let (scope, tail) = path.split_once("/target/")?;
-    let name = tail.split('/').next()?;
-    let target_path = format!("{scope}/target/{name}");
-    let property_path = path
-        .split_once("/property/")
-        .map(|(parent, tail)| format!("{parent}/property/{}", tail.split('/').next().unwrap()));
+    let member = address::member(path)?;
+    let target_path = address::target(member.scope, member.name);
+    let property_path = address::property_ancestor(path);
     let field = property_path
         .as_ref()
         .and_then(|path| mapping(compiled, path, "block").ok())
@@ -547,19 +492,17 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
             continue;
         }
         let path = edit_path(edit);
-        if path.split('/').any(|segment| segment == "$layout") {
+        if address::is_layout(path) {
             return Err("Layout configuration is inspection-only; edit $layout in source".into());
         }
         let unchanged_field = match edit {
             Edit::Set { value, .. } => Some((path.to_string(), value)),
             Edit::Timing {
                 value: Some(value), ..
-            } if path.contains("/property/") && !path.contains("/frame/") => {
-                Some((format!("{path}/timing"), value))
-            }
+            } if address::is_track(path) => Some((address::child(path, "timing"), value)),
             Edit::Easing {
                 value: Some(value), ..
-            } => Some((format!("{path}/easing"), value)),
+            } => Some((address::child(path, "easing"), value)),
             _ => None,
         };
         if unchanged_field.is_some_and(|(field_path, value)| {
@@ -572,36 +515,40 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
             continue;
         }
         if matches!(edit, Edit::Easing { value: None, .. })
-            && path.contains("/frame/")
+            && address::has_frame(path)
             && mapping(&compiled, path, "block").is_ok_and(|field| {
                 property_syntax(&current, field)
                     .is_ok_and(|node| node.kind() == liva_syntax::Kind::Declaration)
             })
-            && mapping(&compiled, &format!("{path}/easing/decorator"), "block").is_err()
+            && mapping(&compiled, &address::decorator(path, "easing"), "block").is_err()
         {
             continue;
         }
         if let Some(group) = grouped_source(&current, &compiled, path) {
-            let (scope, tail) = path.split_once("/target/").unwrap();
-            let (selected, suffix) = tail.split_once('/').unwrap_or((tail, ""));
+            let address::Member {
+                scope,
+                name: selected,
+                suffix,
+            } = address::member(path).unwrap();
+            let suffix = suffix.unwrap_or_default();
+
             let mut matching = vec![];
             let mut all = true;
+
             for (name, _) in group.references() {
                 if name == selected {
                     continue;
                 }
-                let sibling_path = format!("{scope}/target/{name}/{suffix}");
+
+                let target = address::target(scope, &name);
+                let sibling_path = address::child(&target, suffix);
                 let mut expected = serde_json::to_value(edit).unwrap();
                 expected["path"] = sibling_path.into();
                 // Preserve order within a property (including frame operations),
                 // while allowing independent property edits to retain the group.
-                let sibling_target = format!("{scope}/target/{name}/");
-                let sibling_property = suffix.strip_prefix("property/").map(|tail| {
-                    format!(
-                        "{sibling_target}property/{}",
-                        tail.split('/').next().unwrap()
-                    )
-                });
+                let sibling_target = address::child(&target, "");
+                let sibling_property = address::sibling_property(&target, suffix);
+
                 if let Some((other, candidate)) =
                     edits
                         .iter()
@@ -611,10 +558,8 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                             !skipped.contains(i)
                                 && edit_path(candidate).starts_with(&sibling_target)
                                 && sibling_property.as_ref().is_none_or(|property| {
-                                    !edit_path(candidate).contains("/property/")
-                                        || edit_path(candidate).strip_prefix(property).is_some_and(
-                                            |tail| tail.is_empty() || tail.starts_with('/'),
-                                        )
+                                    !address::has_property(edit_path(candidate))
+                                        || address::within(edit_path(candidate), property)
                                 })
                         })
                     && serde_json::to_value(candidate).unwrap() == expected
@@ -626,9 +571,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                             && matches!((edit, between), (Edit::Set { .. }, Edit::Set { .. }))
                             && !matches!((edit, between),
                                 (Edit::Set { value, .. }, Edit::Set { path: other_path, value: other_value })
-                                if value == other_value && other_path.split_once("/target/")
-                                    .and_then(|(_, tail)| tail.split_once('/'))
-                                    .is_some_and(|(_, other_suffix)| other_suffix == suffix))
+                                if value == other_value && address::member(other_path).and_then(|member| member.suffix) == Some(suffix))
                             && mapping(&compiled, path, "value").is_ok_and(|field| {
                                 mapping(&compiled, edit_path(between), "value").is_ok_and(|other| {
                                     field.range.start < other.range.end
@@ -672,7 +615,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
 
         let frame_path = match edit {
             Edit::Set { path, .. } | Edit::Easing { path, .. } | Edit::RemoveFrame { path } => {
-                path.rsplit_once("/frame/").map(|(track, _)| track)
+                address::frame_parts(path).map(|(track, _)| track)
             }
             _ => None,
         };
@@ -686,16 +629,16 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
         current = match edit {
             Edit::Easing { path, value } => {
                 let frame = mapping(&compiled, path, "block")?;
-                if !path.contains("/frame/")
+                if !address::has_frame(path)
                     || property_syntax(&current, frame)?.kind() != liva_syntax::Kind::Declaration
                 {
                     return Err("Segment easing belongs to a keyframe".into());
                 }
 
                 if let Some(value) = value {
-                    set(&current, &compiled, &format!("{path}/easing"), value)?
+                    set(&current, &compiled, &address::child(path, "easing"), value)?
                 } else if let Ok(decorator) =
-                    mapping(&compiled, &format!("{path}/easing/decorator"), "block")
+                    mapping(&compiled, &address::decorator(path, "easing"), "block")
                 {
                     preserve_comments(&current[decorator.range.start..decorator.range.end])?;
                     let mut result = current.clone();
@@ -710,10 +653,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
             }
             Edit::Set { path, value } => set(&current, &compiled, path, value)?,
             Edit::RemoveFrame { path } => {
-                if path
-                    .rsplit_once("/frame/")
-                    .is_none_or(|(_, offset)| offset.contains('/'))
-                {
+                if !address::whole_frame(path) {
                     return Err("Only whole keyframes can be removed".into());
                 }
                 let frame = mapping(&compiled, path, "block")?;
@@ -735,7 +675,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                 if !offset.is_finite() || !(0.0..=1.0).contains(offset) {
                     return Err("Offset must be between 0 and 1".into());
                 }
-                if !path.contains("/property/") || path.contains("/frame/") {
+                if !address::is_track(path) {
                     return Err("Frames must belong to a property track".into());
                 }
                 let body = format!(
@@ -755,15 +695,15 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                 let updated = compile(&result, true);
                 check(&updated)?;
                 let normalized = (offset * 100.0) / 100.0;
-                let frame_path = format!("{path}/frame/{normalized}");
-                let field = mapping(&updated, &format!("{frame_path}/value"), "value")?;
+                let frame_path = address::frame(path, normalized);
+                let field = mapping(&updated, &address::child(&frame_path, "value"), "value")?;
                 if semantic_text(&result[field.range.start..field.range.end])
                     != semantic_text(value)
                 {
                     return Err("Frame value contains extra declarations".into());
                 }
                 if let Some(easing) = easing {
-                    let field = mapping(&updated, &format!("{frame_path}/easing"), "value")?;
+                    let field = mapping(&updated, &address::child(&frame_path, "easing"), "value")?;
                     if semantic_text(&result[field.range.start..field.range.end])
                         != semantic_text(easing)
                     {
