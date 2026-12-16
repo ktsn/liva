@@ -23,7 +23,11 @@ const frameEasing = ref('')
 const framePercent = ref(50)
 const framePath = computed(() =>
   props.provenance.frameDestination && props.offset !== undefined
-    ? address.frame(props.provenance.frameDestination, props.offset)
+    ? address.inspectedFrame(
+        props.provenance.frameDestination,
+        props.offset,
+        props.provenance.fields,
+      )
     : undefined,
 )
 
@@ -36,6 +40,11 @@ function frameField(name: 'value' | 'easing') {
 }
 
 const frameSource = computed(() => frameField('value'))
+// Existing source percentages may be finer than the editor's step for new positions.
+const unchangedPosition = computed(
+  () =>
+    !!frameSource.value && props.offset !== undefined && framePercent.value === props.offset * 100,
+)
 const explicitFrame = computed(() =>
   props.track.explicit.find((frame) => frame.offset === props.offset),
 )
@@ -145,7 +154,7 @@ function saveFrame() {
     { op: 'easing', path, value: frameEasing.value || undefined },
   ]
 
-  if (offset !== props.offset) {
+  if (!unchangedPosition.value && offset !== props.offset) {
     edits.push({ op: 'set', path: address.field(path, 'offset'), value: `${offset * 100}%` })
   }
 
@@ -194,7 +203,7 @@ function saveFrame() {
           max="100"
           min="0"
           required
-          step="0.001"
+          :step="unchangedPosition ? 'any' : '0.001'"
           type="number"
         /></label>
       <label :for="id + '-easing'">Segment easing expression<AppInput

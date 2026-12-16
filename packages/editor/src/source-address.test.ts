@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import { compile } from '../../vite/src/compiler.ts'
@@ -65,20 +66,26 @@ describe.each(fixtures)('$motion source addresses', ({ motion, source, cases }) 
 
     const mapping = result.mappings?.[path]
 
-    expect.assert.isDefined(mapping)
+    assert(mapping)
 
     expect(mapping.kind).toBe(text === undefined ? 'block' : 'value')
 
-    if (text !== undefined) {
-      expect(bytes.subarray(mapping.range.start, mapping.range.end).toString().trim()).toBe(text)
-    }
+    const mappedText =
+      mapping.kind === 'value'
+        ? bytes.subarray(mapping.range.start, mapping.range.end).toString().trim()
+        : undefined
+
+    expect(mappedText).toBe(text)
   })
 })
 
 it('matches the compiler when two shortest decimal spellings are equally close', () => {
   const source = 'motion a { layer b { scale ~> { 0.0007867813110351562%: 1; 100%: 2 } } }'
   const result = compile(source, true)
-  const path = address.frame('a/layer/b/target/self/property/scale', 0.000007867813110351562)
+  const path = address.frame(
+    'a/layer/b/target/self/property/scale',
+    Number('0.000007867813110351562'),
+  )
 
   expect(path).toContain('/frame/0.000007867813110351563')
   expect(result.mappings?.[path]).toBeDefined()

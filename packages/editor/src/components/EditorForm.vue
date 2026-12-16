@@ -420,8 +420,10 @@ function add(track: TimelineTrack, offset: number) {
 
   // choose selects an existing track, so a layered selection has provenance.
   const { fields, frameDestination } = selectionProvenance.value!
-  const path = address.frame(frameDestination!, offset)
-  const existing = fields.some((field) => field.path === address.field(path, 'value'))
+  // Only the add button with an editable frame destination emits this event.
+  const path = address.inspectedFrame(frameDestination!, offset, fields)
+  const value = address.field(path, 'value')
+  const existing = fields.some((field) => field.path === value)
 
   if (!existing) {
     selected.value!.pending = true

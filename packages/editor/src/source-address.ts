@@ -57,7 +57,21 @@ export function isOffset(path: string) {
 
 /** Read the owning scope of a compiler key for inspector labels and timing precedence. */
 export function owner(path: string) {
-  const [, kind, layer, scope, name] = path.split('/')
+  const [, kind, layerName, scope, name] = path.split('/')
 
-  return { kind, layer, scope, name }
+  return { kind, layer: layerName, scope, name }
+}
+
+/** JSON transport loses the sign of zero. Recover it only from this track's own mapping. */
+export function inspectedFrame(track: string, offset: number, fields: readonly { path: string }[]) {
+  if (offset === 0) {
+    const negative = frame(track, -0)
+    const value = field(negative, 'value')
+
+    if (fields.some((item) => item.path === value)) {
+      return negative
+    }
+  }
+
+  return frame(track, offset)
 }
