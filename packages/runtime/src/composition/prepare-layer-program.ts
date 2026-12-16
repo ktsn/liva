@@ -10,9 +10,18 @@ import { isCssProperty, type Declaration, type Definition } from '../model/defin
 import { prepareLetBindingNodes } from '../evaluation/let-bindings.ts'
 import { collectDefinitionFacts } from '../model/targets.ts'
 
-/** Plans data-only sources. The browser still selects layers and evaluates their expressions. */
-export function prepareLayerProgram(definitions: readonly Definition[]) {
-  const records = new Map(definitionRecords(definitions).map((record, index) => [record, index]))
+/** Index the same serialized IR tree that the playback loader will traverse. */
+export function definitionRecordAddresses(
+  definitions: readonly Definition[],
+): ReadonlyMap<object, number> {
+  return new Map(definitionRecords(definitions).map((record, index) => [record, index]))
+}
+
+/** Plans data-only sources using addresses from these definitions in serialization order. */
+export function prepareLayerProgram(
+  definitions: readonly Definition[],
+  records = definitionRecordAddresses(definitions),
+) {
   const orders = new Map<Declaration, number>()
 
   for (const definition of definitions) {

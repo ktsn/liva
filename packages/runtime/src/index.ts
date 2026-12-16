@@ -72,7 +72,10 @@ export { isCssProperty } from './model/definition.ts'
 
 export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
 
-export { prepareLayerProgram } from './composition/prepare-layer-program.ts'
+export {
+  definitionRecordAddresses,
+  prepareLayerProgram,
+} from './composition/prepare-layer-program.ts'
 
 export {
   evaluateScalar,
