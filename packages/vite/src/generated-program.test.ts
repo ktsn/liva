@@ -13,11 +13,33 @@ import {
   type Definition,
   type Expression,
 } from '@liva/runtime'
-import { standardFeatures } from '@liva/runtime/internal'
+import { evaluate, standardFeatures } from '@liva/runtime/internal'
 import { compile } from './compiler.ts'
-import { expressionTable } from './generated-expressions.ts'
 import { emitLayerProgram } from './layer-program.ts'
 import { staticTiming } from './static-timing.ts'
+
+function loadProgram(json: string, tables: string) {
+  const loaded: ReturnType<typeof loadGeneratedBundle>[] = []
+  const globals = Object.fromEntries(
+    standardFeatures.map((feature) => [`${feature.id}Feature`, feature]),
+  )
+
+  runInNewContext(`loadGeneratedBundle(json,${tables})`, {
+    ...globals,
+    json,
+    loadGeneratedBundle: (...args: Parameters<typeof loadGeneratedBundle>) => {
+      loaded.push(loadGeneratedBundle(...args))
+    },
+    evaluateLocal,
+    evaluateBuiltinReference,
+    evaluatedArguments,
+    evaluateReactive,
+    evaluateScalar,
+    finite,
+  })
+
+  return loaded[0]
+}
 
 describe('generated playback program', () => {
   it('omits a program when there are no definitions', () => {
@@ -45,24 +67,7 @@ describe('generated playback program', () => {
     const emitted = emitLayerProgram(definitions, folded)!
     const json = JSON.stringify({ schemaVersion: 3, definitions })
     decodeBundle(json)
-    const loaded: ReturnType<typeof loadGeneratedBundle>[] = []
-    const globals = Object.fromEntries(
-      standardFeatures.map((feature) => [`${feature.id}Feature`, feature]),
-    )
-    runInNewContext(`loadGeneratedBundle(json,${emitted.tables})`, {
-      ...globals,
-      json,
-      loadGeneratedBundle: (...args: Parameters<typeof loadGeneratedBundle>) => {
-        loaded.push(loadGeneratedBundle(...args))
-      },
-      evaluateLocal,
-      evaluateBuiltinReference,
-      evaluatedArguments,
-      evaluateReactive,
-      evaluateScalar,
-      finite,
-    })
-    const [bundle] = loaded
+    const bundle = loadProgram(json, emitted.tables)
     const records = definitionRecords(bundle.definitions)
     expect(records).toContain(bundle.definitions[0].layers[1].states![1])
     expect(emitted.tables).toContain('evaluateLocal')
@@ -87,6 +92,41 @@ describe('generated playback program', () => {
       /tweenFeature|Number\(evaluateScalar|evaluateBuiltinReference/,
     )
   })
+
+  it('keeps live and folded timing siblings aligned across definitions', () => {
+    const { definitions, diagnostics } = compile(
+      `motion first(input: number) {
+      @tween(duration: 20 * 5, easing: linear)
+      layer fixed { opacity: 1 }
+      @tween(duration: input + 2)
+      layer live { scale: 2 }
+    }
+    motion second(input: number) {
+      @tween(duration: input + 3)
+      layer live { opacity: 1 }
+      @tween(duration: 30 * 5, easing: linear)
+      layer fixed { scale: 2 }
+    }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const bundle = loadProgram(json, tables)
+
+    const durations = bundle.definitions.map(({ layers }) =>
+      layers.map(({ timingExpression }) => evaluate(timingExpression!, { input: 10 })),
+    )
+
+    expect(durations).toMatchObject([
+      [{ durationMs: 100 }, { durationMs: 12 }],
+      [{ durationMs: 13 }, { durationMs: 150 }],
+    ])
+    expect(tables).not.toMatch(/evaluateBuiltinReference|\*Number/)
+  })
+
   it('emits live operators without folding motion inputs', () => {
     const left = { kind: 'reference', path: ['input'] } as const
     const right = { kind: 'number', value: 2 } as const
@@ -120,14 +160,14 @@ describe('generated playback program', () => {
       })),
       layers: [],
     }
-    const program = expressionTable([definition], new Map())
+    const program = emitLayerProgram([definition], new Map())!.tables
     expect(program).toContain('finite(-evaluateScalar')
     expect(program).toContain('finite(+evaluateScalar')
     expect(program).toContain('!==evaluateScalar')
     expect(program).toContain('&&evaluateScalar')
     expect(program).toContain('%Number')
     expect(() =>
-      expressionTable(
+      emitLayerProgram(
         [
           {
             ...definition,

@@ -1,7 +1,7 @@
 import { expressionTable } from './generated-expressions.ts'
 import type { RuntimeValue } from '@liva/runtime/internal'
 import {
-  definitionRecords,
+  definitionRecordAddresses,
   prepareLayerProgram,
   type Definition,
   type Expression,
@@ -15,11 +15,13 @@ export function emitLayerProgram(
     return undefined
   }
 
-  const records = definitionRecords(definitions)
-  const constants = [...folded].map(([node, value]) => [records.indexOf(node), value])
-  const tables = [...prepareLayerProgram(definitions), constants]
+  const records = definitionRecordAddresses(definitions)
+  // staticTiming keys are nodes from this same compiler output.
+  const constants = [...folded].map(([node, value]) => [records.get(node)!, value])
+  const tables = [...prepareLayerProgram(definitions, records), constants]
+
   return {
     imports: `import { evaluateLocal, evaluateBuiltinReference, evaluatedArguments, evaluateReactive, evaluateScalar, finite } from 'liva:runtime';`,
-    tables: `${tables.map((table) => JSON.stringify(table)).join(',')},${expressionTable(definitions, folded)}`,
+    tables: `${tables.map((table) => JSON.stringify(table)).join(',')},${expressionTable(definitions, folded, records)}`,
   }
 }
