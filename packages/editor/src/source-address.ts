@@ -25,7 +25,23 @@ export function property(parent: string, name: string) {
 
 /** The offset is the normalized compiler number in [0, 1], including signed zero. */
 export function frame(track: string, offset: number) {
-  return `${track}/frame/${offset}`
+  return `${track}/frame/${offsetText(offset)}`
+}
+
+function offsetText(offset: number) {
+  if (Object.is(offset, -0)) {
+    return '-0'
+  }
+
+  // Rust rounds shortest decimal ties up, JS rounds them to even. At a power of
+  // two the nearer decimal can fail to round-trip, so keep the shortest then.
+  const shortest = String(offset)
+  const digits = offset.toExponential().split('e')[0].replace('.', '').length
+  const rounded = offset.toPrecision(digits)
+  const [mantissa, exponent] = (Number(rounded) === offset ? rounded : shortest).split('e-')
+
+  // Normalized offsets only use exponents below zero.
+  return exponent ? `0.${'0'.repeat(Number(exponent) - 1)}${mantissa.replace('.', '')}` : mantissa
 }
 
 export function field(

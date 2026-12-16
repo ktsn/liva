@@ -61,15 +61,9 @@ describe.each(fixtures)('$motion source addresses', ({ motion, source, cases }) 
     const path = pathFor(motion, input)
 
     expect(result.diagnostics).toEqual([])
-    // Characterize the two existing JS spellings before changing frame formatting.
-    if (input.offset === '-0' || input.offset === '1.0000000000000001e-7') {
-      expect(path).not.toBe(expected)
-      expect(path).toContain(`/frame/${Number(input.offset)}/`)
-    } else {
-      expect(path).toBe(expected)
-    }
+    expect(path).toBe(expected)
 
-    const mapping = result.mappings?.[expected]
+    const mapping = result.mappings?.[path]
 
     expect.assert.isDefined(mapping)
 
@@ -79,4 +73,17 @@ describe.each(fixtures)('$motion source addresses', ({ motion, source, cases }) 
       expect(bytes.subarray(mapping.range.start, mapping.range.end).toString().trim()).toBe(text)
     }
   })
+})
+
+it('matches the compiler when two shortest decimal spellings are equally close', () => {
+  const source = 'motion a { layer b { scale ~> { 0.0007867813110351562%: 1; 100%: 2 } } }'
+  const result = compile(source, true)
+  const path = address.frame('a/layer/b/target/self/property/scale', 0.000007867813110351562)
+
+  expect(path).toContain('/frame/0.000007867813110351563')
+  expect(result.mappings?.[path]).toBeDefined()
+})
+
+it('keeps a round-tripping digit at a power-of-two boundary', () => {
+  expect(address.frame('track', 2 ** -44)).toBe('track/frame/0.00000000000005684341886080802')
 })
