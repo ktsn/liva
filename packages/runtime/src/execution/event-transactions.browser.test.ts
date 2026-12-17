@@ -64,7 +64,8 @@ function setup(
   inputs: Record<string, unknown> = {},
 ) {
   const release = createEventValue()
-  let current: RuntimeValue = { active: false, offset: 0, release }
+  const other = createEventValue()
+  let current: RuntimeValue = { active: false, offset: 0, release, other }
   let notify: ((value: RuntimeValue, notification?: ReactiveNotification) => void) | undefined
   const source: ReactiveSubscription = {
     get value() {
@@ -198,7 +199,7 @@ function setup(
   instance.executor.bind([['self', element]])
 
   function update(active: boolean, offset: number, event = false) {
-    current = Object.freeze({ active, offset, release })
+    current = Object.freeze({ active, offset, release, other })
     notify?.(current, {
       time: performance.now(),
       snapshots: new Map([[source, current]]),
@@ -206,7 +207,7 @@ function setup(
     })
   }
 
-  return { instance, element, errors, update, release }
+  return { instance, element, errors, update, release, other }
 }
 
 function setupOccurrences() {
@@ -323,7 +324,7 @@ describe('event snapshot transactions', () => {
   })
 
   it('keeps simultaneous occurrences distinct and skips handlers in inactive layers', async () => {
-    const { instance, update, errors, release } = setup((definition) => ({
+    const { instance, update, errors, release, other } = setup((definition) => ({
       ...definition,
       events: [],
       layers: [
@@ -331,7 +332,10 @@ describe('event snapshot transactions', () => {
         {
           name: 'logging',
           targets: [],
-          occurrences: [{ event: reference('pointer', 'release'), name: 'observed' }],
+          occurrences: [
+            { event: reference('pointer', 'release'), name: 'observed' },
+            { event: reference('pointer', 'other'), name: 'other' },
+          ],
         },
         {
           name: 'inactive',
@@ -354,7 +358,7 @@ describe('event snapshot transactions', () => {
       events.push(name)
 
       if (events.length === 1) {
-        notify(createEventValue())
+        notify(other)
         notify(release)
       }
     }
@@ -362,11 +366,11 @@ describe('event snapshot transactions', () => {
     update(false, 0, true)
     await Promise.resolve()
 
-    expect(events).toEqual(['observed'])
+    expect(events).toEqual(['observed', 'other'])
 
     await Promise.resolve()
 
-    expect(events).toEqual(['observed', 'observed'])
+    expect(events).toEqual(['observed', 'other', 'observed'])
     expect(errors).toEqual([])
   })
 
