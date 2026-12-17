@@ -435,6 +435,57 @@ fn literal_hover_diagnostics_and_edits_map_utf16_in_standalone_and_vue_buffers()
 }
 
 #[test]
+fn vue_completions_follow_a_shifted_then_removed_unclosed_second_block() {
+    with_server(|client| {
+        let uri = "file:///shift.vue";
+        let initial = "<liva>motion first {}</liva>\r\n<template>😀</template><liva>motion second { let curve = steps(count: 4, position: 'ju";
+        let shifted = format!("<script setup>const title = '日本😀'</script>\r\n{initial}");
+        let host = shifted.replace("<liva>motion second", "<code>motion second");
+
+        notify(
+            client,
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": initial}}),
+        );
+
+        diagnostics(client);
+
+        let check_edit = |text: &str| {
+            let items = completion_at(client, uri, text, text.len());
+            let edit = items
+                .iter()
+                .find(|item| item["label"] == r#""jump-end""#)
+                .unwrap();
+
+            assert_eq!(
+                edit["textEdit"]["range"],
+                reference_range(text, text.find("'ju").unwrap(), text.len())
+            );
+        };
+
+        check_edit(initial);
+
+        let change = |version: i64, text: &str| {
+            notify(
+                client,
+                "textDocument/didChange",
+                json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}),
+            );
+
+            diagnostics(client);
+        };
+
+        change(2, &shifted);
+
+        check_edit(&shifted);
+
+        change(3, &host);
+
+        assert!(completion_at(client, uri, &host, host.len()).is_empty());
+    });
+}
+
+#[test]
 fn changed_documents_recover_literal_edits_and_hovers_without_stale_ranges() {
     with_server(|client| {
         for (uri, prefix, suffix) in [
