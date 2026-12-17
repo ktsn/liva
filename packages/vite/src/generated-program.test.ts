@@ -16,6 +16,7 @@ import {
   resolveComposition,
   type Definition,
   type Expression,
+  type RuntimeDiagnostic,
 } from '@liva/runtime'
 import { evaluate, standardFeatures } from '@liva/runtime/internal'
 import { evaluateCandidate } from '@liva/runtime/features/preview'
@@ -67,6 +68,32 @@ function renderScale(definition: Definition) {
   const resolved = resolveComposition(definition, { x: 3 }, selection)
 
   return resolved.presentation.targets[0].properties[0].value
+}
+
+function sampleMotion(source: string, inputs: Record<string, unknown> = {}) {
+  const { definitions, diagnostics } = compile(source, false)
+
+  expect(diagnostics).toEqual([])
+
+  const folded = staticTiming(definitions)
+  const features = emitFeatures(definitions, folded)
+
+  expect(features.imports).toContain('import { randomFeature } from "liva:runtime/features/random"')
+
+  const { tables } = emitLayerProgram(definitions, folded)!
+  const json = JSON.stringify({ schemaVersion: 3, definitions })
+  const [definition] = loadProgram(json, tables).definitions
+  const report = vi.fn<(diagnostic: RuntimeDiagnostic) => void>()
+  const executor = new BrowserExecutor(report)
+  const hooks = installMotionFeatures(executor, standardFeatures, (feature) =>
+    feature.setupApp?.({ roots: new Map(), reconcile: () => {}, report }),
+  )
+  const runtime = new MotionRuntime(executor, definition, inputs, report, standardFeatures, hooks)
+
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }))
+  executor.attach(runtime.environment)
+
+  return { runtime, executor, report, preview: definitions[0] }
 }
 
 describe('generated playback program', () => {
@@ -190,41 +217,6 @@ describe('generated playback program', () => {
   })
 
   describe('math.random', () => {
-    function sampleMotion(source: string, inputs: Record<string, unknown> = {}) {
-      const { definitions, diagnostics } = compile(source, false)
-
-      expect(diagnostics).toEqual([])
-
-      const folded = staticTiming(definitions)
-      const features = emitFeatures(definitions, folded)
-
-      expect(features.imports).toContain(
-        'import { randomFeature } from "liva:runtime/features/random"',
-      )
-
-      const { tables } = emitLayerProgram(definitions, folded)!
-      const json = JSON.stringify({ schemaVersion: 3, definitions })
-      const [definition] = loadProgram(json, tables).definitions
-      const report = vi.fn()
-      const executor = new BrowserExecutor(report)
-      const hooks = installMotionFeatures(executor, standardFeatures, (feature) =>
-        feature.setupApp?.({ roots: new Map(), reconcile: () => {}, report }),
-      )
-      const runtime = new MotionRuntime(
-        executor,
-        definition,
-        inputs,
-        report,
-        standardFeatures,
-        hooks,
-      )
-
-      vi.stubGlobal('matchMedia', () => new EventTarget())
-      executor.attach(runtime.environment)
-
-      return { runtime, executor, report, preview: definitions[0] }
-    }
-
     afterEach(() => {
       vi.unstubAllGlobals()
       vi.restoreAllMocks()
@@ -295,7 +287,10 @@ describe('generated playback program', () => {
         { limit: Number.MAX_VALUE },
       )
 
-      expect(Number(runtime.environment.values().value) / Number.MAX_VALUE).toBeCloseTo(-0.5, 8)
+      // Normalized [-1, 1] samples differ by at most one 32-bit step from the source quantile.
+      const normalized = Number(runtime.environment.values().value) / Number.MAX_VALUE
+
+      expect(Math.abs(normalized + 0.5)).toBeLessThan(2 / (2 ** 32 - 1))
 
       runtime.dispose()
     })
@@ -315,7 +310,7 @@ describe('generated playback program', () => {
           }
         }
       }`)
-      const notify = vi.fn()
+      const notify = vi.fn<(name: string) => void>()
       runtime.onEvent = notify
 
       const release = () =>
@@ -351,6 +346,60 @@ describe('generated playback program', () => {
       }`)
 
       expect(runtime.environment.values()).toMatchObject({ equal: 3, reversed: 9 })
+
+      runtime.dispose()
+    })
+
+    it('reuses the active state sample when inspecting an equivalent candidate', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValue(1 - Number.EPSILON)
+      const { runtime, executor, preview } = sampleMotion(`motion sample {
+        layer step {
+          state airborne initial {
+            let height = math.random(min: 8, max: 12)
+            translate: 0 \${height}px
+          }
+        }
+      }`)
+
+      const candidate = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
+        resolveComposition(preview, values, runtime.composition),
+      )
+
+      expect(candidate.presentation.targets[0].properties[0].value).toBe(
+        executor.layerResolution.presentation.targets[0].properties[0].value,
+      )
+      expect(draw).toHaveBeenCalledTimes(1)
+
+      runtime.dispose()
+    })
+
+    it('discards a changed sample if the same update fails validation', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValue(1 - Number.EPSILON)
+      const inputs = { bound: 10, divisor: 1 }
+      const { runtime, report } = sampleMotion(
+        `motion sample(bound: number, divisor: number) {
+        let height = math.random(min: 8, max: bound)
+        let result = height / divisor
+        layer base { scale: \${result} }
+      }`,
+        inputs,
+      )
+
+      runtime.updateParameters({ bound: 20, divisor: 0 })
+
+      expect(report).toHaveBeenCalledTimes(1)
+      expect(runtime.environment.values().result).toBe(8)
+
+      runtime.updateParameters(inputs)
+
+      expect(draw).toHaveBeenCalledTimes(2)
+      expect(runtime.environment.values().result).toBe(8)
 
       runtime.dispose()
     })
