@@ -56,8 +56,6 @@ onScopeDispose(() => clearTimeout(request))
 
 <liva lang="liva">
 motion submit(status: string) {
-  let feedbackExpired = timeout(when: status == "success" || status == "error", duration: 1500)
-
   @tween(duration: 240, easing: easeOut)
   layer request {
     scale: 1
@@ -76,11 +74,17 @@ motion submit(status: string) {
     }
 
     state success {
+      let feedback = timeout(duration: 1500)
+      on feedback.elapsed { transition -> idle }
+
       background-color: #64c69e
       success { display: inline @instant }
     }
 
     state error {
+      let feedback = timeout(duration: 1500)
+      on feedback.elapsed { transition -> idle }
+
       background-color: #f0a3a3
       error { display: inline @instant }
     }
@@ -98,9 +102,6 @@ motion submit(status: string) {
       @tween(duration: 300)
       translate ~> { 25%: -5px 0; 75%: 5px 0 }
     }
-
-    transition success -> idle when feedbackExpired
-    transition error -> idle when feedbackExpired
   }
 }
 </liva>

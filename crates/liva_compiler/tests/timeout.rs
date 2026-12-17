@@ -4,35 +4,47 @@ use liva_compiler::compile;
 use support::valid;
 
 #[test]
-fn timeout_is_a_boolean_call_using_ordinary_expressions_and_aliases() {
+fn timeout_exposes_an_elapsed_event() {
     valid(
-        r#"motion feedback(status: string, duration: number) {
-          let expired = timeout(when: status == "success" || status == "error", duration: duration)
-          let alias = expired
+        r#"motion feedback(duration: number) {
+          let timer = timeout(duration: duration * 2)
+          let expired = timer.elapsed
           layer request {
             state visible initial { opacity: 1 }
             state idle { opacity: 0 }
-            transition visible -> idle when alias
+            on expired { transition visible -> idle }
           }
         }"#,
     );
 }
 
 #[test]
-fn timeout_requires_a_condition_and_numeric_duration() {
+fn timeout_requires_only_a_numeric_duration() {
     for call in [
         "timeout()",
-        "timeout(when: true)",
-        "timeout(when: 1, duration: 100)",
-        "timeout(when: true, duration: false)",
-        "timeout(when: true, duration: 100, reset: true)",
+        "timeout(when: true, duration: 100)",
+        "timeout(duration: false)",
+        "timeout(duration: 100, reset: true)",
     ] {
         let result = compile(
-            &format!("motion feedback {{ let expired = {call}; layer base {{ opacity: 1 }} }}"),
+            &format!("motion feedback {{ let timer = {call}; layer base {{ opacity: 1 }} }}"),
             true,
         );
 
         assert!(result.definitions.is_empty(), "{call}");
         assert!(!result.diagnostics.is_empty(), "{call}");
+    }
+}
+
+#[test]
+fn neither_the_timer_nor_its_event_is_a_boolean() {
+    for guard in ["timer", "timer.elapsed"] {
+        let result = compile(
+            &format!("motion feedback {{ let timer = timeout(duration: 100); layer base when {guard} {{ opacity: 1 }} }}"),
+            true,
+        );
+
+        assert!(result.definitions.is_empty(), "{guard}");
+        assert!(!result.diagnostics.is_empty(), "{guard}");
     }
 }

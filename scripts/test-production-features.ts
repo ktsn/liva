@@ -113,9 +113,13 @@ const variants: Record<string, Variant> = {
   'layout with two reactive functions': {
     motion: `motion fade(active: boolean) {
       let ui = interaction(target: button)
-      let expired = timeout(when: active, duration: 200)
+      let timer = timeout(duration: 200)
       layer base { button { $layout: position; opacity: 0.5 } }
-      layer complete when expired && ui.hover { button { opacity: 1 } }
+      layer complete {
+        state waiting initial {}
+        state done { button { opacity: 1 } }
+        on timer.elapsed { transition waiting -> done when active && ui.hover }
+      }
     }`,
     includes: [
       ...optional.reactive,
