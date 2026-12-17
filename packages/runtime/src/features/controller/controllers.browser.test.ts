@@ -1173,81 +1173,68 @@ describe('relative property controllers', () => {
     }
   })
 
-  it.each(['completion', 'reduced motion'] as const)(
-    'reacquires control before the first input after leave %s during preview',
-    async (completion) => {
-      const media = matchMedia('(prefers-reduced-motion: reduce)')
-      const factory = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-      const reduced = vi.spyOn(media, 'matches', 'get').mockReturnValue(false)
-      const { instance, element, inputs, errors } = setup(
-        'x',
-        (value) => ({
-          ...withTranslatePresence(value, 'leave'),
-          layers: value.layers.map((layer) => ({
-            ...layer,
-            targets: layer.targets.map((target) => ({
-              ...target,
-              properties: [
-                ...target.properties,
-                {
-                  name: 'scale',
-                  timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
-                  value: { kind: 'literal', value: layer.name === 'base' ? '1' : '2' },
-                },
-              ],
-            })),
+  it('reacquires control before the first input after leave completion during preview', async () => {
+    const { instance, element, inputs, errors } = setup(
+      'x',
+      (value) => ({
+        ...withTranslatePresence(value, 'leave'),
+        layers: value.layers.map((layer) => ({
+          ...layer,
+          targets: layer.targets.map((target) => ({
+            ...target,
+            properties: [
+              ...target.properties,
+              {
+                name: 'scale',
+                timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
+                value: { kind: 'literal', value: layer.name === 'base' ? '1' : '2' },
+              },
+            ],
           })),
-        }),
-        { enabled: true },
+        })),
+      }),
+      { enabled: true },
+    )
+
+    instance.runtime.updateParameters({ ...inputs, input: 20 })
+
+    const session = new PresenceOperation(capturePresence(instance, 'leave', ['self']), 'leave')
+
+    try {
+      session.play()
+
+      const leave = element.getAnimations()[0]
+
+      instance.runtime.updateParameters({ ...inputs, input: 30 })
+      instance.inspection.previewComposition(
+        { layers: { base: true, active: false }, states: {} },
+        instance.runtime.composition,
       )
 
-      instance.runtime.updateParameters({ ...inputs, input: 20 })
+      expect(nativeEffects(instance.executor).length).toBeGreaterThan(0)
 
-      const session = new PresenceOperation(capturePresence(instance, 'leave', ['self']), 'leave')
+      leave.finish()
 
-      try {
-        session.play()
+      await expect.poll(() => session.isFinished, { timeout: 300 }).toBe(true)
 
-        const leave = element.getAnimations()[0]
+      expect(await session.finished).toBe('completed')
 
-        instance.runtime.updateParameters({ ...inputs, input: 30 })
-        instance.inspection.previewComposition(
-          { layers: { base: true, active: false }, states: {} },
-          instance.runtime.composition,
-        )
+      instance.executor.endTransientPresentation()
 
-        expect(nativeEffects(instance.executor).length).toBeGreaterThan(0)
+      const before = decodeProperty(element, 'translate')
 
-        if (completion === 'completion') {
-          leave.finish()
-        } else {
-          reduced.mockReturnValue(true)
-          media.dispatchEvent(new Event('change'))
-        }
-
-        await expect.poll(() => session.isFinished, { timeout: 300 }).toBe(true)
-
-        expect(await session.finished).toBe('completed')
-
-        instance.executor.endTransientPresentation()
-
-        const before = decodeProperty(element, 'translate')
-
-        if (!before) {
-          throw new Error('Expected readable control origin after preview')
-        }
-
-        instance.runtime.updateParameters({ ...inputs, input: 40 })
-
-        expect(decodeProperty(element, 'translate')?.values[0]).toBe(before.values[0] + 10)
-        expect(errors).toEqual([])
-      } finally {
-        session.cancel('owner-teardown')
-        reduced.mockRestore()
-        factory.mockRestore()
+      if (!before) {
+        throw new Error('Expected readable control origin after preview')
       }
-    },
-  )
+
+      instance.runtime.updateParameters({ ...inputs, input: 40 })
+
+      expect(decodeProperty(element, 'translate')?.values[0]).toBe(before.values[0] + 10)
+      expect(errors).toEqual([])
+    } finally {
+      session.cancel('owner-teardown')
+    }
+  })
 
   it('freezes controller observations while scrubbing and resumes the live session afterwards', async () => {
     const { instance, element, inputs, errors } = setup()

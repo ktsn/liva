@@ -1,11 +1,6 @@
 import { ref, type ComputedRef } from 'vue'
 import type { EditorController } from './controller.ts'
 
-function prefersReducedMotion() {
-  // WebKit can defer updating an existing MediaQueryList until after the frame.
-  return matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 /**
  * Drives one inspected timeline in milliseconds. The form prepares the preview
  * and stops playback when it invalidates the preview or disposes the form.
@@ -53,7 +48,7 @@ export function usePlayback(
       return
     }
 
-    if (duration.value === 0 || prefersReducedMotion()) {
+    if (duration.value === 0) {
       await seek(duration.value)
       return
     }
@@ -69,17 +64,16 @@ export function usePlayback(
   }
 
   function advance(nowMs: number) {
-    // A RAF timestamp can precede a preference change in the same frame.
+    // A RAF timestamp can precede a playback speed or loop change in the same frame.
     const elapsedMs = Math.max(0, nowMs - anchorMs)
     const position = positionMs + elapsedMs * speed.value
     const end = duration.value
     const repeat = loop.value && end > 0
-    const reduced = prefersReducedMotion()
 
-    time.value = reduced ? end : repeat ? position % end : Math.min(end, position)
+    time.value = repeat ? position % end : Math.min(end, position)
     controller.seek(time.value)
 
-    return !reduced && (repeat || time.value < end)
+    return repeat || time.value < end
   }
 
   function tick(nowMs: number) {

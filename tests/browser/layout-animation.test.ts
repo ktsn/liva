@@ -57,16 +57,20 @@ test.describe('layout transitions consumer', () => {
     await settled(page)
     const cards = await page.getByRole('listitem').elementHandles()
 
-    const sorting = page.waitForFunction(
-      () =>
-        [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
-          (element) => element.style.transform,
-        ).length > 1,
-      undefined,
-      { timeout: 1_000 },
-    )
-    await Promise.all([sorting, reverse.click()])
-    await settled(page)
+    async function reverseOrder() {
+      const sorting = page.waitForFunction(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
+            (element) => element.style.transform,
+          ).length > 1,
+        undefined,
+        { timeout: 1_000 },
+      )
+      await Promise.all([sorting, reverse.click()])
+      await settled(page)
+    }
+
+    await reverseOrder()
 
     expect(await order(page)).toEqual(['table', 'walk', 'garden'])
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -86,7 +90,7 @@ test.describe('layout transitions consumer', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await reverse.click()
+    await reverseOrder()
 
     expect(await order(page)).toEqual(['walk', 'table', 'garden'])
     expect(

@@ -13,7 +13,12 @@ import {
 import constrainedFixture from '../../../fixtures/constrained.json'
 import fixture from '../../../fixtures/toggle.json'
 import reactiveFixture from '../../../fixtures/reactive-toggle.json'
-import { decodeBundle, type Definition, type RuntimeDiagnostic } from '@liva/runtime'
+import {
+  BrowserExecutor,
+  decodeBundle,
+  type Definition,
+  type RuntimeDiagnostic,
+} from '@liva/runtime'
 import * as functions from '../../runtime/src/__test__/helpers/builtins.ts'
 import { type InstanceBinding, type LivaOptions } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
@@ -270,7 +275,7 @@ describe('Vue motion directives', () => {
   it.each([false, true])(
     'cleans assembled runtime calls after attachment failure with cleanup failure=%s',
     async (cleanupFails) => {
-      const failure = new Error('Media query setup failed')
+      const failure = new Error('Executor attachment failed')
       const cleanupFailure = new Error('Call cleanup failed')
       const dispose = vi.fn<() => void>(() => {
         if (cleanupFails) {
@@ -285,9 +290,14 @@ describe('Vue motion directives', () => {
         },
         dispose,
       })
-      const media = vi.spyOn(window, 'matchMedia').mockImplementationOnce(() => {
-        throw failure
-      })
+      const attachment = vi
+        .spyOn(BrowserExecutor.prototype, 'attach')
+        .mockImplementationOnce(function (this: BrowserExecutor, environment) {
+          attachment.mockRestore()
+          this.attach(environment)
+
+          throw failure
+        })
       const source: Definition = {
         name: 'initialization',
         layers: [],
@@ -307,7 +317,7 @@ describe('Vue motion directives', () => {
         expect(dispose).toHaveBeenCalledTimes(1)
         expect(errors.map(({ code, error }) => ({ code, error }))).toEqual(expected)
       } finally {
-        media.mockRestore()
+        attachment.mockRestore()
         factory.mockRestore()
       }
     },
@@ -786,7 +796,6 @@ describe('compiled and full Vue integration', () => {
 
   it('leaves Layout inactive when only an unmounted Motion uses it', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { BrowserExecutor } = await import('@liva/runtime')
     const { layoutFeature } = await import('@liva/runtime/features/layout')
     const ticks = ref(0)
     const component = defineComponent({
