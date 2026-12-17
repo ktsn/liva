@@ -203,10 +203,11 @@ motion swipe {
 Here, the projection looks 200 ms ahead and uses 48 px as the decision threshold.
 Those two values are part of the example's snap behavior.
 
-An `on` block accepts an event expression, including an alias, and can contain
-local `let` declarations and transitions for its layer. Each transition can have an optional guard. Boolean
-expressions belong in guards. Nested event blocks and arbitrary callbacks are
-unsupported.
+An `on` block accepts an event expression, including an alias. Inside the block,
+combine local `let` bindings, transitions, and [notifications to Vue](vue.md#motion-events).
+Each transition or notification can have its own Boolean guard. A handler in an
+active layer without states can also send notifications. Nested event blocks and
+arbitrary callbacks are unsupported.
 
 Each occurrence supplies one snapshot to all layers. Event and ordinary
 transitions share the same source order, and the last eligible transition from

@@ -246,13 +246,7 @@ export function resolveLayers(
       continue
     }
 
-    const [state, selected] = selectStatefulLayer(
-      layer,
-      source,
-      advance,
-      values,
-      event,
-    )
+    const [state, selected] = selectStatefulLayer(layer, source, advance, values, event)
     states.set(layer.name, state.name)
 
     if (selected) {
