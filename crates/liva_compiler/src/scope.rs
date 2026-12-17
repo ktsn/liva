@@ -56,7 +56,7 @@ pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
     nested: bool,
-    samples: RefCell<Vec<LetBinding>>,
+    samples: RefCell<BTreeMap<usize, LetBinding>>,
 }
 
 #[derive(Debug)]
@@ -103,26 +103,27 @@ impl Scope {
         }
     }
 
-    /// Give each random call a binding in its lexical scope, including calls in
-    /// inline CSS, decorators and normally short-circuited expressions. The byte
-    /// offset distinguishes identical calls without a process-wide counter.
+    /// A grouped target lowers the same syntax once per target. Key the binding
+    /// by the original byte offset so those reads share one draw.
     pub(crate) fn sample(
         &self,
-        range: Range,
+        offset: usize,
         initializer: crate::expression::Expression,
     ) -> String {
-        let name = format!("#{}:random", range.start);
-        self.samples.borrow_mut().push(LetBinding {
-            name: name.clone(),
-            initializer,
-        });
-
-        name
+        self.samples
+            .borrow_mut()
+            .entry(offset)
+            .or_insert_with(|| LetBinding {
+                name: format!("#{offset}:random"),
+                initializer,
+            })
+            .name
+            .clone()
     }
 
     /// Seal a scope after lowering all of its declarations and expressions.
     pub(crate) fn with_samples(&self, mut bindings: Vec<LetBinding>) -> Vec<LetBinding> {
-        bindings.append(&mut self.samples.borrow_mut());
+        bindings.extend(self.samples.take().into_values());
         bindings
     }
 
