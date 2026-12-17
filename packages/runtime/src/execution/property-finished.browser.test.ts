@@ -5,9 +5,14 @@ import type { PropertyValue, Timing } from '../model/definition.ts'
 const harness = createBrowserRuntimeHarness()
 const tween = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
 const instant = { ...tween, durationMs: 0 }
+const spring = { kind: 'spring-duration', durationMs: 300, bounce: 0.2 } as const
 const endpoint: PropertyValue = { kind: 'template', parts: [{ kind: 'reference', path: ['end'] }] }
 
 afterEach(() => harness.dispose())
+
+function pixels(name: string): PropertyValue {
+  return { kind: 'template', parts: [{ kind: 'reference', path: [name] }, 'px'] }
+}
 
 function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
   const { assembly, targets, errors } = harness.setup(
@@ -16,6 +21,7 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
       parameters: [
         { name: 'moving', type: 'boolean' },
         { name: 'end', type: 'number' },
+        { name: 'unrelated', type: 'number' },
       ],
       layers: [
         {
@@ -34,6 +40,7 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
             },
             {
               name: 'moving',
+              letBindings: [{ name: 'height', initializer: { kind: 'number', value: 1 } }],
               targets: [{ name: 'self', properties: [{ name: 'opacity', timing, value }] }],
             },
             {
@@ -65,12 +72,13 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
         },
       ],
     },
-    { moving: false, end },
+    { moving: false, end, unrelated: 0 },
   )
   const { runtime, executor } = assembly
   const element = targets.get('self')!
   const state = () => runtime.composition.states.phase
-  const update = (destination = end) => runtime.updateParameters({ moving: true, end: destination })
+  const update = (destination = end, unrelated = 0) =>
+    runtime.updateParameters({ moving: true, end: destination, unrelated })
 
   const notifications: string[] = []
 
@@ -167,13 +175,15 @@ describe('property completion', () => {
     expect(results).toEqual(['40px 20px'])
   })
 
-  it.each([tween, { kind: 'spring-duration', durationMs: 300, bounce: 0.2 } as const])(
+  it.each([tween, spring])(
     'waits for actual $kind playback and commits the final style',
     async (timing) => {
       const { element, state, update, errors } = setup(timing)
       const [animation] = element.getAnimations()
       animation.pause()
+
       update()
+      update(1, 1)
 
       expect(element.getAnimations()).toEqual([animation])
       expect(state()).toBe('moving')
@@ -190,8 +200,9 @@ describe('property completion', () => {
   it.each([
     { timing: instant, end: 1 },
     { timing: tween, end: 0.2 },
+    { timing: spring, end: 0.2 },
   ])(
-    'queues immediate completion after committing the request to $end',
+    'queues immediate completion after committing the $timing.kind request to $end',
     async ({ timing, end }) => {
       const { element, state, errors } = setup(timing, endpoint, end)
 
@@ -204,6 +215,147 @@ describe('property completion', () => {
       expect(errors).toEqual([])
     },
   )
+
+  it.each([
+    ['translate', '0px', '0px 0px'],
+    ['color', 'red', '#ff0000'],
+  ])(
+    'completes equivalent %s values with different CSS spellings immediately',
+    async (name, from, to) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'equivalent',
+          parameters: [{ name: 'end', type: 'string' }],
+          layers: [
+            {
+              name: 'base',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      name,
+                      timing: tween,
+                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['end'] }] },
+                    },
+                  ],
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'landed',
+                  event: { kind: 'reference', path: ['self', name, 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        { end: from },
+      )
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
+
+      assembly.runtime.updateParameters({ end: to })
+
+      expect(targets.get('self')!.getAnimations()).toHaveLength(0)
+
+      await new Promise(requestAnimationFrame)
+
+      expect(events).toEqual(['landed'])
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('compares an explicit start with the endpoint independently of the displayed style', async () => {
+    const { element, state, errors } = setup(tween, {
+      kind: 'keyframes',
+      frames: [
+        { offset: 0, value: { kind: 'literal', value: '100%' } },
+        { offset: 1, value: { kind: 'literal', value: '1' } },
+      ],
+    })
+
+    expect(element.getAnimations()).toHaveLength(0)
+
+    await expect.poll(state).toBe('landed')
+
+    expect(getComputedStyle(element).opacity).toBe('1')
+    expect(errors).toEqual([])
+  })
+
+  it('preserves incoming spring velocity when the new endpoint is the displayed position', async () => {
+    const { element, update, state, errors } = setup(spring)
+    const [first] = element.getAnimations()
+    first.pause()
+    first.currentTime = 40
+
+    await first.ready
+
+    const displayed = getComputedStyle(element).opacity
+    update(Number(displayed))
+
+    const [second] = element.getAnimations()
+    second.pause()
+    second.currentTime = 20
+
+    await second.ready
+
+    expect(getComputedStyle(element).opacity).not.toBe(displayed)
+    expect(state()).toBe('moving')
+
+    second.finish()
+
+    await expect.poll(state).toBe('landed')
+
+    expect(errors).toEqual([])
+  })
+
+  it('retains the higher top completion when only a lower inset changes', async () => {
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'overlap',
+        parameters: [
+          { name: 'gap', type: 'number' },
+          { name: 'y', type: 'number' },
+        ],
+        layers: [
+          {
+            name: 'base',
+            targets: [{ name: 'self', properties: [{ name: 'inset', value: pixels('gap') }] }],
+          },
+          {
+            name: 'upper',
+            targets: [
+              { name: 'self', properties: [{ name: 'top', timing: tween, value: pixels('y') }] },
+            ],
+            occurrences: [
+              { name: 'landed', event: { kind: 'reference', path: ['self', 'top', 'finished'] } },
+            ],
+          },
+        ],
+      },
+      { gap: 0, y: 0 },
+    )
+    const element = targets.get('self')!
+    element.style.position = 'absolute'
+    const events: string[] = []
+    assembly.runtime.onEvent = (event) => events.push(event)
+
+    assembly.runtime.updateParameters({ gap: 0, y: 50 })
+    const [animation] = element.getAnimations()
+    animation.pause()
+
+    assembly.runtime.updateParameters({ gap: 10, y: 50 })
+
+    expect(element.getAnimations()).toEqual([animation])
+
+    animation.finish()
+    await animation.finished
+
+    expect(events).toEqual(['landed'])
+    expect(getComputedStyle(element).top).toBe('50px')
+    expect(errors).toEqual([])
+  })
 
   it('plays intermediate keyframes even when endpoints coincide', async () => {
     const { element, state } = setup(

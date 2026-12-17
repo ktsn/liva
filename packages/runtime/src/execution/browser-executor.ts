@@ -144,6 +144,7 @@ export class BrowserExecutor {
 
   attach(environment: ExecutionEnvironment) {
     this.environment = environment
+    this.#completions = PropertyCompletions.forDefinition(environment.definition())
   }
 
   initialize(resolution: LayerResolution) {
@@ -329,7 +330,6 @@ export class BrowserExecutor {
   }
 
   configureFeatures(definition: Definition, values: VariableValues) {
-    this.#completions = PropertyCompletions.forDefinition(definition)
     this.#hooks.configure?.(definition, values)
   }
 
@@ -488,10 +488,18 @@ export class BrowserExecutor {
         changed.add(property)
       }
 
-      const start = this.observeTracks(observations.requests).map((snapshot) =>
+      const start: TrackPlan[] = []
+
+      for (const snapshot of this.observeTracks(observations.requests)) {
         // Requests already passed canonical ownership and retain their original source timing.
-        planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!,
-      )
+        const plan = planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!
+
+        if (completions && instant && completions.stationary(element, snapshot, plan)) {
+          instant.add(layerPropertyKey(plan.track.target, plan.sourceProperty))
+        } else {
+          start.push(plan)
+        }
+      }
 
       if (instant) {
         for (const [track, timing] of timings) {
@@ -506,11 +514,8 @@ export class BrowserExecutor {
     }
 
     const plan = planPresentation(next, facts, changes)
-    const playback = completions
-      ? { ...plan, start: plan.start.filter((entry) => completions.needsPlayback(entry)) }
-      : plan
 
-    this.applyPlan(playback, () => contribution?.accept?.())
+    this.applyPlan(plan, () => contribution?.accept?.())
     this.presented.clear()
 
     for (const [key, resolution] of accepted) {
@@ -518,7 +523,7 @@ export class BrowserExecutor {
     }
 
     if (completions && instant && this.environment) {
-      completions.accept(changes, instant, this.environment)
+      completions.accept(changes, plan.cancel, instant, this.environment)
     }
   }
 

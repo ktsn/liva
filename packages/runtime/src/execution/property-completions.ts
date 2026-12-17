@@ -2,8 +2,15 @@ import type { LayerResolution } from '../composition/layers.ts'
 import { finishedProperty } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
+import { decodeProperty, probeDestination } from '../motion/property-codec.ts'
+import { propertyRule } from '../motion/property-rules.ts'
 import type { ExecutionEnvironment } from './execution-contracts.ts'
-import type { ReceiverPresentationChange, TrackPlan } from './presentation-planner.ts'
+import type {
+  EffectId,
+  ReceiverPresentationChange,
+  TrackPlan,
+  TrackSnapshot,
+} from './presentation-planner.ts'
 
 /** A request can own several native effects when CSS expands a shorthand. */
 type Request = Set<TrackPlan['id']>
@@ -72,22 +79,59 @@ export class PropertyCompletions {
     return result
   }
 
-  /** Preserve authored intermediate frames even for an out-and-back motion. */
-  needsPlayback(plan: TrackPlan) {
-    return (
-      !this.#watched.has(address(plan)) ||
-      plan.frames.length !== 2 ||
-      plan.frames[0].value !== plan.frames[1].value
-    )
+  /** Authored intermediate frames and momentum can move even between equal endpoints. */
+  stationary(element: HTMLElement, snapshot: TrackSnapshot, plan: TrackPlan) {
+    if (!this.#watched.has(address(plan)) || plan.track.keyframes.length !== 2) {
+      return false
+    }
+
+    const { start, end } = snapshot.motion ?? {}
+
+    if (start?.velocity.some((velocity) => velocity !== 0)) {
+      return false
+    }
+
+    // Numeric springs synthesize many samples. Their observed endpoints are
+    // already in the receiver's canonical coordinates.
+    const first = plan.frames[0].value
+    const last = plan.frames.at(-1)!.value
+
+    if (first === last) {
+      return true
+    }
+
+    const property = plan.track.property
+
+    // The implicit start is already displayed. Only probe authored values
+    // whose computed representation was not observed for spring handoff.
+    function endpoint(value: string, displayed: boolean) {
+      function read() {
+        return propertyRule(property)
+          ? decodeProperty(element, property)?.values
+          : [displayed ? value : getComputedStyle(element).getPropertyValue(property)]
+      }
+
+      return displayed ? read() : probeDestination(element, property, value, read)
+    }
+
+    const origin =
+      snapshot.displayed !== undefined || plan.trajectory
+        ? (start?.value ?? endpoint(first, true))
+        : endpoint(first, false)
+    const destination = end ?? endpoint(last, false)
+
+    return !!origin && origin.every((value, index) => value === destination?.[index])
   }
 
   /** Commit only after successful native effect installation and final style writes. */
   accept(
     changes: readonly ReceiverPresentationChange[],
+    cancel: readonly EffectId[],
     instant: ReadonlySet<string>,
     environment: ExecutionEnvironment,
   ) {
     const requested = new Map<string, Request>()
+    const cancelled = new Set(cancel)
 
     for (const key of instant) {
       if (this.#watched.has(key)) {
@@ -95,8 +139,18 @@ export class PropertyCompletions {
       }
     }
 
-    for (const { preparation, changed, start } of changes) {
-      for (const key of [...preparation.removedProperties, ...changed]) {
+    for (const { preparation, active, start } of changes) {
+      // A changed shorthand expands to every canonical address, including
+      // longhands still owned by a higher declaration. Only retire a physical
+      // effect when the accepted plan cancels it.
+      for (const effect of active) {
+        if (cancelled.has(effect.id)) {
+          this.#requests.delete(layerPropertyKey(effect.track.target, effect.sourceProperty))
+        }
+      }
+
+      // Queued completions no longer have an effect to cancel.
+      for (const key of [...preparation.removedProperties, ...preparation.changed]) {
         this.#requests.delete(key)
       }
 
@@ -110,9 +164,7 @@ export class PropertyCompletions {
         const effects = requested.get(key) ?? new Set()
         requested.set(key, effects)
 
-        if (this.needsPlayback(plan)) {
-          effects.add(plan.id)
-        }
+        effects.add(plan.id)
       }
     }
 

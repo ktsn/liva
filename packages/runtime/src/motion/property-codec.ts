@@ -141,6 +141,20 @@ export function decodeDestination(
   property: string,
   value: string,
 ): NumericProperty | undefined {
+  return probeDestination(element, property, value, () => decodeProperty(element, property))
+}
+
+/**
+ * Reads an authored endpoint in the receiver's CSS context without changing inline styles.
+ * Invalid CSS and intrinsic sizing keywords skip the probe and return undefined. The
+ * temporary effect is removed even if the synchronous observation throws.
+ */
+export function probeDestination<T>(
+  element: HTMLElement,
+  property: string,
+  value: string,
+  read: () => T,
+): T | undefined {
   if (value.trim() === 'auto' || value.includes('calc-size(') || !CSS.supports(property, value)) {
     return undefined
   }
@@ -157,7 +171,7 @@ export function decodeDestination(
     probe.pause()
     probe.currentTime = 0
 
-    return decodeProperty(element, property)
+    return read()
   } finally {
     probe.cancel()
   }

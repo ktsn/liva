@@ -227,25 +227,30 @@ fn contains(range: &Range, point: usize) -> bool {
 
 fn name_choices(scope: &Scope, typed: &str) -> Vec<Completion> {
     if let Some((parent, partial)) = typed.rsplit_once('.') {
+        if let Some(properties) = scope.target_properties(parent) {
+            return properties
+                .iter()
+                .filter(|name| name.starts_with(partial))
+                .map(|name| Completion {
+                    label: name.clone(),
+                    detail: type_name(&crate::scope::ANIMATION_PROPERTY),
+                    text_edit: None,
+                })
+                .collect();
+        }
+
         let mut path = parent.split('.');
-        let Some(mut value_type) = path
-            .next()
-            .and_then(|name| scope.get(name))
-            .and_then(Symbol::value_type)
-        else {
+        let root = path.next().unwrap();
+        let Some(mut value_type) = scope.get(root).and_then(Symbol::value_type) else {
             return vec![];
         };
 
         for name in path {
-            let (crate::expression::Type::Record(fields)
-            | crate::expression::Type::Controller(fields)) = value_type
-            else {
+            let Some(member) = scope.member_type(root, value_type, name) else {
                 return vec![];
             };
-            let Some(field) = fields.iter().find(|field| field.name == name) else {
-                return vec![];
-            };
-            value_type = &field.value_type;
+
+            value_type = member;
         }
 
         return match value_type {

@@ -1,7 +1,20 @@
 //! Lexical symbols shared by expression checking and editor analysis.
-use crate::{builtins, expression::Type};
-use liva_syntax::Range;
-use std::collections::BTreeMap;
+use crate::{
+    builtins,
+    expression::{Name, Type},
+};
+use liva_syntax::{
+    Range,
+    ast::{self as syn, AstNode, HasHeader},
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Properties expose only the completion event and cannot themselves be read.
+pub(crate) const ANIMATION_PROPERTY: Type = Type::Record(&[builtins::Field {
+    name: "finished",
+    value_type: Type::Event,
+}]);
 
 #[derive(Debug, Clone)]
 pub enum SymbolKind {
@@ -15,6 +28,7 @@ pub struct Symbol {
     pub kind: SymbolKind,
     pub declaration: Option<Range>,
     pub reserved: bool,
+    pub(crate) origin: Option<Vec<Name>>,
 }
 
 impl Symbol {
@@ -36,6 +50,7 @@ pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
     nested: bool,
+    properties: Arc<BTreeMap<String, BTreeSet<String>>>,
 }
 
 #[derive(Debug)]
@@ -50,6 +65,7 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: None,
             nested: false,
+            properties: Arc::default(),
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -59,6 +75,7 @@ impl Scope {
                     kind,
                     declaration: None,
                     reserved,
+                    origin: None,
                 },
             );
             assert!(previous.is_none(), "Duplicate built-in name: {name}");
@@ -68,6 +85,55 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(builtins)),
             nested: false,
+            properties: Arc::default(),
+        }
+    }
+
+    pub(crate) fn register_properties(&mut self, target: &str, block: &impl AstNode) {
+        let properties = Arc::make_mut(&mut self.properties)
+            .entry(target.into())
+            .or_default();
+
+        properties.extend(
+            syn::animation_properties(block).filter_map(|item| match item {
+                syn::AnimationProperty::Shorthand(value) if !value.is_attachment() => {
+                    value.header()
+                }
+                syn::AnimationProperty::Keyframes(track) => track.header(),
+                _ => None,
+            }),
+        );
+    }
+
+    /// Read the declared receiver through the lexical alias, even if a child
+    /// scope shadows the original name.
+    pub(crate) fn target_properties(&self, name: &str) -> Option<&BTreeSet<String>> {
+        let symbol = self.get(name)?;
+        if symbol.value_type() != Some(&Type::Target) {
+            return None;
+        }
+
+        let target = symbol.origin.as_ref().map_or(name, |path| &path[0].text);
+        self.properties.get(target)
+    }
+
+    /// Traverse the same member types for checking, completion and hover.
+    pub(crate) fn member_type<'a>(
+        &self,
+        root: &str,
+        parent: &'a Type,
+        member: &str,
+    ) -> Option<&'a Type> {
+        match parent {
+            Type::Target => self
+                .target_properties(root)?
+                .contains(member)
+                .then_some(&ANIMATION_PROPERTY),
+            Type::Record(fields) | Type::Controller(fields) => fields
+                .iter()
+                .find(|field| field.name == member)
+                .map(|field| &field.value_type),
+            _ => None,
         }
     }
 
@@ -76,6 +142,7 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
             nested: true,
+            properties: self.properties.clone(),
         }
     }
 
@@ -134,19 +201,21 @@ impl Scope {
                 kind,
                 declaration: Some(range),
                 reserved: false,
+                origin: None,
             },
         );
 
         Ok(())
     }
 
-    pub fn resolve(&mut self, name: &str, value_type: Type) {
+    pub(crate) fn resolve(&mut self, name: &str, value_type: Type, origin: Option<Vec<Name>>) {
         // Inference only resolves pending symbols declared in this local scope.
         let symbol = self
             .symbols
             .get_mut(name)
             .expect("type resolution requires a declared local");
         symbol.kind = SymbolKind::Value(value_type);
+        symbol.origin = origin;
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Symbol)> {

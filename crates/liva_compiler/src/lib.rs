@@ -53,54 +53,6 @@ struct Compiler {
     sources: BTreeMap<String, liva_syntax::SyntaxNode>,
 }
 
-/// Check a direct property completion against all potential state and layer
-/// declarations, including those declared after the handler.
-fn event_type(
-    motion: &syn::Motion,
-    scope: &expression::Scope,
-    event: &Expr,
-) -> Result<expression::Type, expression::TypeError> {
-    use expression::Type;
-    let path = event.names().map(|name| name.text()).collect::<Vec<_>>();
-    let [target, property, member] = path.as_slice() else {
-        return event.check(scope);
-    };
-
-    if member != "finished"
-        || scope.get(target).and_then(scope::Symbol::value_type) != Some(&Type::Target)
-    {
-        return event.check(scope);
-    }
-
-    fn declares(block: &impl AstNode, property: &str) -> bool {
-        syn::animation_properties(block).any(|item| match item {
-            syn::AnimationProperty::Shorthand(value) => {
-                !value.is_attachment() && value.header().as_deref() == Some(property)
-            }
-            syn::AnimationProperty::Keyframes(track) => track.header().as_deref() == Some(property),
-        })
-    }
-
-    let contains = |block: &syn::Block| {
-        (target == target::ROOT_TARGET && declares(block, property))
-            || block.children::<syn::Target>().any(|named| {
-                named.references().iter().any(|(name, _)| name == target)
-                    && declares(&named, property)
-            })
-    };
-
-    if motion.layers().any(|layer| {
-        std::iter::once(layer.syntax().clone())
-            .chain(layer.states().map(|state| state.syntax().clone()))
-            .filter_map(syn::Block::cast)
-            .any(|block| contains(&block))
-    }) {
-        Ok(Type::Event)
-    } else {
-        Err(event.error(format!("Unknown animation property: {target}.{property}")))
-    }
-}
-
 impl Compiler {
     fn parameters(&mut self, node: &syn::Motion) -> Vec<MotionParameter> {
         let mut parameters = vec![];
@@ -946,7 +898,7 @@ impl Compiler {
         bindings: &[BindingView],
     ) -> expression::Scope {
         use expression::{SymbolKind, Type};
-        let scope = expression::Scope::motion();
+        let mut scope = expression::Scope::motion();
         let mut declarations = vec![];
 
         for parameter in node.parameters() {
@@ -961,14 +913,20 @@ impl Compiler {
 
         let mut targets = BTreeMap::new();
 
+        // Collect playback addresses before resolving any bindings. An alias or
+        // handler can precede its property, including declarations in other layers.
         for layer in node.layers() {
-            for target in layer.targets().chain(
-                layer
-                    .states()
-                    .flat_map(|state| state.targets().collect::<Vec<_>>()),
-            ) {
-                for (name, range) in target.references() {
-                    targets.entry(name).or_insert((target.clone(), range));
+            for block in std::iter::once(layer.syntax().clone())
+                .chain(layer.states().map(|state| state.syntax().clone()))
+                .filter_map(syn::Block::cast)
+            {
+                scope.register_properties(target::ROOT_TARGET, &block);
+
+                for target in block.children::<syn::Target>() {
+                    for (name, range) in target.references() {
+                        scope.register_properties(&name, &target);
+                        targets.entry(name).or_insert((target.clone(), range));
+                    }
                 }
             }
         }
@@ -1437,7 +1395,7 @@ impl Compiler {
                     let events: BTreeMap<_, _> = layer.event_blocks().filter_map(|block| {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
-                        match event_type(node, scope, &event).and_then(|ty| {
+                        match event.check(scope).and_then(|ty| {
                             if ty == expression::Type::Event {
                                 event.to_output(scope)
                             } else {
@@ -1721,7 +1679,13 @@ fn infer_let_type(
         }
 
         let value_type = binding.check(scope)?;
-        scope.resolve(name, value_type);
+
+        let origin = match value_type {
+            expression::Type::Target | expression::Type::Event => binding.playback_origin(scope),
+            _ => None,
+        };
+
+        scope.resolve(name, value_type, origin);
 
         Ok(())
     })();
