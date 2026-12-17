@@ -69,6 +69,7 @@ type PresenceHost = Pick<
   | 'present'
   | 'active'
   | 'presentationMode'
+  | 'takeEffects'
   | 'retireEffects'
   | 'restore'
   | 'presentationFacts'
@@ -458,7 +459,7 @@ export class PresenceExecution {
         this.#host.dirtyProperties.delete(element)
       }
     } finally {
-      this.#host.active = this.#host.active.filter((entry) => entry.effectOwner !== session)
+      this.#host.takeEffects((entry) => entry.effectOwner === session)
 
       for (const entry of effects) {
         entry.animation.cancel()
