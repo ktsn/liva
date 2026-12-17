@@ -41,6 +41,12 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
               targets: [{ name: 'self', properties: [{ name: 'opacity', value: endpoint }] }],
             },
           ],
+          occurrences: [
+            {
+              name: 'arrived',
+              event: { kind: 'reference', path: ['self', 'opacity', 'finished'] },
+            },
+          ],
           transitions: [
             {
               from: 'idle',
@@ -66,12 +72,101 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
   const state = () => runtime.composition.states.phase
   const update = (destination = end) => runtime.updateParameters({ moving: true, end: destination })
 
+  const notifications: string[] = []
+
+  runtime.onEvent = (name) => {
+    notifications.push(`${name} ${state()} ${getComputedStyle(element).opacity}`)
+  }
+
   update()
 
-  return { runtime, executor, element, state, update, errors }
+  return { notifications, runtime, executor, element, state, update, errors }
 }
 
 describe('property completion', () => {
+  it('dispatches once with the committed state and visible endpoint', async () => {
+    const { element, notifications, update } = setup(tween)
+    const [animation] = element.getAnimations()
+
+    animation.finish()
+    await animation.finished
+
+    update()
+    await new Promise(requestAnimationFrame)
+
+    expect(notifications).toEqual(['arrived landed 1'])
+  })
+
+  it('distinguishes watched properties from other tracks on the same target', async () => {
+    const { assembly, targets } = harness.setup(
+      {
+        name: 'simultaneous',
+        parameters: [{ name: 'active', type: 'boolean' }],
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'body',
+                properties: [
+                  { name: 'opacity', value: { kind: 'literal', value: '1' } },
+                  { name: 'translate', value: { kind: 'literal', value: '0px' } },
+                ],
+              },
+            ],
+            occurrences: [
+              {
+                name: 'landed',
+                event: { kind: 'reference', path: ['body', 'translate', 'finished'] },
+              },
+            ],
+          },
+          {
+            name: 'step',
+            when: { kind: 'reference', path: ['active'] },
+            targets: [
+              {
+                name: 'body',
+                properties: [
+                  { name: 'opacity', value: { kind: 'literal', value: '0.3' }, timing: tween },
+                  {
+                    name: 'translate',
+                    value: { kind: 'literal', value: '40px 20px' },
+                    timing: tween,
+                  },
+                  { name: 'color', value: { kind: 'literal', value: 'blue' }, timing: instant },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { active: false },
+    )
+    const body = targets.get('body')!
+    const results: string[] = []
+
+    assembly.runtime.onEvent = () => results.push(getComputedStyle(body).translate)
+    assembly.runtime.updateParameters({ active: true })
+
+    const [opacity, translate] = body.getAnimations()
+    translate.pause()
+    opacity.finish()
+
+    await opacity.finished
+
+    expect(results).toEqual([])
+
+    translate.finish()
+
+    await expect.poll(() => results).toEqual(['40px 20px'])
+
+    assembly.runtime.updateParameters({ active: true })
+    await new Promise(requestAnimationFrame)
+
+    expect(results).toEqual(['40px 20px'])
+  })
+
   it.each([tween, { kind: 'spring-duration', durationMs: 300, bounce: 0.2 } as const])(
     'waits for actual $kind playback and commits the final style',
     async (timing) => {

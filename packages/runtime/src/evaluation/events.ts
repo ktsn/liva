@@ -29,4 +29,6 @@ export function finishedProperty(expression: Expression) {
   ) {
     return layerPropertyKey(expression.path[0], expression.path[1])
   }
+
+  return undefined
 }
