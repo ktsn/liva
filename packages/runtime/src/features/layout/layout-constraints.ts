@@ -38,3 +38,30 @@ export type LayoutAbsoluteBox = {
   readonly containingBlock: Element | null
   readonly lengths: readonly string[]
 }
+
+/**
+ * Return the cumulative constraints only when this phase needs a write.
+ * The natural box precedes projection. The installed box reflects all earlier
+ * phases, so a size that recovered through reflow stays under CSS control.
+ */
+export function planLayoutConstraints(
+  rules: (typeof layoutConstraintPhases)[number],
+  natural: LayoutAbsoluteBox | undefined,
+  installed: LayoutAbsoluteBox | undefined,
+  previous: LayoutBoxConstraints | undefined,
+): LayoutBoxConstraints | undefined {
+  if (!natural || !installed || natural.containingBlock === installed.containingBlock) {
+    return undefined
+  }
+
+  let next: Map<LayoutConstraintProperty, string> | undefined
+
+  for (const [property, source] of rules) {
+    if (natural.lengths[source] !== installed.lengths[source]) {
+      next ??= new Map(previous)
+      next.set(property, natural.lengths[source])
+    }
+  }
+
+  return next
+}

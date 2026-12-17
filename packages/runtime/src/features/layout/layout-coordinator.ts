@@ -1,6 +1,10 @@
 import { LayoutReadBatch } from '../../layout/layout-bounds.ts'
 import { readLayoutStyleObservations } from '../../layout/style-observation.ts'
-import { layoutConstraintPhases, type LayoutConstraintProperty } from './layout-constraints.ts'
+import {
+  layoutConstraintPhases,
+  planLayoutConstraints,
+  type LayoutBoxConstraints,
+} from './layout-constraints.ts'
 import { batchLayoutWrites } from './layout-write-phase.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { ProjectionReadPhase, type LayoutProjectionSnapshot } from './projection-read.ts'
@@ -19,6 +23,7 @@ import {
   type ProjectionMotionResultFor,
 } from './projection-shape.ts'
 
+const identityTransform = 'matrix(1, 0, 0, 1, 0, 0)'
 const axes = ['x', 'y', 'width', 'height'] as const
 const zero = Object.freeze([0, 0, 0, 0, 0, 0])
 
@@ -40,7 +45,7 @@ type Motion = {
   readonly motion: ProjectionMotionResultFor<ProjectionVectorState>
   start: number
   cumulative: ProjectionMatrix
-  constraints?: Map<LayoutConstraintProperty, string>
+  constraints?: LayoutBoxConstraints
 }
 
 function enabled(candidate: LayoutCandidate): boolean {
@@ -682,7 +687,7 @@ export class LayoutCoordinator {
         ({ candidate: { element, participant } }, remember) => {
           // An interrupted identity write can still acquire native or inline resources.
           remember(() => participant.layoutTransform(element, undefined))
-          participant.layoutTransform(element, 'matrix(1, 0, 0, 1, 0, 0)')
+          participant.layoutTransform(element, identityTransform)
         },
         () => this.read(candidates),
       )
@@ -799,55 +804,44 @@ export class LayoutCoordinator {
     batchLayoutWrites(() => {
       for (const [element, motion] of motions) {
         motion.constraints = undefined
-        motion.candidate.participant.layoutTransform(element, 'matrix(1, 0, 0, 1, 0, 0)')
+        motion.candidate.participant.layoutTransform(element, identityTransform)
       }
     })
+
     let frames = this.read(candidates)
 
-    // Transform establishes a containing block for absolute descendants. Preserve
-    // their destination text layout with fixed used-size constraints, not dimension
-    // animation. CSSOM logical sizes already account for box-sizing/writing-mode.
-    // Restore differing percentage padding first, then inline layout; auto block
-    // size can recover naturally before the final block-size check.
+    // Decide for the whole tree from one installed layout, then write in ancestor
+    // order. Padding can change inline size, and inline reflow can restore auto block size.
     for (const rules of layoutConstraintPhases) {
-      let changed = false
+      const updates: { motion: Motion; constraints: LayoutBoxConstraints }[] = []
+
+      for (const [element, motion] of motions) {
+        const constraints = planLayoutConstraints(
+          rules,
+          motion.destination.absolute,
+          frames.get(element)?.absolute,
+          motion.constraints,
+        )
+
+        if (constraints) {
+          updates.push({ motion, constraints })
+        }
+      }
+
+      if (!updates.length) {
+        continue
+      }
+
       batchLayoutWrites(() => {
-        for (const [element, motion] of motions) {
-          const natural = motion.destination.absolute
-          const actual = frames.get(element)?.absolute
-
-          if (!natural || !actual || natural.containingBlock === actual.containingBlock) {
-            continue
-          }
-
-          const constraints = motion.constraints ?? new Map<LayoutConstraintProperty, string>()
-          let constrained = false
-          for (const [property, source] of rules) {
-            if (natural.lengths[source] === actual.lengths[source]) {
-              continue
-            }
-
-            constraints.set(property, natural.lengths[source])
-            constrained = true
-          }
-
-          if (!constrained) {
-            continue
-          }
+        for (const { motion, constraints } of updates) {
+          const { participant, element } = motion.candidate
 
           motion.constraints = constraints
-          motion.candidate.participant.layoutTransform(
-            element,
-            'matrix(1, 0, 0, 1, 0, 0)',
-            constraints,
-          )
-          changed = true
+          participant.layoutTransform(element, identityTransform, constraints)
         }
       })
 
-      if (changed) {
-        frames = this.read(candidates)
-      }
+      frames = this.read(candidates)
     }
 
     batchLayoutWrites(() => {

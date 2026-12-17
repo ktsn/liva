@@ -1640,14 +1640,21 @@ describe('Vue coordinated layout projection', () => {
   })
 
   it.each(
-    ['content-box', 'border-box'].flatMap((boxSizing) =>
-      ['horizontal-tb', 'vertical-rl'].flatMap((writingMode) =>
-        ['6px', '5%'].map((padding) => ({ boxSizing, writingMode, padding })),
-      ),
-    ),
+    ['content-box', 'border-box']
+      .flatMap((boxSizing) =>
+        ['horizontal-tb', 'vertical-rl'].flatMap((writingMode) =>
+          ['6px', '5%'].map((padding) => ({ boxSizing, writingMode, padding, height: '50%' })),
+        ),
+      )
+      .concat({
+        boxSizing: 'border-box',
+        writingMode: 'horizontal-tb',
+        padding: '5%',
+        height: 'auto',
+      }),
   )(
     'keeps destination text layout when projection changes an absolute containing block: %j',
-    async ({ boxSizing, writingMode, padding }) => {
+    async ({ boxSizing, writingMode, padding, height }) => {
       const expanded = ref(false)
       const source: Definition = {
         ...definition(),
@@ -1692,7 +1699,7 @@ describe('Vue coordinated layout projection', () => {
                             left: '25%',
                             top: '25%',
                             width: '50%',
-                            height: '50%',
+                            height,
                             boxSizing,
                             writingMode,
                             border: '2px solid',
@@ -1761,9 +1768,14 @@ describe('Vue coordinated layout projection', () => {
               property.startsWith('padding-'),
           ).length
         expect(constraintWrites()).toBeGreaterThan(0)
+
+        const expectedBlock = height === 'auto' ? '' : getComputedStyle(nativeChild).blockSize
+        expect(child.style.minBlockSize).toBe(expectedBlock)
+        expect(child.style.maxBlockSize).toBe(expectedBlock)
+
         const assertDestination = () => {
           expect(child.style.width).toBe('50%')
-          expect(child.style.height).toBe('50%')
+          expect(child.style.height).toBe(height)
           expect(getComputedStyle(child).inlineSize).toBe(getComputedStyle(nativeChild).inlineSize)
           expect(getComputedStyle(child).blockSize).toBe(getComputedStyle(nativeChild).blockSize)
           const actual = fragments(child)
