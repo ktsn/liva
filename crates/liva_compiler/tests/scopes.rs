@@ -257,3 +257,25 @@ fn local_guards_and_handlers_resolve_their_enclosing_state() {
     }"#,
     );
 }
+
+#[test]
+fn local_identity_follows_named_owners_across_source_edits() {
+    let local = |owner: &str, width: &str| {
+        let source = format!(
+            "motion test {{ layer main {{
+            width: {width};
+            state {owner} initial {{ let p = drag(target: self) }}
+        }} }}"
+        );
+        let result = valid(&source);
+
+        result.definitions[0].layers[0].states[0].let_bindings[0]
+            .name
+            .clone()
+    };
+
+    let original = local("left", "1px");
+
+    assert_eq!(original, local("left", "10px"));
+    assert_ne!(original, local("west", "1px"));
+}

@@ -918,42 +918,78 @@ describe('event snapshot transactions', () => {
     clock.mockRestore()
   })
 
-  it('starts the release spring with the input derivative without any frame samples', () => {
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
-    const { instance, element, errors, update } = setup(withReleaseProjection)
-    update(true, 0)
-    clock.mockReturnValue(110)
-    update(true, 20)
-    clock.mockReturnValue(120)
+  it.each([
+    { scope: 'motion', terminal: 20, velocity: 2 },
+    { scope: 'state', terminal: 50, velocity: 3 },
+  ])(
+    'starts the release spring with the $scope controller derivative without frame samples',
+    ({ scope, terminal, velocity }) => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
+      const { instance, element, errors, update } = setup((source) => {
+        const definition = withReleaseProjection(source)
 
-    update(false, 20, true)
-    const animation = nativeEffects(instance.executor)[0]
+        if (scope === 'motion') {
+          return definition
+        }
 
-    if (!(animation?.effect instanceof KeyframeEffect)) {
-      throw new Error('Expected momentum spring')
-    }
+        // Only the closed state owns the controller. It must still receive the
+        // release sample as the open state takes over the same property.
+        const [position, dragging] = definition.layers
 
-    const expected = springMotion(
-      { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 },
-      [20],
-      [120],
-      [2],
-    )
-    // Sample at an authored frame boundary, excluding WAAPI's linear approximation
-    // between frames from the assertion about the inherited initial velocity.
-    const sampleTime = animation.effect.getKeyframes()[1].computedOffset * expected.durationMs
+        return {
+          ...definition,
+          letBindings: definition.letBindings?.slice(0, 1),
+          layers: [
+            {
+              ...position,
+              states: position.states?.map((state) =>
+                state.name === 'closed'
+                  ? {
+                      ...state,
+                      letBindings: definition.letBindings?.slice(1),
+                      targets: dragging.targets,
+                    }
+                  : state,
+              ),
+            },
+          ],
+        }
+      })
 
-    animation.pause()
-    animation.currentTime = sampleTime
+      update(true, 0)
+      clock.mockReturnValue(110)
+      update(true, 20)
+      clock.mockReturnValue(120)
 
-    expect(parseFloat(getComputedStyle(element).translate)).toBeCloseTo(
-      expected.sample(sampleTime).value[0],
-      3,
-    )
-    expect(errors).toEqual([])
+      update(false, terminal, true)
+      const animation = nativeEffects(instance.executor)[0]
 
-    clock.mockRestore()
-  })
+      if (!(animation?.effect instanceof KeyframeEffect)) {
+        throw new Error('Expected momentum spring')
+      }
+
+      const expected = springMotion(
+        { kind: 'spring-physics', stiffness: 300, damping: 25, mass: 1 },
+        [terminal],
+        [120],
+        [velocity],
+      )
+      // Sample at an authored frame boundary, excluding WAAPI's linear approximation
+      // between frames from the assertion about the inherited initial velocity.
+      const sampleTime = animation.effect.getKeyframes()[1].computedOffset * expected.durationMs
+
+      animation.pause()
+      animation.currentTime = sampleTime
+
+      expect(parseFloat(getComputedStyle(element).translate)).toBeCloseTo(
+        expected.sample(sampleTime).value[0],
+        3,
+      )
+      expect(errors).toEqual([])
+
+      clock.mockRestore()
+    },
+  )
 
   it.each([
     { name: 'half', input: -10, releaseTime: 120, state: 'half' },

@@ -756,3 +756,102 @@ test('derived let bindings follow parameters and drag through aliases and preser
     }
   })
 })
+
+test('inline controllers update from local layer and state inputs', async ({ page }) => {
+  const definition = decodeBundle(
+    compile(
+      `motion sample(x: number) {
+    layer a {
+      let n = x * 2
+      width := link(input: n)
+      state active initial {
+        let m = x + 1
+        height := link(input: m + n)
+      }
+    }
+  }`,
+      false,
+    ),
+  ).definitions[0]
+
+  await page.goto('/tests/browser/')
+  await page.waitForFunction(() => !!window.liva)
+
+  const result = await page.evaluate((definition) => {
+    const element = document.createElement('div')
+    element.style.cssText = 'width:100px;height:50px'
+    document.body.append(element)
+    const errors: RuntimeDiagnostic[] = []
+    const instance = window.assembleRuntime(definition, { x: 0 }, (error) => errors.push(error))
+
+    try {
+      instance.executor.bind([['self', element]])
+      instance.runtime.updateParameters({ x: 10 })
+
+      const style = getComputedStyle(element)
+
+      return { width: style.width, height: style.height, errors }
+    } finally {
+      instance.runtime.dispose()
+      element.remove()
+    }
+  }, definition)
+
+  expect(result).toEqual({ width: '120px', height: '80px', errors: [] })
+})
+
+test('preview preserves a local drag when an earlier edit changes source length', async ({
+  page,
+}) => {
+  const definitions = [1, 10].map(
+    (width) =>
+      decodeBundle(
+        compile(
+          `motion sample {
+    layer a {
+      width: ${width}px
+      let p = drag(target: self)
+      translate: \${p.offset.x}px 0
+    }
+  }`,
+          false,
+        ),
+      ).definitions[0],
+  )
+
+  await page.goto('/tests/browser/')
+  await page.waitForFunction(() => !!window.liva)
+
+  await page.evaluate((definition) => {
+    const element = document.createElement('div')
+    element.id = 'receiver'
+    element.style.cssText = 'padding:40px;touch-action:none'
+    document.body.append(element)
+    const instance = window.assembleRuntime(definition, {}, (error) => window.errors.push(error))
+    instance.executor.bind([['self', element]])
+    window.letInstances = [instance]
+  }, definitions[0])
+
+  const receiver = page.locator('#receiver')
+  const box = await receiver.boundingBox()
+
+  expect(box).not.toBeNull()
+
+  await page.mouse.move(box!.x + 10, box!.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(box!.x + 45, box!.y + 10)
+  await expect(receiver).toHaveCSS('translate', '35px')
+
+  const translate = await page.evaluate((candidate) => {
+    const { runtime, inspection } = window.letInstances[0]
+    const result = inspection.inspectComposition(runtime.composition, undefined, [], candidate)
+
+    return result.presentation.targets[0].properties.find((item) => item.name === 'translate')
+      ?.value
+  }, definitions[1])
+
+  await page.mouse.up()
+  await page.evaluate(() => window.letInstances[0].runtime.dispose())
+
+  expect(translate).toBe('35px 0')
+})
