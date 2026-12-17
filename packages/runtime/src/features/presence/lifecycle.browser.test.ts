@@ -105,52 +105,7 @@ afterEach(() => {
 })
 
 describe('lifecycle effects', () => {
-  it.each(['completed', 'cancelled'] as const)(
-    'releases disposed retain registrations when empty leave work is %s',
-    async (ending) => {
-      const media = matchMedia('(prefers-reduced-motion: reduce)')
-      const factory = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-      const added = vi.spyOn(media, 'addEventListener')
-      const removed = vi.spyOn(media, 'removeEventListener')
-      const instance = assembleRuntime({ name: 'empty', layers: [] })
-      const session = new PresenceOperation(capturePresence(instance, 'leave', []), 'leave')
-
-      sessions.push(session)
-      session.initialize()
-
-      try {
-        if (ending === 'completed') {
-          session.play()
-        }
-
-        instance.runtime.dispose()
-
-        expect(removed).not.toHaveBeenCalled()
-
-        if (ending === 'cancelled') {
-          session.cancel('owner-teardown')
-        }
-
-        expect(await session.finished).toBe(ending === 'completed' ? 'completed' : 'owner-teardown')
-
-        for (const registration of added.mock.calls) {
-          expect(removed).toHaveBeenCalledWith(...registration)
-        }
-      } finally {
-        session.cancel('owner-teardown')
-        instance.runtime.dispose()
-        added.mockRestore()
-        removed.mockRestore()
-        factory.mockRestore()
-      }
-    },
-  )
-
-  it('releases a disposed empty participant when a sibling leave completes', async () => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)')
-    const factory = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-    const added = vi.spyOn(media, 'addEventListener')
-    const removed = vi.spyOn(media, 'removeEventListener')
+  it('waits for a sibling leave after disposing an empty participant', async () => {
     const instance = assembleRuntime({ name: 'external', layers: [] })
     const owner = setup('leave', { kind: 'tween', durationMs: 1000, easing: 'linear' })
     const { element, errors } = owner
@@ -170,7 +125,6 @@ describe('lifecycle effects', () => {
       session.play()
       instance.runtime.dispose()
 
-      expect(removed).not.toHaveBeenCalled()
       expect(session.isFinished).toBe(false)
 
       element.getAnimations()[0].finish()
@@ -179,18 +133,11 @@ describe('lifecycle effects', () => {
 
       owner.instance.runtime.dispose()
 
-      for (const registration of added.mock.calls) {
-        expect(removed).toHaveBeenCalledWith(...registration)
-      }
-
       expect(element.style.opacity).toBe('0.7')
       expect(errors).toEqual([])
     } finally {
       session.cancel('owner-teardown')
       instance.runtime.dispose()
-      added.mockRestore()
-      removed.mockRestore()
-      factory.mockRestore()
     }
   })
 
@@ -701,42 +648,6 @@ describe('lifecycle effects', () => {
     }
   })
 
-  it('settles detached leave on media changes without restarting on a non-reduced notification', async () => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)')
-    const query = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-    const { element, session, instance } = setup('leave', {
-      kind: 'tween',
-      durationMs: 1000,
-      easing: 'linear',
-    })
-
-    instance.runtime.dispose()
-
-    try {
-      session.initialize()
-      session.play()
-
-      const animation = element.getAnimations()[0]
-
-      media.dispatchEvent(new Event('change'))
-
-      expect(element.getAnimations()).toContain(animation)
-
-      const reduced = vi.spyOn(media, 'matches', 'get').mockReturnValue(true)
-
-      try {
-        media.dispatchEvent(new Event('change'))
-
-        expect(await session.finished).toBe('completed')
-        expect(element.getAnimations()).toEqual([])
-      } finally {
-        reduced.mockRestore()
-      }
-    } finally {
-      query.mockRestore()
-    }
-  })
-
   it('plays spring timing', async () => {
     const { element, session } = setup('enter', {
       kind: 'spring-duration',
@@ -952,33 +863,49 @@ describe('lifecycle presentation coordination', () => {
     }
   })
 
-  it('settles enter and leave together when reduced motion becomes active', async () => {
-    const { assembly, targets, errors } = setupBrowserRuntime(lifecyclePolicyDefinition, {
-      enabled: true,
-    })
-    const enter = startRegisteredLifecycle(assembly, 'enter', 'box')
-    const leave = startRegisteredLifecycle(assembly, 'leave', 'exit')
-    const media: CDPSession = cdp()
-
-    try {
-      await media.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-      })
-
-      expect(await enter.finished).toBe('completed')
-      expect(await leave.finished).toBe('completed')
-      expect(targets.get('exit')!.getAnimations()).toHaveLength(0)
-      expect(targets.get('box')!.style.opacity).toBe('1')
-      expect(targets.get('box')!.style.width).toBe('50px')
-      expect(errors).toEqual([])
-    } finally {
-      leave.cancel('owner-teardown')
+  it.each(['reduce', 'no-preference'])(
+    'preserves independent enter and leave completion with %s',
+    async (preference) => {
+      const media: CDPSession = cdp()
 
       await media.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+        features: [{ name: 'prefers-reduced-motion', value: preference }],
       })
-    }
-  })
+
+      try {
+        const { assembly, targets, errors } = setupBrowserRuntime(lifecyclePolicyDefinition, {
+          enabled: true,
+        })
+        const enter = startRegisteredLifecycle(assembly, 'enter', 'box')
+        const leave = startRegisteredLifecycle(assembly, 'leave', 'exit')
+        const box = targets.get('box')!
+        const exit = targets.get('exit')!
+
+        expect(enter.isFinished).toBe(false)
+        expect(leave.isFinished).toBe(false)
+
+        for (const effect of exit.getAnimations()) {
+          effect.finish()
+        }
+
+        expect(await leave.finished).toBe('completed')
+        expect(enter.isFinished).toBe(false)
+
+        for (const effect of box.getAnimations()) {
+          effect.finish()
+        }
+
+        expect(await enter.finished).toBe('completed')
+        expect(box.style.opacity).toBe('1')
+        expect(box.style.width).toBe('50px')
+        expect(errors).toEqual([])
+      } finally {
+        await media.send('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+        })
+      }
+    },
+  )
 
   it('reports asynchronous enter settlement failures after the native session completes', async () => {
     const { assembly, targets, errors } = setupBrowserRuntime(lifecyclePolicyDefinition, {

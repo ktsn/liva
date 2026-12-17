@@ -72,7 +72,7 @@ type BindingStatus = 'unbound' | 'ready' | 'missing' | 'duplicate'
 /** Release progress and the original reconnect operation for a retryable binding change. */
 type BindingChange = { reconnect?: () => void }
 
-/** Preparing previews suppress live restoration; completed previews also survive reduced-motion changes. */
+/** Preparing previews suppress live restoration until the preview takes ownership. */
 type PresentationMode = 'live' | 'preparing-preview' | 'preview'
 
 /** Nonempty input group assembled while validating bind entries. */
@@ -94,7 +94,6 @@ export interface PresentationSession {
   end(): void
   reset(): void
   releaseSnapshots(): void
-  motionChanged(): boolean
   retarget(effects: readonly ActiveTrack[]): void
 }
 
@@ -144,9 +143,6 @@ export class BrowserExecutor {
 
   attach(environment: ExecutionEnvironment) {
     this.environment = environment
-    this.motion = matchMedia('(prefers-reduced-motion: reduce)')
-    this.attached = true
-    this.motion.addEventListener('change', this.motionChanged)
   }
 
   initialize(resolution: LayerResolution) {
@@ -265,8 +261,6 @@ export class BrowserExecutor {
   #bindingStatus: BindingStatus = 'unbound'
   #bindingChange?: BindingChange
   disposed = false
-  private attached = false
-  motion!: MediaQueryList
   readonly report: (diagnostic: RuntimeDiagnostic) => void
 
   #hooks: MotionHooks = {}
@@ -476,14 +470,13 @@ export class BrowserExecutor {
       }
 
       const timings = new Map(tracks.map((track) => [track, trackTiming(track, this.playback)]))
-      const candidates =
-        facts.suspended || facts.reduced
-          ? []
-          : this.expandTracks(
-              tracks
-                .filter((track) => timings.get(track)!.durationMs !== 0)
-                .map((source) => ({ receiver: receiver.id, source, declarations: addresses })),
-            )
+      const candidates = facts.suspended
+        ? []
+        : this.expandTracks(
+            tracks
+              .filter((track) => timings.get(track)!.durationMs !== 0)
+              .map((source) => ({ receiver: receiver.id, source, declarations: addresses })),
+          )
       const observations = planTrackObservations(candidates, active, true)
 
       for (const property of observations.changed) {
@@ -547,7 +540,6 @@ export class BrowserExecutor {
 
     return {
       suspended: this.suspended,
-      reduced: this.motion.matches,
       preserveLifecycle: this.#hasRetainedPresentation(),
       receivers,
       active: this.active,
@@ -699,30 +691,7 @@ export class BrowserExecutor {
     this.referenceFrame = requestAnimationFrame(this.#refreshReferences)
   }
 
-  motionChanged = () => {
-    this.presentationContextChanged()
-    if (this.disposed) {
-      if (this.motion.matches) {
-        this.present(
-          this.layerResolution,
-          this.layerResolution,
-          this.values,
-          new Set(
-            this.active.map((entry) => layerPropertyKey(entry.track.target, entry.sourceProperty)),
-          ),
-        )
-      }
-
-      return
-    }
-
-    if (!this.#presentationSession?.motionChanged()) {
-      this.environment?.motionChanged()
-    }
-  }
-
-  /** Shared resource reset for explicit teardown and planned motion-policy changes. */
-  #clearMotionHistory(preserveControllerSnapshot = false) {
+  cancel(cancelEnter = true, preserveControllerSnapshot = false) {
     this.clearReferenceFrame()
 
     if (!preserveControllerSnapshot) {
@@ -731,10 +700,6 @@ export class BrowserExecutor {
 
     this.propertyMotion.reset()
     this.dirtyProperties.clear()
-  }
-
-  cancel(cancelEnter = true, preserveControllerSnapshot = false) {
-    this.#clearMotionHistory(preserveControllerSnapshot)
 
     if (cancelEnter) {
       this.#cancelTransientEffects('superseded')
@@ -980,11 +945,6 @@ export class BrowserExecutor {
 
     accept?.()
 
-    if (plan.resetMotion) {
-      this.#clearMotionHistory()
-      this.#presentationSession?.reset()
-    }
-
     const cancelled = new Set(plan.cancel)
     const replaced = this.takeEffects((entry) => cancelled.has(entry.id))
 
@@ -1088,15 +1048,7 @@ export class BrowserExecutor {
       },
       () => {
         if (!this.#hasRetainedPresentation()) {
-          releaseResources([
-            () => this.clearReferenceFrame(),
-            () => {
-              if (this.attached) {
-                this.motion.removeEventListener('change', this.motionChanged)
-              }
-            },
-            () => this.receivers.clear(),
-          ])
+          releaseResources([() => this.clearReferenceFrame(), () => this.receivers.clear()])
         }
       },
     ])

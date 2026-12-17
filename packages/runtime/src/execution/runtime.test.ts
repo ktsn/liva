@@ -93,7 +93,6 @@ function setup(
     releaseBindings() {},
     presentationFacts: () => ({
       suspended: false,
-      reduced: false,
       preserveLifecycle: false,
       receivers: [{ id: 3, target: 'box' }],
       active: [],

@@ -20,12 +20,7 @@ import {
   type RuntimeDiagnostic,
 } from './execution-contracts.ts'
 
-import {
-  planReconciliation,
-  planMotionChange,
-  type PresentationFacts,
-  type PresentationPlan,
-} from './presentation-planner.ts'
+import { planReconciliation } from './presentation-planner.ts'
 
 /**
  * Owns accepted inputs, event and state-machine history,
@@ -133,7 +128,6 @@ export class ResolvedMotionRuntime {
       }
     },
     reconcile: () => this.#reconcilePresentation(),
-    motionChanged: () => this.#applyObservedPlan(planMotionChange),
     refreshOwnership: () => this.#refreshOwnership(),
   }
 
@@ -379,21 +373,6 @@ export class ResolvedMotionRuntime {
   #reconcilePresentation() {
     const facts = this.#execution.presentationFacts()
     this.#execution.applyPlan(planReconciliation(this.#resolution, facts.receivers))
-  }
-
-  /** Browser notifications do not advance expressions, guards, or application events. */
-  #applyObservedPlan(
-    planner: (
-      resolution: LayerResolution,
-      facts: PresentationFacts,
-    ) => PresentationPlan | undefined,
-  ) {
-    const facts = this.#execution.presentationFacts()
-    const plan = planner(this.#resolution, facts)
-
-    if (plan) {
-      this.#execution.applyPlan(plan)
-    }
   }
 
   /**

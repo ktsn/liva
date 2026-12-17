@@ -171,6 +171,12 @@ unsupported. When Liva releases a property it still owns, it restores the origin
 inline value and preserves external edits.
 
 Web Animations construction or playback failures report a diagnostic for the
-affected track. Later updates can still be processed. With
-`prefers-reduced-motion: reduce`, animations settle immediately while direct
-control and application state remain responsive.
+affected track. Later updates can still be processed.
+
+## Motion preferences
+
+Liva and the Motion Editor use the authored timing even when the operating
+system reports `prefers-reduced-motion: reduce`. Changing this preference during
+playback leaves the current animation running. If your application relied on
+automatic settling, choose an explicit zero-duration tween or `@instant` for
+transitions that should finish immediately.

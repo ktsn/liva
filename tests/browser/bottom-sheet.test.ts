@@ -489,7 +489,7 @@ test.describe('bottom sheet', () => {
     await expectSnap(page, 2)
   })
 
-  test('keeps direct manipulation responsive and settles releases immediately with reduced motion', async ({
+  test('keeps direct manipulation responsive and animates releases with reduced motion', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -507,14 +507,14 @@ test.describe('bottom sheet', () => {
 
     expect(
       await page.getByTestId('bottom-sheet').evaluate((element) => element.getAnimations().length),
-    ).toBe(0)
+    ).toBeGreaterThan(0)
 
     await expectSnap(page, 2)
     await page.getByRole('slider').press('Home')
 
     expect(
       await page.getByTestId('bottom-sheet').evaluate((element) => element.getAnimations().length),
-    ).toBe(0)
+    ).toBeGreaterThan(0)
 
     await expectSnap(page, 0)
   })

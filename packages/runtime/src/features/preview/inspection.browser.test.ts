@@ -1,7 +1,5 @@
 import { PreviewExecution } from './preview-execution.ts'
 import { createBrowserRuntimeHarness } from '../../__test__/helpers/browser-runtime.ts'
-import { cdp } from 'vite-plus/test/browser'
-import type { CDPSession } from '@vitest/browser-playwright'
 import selfFixture from '../../../../../fixtures/self-target.json'
 import fixture from '../../../../../fixtures/toggle.json'
 import { decodeBundle, type Definition as PropertyIRDefinition } from '../../model/definition.ts'
@@ -294,16 +292,6 @@ describe('scoped preview operations', () => {
     expect(element.style.opacity).toBe('')
   })
 })
-
-function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?: boolean } = {}) {
-  assembly.runtime.updateParameters({ mode })
-
-  if (options.paused) {
-    for (const animation of nativeEffects(assembly.executor)) {
-      animation.pause()
-    }
-  }
-}
 
 describe('composition and lifecycle previews', () => {
   const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
@@ -612,53 +600,6 @@ describe('composition and lifecycle previews', () => {
 
     expect(getComputedStyle(root!).opacity).toBe('1')
     expect(getComputedStyle(root!).scale).toBe('1')
-  })
-
-  it('settles active effects when reduced motion is enabled but preserves manual previews', async () => {
-    const { assembly, targets } = setupBrowserRuntime()
-
-    updateMode(assembly, 'on')
-
-    const session: CDPSession = cdp()
-
-    try {
-      await session.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-      })
-
-      await new Promise(requestAnimationFrame)
-
-      await expect.poll(() => nativeEffects(assembly.executor).length).toBe(0)
-      expect(targets.get('thumb')!.style.translate).toBe('24px')
-
-      assembly.inspection.previewComposition(
-        { layers: {}, states: { toggle: 'on' } },
-        { layers: {}, states: { toggle: 'off' } },
-        [{ layer: 'toggle', index: 1 }],
-      )
-
-      expect(nativeEffects(assembly.executor).length).toBeGreaterThan(0)
-
-      await session.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-      })
-
-      await new Promise(requestAnimationFrame)
-
-      await session.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-      })
-
-      await new Promise(requestAnimationFrame)
-
-      expect(nativeEffects(assembly.executor).length).toBeGreaterThan(0)
-    } finally {
-      await session.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-      })
-
-      await new Promise(requestAnimationFrame)
-    }
   })
 
   it.each(['enter', 'leave'] as const)(
