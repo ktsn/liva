@@ -92,6 +92,8 @@ fn cursor_line(text: &str, offset: usize) -> liva_syntax::Range {
 struct Document {
     text: String,
     version: i64,
+    /// Liva content byte ranges in this version of the document.
+    blocks: Vec<std::ops::Range<usize>>,
     hovers: Vec<Hover>,
     diagnostics: Vec<Value>,
 }
@@ -106,7 +108,7 @@ impl Document {
         let mut diagnostics = vec![];
         let mut hovers = vec![];
 
-        for block in blocks {
+        for block in &blocks {
             let source = &text[block.clone()];
 
             for diagnostic in liva_compiler::compile(source, false).diagnostics {
@@ -133,6 +135,7 @@ impl Document {
         Self {
             text,
             version,
+            blocks,
             hovers,
             diagnostics,
         }
@@ -175,17 +178,15 @@ impl Document {
         json!({ "data": data })
     }
 
-    fn completions(&self, point: Position, uri: &str) -> Vec<Value> {
+    fn completions(&self, point: Position) -> Vec<Value> {
         let Some(offset) = offset(&self.text, point) else {
             return vec![];
         };
-        let blocks = if uri.ends_with(".vue") {
-            vue::blocks(&self.text)
-        } else {
-            std::iter::once(0..self.text.len()).collect()
-        };
-        let Some(block) = blocks
-            .into_iter()
+
+        // A cursor at the exclusive content end can still insert inside the block.
+        let Some(block) = self
+            .blocks
+            .iter()
             .find(|block| block.start <= offset && offset <= block.end)
         else {
             return vec![];
@@ -408,9 +409,7 @@ fn handle_request(request: Request, documents: &HashMap<String, Document>) -> Re
 
     if request.method == "textDocument/completion" {
         let completions = document
-            .map(|document| {
-                document.completions(params.position.unwrap(), &params.text_document.uri)
-            })
+            .map(|document| document.completions(params.position.unwrap()))
             .unwrap_or_default();
 
         // Decoding escapes and replacement ranges depend on the current buffer.
@@ -608,13 +607,10 @@ mod tests {
         );
         assert!(
             documents[uri]
-                .completions(
-                    Position {
-                        line: 0,
-                        character: 23
-                    },
-                    uri
-                )
+                .completions(Position {
+                    line: 0,
+                    character: 23
+                })
                 .is_empty()
         );
     }
@@ -665,7 +661,7 @@ mod tests {
         for point in [end + 1, end + "</liva>".len(), text.len()] {
             let point: Position = serde_json::from_value(position(text, point)).unwrap();
 
-            assert!(document.completions(point, uri).is_empty());
+            assert!(document.completions(point).is_empty());
         }
     }
 
