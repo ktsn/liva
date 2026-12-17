@@ -18,6 +18,8 @@ export type SourceConnection = (
 
 export interface ReactiveSubscription {
   readonly value: RuntimeValue
+  /** Read a candidate-only receiver snapshot without installing live listeners. */
+  readPreview?(targets: ReadonlyMap<string, HTMLElement>): RuntimeValue
   bind(
     targets: ReadonlyMap<string, HTMLElement>,
     update: (value: RuntimeValue, notification?: ReactiveNotification) => void,
