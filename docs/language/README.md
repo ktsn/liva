@@ -170,6 +170,39 @@ Ordinary call results are reused while arguments stay the same. Reactive
 built-ins such as `drag` can publish new values even when their arguments stay
 the same. Define calls that subscribe to reactive input in `let` initializers.
 
+### Numeric functions
+
+Use the `math` namespace for distances, directions, and bounds. Every argument
+and result is a `number`. Angles are in radians, and `math.pi` is π.
+
+```liva
+let distance = math.hypot(x: dx, y: dy)
+let heading = math.atan2(y: dy, x: dx)
+let degrees = heading * 180 / math.pi
+let progress = math.clamp(value: distance / 100, min: 0, max: 1)
+```
+
+| Signature                              | Result                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| `math.abs(value: x)`                   | Absolute value                                                          |
+| `math.min(a: x, b: y)`                 | Smaller of two numbers                                                  |
+| `math.max(a: x, b: y)`                 | Larger of two numbers                                                   |
+| `math.clamp(value: x, min: a, max: b)` | `Math.max(a, Math.min(b, x))`, so equal or reversed bounds return `a`   |
+| `math.floor(value: x)`                 | Greatest integer at or below `x`                                        |
+| `math.ceil(value: x)`                  | Smallest integer at or above `x`                                        |
+| `math.round(value: x)`                 | Nearest integer, with ties toward positive infinity (`-1.5` gives `-1`) |
+| `math.sqrt(value: x)`                  | Square root                                                             |
+| `math.hypot(x: dx, y: dy)`             | Two-dimensional distance from the origin                                |
+| `math.sin(angle: theta)`               | Sine                                                                    |
+| `math.cos(angle: theta)`               | Cosine                                                                  |
+| `math.tan(angle: theta)`               | Tangent                                                                 |
+| `math.atan2(y: dy, x: dx)`             | Signed angle from the positive x-axis to the vector `(dx, dy)`          |
+
+The functions follow JavaScript `Math` semantics. A non-finite result, such as
+the square root of a negative number, fails evaluation. On update the motion
+keeps its last valid presentation. A local declaration named `math` shadows
+the entire namespace.
+
 ### Operators and grouping
 
 Operators use their usual precedence. Use parentheses to group an expression.

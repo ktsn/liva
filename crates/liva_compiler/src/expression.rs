@@ -260,21 +260,11 @@ impl ExprExt for Expr {
                 let symbol = scope.get(&first.text()).ok_or_else(|| {
                     name_error(first, format!("Unknown variable: {}", first.text()))
                 })?;
-                let mut value_type = match &symbol.kind {
-                    SymbolKind::Value(value_type) => value_type,
-                    SymbolKind::Function(_) => {
-                        return Err(name_error(first, "Functions cannot be used as values"));
-                    }
-                    SymbolKind::Pending => {
-                        return Err(name_error(
-                            first,
-                            format!("Unresolved variable: {}", first.text()),
-                        ));
-                    }
-                };
+                let mut kind = symbol.kind.clone();
+                let mut current = first;
 
                 for member in path.iter().skip(1) {
-                    let error = || {
+                    kind = kind.member(&member.text()).ok_or_else(|| {
                         name_error(
                             member,
                             format!(
@@ -282,31 +272,41 @@ impl ExprExt for Expr {
                                 path.iter().map(AstName::text).collect::<Vec<_>>().join(".")
                             ),
                         )
-                    };
-                    let (Type::Record(fields) | Type::Controller(fields)) = value_type else {
-                        return Err(error());
-                    };
-                    value_type = &fields
-                        .iter()
-                        .find(|field| field.name == member.text())
-                        .ok_or_else(error)?
-                        .value_type;
+                    })?;
+                    current = member;
                 }
-                Ok(value_type.clone())
+
+                match kind {
+                    SymbolKind::Value(value_type) => Ok(value_type),
+                    SymbolKind::Namespace(_) => {
+                        Err(name_error(current, "Namespace cannot be used as a value"))
+                    }
+                    SymbolKind::Function(_) => {
+                        Err(name_error(current, "Functions cannot be used as values"))
+                    }
+                    SymbolKind::Pending => Err(name_error(
+                        current,
+                        format!("Unresolved variable: {}", current.text()),
+                    )),
+                }
             }
             ExprView::Call => {
-                let function = self
-                    .function()
+                let function = self.function_name();
+                let name = self
+                    .function_path()
+                    .last()
                     .ok_or_else(|| self.error("Expected function name"))?;
-                let symbol = scope.get(&function.text()).ok_or_else(|| {
-                    name_error(&function, format!("Unknown function: {}", function.text()))
-                })?;
-                let SymbolKind::Function(metadata) = &symbol.kind else {
+                let kind = scope
+                    .lookup(&function)
+                    .ok_or_else(|| name_error(&name, format!("Unknown function: {function}")))?;
+
+                let SymbolKind::Function(metadata) = kind else {
                     return Err(name_error(
-                        &function,
-                        format!("Value is not callable: {}", function.text()),
+                        &name,
+                        format!("Value is not callable: {function}"),
                     ));
                 };
+
                 let mut seen = BTreeSet::new();
                 let arguments: Vec<_> = self.arguments().collect();
 
@@ -344,7 +344,7 @@ impl ExprExt for Expr {
                     if parameters.is_empty() {
                         return Err(name_error(
                             &name,
-                            format!("Unknown argument for {}: {}", function.text(), name.text()),
+                            format!("Unknown argument for {}: {}", function, name.text()),
                         ));
                     }
 
@@ -354,7 +354,7 @@ impl ExprExt for Expr {
                     {
                         return Err(value.error(format!(
                             "Invalid argument type for {}.{}: expected {}, got {}",
-                            function.text(),
+                            function,
                             name.text(),
                             parameters[0].value_type,
                             actual
@@ -386,16 +386,14 @@ impl ExprExt for Expr {
                         .map(|parameter| parameter.name)
                         .collect::<Vec<_>>()
                         .join(", ");
-                    return Err(self.error(format!(
-                        "Missing argument for {}: {}",
-                        function.text(),
-                        missing
-                    )));
+                    return Err(
+                        self.error(format!("Missing argument for {}: {}", function, missing))
+                    );
                 }
 
                 Err(self.error(format!(
                     "Incompatible argument groups for {}: {}",
-                    function.text(),
+                    function,
                     seen.into_iter().collect::<Vec<_>>().join(", ")
                 )))
             }
@@ -462,10 +460,7 @@ impl ExprExt for Expr {
             ExprView::Parenthesized => return operand(self, 0)?.to_output(),
             ExprView::Call => ExpressionKind::Call {
                 function: Name {
-                    text: self
-                        .function()
-                        .ok_or_else(|| self.error("Expected function name"))?
-                        .text(),
+                    text: self.function_name(),
                 },
                 arguments: self
                     .arguments()

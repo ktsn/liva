@@ -10,6 +10,7 @@ import {
   evaluateScalar,
   finite,
   loadGeneratedBundle,
+  resolveComposition,
   type Definition,
   type Expression,
 } from '@liva/runtime'
@@ -41,7 +42,62 @@ function loadProgram(json: string, tables: string) {
   return loaded[0]
 }
 
+function mathPrograms(expression: string) {
+  const { definitions, diagnostics } = compile(
+    `motion calculate(x: number) { layer base { scale: \${${expression}} } }`,
+    true,
+  )
+
+  expect(diagnostics).toEqual([])
+
+  const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+  const json = JSON.stringify({ schemaVersion: 3, definitions })
+  const bundle = loadProgram(json, tables)
+
+  return [bundle.definitions[0], definitions[0]]
+}
+
+function renderScale(definition: Definition) {
+  const selection = { layers: { base: true }, states: {} }
+  const resolved = resolveComposition(definition, { x: 3 }, selection)
+
+  return resolved.presentation.targets[0].properties[0].value
+}
+
 describe('generated playback program', () => {
+  describe('math in generated playback and editor previews', () => {
+    it.each([
+      ['math.abs(value: -x)', 3],
+      ['math.min(a: x, b: 2)', 2],
+      ['math.max(a: 1, b: x)', 3],
+      ['math.clamp(value: x, min: 1, max: 2)', 2],
+      ['math.clamp(value: x, min: 4, max: 4)', 4],
+      ['math.clamp(value: x, min: 5, max: 2)', 5],
+      ['math.floor(value: -1.2)', -2],
+      ['math.ceil(value: -1.2)', -1],
+      ['math.round(value: -1.5)', -1],
+      ['math.sqrt(value: x * x)', 3],
+      ['math.hypot(y: 4, x: x)', 5],
+      ['math.sin(angle: math.pi / 2)', 1],
+      ['math.cos(angle: math.pi)', -1],
+      ['math.tan(angle: math.pi / 4)', Math.tan(Math.PI / 4)],
+      ['math.atan2(x: x, y: x)', Math.PI / 4],
+      ['math.atan2(y: x, x: -x)', (3 * Math.PI) / 4],
+      ['math.atan2(y: -x, x: -x)', (-3 * Math.PI) / 4],
+      ['math.atan2(y: -x, x: x)', -Math.PI / 4],
+    ] as const)('renders %s', (expression, expected) => {
+      for (const definition of mathPrograms(expression)) {
+        expect(renderScale(definition)).toBe(String(expected))
+      }
+    })
+
+    it('rejects non-finite intermediate results', () => {
+      for (const definition of mathPrograms('math.sqrt(value: -x) == 1')) {
+        expect(() => renderScale(definition)).toThrow('Expression result must be finite')
+      }
+    })
+  })
+
   it('omits a program when there are no definitions', () => {
     expect(emitLayerProgram([], new Map())).toBeUndefined()
   })

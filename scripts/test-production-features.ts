@@ -13,6 +13,7 @@ const builtinModules = (name: string) => featureModules(name, name)
 const layoutWritePhase = '/runtime/dist/features/layout/layout-write-phase.js'
 
 const optional = {
+  math: ['/runtime/dist/features/math.js'],
   reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
   builtins: ['drag', 'interaction', 'link', 'timeout'].flatMap(builtinModules),
   presence: [
@@ -58,6 +59,12 @@ interface Variant {
 }
 
 const variants: Record<string, Variant> = {
+  'math expressions': {
+    motion: `motion fade(active: boolean) {
+      layer base { button { scale: \${math.abs(value: math.pi)} } }
+    }`,
+    includes: optional.math,
+  },
   'tween only': { includes: [] },
   'direct compiled tween with preserved symlinks': {
     includes: [],

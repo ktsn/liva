@@ -60,6 +60,10 @@
       "types": "./dist/features/link/index.d.ts",
       "default": "./dist/features/link/index.js"
     },
+    "./features/math": {
+      "types": "./dist/features/math.d.ts",
+      "default": "./dist/features/math.js"
+    },
     "./features/presence": {
       "types": "./dist/features/presence/index.d.ts",
       "default": "./dist/features/presence/index.js"
