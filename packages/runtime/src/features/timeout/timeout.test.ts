@@ -53,6 +53,30 @@ describe('timeout', () => {
     graph.dispose()
   })
 
+  it('invalidates pending delivery on target replacement and never rearms an expired call', () => {
+    const { graph, publish, bind } = setup(100)
+    const disconnect = bind()
+
+    vi.advanceTimersByTime(80)
+    disconnect()
+    const release = bind()
+    vi.advanceTimersByTime(20)
+
+    expect(publish).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(80)
+
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    release()
+    bind()
+    vi.advanceTimersByTime(100)
+
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    graph.dispose()
+  })
+
   it('restarts on duration changes before and after expiry', () => {
     const { graph, publish, update, bind } = setup(100)
     bind()

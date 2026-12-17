@@ -40,7 +40,9 @@ fn timeout_requires_only_a_numeric_duration() {
 fn neither_the_timer_nor_its_event_is_a_boolean() {
     for guard in ["timer", "timer.elapsed"] {
         let result = compile(
-            &format!("motion feedback {{ let timer = timeout(duration: 100); layer base when {guard} {{ opacity: 1 }} }}"),
+            &format!(
+                "motion feedback {{ let timer = timeout(duration: 100); layer base when {guard} {{ opacity: 1 }} }}"
+            ),
             true,
         );
 
