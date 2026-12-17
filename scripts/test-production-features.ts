@@ -139,6 +139,17 @@ const variants: Record<string, Variant> = {
     }`,
     includes: optional.presence,
   },
+  'tween with a Presence-local drag': {
+    motion: `motion fade(active: boolean) {
+      layer base { button { translate: 0px } }
+      @tween(duration: 200)
+      enter {
+        let pointer = drag(target: button)
+        button { translate: \${pointer.offset.x}px }
+      }
+    }`,
+    includes: [...optional.reactive, ...optional.presence, ...builtinModules('drag')],
+  },
   'tween with local Presence and layout': {
     motion: `motion fade(active: boolean) {
       @tween(duration: 200)

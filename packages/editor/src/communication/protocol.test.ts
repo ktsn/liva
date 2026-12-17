@@ -84,6 +84,16 @@ describe('editor message validation', () => {
 
 describe('editor optional fields', () => {
   it.each([
+    { locals: ['instant'], valid: true },
+    { locals: [false], valid: false },
+    { locals: 'instant', valid: false },
+  ])('validates the visible locals of an inspected block: $locals', ({ locals, valid }) => {
+    const field = { path: 'sample/layer/base', kind: 'block', value: '', locals }
+
+    expect(isEditorReply({ ...reply, fields: [field] })).toBe(valid)
+  })
+
+  it.each([
     null,
     { op: 'set', value: '1' },
     { op: 'unknown', path: 'field' },

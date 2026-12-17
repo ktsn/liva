@@ -85,6 +85,7 @@ export class EditorService {
       .map(([path, field]) => ({
         path,
         kind: field.kind,
+        locals: field.locals,
         range: field.range,
         value:
           field.kind === 'value' || field.kind === 'layout-value'

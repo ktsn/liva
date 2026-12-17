@@ -315,3 +315,23 @@ fn shared_transitions_diagnose_each_unknown_state_at_its_reference() {
 
     assert_eq!(references, ["missing", "absent"]);
 }
+
+#[test]
+fn wildcard_recovery_preserves_multiplication_in_multiline_guards() {
+    let result = valid(
+        "motion test(transition: number) {
+            layer main {
+                state idle initial {}
+                state active {}
+                transition idle -> active when (
+                    transition * 2 > 3
+                )
+            }
+        }",
+    );
+
+    let transitions = &result.definitions[0].layers[0].transitions;
+
+    assert_eq!(transitions.len(), 1);
+    assert_eq!(transitions[0].to, "active");
+}
