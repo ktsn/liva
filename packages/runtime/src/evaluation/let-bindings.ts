@@ -61,10 +61,7 @@ export class LetBindingGraph {
     // All live and retained Presence values come from graph evaluation.
     const parent = values[locals]!.graph
 
-    return {
-      graph: new LetBindingGraph(bindings, parent.#builtins, parent.#mode),
-      reactive: parent.#builtins.reactive!,
-    }
+    return new LetBindingGraph(bindings, parent.#builtins, parent.#mode)
   }
 
   /** Dependency-ordered bindings with call identities for candidate matching. */

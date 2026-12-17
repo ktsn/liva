@@ -33,6 +33,9 @@ pub struct Compilation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Mapping {
+    /// Names in the enclosing lexical scopes of a layer, state or transition.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locals: Vec<String>,
     pub range: Range,
     pub kind: String,
 }
@@ -372,6 +375,7 @@ impl Compiler {
         self.mappings.insert(
             path.into(),
             Mapping {
+                locals: vec![],
                 range,
                 kind: if kind == "implicitTarget" {
                     "block"
@@ -398,6 +402,7 @@ impl Compiler {
             self.mappings.insert(
                 address::child(path, field),
                 Mapping {
+                    locals: vec![],
                     range: decorator.expression_range(),
                     kind: if kind == "layout" {
                         "layout-value"
@@ -474,7 +479,7 @@ impl Compiler {
         path: &str,
         scope: &expression::Scope,
     ) -> Transition {
-        let (local, let_bindings) = self.local_scope(node, scope);
+        let (local, let_bindings) = self.lower_scope(node, path, scope, None);
         let scope = &local;
         let layout_timing = matches!(
             node.selector(),
@@ -485,7 +490,6 @@ impl Compiler {
         } else {
             1.0
         };
-        self.mapping(path, node, "block");
         let timing_expression = self.decorator_expression(node, scope, expression::Type::Timing);
         let targets = self.compile_targets(node, path, scope, |compiler, target, path, _, seen| {
             compiler.transition_properties(target, path, scope, seen, endpoint, layout_timing)
@@ -951,22 +955,21 @@ impl Compiler {
         self.resolve_scope(scope, node, bindings, declarations)
     }
 
-    fn local_scope(
-        &mut self,
-        node: &impl HasItems,
-        parent: &expression::Scope,
-    ) -> (expression::Scope, Vec<LetBinding>) {
-        self.lower_scope(node, parent, None)
-    }
-
     fn lower_scope(
         &mut self,
         node: &impl HasItems,
+        path: &str,
         parent: &expression::Scope,
         mut controllers: Option<&mut ControllerBindings>,
     ) -> (expression::Scope, Vec<LetBinding>) {
         let bindings = self.let_bindings(node);
-        let scope = self.resolve_scope(parent.child(), node, &bindings, vec![]);
+        let scope = self.resolve_scope(parent.child(path), node, &bindings, vec![]);
+
+        if syn::OnBlock::cast(node.syntax().clone()).is_none() {
+            self.mapping(path, node, "block");
+            self.mappings.get_mut(path).unwrap().locals = scope.local_names();
+        }
+
         let output = bindings
             .into_iter()
             .map(|binding| {
@@ -1162,6 +1165,7 @@ impl Compiler {
                                 "blockTiming",
                             ),
                             Mapping {
+                                locals: vec![],
                                 range: decorator.expression_range(),
                                 kind: "value".into(),
                             },
@@ -1297,16 +1301,15 @@ impl Compiler {
                     let layer_name = layer.name().unwrap();
                     self.unique(&mut layers, &layer_name, &layer);
                     let layer_path = address::layer(&name, &layer_name);
-                    self.mapping(&layer_path, &layer, "block");
 
                     let parent = &scope;
-                    let (scope, let_bindings) = self.lower_scope(&layer, parent, Some(&mut controllers));
+                    let (scope, mut let_bindings) = self.lower_scope(&layer, &layer_path, parent, Some(&mut controllers));
                     let layer_index = definition.layers.len();
                     let targets = self.style_targets(
                         &layer,
                         &layer_path,
                         &scope,
-                        &mut controllers.scope(layer_index, 0),
+                        &mut controllers.scope(layer_index, 0, &mut let_bindings),
                     );
 
                     let condition = layer.condition();
@@ -1337,7 +1340,6 @@ impl Compiler {
                         let state_name = state.name().unwrap_or_default();
                         self.unique(&mut state_names, &state_name, &state);
                         let state_path = address::state(&layer_path, &state_name);
-                        self.mapping(&state_path, &state, "block");
 
                         if state.condition().is_some() {
                             self.error(
@@ -1351,13 +1353,13 @@ impl Compiler {
                             initial_states.push(state_name.clone());
                         }
 
-                        let (scope, let_bindings) = self.lower_scope(&state, &scope, Some(&mut controllers));
+                        let (scope, mut let_bindings) = self.lower_scope(&state, &state_path, &scope, Some(&mut controllers));
                         let timing_expression = self.decorator_expression(&state, &scope, expression::Type::Timing);
                         let targets = self.style_targets(
                             &state,
                             &state_path,
                             &scope,
-                            &mut controllers.scope(layer_index, layer_states.len() + 1),
+                            &mut controllers.scope(layer_index, layer_states.len() + 1, &mut let_bindings),
                         );
 
                         state_scopes.insert(state.range().start, scope);
@@ -1393,7 +1395,7 @@ impl Compiler {
 
                     // Check each header even when its block contains no transitions.
                     // Reuse the result so several transitions do not duplicate diagnostics.
-                    let mut events: BTreeMap<_, _> = layer.event_blocks().filter_map(|block| {
+                    let mut events: BTreeMap<_, _> = layer.event_blocks().enumerate().filter_map(|(index, block)| {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
                         match event.check(scope).and_then(|ty| {
@@ -1404,7 +1406,8 @@ impl Compiler {
                             }
                         }) {
                             Ok(event) => {
-                                let (scope, bindings) = self.local_scope(&block, scope);
+                                let path = format!("{layer_path}/on/{index}");
+                                let (scope, bindings) = self.lower_scope(&block, &path, scope, None);
 
                                 let mut occurrences = vec![];
 

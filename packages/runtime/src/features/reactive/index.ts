@@ -1,5 +1,6 @@
+import type { CallExpression } from '../../model/definition.ts'
 import { ReactiveCallStore } from './reactive-call-store.ts'
-import { SourcesExecution } from './sources-execution.ts'
+import { SourcesExecution, type SourceHost } from './sources-execution.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
@@ -21,7 +22,7 @@ export class ReactiveEvaluation implements MotionEvaluation {
   readonly #sources: SourcesExecution
   #binding: Cleanup[] = []
 
-  constructor(browser: MotionContext['browser'], program: EvaluationProgram) {
+  constructor(browser: SourceHost, program: EvaluationProgram) {
     this.program = program
     this.calls = new ReactiveCallStore(program.scope.reactive)
     this.#sources = new SourcesExecution(browser)
@@ -36,6 +37,25 @@ export class ReactiveEvaluation implements MotionEvaluation {
       (invoke) => this.program.graph.evaluate(inputs, invoke, validate),
       notification,
     )
+  }
+
+  playback(graph: EvaluationProgram['graph'], targets: ReadonlyMap<string, HTMLElement>) {
+    return new ReactiveEvaluation(
+      {
+        *representativeTargets() {
+          yield* targets
+        },
+      },
+      { graph, scope: this.program.scope },
+    )
+  }
+
+  release(calls: Iterable<CallExpression>) {
+    this.calls.release(calls)
+  }
+
+  deferDisposal() {
+    return this.calls.deferDisposal()
   }
 
   bind(notify: ReactiveListener) {

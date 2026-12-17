@@ -66,9 +66,15 @@ impl ControllerBindings {
 
     /// Layer indices start at zero. State zero means common layer styles; one and
     /// above identify the layer's states in declaration order.
-    pub(crate) fn scope(&mut self, layer: usize, state: usize) -> ControllerScope<'_> {
+    pub(crate) fn scope<'a>(
+        &'a mut self,
+        layer: usize,
+        state: usize,
+        locals: &'a mut Vec<LetBinding>,
+    ) -> ControllerScope<'a> {
         ControllerScope {
             bindings: self,
+            locals,
             layer,
             state,
         }
@@ -120,6 +126,7 @@ impl ControllerBindings {
 /// preserve the stable synthetic names of independently owned inline controllers.
 pub(crate) struct ControllerScope<'a> {
     bindings: &'a mut ControllerBindings,
+    locals: &'a mut Vec<LetBinding>,
     layer: usize,
     state: usize,
 }
@@ -146,7 +153,15 @@ impl ControllerScope<'_> {
                 );
                 let origin = self.bindings.next_id;
                 self.bindings.next_id += 1;
-                self.bindings.bindings.push(LetBinding {
+                // An inline link that reads locals must be evaluated with the style
+                // that owns it. Motion-only calls keep their existing lifetime.
+                let bindings = if reads_local(&expression) {
+                    &mut *self.locals
+                } else {
+                    &mut self.bindings.bindings
+                };
+
+                bindings.push(LetBinding {
                     name: name.clone(),
                     initializer: expression,
                 });
@@ -188,5 +203,19 @@ impl ControllerScope<'_> {
         self.bindings.unmatched.remove(&origin);
 
         Ok(expression)
+    }
+}
+
+fn reads_local(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::Reference { path } => path[0].text.starts_with('#'),
+        ExpressionKind::Call { arguments, .. } => arguments
+            .iter()
+            .any(|argument| reads_local(&argument.value)),
+        ExpressionKind::Binary { left, right, .. } => reads_local(left) || reads_local(right),
+        ExpressionKind::Unary { operand, .. } => reads_local(operand),
+        ExpressionKind::Number { .. }
+        | ExpressionKind::Boolean { .. }
+        | ExpressionKind::String { .. } => false,
     }
 }

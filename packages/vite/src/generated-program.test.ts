@@ -350,19 +350,21 @@ describe('generated playback program', () => {
       runtime.dispose()
     })
 
-    it('reuses the active state sample when inspecting an equivalent candidate', () => {
+    it('reuses the active state sample when an editor change moves the call', () => {
       const draw = vi
         .spyOn(Math, 'random')
         .mockReturnValueOnce(0)
         .mockReturnValue(1 - Number.EPSILON)
-      const { runtime, executor, preview } = sampleMotion(`motion sample {
+      const source = `motion sample {
         layer step {
           state airborne initial {
             let height = math.random(min: 8, max: 12)
             translate: 0 \${height}px
           }
         }
-      }`)
+      }`
+      const { runtime, executor } = sampleMotion(source)
+      const [preview] = compile(`/* edited */ ${source}`, true).definitions
 
       const candidate = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
         resolveComposition(preview, values, runtime.composition),

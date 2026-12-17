@@ -1,3 +1,4 @@
+import { controllerDeclarations } from './controller-declarations.ts'
 import type { ControllerBinding } from './controller-planning.ts'
 import { layerPropertyKey } from '../../model/presentation.ts'
 import { propertyController, type PropertyController } from '../../motion/controllers.ts'
@@ -17,6 +18,7 @@ export class ControllersExecution {
   // Only selected controllers are strongly held. Scope retirement is owned
   // by the call store, including calls discarded after validation.
   #controllers = new Map<string, PropertyController>()
+  #declarations?: readonly ControllerBinding[]
 
   clear() {
     this.#controllers.clear()
@@ -33,9 +35,9 @@ export class ControllersExecution {
   }
 
   configureControllers(definition: Definition, values: VariableValues) {
-    for (const { target, property } of definitionFacts(definition).controllers) {
-      const expression = property.value.expression
+    this.#declarations ??= controllerDeclarations(definition)
 
+    for (const { target, property, expression } of this.#declarations) {
       if (expression.kind === 'reference' && !Object.hasOwn(values, expression.path[0])) {
         continue
       }
@@ -43,7 +45,7 @@ export class ControllersExecution {
       const controller = propertyController(evaluate(expression, values))
       controller.configure({
         target,
-        property: property.name,
+        property,
         motion: this.#host.propertyMotion,
         report: (message) => this.#host.report({ code: 'runtime.controller', message }),
       })

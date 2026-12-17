@@ -1010,6 +1010,8 @@ export class BrowserExecutor {
     this.applyWrites(plan.writes)
 
     if (plan.mode === 'maintenance') {
+      this.environment?.reconcileTransitions()
+
       return
     }
 
@@ -1023,7 +1025,12 @@ export class BrowserExecutor {
 
     this.flushMotionSamples()
 
-    this.#effects.start(prepared, (entry) => this.#finishEffect(entry), this.report)
+    this.#effects.start(
+      prepared,
+      (entry) => this.#finishEffect(entry),
+      this.report,
+      () => this.environment?.reconcileTransitions(),
+    )
     this.#hooks.afterEffectsStarted?.(prepared)
     this.#scheduleReferences()
   }

@@ -83,11 +83,19 @@ fn nested_scopes(
             continue;
         }
         let mut range = block.range();
+        let parent = scope_at(&scopes, range.start);
+        let bindings = compiler.let_bindings(&block);
+        let nested = compiler.resolve_scope(parent.child("analysis"), &block, &bindings, vec![]);
+
+        // A prefix decorator belongs to the body, unlike the activation guard.
+        for decorator in block.decorators() {
+            scopes.push((decorator.range(), nested.clone()));
+        }
+
         if let Some(header) = block.header_node() {
             range.start = header.range().end;
         }
 
-        let (nested, _) = compiler.local_scope(&block, scope_at(&scopes, range.start));
         scopes.push((range, nested));
     }
     scopes

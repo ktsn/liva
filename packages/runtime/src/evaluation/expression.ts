@@ -207,9 +207,11 @@ export function renderTransitionTrack(
 export function renderTransition(transition: Transition, values: VariableValues): Transition {
   return {
     ...transition,
+    timingExpression: undefined,
     timing: renderTiming(transition, values),
     targets: transition.targets.map((target) => ({
       ...target,
+      timingExpression: undefined,
       timing: renderTiming(target, values),
       properties: target.properties.map((property) => {
         const provider = timingProvider<TimingDeclaration>(
@@ -219,6 +221,7 @@ export function renderTransition(transition: Transition, values: VariableValues)
 
         return {
           ...property,
+          timingExpression: undefined,
           timing: renderTiming(provider, values),
           keyframes: property.keyframes?.map((frame) => {
             const rendered = renderFrame(frame, values)
