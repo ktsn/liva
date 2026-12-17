@@ -10,6 +10,7 @@
       "@liva/runtime/features/ease-in": ["./packages/runtime/src/features/ease-in.ts"],
       "@liva/runtime/features/ease-out": ["./packages/runtime/src/features/ease-out.ts"],
       "@liva/runtime/features/ease": ["./packages/runtime/src/features/ease.ts"],
+      "@liva/runtime/features/hold": ["./packages/runtime/src/features/link/index.ts"],
       "@liva/runtime/features/instant": ["./packages/runtime/src/features/instant.ts"],
       "@liva/runtime/features/interaction": [
         "./packages/runtime/src/features/interaction/index.ts"

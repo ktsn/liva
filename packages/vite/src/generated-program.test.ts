@@ -13,7 +13,12 @@ import {
   type Definition,
   type Expression,
 } from '@liva/runtime'
-import { evaluate, standardFeatures } from '@liva/runtime/internal'
+import {
+  evaluate,
+  standardFeatures,
+  standardFeatureScope,
+  withBuiltins,
+} from '@liva/runtime/internal'
 import { compile } from './compiler.ts'
 import { emitLayerProgram } from './layer-program.ts'
 import { staticTiming } from './static-timing.ts'
@@ -42,6 +47,46 @@ function loadProgram(json: string, tables: string) {
 }
 
 describe('generated playback program', () => {
+  for (const mode of ['generated', 'standalone']) {
+    it.each([
+      ['let', 'motion keep { let link = hold(); layer base { translate := link } }'],
+      ['parameter', 'motion keep(link: number) { layer base { translate := hold() } }'],
+    ])(`keeps hold calls distinct from a %s named link in ${mode} playback`, (kind, source) => {
+      const { definitions, diagnostics } = compile(source, false)
+
+      expect(diagnostics).toEqual([])
+
+      const json = JSON.stringify({ schemaVersion: 3, definitions })
+      const bundle =
+        mode === 'generated'
+          ? loadProgram(json, emitLayerProgram(definitions, staticTiming(definitions))!.tables)
+          : decodeBundle(json)
+      const [binding] = bundle.definitions[0].letBindings!
+      const inputs: Record<string, number> = kind === 'parameter' ? { link: 42 } : {}
+      const values = mode === 'generated' ? inputs : withBuiltins(inputs, standardFeatureScope)
+
+      const controller = evaluate(binding.initializer, values, (call, scope) => {
+        const result = standardFeatureScope.reactive[call.function](evaluatedArguments(call, scope))
+
+        if (
+          typeof result !== 'object' ||
+          !('dispose' in result) ||
+          typeof result.dispose !== 'function'
+        ) {
+          throw new Error('Expected a controller')
+        }
+
+        try {
+          return result.value
+        } finally {
+          result.dispose()
+        }
+      })
+
+      expect(controller).toMatchObject({ value: { x: 0, y: 0, z: 0 }, attached: false })
+    })
+  }
+
   it('omits a program when there are no definitions', () => {
     expect(emitLayerProgram([], new Map())).toBeUndefined()
   })

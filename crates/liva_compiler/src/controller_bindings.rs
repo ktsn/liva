@@ -1,4 +1,4 @@
-use crate::builtins::link::{HOLD, LINK, VECTOR};
+use crate::builtins::link::{HOLD, VECTOR};
 use crate::expression::{
     Argument, ExprExt, Expression, ExpressionKind, Name, Scope, SymbolKind, Type,
 };
@@ -112,7 +112,8 @@ fn lower_hold(
         value: Expression { kind },
     };
 
-    function.text = LINK.name.into();
+    // Keep the authored call name. A local named `link` must not become a
+    // dependency or shadow the relative-controller implementation.
     arguments.push(argument("input", ExpressionKind::Number { value: 0.0 }));
 
     // Selecting X gives the relative controller its XYZ snapshot. The zero
@@ -283,12 +284,12 @@ impl ControllerScope<'_> {
 
         // Keep validation state at the originating declaration, so aliases share
         // one address without adding compiler bookkeeping to expression IR.
-        if self
-            .bindings
-            .addresses
-            .get(&origin)
-            .is_some_and(|previous| previous != &address)
-        {
+        if let Some(previous) = self.bindings.addresses.get(&origin) {
+            // Repeated declarations at this address share the lowered call.
+            if previous == &address {
+                return Ok(expression);
+            }
+
             return Err(Diagnostic::error(
                 "semantic.controller",
                 "A controller may attach to exactly one target/property address",
