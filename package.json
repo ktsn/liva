@@ -33,7 +33,7 @@
     "stylelint-config-standard-vue": "2.0.0",
     "typescript": "7.1.0-dev.20261202.1",
     "vite-plus": "1.10.0",
-    "vize": "0.904.0"
+    "vize": "0.907.0"
   },
   "engines": {
     "node": "26.15.0"
