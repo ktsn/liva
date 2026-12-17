@@ -758,7 +758,7 @@ test('derived let bindings follow parameters and drag through aliases and preser
 })
 
 test('inline controllers update from local layer and state inputs', async ({ page }) => {
-  const definition = decodeBundle(
+  const compiled = decodeBundle(
     compile(
       `motion sample(x: number) {
     layer a {
@@ -795,7 +795,7 @@ test('inline controllers update from local layer and state inputs', async ({ pag
       instance.runtime.dispose()
       element.remove()
     }
-  }, definition)
+  }, compiled)
 
   expect(result).toEqual({ width: '120px', height: '80px', errors: [] })
 })

@@ -93,6 +93,21 @@ function setup(
   return { element, instance, session, errors }
 }
 
+function failingSource() {
+  const failure = new Error('Failed to bind')
+  const dispose = vi.fn<() => void>()
+  const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
+    value: 0.25,
+    bind() {
+      throw failure
+    },
+    prepareUpdate: () => ({ value: 0.25, commit() {}, discard() {} }),
+    dispose,
+  })
+
+  return { failure, dispose, factory }
+}
+
 afterEach(() => {
   for (const session of sessions.splice(0)) {
     session.cancel('owner-teardown')
@@ -192,30 +207,51 @@ describe('lifecycle effects', () => {
     }
   })
 
-  it('releases a captured call when its subscription fails to bind', async () => {
-    const failure = new Error('Failed to bind')
-    const dispose = vi.fn<() => void>()
-    const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
-      value: 0.25,
-      bind() {
-        throw failure
-      },
-      prepareUpdate: () => ({ value: 0.25, commit() {}, discard() {} }),
-      dispose,
-    })
+  it('releases lifecycle calls when a frame fails during capture', () => {
+    const { factory, dispose } = failingSource()
 
     try {
-      const { session, errors } = setup('enter', undefined, localSource)
+      expect(() =>
+        setup('enter', undefined, {
+          ...localSource,
+          frames: [
+            {
+              offset: 0,
+              value: { kind: 'template', parts: [{ kind: 'reference', path: ['missing'] }] },
+            },
+          ],
+        }),
+      ).toThrow('Unknown variable reference: missing')
 
-      session.play()
-
-      await expect(session.finished).resolves.toBe('failed')
-      expect(errors).toEqual([failure])
       expect(dispose).toHaveBeenCalledOnce()
     } finally {
       factory.mockRestore()
     }
   })
+
+  it.each(['failed', 'superseded'] as const)(
+    'releases captured calls when playback ends as %s before initialization completes',
+    async (ending) => {
+      const { factory, dispose, failure } = failingSource()
+
+      try {
+        const { session, errors } = setup('enter', undefined, localSource)
+
+        if (ending === 'failed') {
+          session.play()
+        } else {
+          session.cancel(ending)
+        }
+
+        await expect(session.finished).resolves.toBe(ending)
+
+        expect(errors).toEqual(ending === 'failed' ? [failure] : [])
+        expect(dispose).toHaveBeenCalledOnce()
+      } finally {
+        factory.mockRestore()
+      }
+    },
+  )
 
   it('reports a failed local update and accepts the next published value', () => {
     let publish!: (value: number) => void
@@ -232,8 +268,9 @@ describe('lifecycle effects', () => {
       const { session, element, instance } = setup(
         'enter',
         { kind: 'tween', durationMs: 10000, easing: 'linear' },
-        localSource,
+        { ...localSource, frames: [{ ...startFrame, offset: 0.5 }] },
       )
+
       session.initialize()
       publish(0.4)
 
@@ -258,7 +295,8 @@ describe('lifecycle effects', () => {
 
       const [replacement] = element.getAnimations()
       replacement.pause()
-      replacement.currentTime = 0
+      // Retargeting preserves the displayed start. The authored midpoint receives the update.
+      replacement.currentTime = 5000
 
       expect(getComputedStyle(element).opacity).toBe('0.75')
     } finally {
