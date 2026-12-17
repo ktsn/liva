@@ -30,6 +30,21 @@ describe('compiled feature imports', () => {
     expect(motionFeatures(motion).reactive).toEqual(new Set(['drag', 'interaction']))
   })
 
+  it('imports math for live calls and constants but omits folded expressions', () => {
+    const motions = definitions(`
+      motion live(x: number) { layer base { scale: \${math.abs(value: x)} } }
+      motion constant { layer base { scale: \${math.pi} } }
+      motion folded { @tween(duration: math.hypot(x: 3, y: 4)) layer base { scale: 1 } }
+    `)
+
+    const generated = emitFeatures(motions, staticTiming(motions))
+
+    expect(generated.imports).toBe('import { mathFeature } from "liva:runtime/features/math";')
+    expect(generated.motions).toContain('["live"]: [mathFeature]')
+    expect(generated.motions).toContain('["constant"]: [mathFeature]')
+    expect(generated.motions).toContain('["folded"]: []')
+  })
+
   it('shares a reactive dependency across built-in calls in one production motion', () => {
     const motions = definitions(`
       motion track(active: boolean) {
@@ -97,7 +112,7 @@ describe('compiled feature imports', () => {
     `)
     const features = motionFeatures(definition)
 
-    expect(features.timings).toEqual(new Set(['steps', 'spring', 'tween']))
+    expect(features.functions).toEqual(new Set(['steps', 'spring', 'tween']))
     expect(features.constants).toEqual(new Set(['easeOut']))
     expect(features.spring).toBe(true)
     expect(features.presence).toBe(true)
@@ -128,7 +143,7 @@ describe('compiled feature imports', () => {
     const features = motionFeatures(definition)
 
     expect(features.layout).toBe(true)
-    expect(features.timings).toEqual(new Set(['tween', 'spring']))
+    expect(features.functions).toEqual(new Set(['tween', 'spring']))
     expect(features.constants).toEqual(new Set(['instant']))
   })
   it('collects style and lifecycle frame easing and CSS interpolations', () => {
@@ -147,7 +162,7 @@ describe('compiled feature imports', () => {
     const features = motionFeatures(definition)
     const generated = emitFeatures([definition])
 
-    expect(features.timings).toEqual(new Set(['tween', 'cubicBezier']))
+    expect(features.functions).toEqual(new Set(['tween', 'cubicBezier']))
     expect(features.constants).toEqual(new Set(['easeIn', 'easeOut']))
     expect(generated.imports).toContain('import { presenceFeature }')
   })

@@ -1,7 +1,7 @@
 import type { FunctionArguments, RuntimeValue } from './reactive-value.ts'
 import { easingCss, validateDurationSpring } from './timing-values.ts'
 
-function numeric(
+export function numeric(
   args: Readonly<Record<string, RuntimeValue>>,
   name: string,
   fallback?: number,

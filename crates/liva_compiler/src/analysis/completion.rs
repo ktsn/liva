@@ -3,7 +3,7 @@ use super::{symbol_detail, type_name};
 use crate::{
     Compiler,
     expression::ExprExt,
-    scope::{Scope, Symbol, SymbolKind},
+    scope::{Scope, SymbolKind},
 };
 use liva_syntax::ast::expression::{Argument, Expr, ExprView};
 use liva_syntax::ast::{
@@ -227,30 +227,22 @@ fn contains(range: &Range, point: usize) -> bool {
 
 fn name_choices(scope: &Scope, typed: &str) -> Vec<Completion> {
     if let Some((parent, partial)) = typed.rsplit_once('.') {
-        let mut path = parent.split('.');
-        let Some(mut value_type) = path
-            .next()
-            .and_then(|name| scope.get(name))
-            .and_then(Symbol::value_type)
-        else {
-            return vec![];
-        };
-
-        for name in path {
-            let (crate::expression::Type::Record(fields)
-            | crate::expression::Type::Controller(fields)) = value_type
-            else {
-                return vec![];
-            };
-            let Some(field) = fields.iter().find(|field| field.name == name) else {
-                return vec![];
-            };
-            value_type = &field.value_type;
-        }
-
-        return match value_type {
-            crate::expression::Type::Record(fields)
-            | crate::expression::Type::Controller(fields) => fields
+        return match scope.lookup(parent) {
+            Some(SymbolKind::Namespace(members)) => members
+                .iter()
+                .filter(|(name, _)| name.starts_with(partial))
+                .filter_map(|(name, kind)| {
+                    symbol_detail(&format!("{parent}.{name}"), kind).map(|detail| Completion {
+                        label: (*name).into(),
+                        detail,
+                        text_edit: None,
+                    })
+                })
+                .collect(),
+            Some(SymbolKind::Value(
+                crate::expression::Type::Record(fields)
+                | crate::expression::Type::Controller(fields),
+            )) => fields
                 .iter()
                 .filter(|field| field.name.starts_with(partial))
                 .map(|field| Completion {
@@ -267,7 +259,7 @@ fn name_choices(scope: &Scope, typed: &str) -> Vec<Completion> {
         .iter()
         .filter(|(name, _)| name.starts_with(typed))
         .filter_map(|(name, symbol)| {
-            symbol_detail(symbol).map(|detail| Completion {
+            symbol_detail(name, &symbol.kind).map(|detail| Completion {
                 label: name.into(),
                 detail,
                 text_edit: None,
@@ -513,14 +505,8 @@ fn literal_edit(argument: &Argument, offset: usize, base: usize) -> Option<Liter
 }
 
 fn literal_choices(context: &ArgumentContext, scope: &Scope) -> Vec<Completion> {
-    let Some(function_name) = context.call.function() else {
-        return vec![];
-    };
-    let Some(Symbol {
-        kind: SymbolKind::Function(function),
-        ..
-    }) = scope.get(&function_name.text())
-    else {
+    let function_name = context.call.function_name();
+    let Some(SymbolKind::Function(function)) = scope.lookup(&function_name) else {
         return vec![];
     };
     let Some(argument_name) = context.argument.name() else {
@@ -581,7 +567,7 @@ fn literal_choices(context: &ArgumentContext, scope: &Scope) -> Vec<Completion> 
         .into_iter()
         .map(|value| Completion {
             label: crate::expression::Type::StringLiteral(value.into()).to_string(),
-            detail: format!("{}.{}", function.name, argument_name),
+            detail: format!("{function_name}.{argument_name}"),
             text_edit: Some(CompletionEdit {
                 range: context.edit.range.clone(),
                 new_text: quote_string(value),

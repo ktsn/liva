@@ -75,8 +75,24 @@ impl Expr {
             .map(Name)
     }
 
+    /// The root name determines lexical dependencies even for a qualified call.
     pub fn function(&self) -> Option<Name> {
-        header_name(&self.0)
+        self.function_path().next()
+    }
+
+    pub fn function_path(&self) -> impl Iterator<Item = Name> {
+        self.0
+            .children()
+            .filter(|node| node.kind() == Kind::Header)
+            .flat_map(|header| header.children().filter_map(Name::cast))
+    }
+
+    /// Canonical callee spelling for lookup and output, independent of trivia.
+    pub fn function_name(&self) -> String {
+        self.function_path()
+            .map(|name| name.text())
+            .collect::<Vec<_>>()
+            .join(".")
     }
 
     pub fn arguments(&self) -> impl Iterator<Item = Argument> {

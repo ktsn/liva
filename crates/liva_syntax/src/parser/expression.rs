@@ -110,16 +110,27 @@ impl Parser<'_, '_, '_> {
                 self.end();
             }
             _ if is_identifier(&token) => {
-                let next = self
-                    .tokens
-                    .iter()
-                    .skip(self.index + 1)
-                    .find(|t| !t.trivia)
-                    .map(|t| t.text);
-                if next == Some("(") {
-                    self.start(Kind::Call);
-                    self.start(Kind::Header);
+                self.name();
+                while self.at() == "." {
+                    self.gap();
+                    self.bump(Kind::Text);
+                    self.gap();
+                    if !is_identifier(self.at()) {
+                        if self.at() != "" {
+                            self.bump(Kind::Text);
+                        }
+                        self.error("Expected member name", self.last.clone());
+                        break;
+                    }
                     self.name();
+                }
+
+                // The opening parenthesis distinguishes a qualified call from a reference.
+                if self.at() == "(" {
+                    self.builder
+                        .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Call));
+                    self.builder
+                        .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Header));
                     self.end();
                     self.gap();
                     self.bump(Kind::Text);
@@ -151,21 +162,8 @@ impl Parser<'_, '_, '_> {
                     self.expect(")", "Expected closing call parenthesis");
                     self.end();
                 } else {
-                    self.start(Kind::ReferenceExpr);
-                    self.name();
-                    while self.at() == "." {
-                        self.gap();
-                        self.bump(Kind::Text);
-                        self.gap();
-                        if !is_identifier(self.at()) {
-                            if self.at() != "" {
-                                self.bump(Kind::Text);
-                            }
-                            self.error("Expected member name", self.last.clone());
-                            break;
-                        }
-                        self.name();
-                    }
+                    self.builder
+                        .start_node_at(checkpoint, Liva::kind_to_raw(Kind::ReferenceExpr));
                     self.end();
                 }
             }

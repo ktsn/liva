@@ -7,7 +7,25 @@ use std::collections::BTreeMap;
 pub enum SymbolKind {
     Value(Type),
     Function(&'static builtins::Function),
+    Namespace(&'static [(&'static str, SymbolKind)]),
     Pending,
+}
+
+impl SymbolKind {
+    /// A namespace can expose functions and constants. Record members are always values.
+    pub fn member(&self, name: &str) -> Option<Self> {
+        match self {
+            Self::Namespace(members) => members
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, kind)| kind.clone()),
+            Self::Value(Type::Record(fields) | Type::Controller(fields)) => fields
+                .iter()
+                .find(|field| field.name == name)
+                .map(|field| Self::Value(field.value_type.clone())),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +116,15 @@ impl Scope {
         self.symbols
             .get(name)
             .or_else(|| self.parent.as_ref().and_then(|parent| parent.get(name)))
+    }
+
+    /// Resolve the lexical root before looking up a namespace member. A local
+    /// declaration shadows the entire namespace, including its functions.
+    pub fn lookup(&self, name: &str) -> Option<SymbolKind> {
+        let mut path = name.split('.');
+        let root = self.get(path.next()?)?;
+
+        path.try_fold(root.kind.clone(), |kind, member| kind.member(member))
     }
 
     pub fn local(&self, name: &str) -> Option<&Symbol> {

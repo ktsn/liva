@@ -1,6 +1,7 @@
 mod drag;
 mod interaction;
 mod link;
+mod math;
 mod timeout;
 mod timing;
 
@@ -64,6 +65,11 @@ pub fn symbols() -> impl Iterator<Item = (&'static str, SymbolKind, bool)> {
         .chain(std::iter::once((
             "instant",
             SymbolKind::Value(Type::Timing),
+            false,
+        )))
+        .chain(std::iter::once((
+            "math",
+            SymbolKind::Namespace(math::MEMBERS),
             false,
         )))
         .chain(functions().map(|function| (function.name, SymbolKind::Function(function), false)))
