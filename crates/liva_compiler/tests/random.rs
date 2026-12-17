@@ -35,3 +35,18 @@ fn random_rejects_partial_ranges_and_invalid_arguments() {
         assert!(!result.diagnostics.is_empty(), "{arguments}");
     }
 }
+
+#[test]
+fn grouped_targets_share_one_random_binding_per_authored_call() {
+    let result = valid(
+        r#"motion sample {
+            layer base {
+                a, b { opacity: ${math.random()} }
+            }
+        }"#,
+    );
+    let layer = &result.definitions[0].layers[0];
+
+    assert_eq!(layer.let_bindings.len(), 1);
+    assert_eq!(layer.targets[0].properties, layer.targets[1].properties);
+}

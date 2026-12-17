@@ -21,12 +21,14 @@ import {
   type State,
   type Property,
   type Target,
+  type Transition,
 } from '../model/definition.ts'
 import {
   evaluate,
   renderProperty,
   renderTiming,
   renderTransitionTrack,
+  renderTransition,
   type VariableValues,
 } from '../evaluation/expression.ts'
 import { evaluationScope } from '../evaluation/scope.ts'
@@ -151,6 +153,71 @@ function matchesEvent(expression: Expression, values: VariableValues, event?: Ru
   return event !== undefined && evaluate(expression, values) === event
 }
 
+/** Captured lexical parents stay fixed while live layer inputs continue to change. */
+export interface TransitionScope {
+  readonly declaration: GuardedTransition
+  readonly captured: VariableValues
+  readonly rendered: Transition
+}
+
+/** Stage playback locals in the same transaction as state selection. Reuse
+ * unchanged tracks so unrelated updates never reset their playback clock. */
+function resolveTransition(
+  layer: Layer,
+  source: State | undefined,
+  selected: GuardedTransition | undefined,
+  values: VariableValues,
+  scopes: Map<string, TransitionScope>,
+) {
+  const previous = scopes.get(layer.name)
+  const declaration = selected ?? previous?.declaration
+
+  if (!declaration) {
+    return undefined
+  }
+
+  const { transition } = declaration
+
+  if (selected) {
+    scopes.delete(layer.name)
+
+    if (previous?.declaration === selected) {
+      retireLocals(values, transition.letBindings)
+    }
+  }
+
+  const captured = selected
+    ? Object.fromEntries(
+        [...(source?.letBindings ?? []), ...(selected.eventBindings ?? [])].map(({ name }) => [
+          name,
+          values[name],
+        ]),
+      )
+    : previous!.captured
+
+  // Keep the previous state's snapshot separate, even for a self-transition.
+  const inputs: VariableValues = Object.assign(
+    Object.defineProperties({}, Object.getOwnPropertyDescriptors(values)),
+    captured,
+  )
+
+  evaluateLocals(inputs, transition.letBindings)
+
+  // Render fallible expressions before committing subscriptions or retiring
+  // the source state. The planner consumes only the validated frame snapshot.
+  const rendered = renderTransition(transition, inputs)
+
+  if (transition.letBindings?.length) {
+    if (!selected && JSON.stringify(previous!.rendered) === JSON.stringify(rendered)) {
+      return undefined
+    }
+
+    scopes.set(layer.name, { declaration, captured, rendered })
+  }
+
+  return { ...declaration, transition: rendered }
+}
+
 /** Advances an accepted stateful layer under the same guard and event ordering. */
 function selectStatefulLayer(
   layer: Layer,
@@ -158,6 +225,7 @@ function selectStatefulLayer(
   advance: boolean,
   values: VariableValues,
   event?: RuntimeValue,
+  scopes?: Map<string, TransitionScope>,
 ): readonly [State, GuardedTransition | undefined] {
   const current = source?.name
 
@@ -182,14 +250,23 @@ function selectStatefulLayer(
     throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
   }
 
+  const instruction = scopes
+    ? resolveTransition(layer, source, transition, values, scopes)
+    : transition
+
   if (transition) {
-    evaluateLocals(values, transition.transition.letBindings, true)
     retireLocals(values, source?.letBindings)
+
+    if (source === state) {
+      for (const binding of state.letBindings ?? []) {
+        Reflect.deleteProperty(values, binding.name)
+      }
+    }
   }
 
   evaluateLocals(values, state.letBindings)
 
-  return [state, transition]
+  return [state, instruction]
 }
 
 export function resolveLayers(
@@ -199,6 +276,7 @@ export function resolveLayers(
   advance = true,
   event?: RuntimeValue,
   derive?: DeriveLayerResolution,
+  scopes?: Map<string, TransitionScope>,
 ): LayerResolution {
   const activeLayers: Record<string, boolean> = Object.create(null)
   const states = new Map<string, string>()
@@ -246,7 +324,7 @@ export function resolveLayers(
       continue
     }
 
-    const [state, selected] = selectStatefulLayer(layer, source, advance, values, event)
+    const [state, selected] = selectStatefulLayer(layer, source, advance, values, event, scopes)
     states.set(layer.name, state.name)
 
     if (selected) {

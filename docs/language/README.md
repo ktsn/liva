@@ -139,10 +139,11 @@ and presentation.
 | `on`              | Event delivery          | End of handling            |
 | `enter` / `leave` | Playback start          | Completion or interruption |
 
-Directional transitions capture the chosen timing and keyframe values at
-start. They can read their source state's final snapshot. For inputs that
-need to stay connected during playback, declare the source in a surrounding
-active layer or motion.
+A transition reads its source state and event handler as they were when it
+started. Even a transition back to the same state creates fresh state locals.
+During playback, transition locals can react to their own subscriptions and
+changes in motion or layer inputs. A change to the resulting timing or
+keyframes updates playback. Unrelated inputs leave the running track alone.
 
 ## Built-in types
 

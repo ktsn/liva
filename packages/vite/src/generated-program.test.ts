@@ -350,19 +350,21 @@ describe('generated playback program', () => {
       runtime.dispose()
     })
 
-    it('reuses the active state sample when inspecting an equivalent candidate', () => {
+    it('reuses the active state sample when an editor change moves the call', () => {
       const draw = vi
         .spyOn(Math, 'random')
         .mockReturnValueOnce(0)
         .mockReturnValue(1 - Number.EPSILON)
-      const { runtime, executor, preview } = sampleMotion(`motion sample {
+      const source = `motion sample {
         layer step {
           state airborne initial {
             let height = math.random(min: 8, max: 12)
             translate: 0 \${height}px
           }
         }
-      }`)
+      }`
+      const { runtime, executor } = sampleMotion(source)
+      const [preview] = compile(`/* edited */ ${source}`, true).definitions
 
       const candidate = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
         resolveComposition(preview, values, runtime.composition),
@@ -400,6 +402,74 @@ describe('generated playback program', () => {
 
       expect(draw).toHaveBeenCalledTimes(2)
       expect(runtime.environment.values().result).toBe(8)
+
+      runtime.dispose()
+    })
+
+    it('keeps calls at the same relative offset in different timing decorators independent', () => {
+      const draw = vi.spyOn(Math, 'random').mockReturnValue(0)
+      const { runtime, executor } = sampleMotion(`motion sample {
+        layer base {
+          opacity: 1 @tween(duration: math.random(min: 100, max: 200))
+          scale: 2 @tween(duration: math.random(min: 500, max: 600))
+        }
+      }`)
+
+      expect(executor.layerResolution.presentation.targets[0].properties).toMatchObject([
+        { name: 'opacity', timing: { durationMs: 100 } },
+        { name: 'scale', timing: { durationMs: 500 } },
+      ])
+      expect(draw).toHaveBeenCalledTimes(2)
+
+      runtime.dispose()
+    })
+
+    it('redraws on an explicit self-transition and keeps that sample on later updates', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValue(1 - Number.EPSILON)
+      const { runtime, executor, report } = sampleMotion(
+        `motion cycle(reset: boolean) {
+        layer phase {
+          state idle initial {
+            scale: \${math.random(min: 1, max: 2)}
+            transition -> idle when reset
+          }
+        }
+      }`,
+        { reset: false },
+      )
+      const value = () => executor.layerResolution.presentation.targets[0].properties[0].value
+
+      expect(value()).toBe('1')
+
+      for (const reset of [true, false, false]) {
+        runtime.updateParameters({ reset })
+
+        expect(value()).toBe('2')
+        expect(draw).toHaveBeenCalledTimes(2)
+      }
+
+      expect(report).not.toHaveBeenCalled()
+
+      runtime.dispose()
+    })
+
+    it('evaluates an inline controller with the sample from its enclosing state', () => {
+      const draw = vi.spyOn(Math, 'random').mockReturnValue(0)
+      const { runtime, report } = sampleMotion(`motion sample {
+        layer phase {
+          state idle initial { width := link(input: math.random()) }
+        }
+      }`)
+
+      expect(draw).toHaveBeenCalledTimes(1)
+
+      runtime.updateParameters({})
+
+      expect(report).not.toHaveBeenCalled()
+      expect(draw).toHaveBeenCalledTimes(1)
 
       runtime.dispose()
     })

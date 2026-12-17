@@ -460,3 +460,36 @@ fn valid_components_do_not_bypass_input_shapes_or_attachment_rules() {
         );
     }
 }
+
+#[test]
+fn inline_controllers_keep_local_inputs_in_their_owning_scope() {
+    let result = valid(
+        "motion sample(x: number) {
+        layer a {
+            let n = x * 2
+            width := link(input: n)
+            state active initial {
+                let m = x + 1
+                height := link(input: m + n)
+            }
+        }
+    }",
+    );
+
+    let definition = &result.definitions[0];
+    let layer = &definition.layers[0];
+    let state = &layer.states[0];
+
+    assert!(definition.let_bindings.is_empty());
+
+    for (bindings, targets) in [
+        (&layer.let_bindings, &layer.targets),
+        (&state.let_bindings, &state.targets),
+    ] {
+        let property = &targets[0].properties[0].css().unwrap().value;
+        let attachment = serde_json::to_value(property).unwrap();
+
+        assert_eq!(bindings.len(), 2);
+        assert_eq!(attachment["expression"]["path"][0], bindings[1].name);
+    }
+}

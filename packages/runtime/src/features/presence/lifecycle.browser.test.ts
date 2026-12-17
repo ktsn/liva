@@ -1,7 +1,8 @@
+import { presenceFeature } from './index.ts'
 import { MotionHistory } from '../../motion/motion-history.ts'
 import { createBrowserRuntimeHarness } from '../../__test__/helpers/browser-runtime.ts'
 import * as functions from '../../__test__/helpers/builtins.ts'
-import { cdp } from 'vite-plus/test/browser'
+import { cdp, userEvent } from 'vite-plus/test/browser'
 import type { CDPSession } from '@vitest/browser-playwright'
 import fixture from '../../../../../fixtures/toggle.json'
 import { decodeBundle, type Definition as PropertyIRDefinition } from '../../model/definition.ts'
@@ -35,6 +36,7 @@ function setup(
     baseline?: string
     style?: string
     frames?: readonly Frame[]
+    letBindings?: Definition['letBindings']
   } = {},
 ) {
   const element = document.createElement('div')
@@ -59,6 +61,7 @@ function setup(
       },
     ],
     [phase]: {
+      letBindings: options.letBindings,
       timing,
       targets: [
         {
@@ -90,6 +93,21 @@ function setup(
   return { element, instance, session, errors }
 }
 
+function failingSource() {
+  const failure = new Error('Failed to bind')
+  const dispose = vi.fn<() => void>()
+  const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
+    value: 0.25,
+    bind() {
+      throw failure
+    },
+    prepareUpdate: () => ({ value: 0.25, commit() {}, discard() {} }),
+    dispose,
+  })
+
+  return { failure, dispose, factory }
+}
+
 afterEach(() => {
   for (const session of sessions.splice(0)) {
     session.cancel('owner-teardown')
@@ -105,69 +123,225 @@ afterEach(() => {
 })
 
 describe('lifecycle effects', () => {
+  it.each(['enter', 'leave'] as const)(
+    'retargets %s frames from a local drag until playback ends',
+    async (phase) => {
+      const { element, session, errors } = setup(
+        phase,
+        { kind: 'tween', durationMs: 10000, easing: 'linear' },
+        {
+          property: 'translate',
+          baseline: '0px',
+          style: 'position:fixed;left:20px;top:20px;width:40px;height:40px;touch-action:none',
+          letBindings: [
+            {
+              name: 'pointer',
+              initializer: {
+                kind: 'call',
+                function: 'drag',
+                arguments: [{ name: 'target', value: { kind: 'reference', path: ['box'] } }],
+              },
+            },
+          ],
+          frames: [
+            {
+              offset: 0.5,
+              value: {
+                kind: 'template',
+                parts: [{ kind: 'reference', path: ['pointer', 'offset', 'x'] }, 'px'],
+              },
+            },
+            { offset: 1, value: { kind: 'literal', value: '1px' } },
+          ],
+        },
+      )
+      const destination = document.createElement('div')
+      destination.style.cssText = 'position:fixed;left:120px;top:80px;width:40px;height:40px'
+      document.body.append(destination)
+      elements.push(destination)
+      const removed = vi.spyOn(element, 'removeEventListener')
+
+      session.play()
+
+      await userEvent.dragAndDrop(element, destination)
+
+      const [animation] = element.getAnimations()
+      animation.pause()
+      animation.currentTime = 5000
+
+      expect(getComputedStyle(element).translate).toBe('100px')
+      expect(errors).toEqual([])
+
+      animation.finish()
+      await expect(session.finished).resolves.toBe('completed')
+
+      expect(removed).toHaveBeenCalledWith('pointerdown', expect.any(Function))
+    },
+  )
+
+  const startFrame: Frame = {
+    offset: 0,
+    value: { kind: 'template', parts: [{ kind: 'reference', path: ['start'] }] },
+  }
+  const localSource = {
+    letBindings: [
+      { name: 'start', initializer: { kind: 'call', function: 'resource', arguments: [] } },
+    ],
+    frames: [startFrame],
+  } as const
+
+  it('evaluates a lifecycle frame without installing reactive features', () => {
+    const features = vi.spyOn(functions, 'testMotionFeatures').mockReturnValue([presenceFeature])
+
+    try {
+      const { element, session } = setup('enter', undefined, {
+        letBindings: [{ name: 'start', initializer: { kind: 'number', value: 0.25 } }],
+        frames: [startFrame],
+      })
+
+      session.initialize()
+
+      expect(element.style.opacity).toBe('0.25')
+    } finally {
+      features.mockRestore()
+    }
+  })
+
+  it('releases lifecycle calls when a frame fails during capture', () => {
+    const { factory, dispose } = failingSource()
+
+    try {
+      expect(() =>
+        setup('enter', undefined, {
+          ...localSource,
+          frames: [
+            {
+              offset: 0,
+              value: { kind: 'template', parts: [{ kind: 'reference', path: ['missing'] }] },
+            },
+          ],
+        }),
+      ).toThrow('Unknown variable reference: missing')
+
+      expect(dispose).toHaveBeenCalledOnce()
+    } finally {
+      factory.mockRestore()
+    }
+  })
+
+  it.each(['failed', 'superseded'] as const)(
+    'releases captured calls when playback ends as %s before initialization completes',
+    async (ending) => {
+      const { factory, dispose, failure } = failingSource()
+
+      try {
+        const { session, errors } = setup('enter', undefined, localSource)
+
+        if (ending === 'failed') {
+          session.play()
+        } else {
+          session.cancel(ending)
+        }
+
+        await expect(session.finished).resolves.toBe(ending)
+
+        expect(errors).toEqual(ending === 'failed' ? [failure] : [])
+        expect(dispose).toHaveBeenCalledOnce()
+      } finally {
+        factory.mockRestore()
+      }
+    },
+  )
+
+  it('reports a failed local update and accepts the next published value', () => {
+    let publish!: (value: number) => void
+    const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
+      value: 0.25,
+      bind(_targets, update) {
+        publish = update
+        return () => {}
+      },
+    })
+
+    try {
+      const { session, element, instance } = setup(
+        'enter',
+        { kind: 'tween', durationMs: 10000, easing: 'linear' },
+        { ...localSource, frames: [{ ...startFrame, offset: 0.5 }] },
+      )
+
+      session.initialize()
+      publish(0.4)
+
+      expect(element.getAnimations()).toHaveLength(0)
+
+      session.play()
+      const [effect] = element.getAnimations()
+      const failure = new Error('Failed to apply the frame')
+      const present = vi.spyOn(instance.executor, 'present').mockImplementationOnce(() => {
+        throw failure
+      })
+
+      publish(0.5)
+
+      expect(report).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'runtime.expression', error: failure }),
+      )
+      expect(element.getAnimations()[0]).toBe(effect)
+
+      present.mockRestore()
+      publish(0.75)
+
+      const [replacement] = element.getAnimations()
+      replacement.pause()
+      // Retargeting preserves the displayed start. The authored midpoint receives the update.
+      replacement.currentTime = 5000
+
+      expect(getComputedStyle(element).opacity).toBe('0.75')
+    } finally {
+      factory.mockRestore()
+      report.mockRestore()
+    }
+  })
+
   it('captures lifecycle locals separately and releases their calls at interruption', () => {
-    const element = document.createElement('div')
-    document.body.append(element)
-    elements.push(element)
+    const unbind = vi.fn<() => void>()
     const dispose = vi.fn<() => void>()
     const factory = vi.spyOn(functions, 'callBuiltin').mockImplementation(() => ({
       value: 0.25,
-      bind: () => () => {},
+      bind: () => unbind,
       prepareUpdate: () => ({ value: 0.25, commit() {}, discard() {} }),
       dispose,
     }))
+
     try {
-      const instance = assembleRuntime({
-        name: 'lifecycle',
-        layers: [
-          {
-            name: 'base',
-            targets: [
-              {
-                name: 'box',
-                properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
-              },
-            ],
-          },
-        ],
-        enter: {
-          letBindings: [
-            { name: 'start', initializer: { kind: 'call', function: 'resource', arguments: [] } },
-          ],
-          timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
-          targets: [
-            {
-              name: 'box',
-              properties: [
-                {
-                  name: 'opacity',
-                  keyframes: [
-                    {
-                      offset: 0,
-                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['start'] }] },
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      })
-      instances.push(instance)
-      instance.executor.bind([['box', element]])
+      const { session, element, instance } = setup(
+        'enter',
+        { kind: 'tween', durationMs: 1000, easing: 'linear' },
+        localSource,
+      )
 
       for (let index = 1; index <= 2; index++) {
-        const session = new PresenceOperation(capturePresence(instance, 'enter', ['box']), 'enter')
-        sessions.push(session)
-        session.initialize()
+        const playback =
+          index === 1
+            ? session
+            : new PresenceOperation(capturePresence(instance, 'enter', ['box']), 'enter')
+
+        playback.initialize()
+
         expect(element.style.opacity).toBe('0.25')
 
-        session.play()
+        playback.play()
         instance.runtime.updateParameters({})
 
         expect(dispose).toHaveBeenCalledTimes(index - 1)
-        session.cancel('owner-teardown')
+        expect(unbind).toHaveBeenCalledTimes(index - 1)
+
+        playback.cancel('owner-teardown')
+
         expect(dispose).toHaveBeenCalledTimes(index)
+        expect(unbind).toHaveBeenCalledTimes(index)
       }
     } finally {
       factory.mockRestore()
