@@ -24,6 +24,7 @@ describe('serialized definition validation', () => {
     { ...occurrence, event: false },
     { ...occurrence, when: 1 },
     { ...occurrence, state: null },
+    { ...occurrence, eventBindings: [{}] },
   ])('rejects malformed event notifications %j', (invalid) => {
     expectInvalidDefinition({
       ...valid,

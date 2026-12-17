@@ -276,6 +276,97 @@ describe('event snapshot transactions', () => {
     expect(errors).toEqual([])
   })
 
+  it('shares handler locals with transitions and evaluates them afresh on a later release', () => {
+    const { instance, errors, update } = setup((definition) => {
+      const [position, dragging] = definition.layers
+      const first = position.transitions?.[0]
+
+      if (!first) {
+        throw new Error('Expected a release transition')
+      }
+
+      const event = reference('pointer', 'release')
+      const eventBindings = [{ name: 'distanceReached', initializer: first.when }]
+      const when = reference('distanceReached')
+
+      return {
+        ...definition,
+        events: [],
+        layers: [
+          {
+            ...position,
+            transitions: [{ ...first, eventBindings, when }],
+            occurrences: [{ name: 'opened', event, state: 'closed', eventBindings, when }],
+          },
+          dragging,
+        ],
+      }
+    })
+    const events: string[] = []
+    instance.runtime.onEvent = (name) => events.push(name)
+
+    update(true, 0)
+    update(false, 20, true)
+
+    expect(instance.runtime.composition.states.position).toBe('closed')
+    expect(events).toEqual([])
+
+    update(true, 0)
+    update(false, 100, true)
+
+    expect(instance.runtime.composition.states.position).toBe('open')
+    expect(events).toEqual(['opened'])
+    expect(errors).toEqual([])
+  })
+
+  it('keeps simultaneous occurrences distinct and skips handlers in inactive layers', async () => {
+    const { instance, update, errors, release } = setup((definition) => ({
+      ...definition,
+      events: [],
+      layers: [
+        ...definition.layers,
+        {
+          name: 'logging',
+          targets: [],
+          occurrences: [{ event: reference('pointer', 'release'), name: 'observed' }],
+        },
+        {
+          name: 'inactive',
+          when: { kind: 'boolean', value: false },
+          targets: [],
+          occurrences: [{ event: reference('pointer', 'release'), name: 'hidden' }],
+        },
+      ],
+    }))
+    const events: string[] = []
+    const time = performance.now()
+    const notify = (event: RuntimeValue) =>
+      instance.runtime.environment.notify({
+        event,
+        time,
+        snapshots: new Map(),
+      })
+
+    instance.runtime.onEvent = (name) => {
+      events.push(name)
+
+      if (events.length === 1) {
+        notify(createEventValue())
+        notify(release)
+      }
+    }
+
+    update(false, 0, true)
+    await Promise.resolve()
+
+    expect(events).toEqual(['observed'])
+
+    await Promise.resolve()
+
+    expect(events).toEqual(['observed', 'observed'])
+    expect(errors).toEqual([])
+  })
+
   it('defers listener parameter updates until all matching notifications have observed the same committed state', async () => {
     const { instance, errors, update } = setup(
       (definition) => {
