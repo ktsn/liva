@@ -55,7 +55,12 @@ function choose(value: string) {
           <option value="">No selected transition</option>
           <option value="enter-default">Enter</option>
           <option value="leave-default">Leave</option>
-          <option v-for="item in transitions" :key="item.value" :value="item.value" :disabled="item.disabled">{{
+          <option
+            v-for="item in transitions"
+            :key="item.value"
+            :value="item.value"
+            :disabled="item.disabled"
+          >{{
             item.label
           }}</option>
         </AppSelect>

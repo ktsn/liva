@@ -7,7 +7,9 @@ import {
   type Layer,
 } from '@liva/runtime'
 
-export function transitionLabel({ from, to }: Pick<GuardedTransition, 'from' | 'to'>) {
+export type TransitionEndpoints = Pick<GuardedTransition, 'from' | 'to'>
+
+export function transitionLabel({ from, to }: TransitionEndpoints) {
   return `${typeof from === 'string' ? from : from.join(', ')} → ${to}`
 }
 
@@ -36,7 +38,7 @@ export function compatibleTransition(
     return undefined
   }
 
-  const transition = definition.layers.find((layer) => layer.name === identity.layer)
+  const transition = definition.layers.find((candidate) => candidate.name === identity.layer)
     ?.transitions?.[identity.index]
 
   return transition &&
@@ -52,7 +54,7 @@ export function selectTransition(
   to: Composition,
   identity: CompositionTransition,
 ): { from: Composition; to: Composition } {
-  const layer = definition.layers.find((layer) => layer.name === identity.layer)
+  const layer = definition.layers.find((candidate) => candidate.name === identity.layer)
   const transition = layer?.transitions?.[identity.index]
 
   if (!layer || !transition) {

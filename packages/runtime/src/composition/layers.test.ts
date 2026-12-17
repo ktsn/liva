@@ -158,6 +158,18 @@ describe('layer state machines', () => {
     expect(second.transitions.size).toBe(0)
   })
 
+  it('does not match a wildcard when the machine has no initial state', () => {
+    const source = definition([
+      {
+        ...machine,
+        initialState: undefined,
+        transitions: [{ from: '*', to: 'success', when: ref('go'), transition: { targets: [] } }],
+      },
+    ])
+
+    expect(() => resolveLayers(source, { go: true })).toThrow('Unknown current state')
+  })
+
   it('reports an invalid current state instead of silently dropping a machine', () => {
     expect(() =>
       resolveLayers(definition([{ ...machine, initialState: 'missing' }]), {

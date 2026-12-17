@@ -34,8 +34,13 @@ motion button {
   layer workflow {
     state idle initial {}
 //             ^ keyword
-    state busy {}
-    transition idle -> busy when true
+    state busy {
+      transition -> idle when false
+//    ^ keyword
+    }
+    transition idle, busy -> busy when true
+//  ^ keyword
+    transition * -> idle when false
 //  ^ keyword
   }
   enter { body { opacity: 0 } }

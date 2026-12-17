@@ -151,6 +151,42 @@ most once per update, and several layers can advance in the same update. A new
 input notification is needed to take a further transition. Initial guards resolve
 before target binding.
 
+### Sharing transitions and declaring them inside states
+
+List source states separated by commas to share one guard, timing and set of
+keyframes. A wildcard (`*`) matches every state in the layer except the
+destination. Inside a state, omit the source and start with `transition ->`.
+This also works inside a [release handler](interaction.md#release-event-transitions).
+
+```liva
+motion walk(selected: boolean, collided: boolean, jumping: boolean) {
+  let pointer = drag(target: self)
+
+  layer step {
+    state idle initial {
+      transition -> walking when jumping
+      on pointer.release {
+        transition -> walking when !selected
+      }
+    }
+    state walking {}
+    state rushing {}
+    state fallen {}
+
+    transition idle, walking, fallen -> rushing when selected
+    transition * -> fallen when collided
+  }
+}
+```
+
+All forms participate in the same source order, including declarations inside
+states and event handlers. If both `selected` and `collided` are true in
+`walking`, the last transition wins and the layer enters `fallen`. On the next
+update in `fallen`, the wildcard cannot match and `selected` can take the layer
+to `rushing`. In the Motion Editor, select the shared declaration once and use
+**From** to preview a particular source. Timing and keyframe edits apply to
+all its sources.
+
 ## Layer cascade and guarded updates
 
 Active layers contribute styles in declaration order. Each later layer can replace

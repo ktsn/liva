@@ -6,12 +6,12 @@ import {
   compositionTransitions,
   resolveLayerCascade,
   transitionPropertySources,
-  type GuardedTransition,
   type Composition,
   type CompositionTransition,
   type PropertySource,
   type TimingSource,
 } from '@liva/runtime'
+import type { TransitionEndpoints } from './compositions.ts'
 import type { Inspection } from './communication/protocol.ts'
 
 export interface DeclarationSource {
@@ -25,7 +25,7 @@ export interface TrackProvenance {
   fromDeclarationPath?: string
   toDeclarationPath?: string
   frameDeclarationPath?: string
-  transition?: Pick<GuardedTransition, 'from' | 'to'>
+  transition?: TransitionEndpoints
   from?: DeclarationSource
   to?: DeclarationSource
   fromDescription?: string

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { Definition } from '@liva/runtime'
-import { compatibleTransition, copyComposition, selectTransition } from './compositions.ts'
+import {
+  compatibleTransition,
+  copyComposition,
+  selectTransition,
+  transitionLabel,
+} from './compositions.ts'
 
 const definition: Definition = {
   name: 'motion',
@@ -49,6 +54,31 @@ describe('composition selection', () => {
     expect(next.from.states.machine).toBe(expected)
     expect(compatibleTransition(shared, next.from, next.to, identity)).toBe(identity)
     expect(compatibleTransition(shared, next.to, next.to, identity)).toBeUndefined()
+  })
+
+  it('shows all sources on a shared declaration', () => {
+    expect(transitionLabel({ from: ['idle', 'paused'], to: 'active' })).toBe(
+      'idle, paused → active',
+    )
+  })
+
+  it('rejects a wildcard with no possible starting state', () => {
+    const layer = definition.layers[0]
+    const single = {
+      ...definition,
+      layers: [
+        {
+          ...layer,
+          initialState: 'active',
+          states: [{ name: 'active', targets: [] }],
+          transitions: [{ ...layer.transitions![0], from: '*' }],
+        },
+      ],
+    }
+
+    expect(() => selectTransition(single, from, to, { layer: 'machine', index: 0 })).toThrow(
+      'no available source',
+    )
   })
 
   it('copies each selection map independently', () => {

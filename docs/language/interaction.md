@@ -174,7 +174,7 @@ retains the last committed state.
 ### Release event transitions
 
 Use `on pointer.release { ... }` in a [stateful layer](layers.md#stateful-layers)
-to choose a transition on each successful pointer-up. A guard reads the final
+or inside one of its states to choose a transition on each successful pointer-up. A guard reads the final
 position and input velocity, which lets you choose a destination using both how
 far and how fast the element was dragged.
 
