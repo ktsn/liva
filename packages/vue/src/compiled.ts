@@ -91,6 +91,46 @@ interface TargetRegistration {
   readonly owner: object
 }
 
+type TargetScope = Pick<RootBinding, 'vnode' | 'root' | 'owner'>
+type NamedBinding = [string, HTMLElement]
+
+/** Append this author's ordinary targets in declaration order, stopping at their nested roots. */
+function collectOrdinaryTargets(
+  { vnode: rootVNode, root, owner }: TargetScope,
+  rootTargets: WeakMap<object, TargetRegistration>,
+  declared: ReadonlyMap<VNode['el'], NamedBinding>,
+  bindings: NamedBinding[],
+) {
+  // VNodes preserve Teleport's declared parent. A component boundary
+  // may render a slot, but only its author can supply a named target.
+  const visit = (vnode: VNode) => {
+    if (typeof vnode.type === 'string') {
+      const element = vnode.el
+      const registration = element && rootTargets.get(element)
+
+      if (element !== root && registration?.owner === owner) {
+        return
+      }
+
+      const binding = declared.get(element)
+
+      if (binding) {
+        bindings.push(binding)
+      }
+    }
+
+    const branch = vnode.component?.subTree ?? vnode.suspense?.activeBranch
+
+    if (branch) {
+      visit(branch)
+    } else if (Array.isArray(vnode.children)) {
+      vnode.children.forEach((child) => isVNode(child) && visit(child))
+    }
+  }
+
+  visit(rootVNode)
+}
+
 interface DiagnosticOptions {
   onDiagnostic?: (diagnostic: RuntimeDiagnostic) => void
 }
@@ -237,11 +277,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }
       }
 
-      const reconcileNow = whileActive(() => {
-        // Leave a failed binding eligible for the next directive update.
-        bindingsDirty = true
-        const bindings = new Map<RootBinding, [string, HTMLElement][]>()
-        const ordinary = new Map<object, Map<VNode['el'], [string, HTMLElement]>>()
+      const resolveTargets = () => {
+        const bindings = new Map<RootBinding, NamedBinding[]>()
+        const ordinary = new Map<object, Map<VNode['el'], NamedBinding>>()
 
         for (const root of roots.values()) {
           bindings.set(root, [])
@@ -252,8 +290,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
             .map((hooks) => hooks.resolveRoot?.(element))
             .find((result) => result !== undefined)
 
+          // A Presence route without a mounted root still owns the target.
           if (!route) {
             let named = ordinary.get(target.owner)
+
             if (!named) {
               named = new Map()
               ordinary.set(target.owner, named)
@@ -273,40 +313,19 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         for (const [root, named] of bindings) {
           const declared = ordinary.get(root.owner)
 
-          if (!declared) {
-            continue
+          if (declared) {
+            collectOrdinaryTargets(root, rootTargets, declared, named)
           }
-
-          // VNodes preserve Teleport's declared parent. A component boundary
-          // may render a slot, but only its author can supply a named target.
-          const visit = (vnode: VNode) => {
-            if (typeof vnode.type === 'string') {
-              const element = vnode.el
-              const registration = element && rootTargets.get(element)
-
-              if (element !== root.root && registration?.owner === root.owner) {
-                return
-              }
-
-              const binding = declared.get(element)
-
-              if (binding) {
-                named.push(binding)
-              }
-            }
-
-            const branch = vnode.component?.subTree ?? vnode.suspense?.activeBranch
-
-            if (branch) {
-              visit(branch)
-            } else if (Array.isArray(vnode.children)) {
-              vnode.children.forEach((child) => isVNode(child) && visit(child))
-            }
-          }
-
-          visit(root.vnode)
         }
 
+        return bindings
+      }
+
+      const reconcileNow = whileActive(() => {
+        // Leave a failed binding eligible for the next directive update.
+        bindingsDirty = true
+
+        const bindings = resolveTargets()
         const failed: RootBinding[] = []
         const errors: unknown[] = []
 
