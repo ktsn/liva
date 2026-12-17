@@ -38,7 +38,7 @@ describe('serialized definition validation', () => {
     const layer = { name: 'phase', targets: [] }
     const transition = { from: 'idle', to: 'active', when: reference, transition: { targets: [] } }
 
-    expectInvalidDefinition({ ...valid, layers: [{ ...layer, letBindings: invalid }] })
+    expect(isDefinition({ ...valid, layers: [{ ...layer, letBindings: invalid }] })).toBe(false)
     expectInvalidDefinition({ ...valid, enter: { targets: [], letBindings: invalid } })
     expectInvalidDefinition({
       ...valid,

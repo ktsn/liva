@@ -85,21 +85,22 @@ afterEach(() => {
   }
 })
 
+const local = (name: string, value: number) => ({
+  name,
+  initializer: { kind: 'number' as const, value },
+})
+const variable = (name: string) => ({
+  kind: 'template' as const,
+  parts: [{ kind: 'reference' as const, path: [name] }],
+})
+const state = (name: string, value: number) => ({
+  name,
+  letBindings: [local(name, value)],
+  targets: [{ name: 'body', properties: [{ name: 'opacity', value: variable(name) }] }],
+})
+
 describe('scoped preview operations', () => {
   it('renders selected state, source, handler and track locals in inspection and preview', () => {
-    const local = (name: string, value: number) => ({
-      name,
-      initializer: { kind: 'number' as const, value },
-    })
-    const variable = (name: string) => ({
-      kind: 'template' as const,
-      parts: [{ kind: 'reference' as const, path: [name] }],
-    })
-    const state = (name: string, value: number) => ({
-      name,
-      letBindings: [local(name, value)],
-      targets: [{ name: 'body', properties: [{ name: 'opacity', value: variable(name) }] }],
-    })
     const candidate: Definition = {
       name: 'scoped',
       layers: [

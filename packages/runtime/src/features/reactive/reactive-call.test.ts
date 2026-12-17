@@ -109,7 +109,7 @@ describe('stable reactive calls', () => {
     }
     const first = new EvaluationFixture([], {})
     const second = new EvaluationFixture([], {})
-    const notify = vi.fn()
+    const notify = vi.fn<() => void>()
 
     first.bind(new Map(), notify)
 
@@ -121,11 +121,11 @@ describe('stable reactive calls', () => {
           throw new Error('Invalid presentation')
         }
 
-        if (active) {
-          const preview = resolveComposition(definition, values, result.composition)
-          expect(preview.presentation).toEqual(result.presentation)
-          expect(result.presentation.targets[0].properties[0].value).toBe(String(input))
-        }
+        const preview = resolveComposition(definition, values, result.composition)
+        expect(preview.presentation).toEqual(result.presentation)
+        expect(result.presentation.targets[0]?.properties[0].value).toBe(
+          active ? String(input) : undefined,
+        )
       })
     }
 

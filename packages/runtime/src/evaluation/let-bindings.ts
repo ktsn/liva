@@ -42,6 +42,7 @@ export class LetBindingGraph {
   readonly #builtins: EvaluationBuiltins
   readonly #mode: EvaluationMode
   #nodes?: readonly LetBindingNode[]
+  readonly programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
 
   constructor(
     letBindings: readonly LetBinding[],
@@ -56,9 +57,9 @@ export class LetBindingGraph {
 
   /** A Presence capture has a separate call store and evaluates against the
    * motion snapshot for each update, including detached leave playback. */
-  static playback(values: VariableValues, bindings: readonly LetBinding[]) {
+  static playback(values: LocalSnapshot, bindings: readonly LetBinding[]) {
     // All live and retained Presence values come from graph evaluation.
-    const parent = environments.get(values)!
+    const parent = values[locals]!.graph
 
     return {
       graph: new LetBindingGraph(bindings, parent.#builtins, parent.#mode),
@@ -93,26 +94,24 @@ export class LetBindingGraph {
     // environment. Dependency order makes each completed value available below.
     const values = attachEvaluationScope({ ...variables }, this.#mode, this.#builtins)
 
-    environments.set(values, this)
+    const context = { graph: this, operations }
+    Object.defineProperty(values, locals, { value: context })
     evaluateNodes(values, this.#ordered, operations, true)
-
-    if (operations) {
-      transactions.set(values, operations)
-    }
 
     try {
       return afterEvaluate ? afterEvaluate(values) : values
     } finally {
-      transactions.delete(values)
+      context.operations = undefined
     }
   }
 }
 
 // The transaction is accessible only while validating the candidate. A committed
 // snapshot may outlive its graph, but cannot schedule new operations in it.
-const environments = new WeakMap<VariableValues, LetBindingGraph>()
-const transactions = new WeakMap<VariableValues, CallEvaluation>()
-const programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
+const locals = /* @__PURE__ */ Symbol('local bindings')
+type LocalSnapshot = VariableValues & {
+  readonly [locals]?: { graph: LetBindingGraph; operations?: CallEvaluation }
+}
 
 function evaluateNodes(
   values: VariableValues,
@@ -147,7 +146,7 @@ function evaluateNodes(
  * Non-enumerable locals never leak through input spreads into the next update.
  */
 export function evaluateLocals(
-  values: VariableValues,
+  values: LocalSnapshot,
   bindings?: readonly LetBinding[],
   transient = false,
 ) {
@@ -155,14 +154,16 @@ export function evaluateLocals(
     return
   }
 
-  let nodes = programs.get(bindings)
+  const context = values[locals]
+  const programs = context?.graph.programs
+  let nodes = programs?.get(bindings)
 
   if (!nodes) {
     nodes = prepareLetBindingNodes(bindings)
-    programs.set(bindings, nodes)
+    programs?.set(bindings, nodes)
   }
 
-  evaluateNodes(values, nodes, transactions.get(values), false)
+  evaluateNodes(values, nodes, context?.operations, false)
 
   if (transient) {
     retireLocals(values, bindings)
@@ -172,15 +173,16 @@ export function evaluateLocals(
 /** Source state and handler values remain readable for the selected track's
  * capture, but their calls must not survive acceptance of this transaction.
  */
-export function retireLocals(values: VariableValues, bindings?: readonly LetBinding[]) {
-  const operations = transactions.get(values)
+export function retireLocals(values: LocalSnapshot, bindings?: readonly LetBinding[]) {
+  const context = values[locals]
+  const operations = context?.operations
 
   if (!bindings?.length || !operations) {
     return
   }
 
   // Retirement follows evaluation of these bindings in the same transaction.
-  for (const node of programs.get(bindings)!) {
+  for (const node of context.graph.programs.get(bindings)!) {
     for (const call of node.callSites.values()) {
       operations.retire?.(call)
     }

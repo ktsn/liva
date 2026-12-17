@@ -335,6 +335,10 @@ describe('relative property controllers', () => {
       }),
     )
 
+    const inactive = instance.runtime.composition
+    const preview = instance.inspection.previewComposition(inactive, inactive)
+    preview.end()
+
     const activate = (input: number) =>
       instance.runtime.updateParameters({ ...inputs, enabled: true, input })
     activate(0)

@@ -109,7 +109,7 @@ describe('lifecycle effects', () => {
     const element = document.createElement('div')
     document.body.append(element)
     elements.push(element)
-    const dispose = vi.fn()
+    const dispose = vi.fn<() => void>()
     const factory = vi.spyOn(functions, 'callBuiltin').mockImplementation(() => ({
       value: 0.25,
       bind: () => () => {},

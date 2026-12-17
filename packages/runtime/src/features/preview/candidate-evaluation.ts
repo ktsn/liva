@@ -13,6 +13,8 @@ import { ReactiveEvaluation } from '../reactive/index.ts'
 import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
 import { receivingAddresses } from './controller-preview.ts'
 
+type MatchingGraph = Pick<LetBindingGraph, 'nodes'>
+
 // Include conditionally active scopes for call matching without eagerly
 // evaluating them. Only calls the live store still owns can be borrowed.
 function matchingGraph(definition: Definition, graph: LetBindingGraph) {
@@ -25,8 +27,8 @@ function matchingGraph(definition: Definition, graph: LetBindingGraph) {
 
 /** Matches calls only when their entire initializer and controller addresses agree. */
 export function matchingCalls(
-  candidate: Pick<LetBindingGraph, 'nodes'>,
-  previous: Pick<LetBindingGraph, 'nodes'>,
+  candidate: MatchingGraph,
+  previous: MatchingGraph,
   candidateAddresses: ReadonlyMap<string, string>,
   previousAddresses: ReadonlyMap<string, string>,
 ): ReadonlyMap<CallExpression, CallExpression> {
