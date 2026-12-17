@@ -20,6 +20,7 @@ pub enum ExprView {
     String,
     Reference,
     Call,
+    Object,
     Unary,
     Binary,
     Parenthesized,
@@ -49,6 +50,7 @@ impl Expr {
             Kind::StringExpr => ExprView::String,
             Kind::ReferenceExpr => ExprView::Reference,
             Kind::Call => ExprView::Call,
+            Kind::ObjectExpr => ExprView::Object,
             Kind::UnaryExpr => ExprView::Unary,
             Kind::BinaryExpr => ExprView::Binary,
             Kind::ParenExpr => ExprView::Parenthesized,
@@ -122,6 +124,7 @@ impl AstNode for Expr {
                 | Kind::StringExpr
                 | Kind::ReferenceExpr
                 | Kind::Call
+                | Kind::ObjectExpr
                 | Kind::UnaryExpr
                 | Kind::BinaryExpr
                 | Kind::ParenExpr

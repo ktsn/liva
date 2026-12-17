@@ -136,6 +136,23 @@ let enabled = true
 let label = "Open"
 ```
 
+### Object literals
+
+Group values in braces as comma-separated `name: expression` entries. Each
+name must be a unique identifier. A trailing comma is optional.
+
+```liva
+let config = { property: "value", offset: { x: distance * 2, y: 0 } }
+let selected = config.property
+let horizontal = config.offset.x
+```
+
+Each property keeps its expression's inferred type. Here, `selected` has the
+literal type `"value"` and `horizontal` has type `number`. Read a property with
+dot notation on a binding. To include a controller's current reading, store
+`controller.value`. Keep the controller itself in its own binding so Liva can
+track its property attachment.
+
 ### References and member access
 
 Refer to a parameter, target, or binding by name. Use `.` to read a member of a
@@ -191,7 +208,7 @@ let farEnough = dragging && travel > 30
 
 All string types share the same comparison rules, so a literal, a union, and a
 general string can be compared with one another. Expressions have no assignments,
-computed member access, object or array literals, or implicit conversions.
+computed member access, array literals, or implicit conversions.
 
 ### CSS templates
 

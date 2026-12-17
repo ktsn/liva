@@ -193,3 +193,25 @@ fn lexical_string_closure_is_independent_of_escape_validity() {
         );
     }
 }
+
+#[test]
+fn incomplete_object_preserves_the_next_declaration_and_source_text() {
+    let source = "motion demo {\r\n  let first = { x: 1, /* 😀 */\r\n  let second = 2\r\n  layer base {}\r\n}";
+    let parsed = parse(source);
+
+    assert_eq!(parsed.root.text(), source);
+    assert!(!parsed.diagnostics.is_empty());
+
+    let motion = parsed.root.motions().next().unwrap();
+
+    assert_eq!(
+        motion
+            .bindings()
+            .nth(1)
+            .unwrap()
+            .initializer()
+            .unwrap()
+            .text(),
+        "2"
+    );
+}

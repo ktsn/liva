@@ -143,6 +143,12 @@ export function motionFeatures(
     }
 
     switch (node.kind) {
+      case 'object':
+        for (const property of node.arguments) {
+          expression(property.value)
+        }
+
+        break
       case 'reference': {
         const [name] = node.path
 

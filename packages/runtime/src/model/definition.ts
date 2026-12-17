@@ -35,6 +35,7 @@ export interface CallExpression {
 
 export type Expression =
   | CallExpression
+  | { readonly kind: 'object'; readonly arguments: CallExpression['arguments'] }
   | { readonly kind: 'number'; readonly value: number }
   | { readonly kind: 'boolean'; readonly value: boolean }
   | { readonly kind: 'string'; readonly value: string }

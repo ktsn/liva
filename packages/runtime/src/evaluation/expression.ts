@@ -81,14 +81,14 @@ export function evaluateBuiltinReference(node: Expression, value: RuntimeValue |
   return referencePath((node as Extract<Expression, { kind: 'reference' }>).path, value)
 }
 
-/** Both the built-in call path and reactive invocation preserve authored argument order. */
+/** Evaluate object properties and call arguments in source order, including own __proto__ keys. */
 export function evaluatedArguments(
   expression: Expression,
   values: VariableValues,
   invoke?: InvokeCall,
 ): FunctionArguments {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
-  const { arguments: args } = expression as CallExpression
+  const { arguments: args } = expression as Extract<Expression, { kind: 'call' | 'object' }>
   return Object.fromEntries(args.map(({ name, value }) => [name, evaluate(value, values, invoke)]))
 }
 

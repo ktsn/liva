@@ -30,6 +30,7 @@ pub enum Kind {
     Interpolation,
     Event,
     Decorator,
+    ObjectExpr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -66,6 +67,7 @@ impl Language for Liva {
             24 => Kind::Interpolation,
             25 => Kind::Event,
             26 => Kind::Decorator,
+            27 => Kind::ObjectExpr,
             _ => Kind::Error,
         }
     }

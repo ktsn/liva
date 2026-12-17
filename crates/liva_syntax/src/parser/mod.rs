@@ -516,13 +516,13 @@ impl Parser<'_> {
 
         while !self.at().is_empty() {
             let text = self.at();
-            if header && matches!(text, "\n" | "\r") && !stack.is_empty() {
+            if matches!(text, "\n" | "\r") && !stack.is_empty() {
                 let mut next = self.tokens[self.index + 1..]
                     .iter()
                     .filter(|token| !token.trivia)
                     .map(|token| token.text);
                 let declaration = match (next.next(), next.next(), next.next()) {
-                    (Some("state"), Some(name), Some("{" | "when")) => is_name(name),
+                    (Some("state" | "layer"), Some(name), Some("{" | "when")) => is_name(name),
                     (Some("enter" | "leave" | "transition"), Some("{"), _) => true,
                     (Some("transition"), Some(name), Some("->")) => is_name(name),
                     (Some("event"), Some(name), Some("when")) => is_name(name),
@@ -544,9 +544,10 @@ impl Parser<'_> {
                     continue;
                 }
             }
-            if text == "}"
-                || (header && matches!(text, "{" | ";"))
-                || (stack.is_empty() && matches!(text, ";" | "\n" | "\r"))
+            if (text == "}" && stack.last() != Some(&"}"))
+                || text == ";"
+                || (header && text == "{")
+                || (stack.is_empty() && matches!(text, "\n" | "\r"))
                 || (header && stack.is_empty() && text == ":")
             {
                 break;
@@ -560,7 +561,10 @@ impl Parser<'_> {
                         self.error("Mismatched delimiter");
                     }
                 }
-                "{" if !header => self.error("Unexpected brace in value"),
+                "{" => stack.push("}"),
+                "}" => {
+                    stack.pop();
+                }
                 _ => {}
             }
             self.index += 1;

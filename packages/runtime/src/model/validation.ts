@@ -154,9 +154,10 @@ function isExpression(value: unknown, depth = 0): value is Expression {
   }
 
   switch (value.kind) {
+    case 'object':
     case 'call':
       return (
-        typeof value.function === 'string' &&
+        (value.kind === 'object' || typeof value.function === 'string') &&
         Array.isArray(value.arguments) &&
         value.arguments.every(
           (argument: unknown) =>

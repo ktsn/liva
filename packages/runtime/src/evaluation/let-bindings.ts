@@ -168,9 +168,12 @@ function visitDependencies(
       walk(expression.left)
       walk(expression.right)
       break
+    case 'object':
     case 'call':
-      call(expression)
-      visit(expression.function)
+      if (expression.kind === 'call') {
+        call(expression)
+        visit(expression.function)
+      }
 
       for (const argument of expression.arguments) {
         walk(argument.value)
