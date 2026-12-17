@@ -4,8 +4,10 @@ import {
   nativeEffects,
   type RuntimeAssembly,
 } from '../__test__/helpers/assembly.ts'
+import { capturePresence } from '../__test__/helpers/presence.ts'
+import { PresenceOperation } from '../features/presence/presence-operation.ts'
 import * as builtins from '../__test__/helpers/builtins.ts'
-import type { Definition, Expression, LetBinding } from '../model/definition.ts'
+import type { Definition, Expression, Layer, LetBinding } from '../model/definition.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
 
 vi.mock('../__test__/helpers/builtins.ts', { spy: true })
@@ -24,7 +26,14 @@ const midpoint: Expression = {
   right: ref('offset'),
 }
 
-function setup(point: Expression = midpoint, repeat = false) {
+const reciprocal: Expression = {
+  kind: 'binary',
+  operator: '/',
+  left: { kind: 'number', value: 1 },
+  right: ref('offset'),
+}
+
+function setup(point: Expression = midpoint, repeat = false, includeScale = false, overlays: readonly Layer[] = []) {
   const active = new Set<number>()
   let index = 0
   const errors: RuntimeDiagnostic[] = []
@@ -55,6 +64,20 @@ function setup(point: Expression = midpoint, repeat = false) {
 
   const definition: Definition = {
     name: 'step',
+    leave: {
+      timing: { kind: 'tween', durationMs: 10000, easing: 'linear' },
+      targets: [
+        {
+          name: 'self',
+          properties: [
+            {
+              name: 'opacity',
+              keyframes: [{ offset: 1, value: { kind: 'literal', value: '0' } }],
+            },
+          ],
+        },
+      ],
+    },
     parameters: [
       { name: 'go', type: 'boolean' },
       { name: 'offset', type: 'number' },
@@ -71,7 +94,12 @@ function setup(point: Expression = midpoint, repeat = false) {
             targets: [
               {
                 name: 'self',
-                properties: [{ name: 'opacity', value: { kind: 'literal', value: '0' } }],
+                properties: [
+                  { name: 'opacity', value: { kind: 'literal', value: '0' } },
+                  ...(includeScale
+                    ? [{ name: 'scale', value: { kind: 'literal' as const, value: '1' } }]
+                    : []),
+                ],
               },
             ],
           },
@@ -81,7 +109,12 @@ function setup(point: Expression = midpoint, repeat = false) {
             targets: [
               {
                 name: 'self',
-                properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
+                properties: [
+                  { name: 'opacity', value: { kind: 'literal', value: '1' } },
+                  ...(includeScale
+                    ? [{ name: 'scale', value: { kind: 'literal' as const, value: '2' } }]
+                    : []),
+                ],
               },
             ],
           },
@@ -125,6 +158,7 @@ function setup(point: Expression = midpoint, repeat = false) {
           },
         ],
       },
+      ...overlays,
     ],
   }
   const element = document.createElement('div')
@@ -145,7 +179,7 @@ function setup(point: Expression = midpoint, repeat = false) {
     return getComputedStyle(element).opacity
   }
 
-  return { assembly, active, errors, update, current, middle, publish }
+  return { assembly, active, errors, update, current, middle, publish, element }
 }
 
 afterEach(() => {
@@ -197,6 +231,59 @@ describe('transition locals', () => {
     expect(errors).toEqual([])
   })
 
+  it('retires the live source before previewing the same directional transition', () => {
+    const { assembly, active, update, errors } = setup()
+    const from = assembly.runtime.composition
+
+    update(0.2, true)
+
+    expect(active.size).toBe(1)
+
+    const preview = assembly.inspection.previewComposition(from, assembly.runtime.composition, [
+      { layer: 'step', index: 0 },
+    ])
+
+    try {
+      expect(active.size).toBe(0)
+      expect(nativeEffects(assembly.executor)).toHaveLength(1)
+      expect(errors).toEqual([])
+    } finally {
+      preview.end()
+    }
+  })
+
+  it.each([false, true])(
+    'retires the source after Presence takes opacity and all remaining tracks finish (scale=%s)',
+    async (includeScale) => {
+      const { assembly, active, update, errors } = setup(midpoint, false, includeScale)
+
+      update(0.2, true)
+
+      expect(active.size).toBe(1)
+      expect(nativeEffects(assembly.executor)).toHaveLength(includeScale ? 2 : 1)
+
+      const operation = new PresenceOperation(capturePresence(assembly, 'leave', ['self']), 'leave')
+
+      try {
+        operation.initialize()
+
+        expect(active.size).toBe(includeScale ? 1 : 0)
+
+        if (includeScale) {
+          const [scale] = nativeEffects(assembly.executor)
+          scale.finish()
+          await scale.finished
+          await Promise.resolve()
+        }
+
+        expect(active.size).toBe(0)
+        expect(errors).toEqual([])
+      } finally {
+        operation.cancel('owner-teardown')
+      }
+    },
+  )
+
   it('reenters the same state immediately and captures its previous sample', () => {
     const { active, update, middle, errors } = setup(midpoint, true)
     expect(active).toEqual(new Set([1]))
@@ -211,13 +298,84 @@ describe('transition locals', () => {
     expect(errors).toEqual([])
   })
 
+  it.each([false, true])('ignores an invalid hidden frame while playing any winning track (scale=%s)', (includeScale) => {
+    const { assembly, errors, update, element } = setup(reciprocal, false, includeScale, [
+      {
+        name: 'overlay',
+        targets: [{
+          name: 'self',
+          properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.4' } }],
+        }],
+      },
+    ])
+
+    update(0, true)
+
+    expect(errors).toEqual([])
+    expect(assembly.runtime.composition.states.step).toBe('moving')
+    expect(getComputedStyle(element).opacity).toBe('0.4')
+
+    const tracks = nativeEffects(assembly.executor)
+    expect(tracks).toHaveLength(includeScale ? 1 : 0)
+
+    if (includeScale) {
+      tracks[0].pause()
+      tracks[0].currentTime = 5000
+    }
+
+    expect(getComputedStyle(element).scale).toBe(includeScale ? '1.5' : 'none')
+  })
+
+  it('resolves a local layout duration during initial selection and binding', () => {
+    const definition: Definition = {
+      name: 'panel',
+      parameters: [{ name: 'expanded', type: 'boolean' }],
+      layers: [{
+        name: 'phase',
+        initialState: 'closed',
+        targets: [{
+          name: 'self',
+          properties: [{
+            kind: 'layout',
+            name: '$layout',
+            axes: { x: true, y: true, width: false, height: false },
+          }],
+        }],
+        states: [
+          { name: 'closed', targets: [] },
+          { name: 'open', targets: [] },
+        ],
+        transitions: [{
+          from: 'closed',
+          to: 'open',
+          when: ref('expanded'),
+          transition: {
+            letBindings: [{ name: 'duration', initializer: { kind: 'number', value: 200 } }],
+            timingExpression: {
+              kind: 'call',
+              function: 'tween',
+              arguments: [{ name: 'duration', value: ref('duration') }],
+            },
+            targets: [{ name: 'self', properties: [{ name: '$layout' }] }],
+          },
+        }],
+      }],
+    }
+    const errors: RuntimeDiagnostic[] = []
+    const assembly = assembleRuntime(definition, { expanded: true }, (error) => errors.push(error))
+    instances.push(assembly)
+    const element = document.createElement('div')
+    elements.push(element)
+    document.body.append(element)
+
+    assembly.executor.bind([['self', element]])
+
+    expect(assembly.runtime.composition.states.phase).toBe('open')
+    expect(errors).toEqual([])
+  })
+
   it('rejects an invalid midpoint before committing the new scope', () => {
-    const { assembly, active, update, errors } = setup({
-      kind: 'binary',
-      operator: '/',
-      left: { kind: 'number', value: 1 },
-      right: ref('offset'),
-    })
+    const { assembly, active, update, errors } = setup(reciprocal)
     update(0, true)
 
     expect(assembly.runtime.composition.states.step).toBe('idle')

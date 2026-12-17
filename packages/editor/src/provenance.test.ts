@@ -448,10 +448,24 @@ describe('composition source provenance', () => {
 })
 
 describe('typed timing serialization', () => {
-  it.each([
+  const namedEasings = [
+    ['linear', 'linear'],
+    ['ease', 'ease'],
+    ['ease-in', 'easeIn'],
     ['ease-out', 'easeOut'],
+    ['ease-in-out', 'easeInOut'],
     ['step-start', 'stepStart'],
     ['step-end', 'stepEnd'],
+  ]
+
+  it.each(namedEasings)('rejects %s when %s is shadowed', (easing, name) => {
+    const timing = { kind: 'tween', durationMs: 350, easing } as const
+
+    expect(() => typedTimingText(timing, [name])).toThrow('shadowed')
+  })
+
+  it.each([
+    ...namedEasings,
     ['steps(4, jump-none)', 'steps(count: 4, position: "jump-none")'],
     ['cubic-bezier(0.2, 0, 0.4, 1)', 'cubicBezier(x1: 0.2, y1: 0, x2: 0.4, y2: 1)'],
   ])('preserves supported easing %s as a typed expression', (css, expected) => {

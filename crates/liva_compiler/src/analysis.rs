@@ -82,8 +82,15 @@ fn nested_scopes(
         if block.bindings().next().is_none() {
             continue;
         }
+
         let mut range = block.range();
-        let parent = scope_at(&scopes, range.start);
+        // Adjacent siblings share a boundary. Only cursor lookups may use
+        // the end of a scope, for completions in unfinished blocks.
+        let (_, parent) = scopes
+            .iter()
+            .rev()
+            .find(|(outer, _)| (outer.start..outer.end).contains(&range.start))
+            .unwrap();
         let bindings = compiler.let_bindings(&block);
         let nested = compiler.resolve_scope(parent.child("analysis"), &block, &bindings, vec![]);
 

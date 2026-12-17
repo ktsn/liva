@@ -263,6 +263,23 @@ describe('composition source inspector', () => {
     expect(String(errors[0])).toContain('both shadowed')
   })
 
+  it('reports shadowed linear easing and allows retrying with another easing', async () => {
+    const { edits, errors } = setup({ provenance: { ...provenance, timingBindings: ['linear'] } })
+
+    await input('Track duration', '350')
+    await input('Track easing', 'linear')
+    await click('Apply timing')
+
+    expect(edits).toEqual([])
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain('linear')
+
+    await input('Track easing', 'ease-in')
+    await click('Apply timing')
+
+    expect(edits).toEqual([[{ op: 'timing', path, value: 'tween(duration: 350, easing: easeIn)' }]])
+  })
+
   it('removes only the local timing override', async () => {
     const { edits } = setup({
       provenance: {
