@@ -126,7 +126,7 @@ impl Compiler {
         parameters
     }
 
-    fn let_bindings(&mut self, node: &syn::Motion) -> Vec<BindingView> {
+    fn let_bindings(&mut self, node: &impl HasItems) -> Vec<BindingView> {
         let mut bindings = vec![];
 
         for binding in node.bindings() {
@@ -190,7 +190,7 @@ impl Compiler {
                 return Err(parsed.error(format!("Decorator requires {}", expected)));
             }
 
-            parsed.to_output()
+            parsed.to_output(scope)
         });
 
         match result {
@@ -240,7 +240,7 @@ impl Compiler {
                 let expr = self.expression_view(interpolation)?;
                 match expr.check(scope).and_then(|value_type| {
                     if value_type.is_scalar() {
-                        expr.to_output()
+                        expr.to_output(scope)
                     } else {
                         Err(expr.error("CSS templates require scalar values"))
                     }
@@ -294,7 +294,7 @@ impl Compiler {
         for binding in node.bindings() {
             self.error(
                 "semantic.structure",
-                "Let declarations belong directly to a motion",
+                "Let declarations are not allowed in target or property blocks",
                 &binding,
             );
         }
@@ -429,7 +429,7 @@ impl Compiler {
             for binding in node.bindings() {
                 self.error(
                     "semantic.structure",
-                    "Let declarations belong directly to a motion",
+                    "Let declarations are not allowed in target or property blocks",
                     &binding,
                 );
             }
@@ -466,6 +466,8 @@ impl Compiler {
         path: &str,
         scope: &expression::Scope,
     ) -> Transition {
+        let (local, let_bindings) = self.local_scope(node, scope);
+        let scope = &local;
         let layout_timing = matches!(
             node.selector(),
             Some(syn::TransitionSelector::Directional { .. })
@@ -482,6 +484,7 @@ impl Compiler {
         });
 
         Transition {
+            let_bindings,
             timing: None,
             targets,
             timing_expression,
@@ -798,7 +801,7 @@ impl Compiler {
                         .and_then(|expression| {
                             match expression.check(scope).and_then(|value_type| {
                                 if matches!(value_type, expression::Type::Controller(_)) {
-                                    expression.to_output()
+                                    expression.to_output(scope)
                                 } else {
                                     Err(expression.error(":= requires a property controller"))
                                 }
@@ -861,7 +864,7 @@ impl Compiler {
                     for binding in track.bindings() {
                         self.error(
                             "semantic.structure",
-                            "Let declarations belong directly to a motion",
+                            "Let declarations are not allowed in target or property blocks",
                             &binding,
                         );
                     }
@@ -895,7 +898,7 @@ impl Compiler {
         bindings: &[BindingView],
     ) -> expression::Scope {
         use expression::{SymbolKind, Type};
-        let mut scope = expression::Scope::motion();
+        let scope = expression::Scope::motion();
         let mut declarations = vec![];
 
         for parameter in node.parameters() {
@@ -937,6 +940,57 @@ impl Compiler {
             }
         }
 
+        self.resolve_scope(scope, node, bindings, declarations)
+    }
+
+    fn local_scope(
+        &mut self,
+        node: &impl HasItems,
+        parent: &expression::Scope,
+    ) -> (expression::Scope, Vec<LetBinding>) {
+        let bindings = self.let_bindings(node);
+        let scope = self.resolve_scope(parent.child(), node, &bindings, vec![]);
+        let output = bindings
+            .into_iter()
+            .filter_map(|binding| {
+                let name = scope.output_name(&binding.name);
+                let initializer = binding.initializer.to_output(&scope).ok()?;
+                Some(LetBinding { name, initializer })
+            })
+            .collect();
+
+        (scope, output)
+    }
+
+    fn style_scope(
+        &mut self,
+        node: &impl HasItems,
+        parent: &expression::Scope,
+        controllers: &mut ControllerBindings,
+    ) -> (expression::Scope, Vec<LetBinding>) {
+        let (scope, bindings) = self.local_scope(node, parent);
+        for binding in &bindings {
+            let name = binding
+                .name
+                .split_once(':')
+                .map_or(binding.name.as_str(), |(_, name)| name);
+            controllers.register(
+                binding,
+                scope.local(name).and_then(scope::Symbol::value_type),
+                node.range(),
+            );
+        }
+        (scope, bindings)
+    }
+
+    fn resolve_scope(
+        &mut self,
+        mut scope: expression::Scope,
+        node: &impl HasItems,
+        bindings: &[BindingView],
+        mut declarations: Vec<(String, expression::SymbolKind, Range)>,
+    ) -> expression::Scope {
+        use expression::SymbolKind;
         declarations.extend(node.bindings().map(|binding| {
             (
                 binding.header().unwrap_or_default(),
@@ -1054,14 +1108,6 @@ impl Compiler {
         let mut targets: Vec<Target<P>> = vec![];
         let mut property_names = BTreeMap::<String, BTreeMap<String, Range>>::new();
 
-        for binding in node.children::<syn::LetBinding>() {
-            self.error(
-                "semantic.structure",
-                "Let declarations belong directly to a motion",
-                &binding,
-            );
-        }
-
         for (id, origin, source) in declarations {
             let name = id.name();
 
@@ -1074,7 +1120,7 @@ impl Compiler {
                     for binding in source.bindings() {
                         self.error(
                             "semantic.structure",
-                            "Let declarations belong directly to a motion",
+                            "Let declarations are not allowed in target or property blocks",
                             &binding,
                         );
                     }
@@ -1157,7 +1203,7 @@ impl Compiler {
             let range = binding.initializer.range();
             let initializer = binding
                 .initializer
-                .to_output()
+                .to_output(&scope)
                 .expect("syntax-checked initializer");
 
             controllers.declare(
@@ -1194,7 +1240,7 @@ impl Compiler {
             {
                 match parsed.check(&scope).and_then(|ty| {
                     if ty == expression::Type::Boolean {
-                        parsed.to_output()
+                        parsed.to_output(&scope)
                     } else {
                         Err(parsed.error("Event condition must be Boolean"))
                     }
@@ -1219,6 +1265,8 @@ impl Compiler {
                     let layer_path = address::layer(&name, &layer_name);
                     self.mapping(&layer_path, &layer, "block");
 
+                    let parent = &scope;
+                    let (scope, let_bindings) = self.style_scope(&layer, parent, &mut controllers);
                     let layer_index = definition.layers.len();
                     let targets = self.style_targets(
                         &layer,
@@ -1231,9 +1279,9 @@ impl Compiler {
                     let when = condition.and_then(|condition| {
                         let parsed = self.expression_view(&condition)?;
 
-                        match parsed.check(&scope).and_then(|value_type| {
+                        match parsed.check(parent).and_then(|value_type| {
                             if value_type == expression::Type::Boolean {
-                                parsed.to_output()
+                                parsed.to_output(parent)
                             } else {
                                 Err(parsed.error("Layer condition must be Boolean"))
                             }
@@ -1268,6 +1316,7 @@ impl Compiler {
                             initial_states.push(state_name.clone());
                         }
 
+                        let (scope, let_bindings) = self.style_scope(&state, &scope, &mut controllers);
                         let timing_expression = self.decorator_expression(&state, &scope, expression::Type::Timing);
                         let targets = self.style_targets(
                             &state,
@@ -1277,6 +1326,7 @@ impl Compiler {
                         );
 
                         layer_states.push(State {
+                            let_bindings,
                             timing_expression,
                             name: state_name,
                             targets,
@@ -1307,12 +1357,15 @@ impl Compiler {
                         let event = block.event_expression()?;
                         match event.check(&scope).and_then(|ty| {
                             if ty == expression::Type::Event {
-                                event.to_output()
+                                event.to_output(&scope)
                             } else {
                                 Err(event.error("on requires an event-typed expression"))
                             }
                         }) {
-                            Ok(event) => Some((block.range().start, event)),
+                            Ok(event) => {
+                                let (scope, bindings) = self.local_scope(&block, &scope);
+                                Some((block.range().start, (event, scope, bindings)))
+                            }
 
                             Err(error) => {
                                 self.expression_error(error);
@@ -1324,9 +1377,10 @@ impl Compiler {
                     let mut guarded = vec![];
 
                     for transition in layer.transitions() {
-                        let event = transition
-                            .event_block()
-                            .and_then(|block| events.get(&block.range().start).cloned());
+                        let handler = transition.event_block().and_then(|block| events.get(&block.range().start));
+                        let event = handler.map(|(event, _, _)| event.clone());
+                        let scope = handler.map_or(&scope, |(_, scope, _)| scope);
+                        let event_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
 
                         let Some(syn::TransitionSelector::Directional { from, to }) =
                             transition.selector()
@@ -1354,9 +1408,9 @@ impl Compiler {
                                 continue;
                             };
 
-                            match parsed.check(&scope).and_then(|ty| {
+                            match parsed.check(scope).and_then(|ty| {
                                 if ty == expression::Type::Boolean {
-                                    parsed.to_output()
+                                    parsed.to_output(scope)
                                 } else {
                                     Err(parsed.error("Transition guard must be Boolean"))
                                 }
@@ -1384,7 +1438,7 @@ impl Compiler {
                         };
 
                         let path = address::transition(&layer_path, guarded.len());
-                        let animation = self.transition(&transition, &path, &scope);
+                        let animation = self.transition(&transition, &path, scope);
 
                         for target in &animation.targets {
                             for property in &target.properties {
@@ -1413,6 +1467,7 @@ impl Compiler {
                         }
 
                         guarded.push(GuardedTransition {
+                            event_bindings,
                             event,
                             from: match from.as_slice() {
                                 [name] => TransitionSource::Single(name.clone()),
@@ -1425,6 +1480,7 @@ impl Compiler {
                     }
 
                     definition.layers.push(Layer {
+                        let_bindings,
                         timing_expression: self.decorator_expression(&layer, &scope, expression::Type::Timing),
                         transitions: guarded,
                         states: layer_states,

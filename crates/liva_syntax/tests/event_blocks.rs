@@ -13,11 +13,11 @@ fn event_structure_diagnostics_preserve_source_and_point_to_the_header() {
         ),
         (
             "layer base { state idle initial {} @tween() on /* event */ pointer.release {} }",
-            "on blocks contain only layer transitions and accept no decorator",
+            "on blocks contain only let declarations and layer transitions and accept no decorator",
         ),
         (
             "layer base { state idle initial {} on /* event */ pointer.release { opacity: 1 } }",
-            "on blocks contain only layer transitions and accept no decorator",
+            "on blocks contain only let declarations and layer transitions and accept no decorator",
         ),
     ] {
         let source = format!("// 😀\nmotion example {{ {body} }}");

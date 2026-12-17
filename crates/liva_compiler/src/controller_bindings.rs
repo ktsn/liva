@@ -22,6 +22,7 @@ enum Origin {
 #[derive(Default)]
 pub(crate) struct ControllerBindings {
     bindings: Vec<LetBinding>,
+    next_id: usize,
     origins: BTreeMap<String, Origin>,
     unmatched: BTreeMap<usize, Range>,
     addresses: BTreeMap<usize, AttachmentAddress>,
@@ -31,13 +32,25 @@ impl ControllerBindings {
     /// Keeps a lowered let and its inferred controller identity. The range identifies
     /// its initializer when an unmatched originating call must be diagnosed.
     pub(crate) fn declare(&mut self, binding: LetBinding, value_type: Option<&Type>, range: Range) {
+        self.register(&binding, value_type, range);
+        self.bindings.push(binding);
+    }
+
+    pub(crate) fn register(
+        &mut self,
+        binding: &LetBinding,
+        value_type: Option<&Type>,
+        range: Range,
+    ) {
         if matches!(value_type, Some(Type::Controller(_)))
             && !self.origins.contains_key(&binding.name)
         {
             let origin = match &binding.initializer.kind {
                 ExpressionKind::Call { .. } => {
-                    self.unmatched.insert(self.bindings.len(), range);
-                    Origin::Declaration(self.bindings.len())
+                    let id = self.next_id;
+                    self.next_id += 1;
+                    self.unmatched.insert(id, range);
+                    Origin::Declaration(id)
                 }
                 ExpressionKind::Reference { path } if path.len() == 1 => {
                     Origin::Alias(path[0].text.clone())
@@ -49,8 +62,6 @@ impl ControllerBindings {
 
             self.origins.insert(binding.name.clone(), origin);
         }
-
-        self.bindings.push(binding);
     }
 
     /// Layer indices start at zero. State zero means common layer styles; one and
@@ -133,7 +144,8 @@ impl ControllerScope<'_> {
                     "$controller_{}_{}_{target}_{property}",
                     self.layer, self.state
                 );
-                let origin = self.bindings.bindings.len();
+                let origin = self.bindings.next_id;
+                self.bindings.next_id += 1;
                 self.bindings.bindings.push(LetBinding {
                     name: name.clone(),
                     initializer: expression,

@@ -140,6 +140,7 @@ function isTransitionTarget(
 function isTransition(value: unknown, layoutTiming = true): value is Transition {
   return (
     isRecord(value) &&
+    (value.letBindings === undefined || isArrayOf(value.letBindings, isLetBinding)) &&
     (value.timingExpression === undefined || isExpression(value.timingExpression)) &&
     (value.timing === undefined || isTiming(value.timing)) &&
     isArrayOf(value.targets, (target): target is Target<PropertyTransition> =>
@@ -218,6 +219,7 @@ function isLetBinding(value: unknown): value is LetBinding {
 function isStyleScope(value: unknown): value is State {
   return (
     isRecord(value) &&
+    (value.letBindings === undefined || isArrayOf(value.letBindings, isLetBinding)) &&
     typeof value.name === 'string' &&
     (value.timingExpression === undefined || isExpression(value.timingExpression)) &&
     Array.isArray(value.targets) &&
@@ -278,6 +280,7 @@ function isLayer(value: unknown): value is Layer {
                 item.from.every((name: unknown) => typeof name === 'string' && name !== '*'))) &&
             typeof item.to === 'string' &&
             isExpression(item.when) &&
+            (item.eventBindings === undefined || isArrayOf(item.eventBindings, isLetBinding)) &&
             (item.event === undefined || isExpression(item.event)) &&
             isTransition(item.transition),
         )))

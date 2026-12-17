@@ -28,6 +28,7 @@ export interface LetBindingNode extends OrderedLetBinding {
 /** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
 export interface CallEvaluation {
   invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
+  retire?(call: CallExpression): void
 }
 
 /**
@@ -80,7 +81,32 @@ export class LetBindingGraph {
     // environment. Dependency order makes each completed value available below.
     const values = attachEvaluationScope({ ...variables }, this.#mode, this.#builtins)
 
-    for (const node of this.#ordered) {
+    evaluateNodes(values, this.#ordered, operations, true)
+
+    if (operations) {
+      transactions.set(values, operations)
+    }
+
+    try {
+      return afterEvaluate ? afterEvaluate(values) : values
+    } finally {
+      transactions.delete(values)
+    }
+  }
+}
+
+// The transaction is accessible only while validating the candidate. A committed
+// snapshot may outlive its graph, but cannot schedule new operations in it.
+const transactions = new WeakMap<VariableValues, CallEvaluation>()
+const programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
+
+function evaluateNodes(
+  values: VariableValues,
+  nodes: readonly (OrderedLetBinding & Partial<LetBindingNode>)[],
+  operations: CallEvaluation | undefined,
+  enumerable: boolean,
+) {
+    for (const node of nodes) {
       // The graph resolves argument expressions, including nested calls; the store
       // decides whether to reuse a result, prepare an update, or create an instance.
       const invoke = operations
@@ -96,15 +122,50 @@ export class LetBindingGraph {
       const value = evaluate(node.definition.initializer, values, invoke)
       Object.defineProperty(values, node.definition.name, {
         value,
-        enumerable: true,
+        enumerable,
         writable: true,
         configurable: true,
       })
     }
 
-    // Presentation and other consumers must accept the complete environment before
-    // returning control to the store, which then activates and commits call state.
-    return afterEvaluate ? afterEvaluate(values) : values
+}
+
+/** The compiler qualifies local names so all declarations can share one snapshot.
+ * Non-enumerable locals never leak through input spreads into the next update.
+ */
+export function evaluateLocals(values: VariableValues, bindings?: readonly LetBinding[], transient = false) {
+  if (!bindings?.length || Object.hasOwn(values, bindings[0].name)) {
+    return
+  }
+
+  let nodes = programs.get(bindings)
+
+  if (!nodes) {
+    nodes = prepareLetBindingNodes(bindings)
+    programs.set(bindings, nodes)
+  }
+
+  evaluateNodes(values, nodes, transactions.get(values), false)
+
+  if (transient) {
+    retireLocals(values, bindings)
+  }
+}
+
+/** Source state and handler values remain readable for the selected track's
+ * capture, but their calls must not survive acceptance of this transaction.
+ */
+export function retireLocals(values: VariableValues, bindings?: readonly LetBinding[]) {
+  const operations = transactions.get(values)
+
+  if (!bindings || !operations) {
+    return
+  }
+
+  for (const node of programs.get(bindings) ?? []) {
+    for (const call of node.callSites.values()) {
+      operations.retire?.(call)
+    }
   }
 }
 

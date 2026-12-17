@@ -35,6 +35,7 @@ impl Symbol {
 pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
+    nested: bool,
 }
 
 #[derive(Debug)]
@@ -48,6 +49,7 @@ impl Scope {
         let mut builtins = Self {
             symbols: BTreeMap::new(),
             parent: None,
+            nested: false,
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -65,7 +67,31 @@ impl Scope {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(builtins)),
+            nested: false,
         }
+    }
+
+    pub(crate) fn child(&self) -> Self {
+        Self {
+            symbols: BTreeMap::new(),
+            parent: Some(Box::new(self.clone())),
+            nested: true,
+        }
+    }
+
+    /// Use the declaration's byte offset to distinguish shadows and siblings in
+    /// a single evaluation snapshot. Authored identifiers cannot contain '#'.
+    pub(crate) fn output_name(&self, name: &str) -> String {
+        if self.nested {
+            if let Some(range) = self
+                .local(name)
+                .and_then(|symbol| symbol.declaration.as_ref())
+            {
+                return format!("#{}:{name}", range.start);
+            }
+            return self.parent.as_ref().unwrap().output_name(name);
+        }
+        name.into()
     }
 
     pub fn get(&self, name: &str) -> Option<&Symbol> {

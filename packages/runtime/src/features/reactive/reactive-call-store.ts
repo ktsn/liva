@@ -218,6 +218,7 @@ export class ReactiveCallStore {
       }
 
       this.#borrowed = false
+      evaluation.releaseTransient(active)
 
       return value
     } catch (error) {
@@ -444,7 +445,7 @@ function releaseConnections(connections: readonly SubscriptionConnection[]) {
  */
 class PreparedCalls implements CallEvaluation {
   readonly calls: CallSites = new Map()
-  readonly #prepared: PreparedUpdate[] = []
+  readonly #prepared = new Map<CallExpression, PreparedUpdate>()
   readonly #created = new Set<ReactiveCall>()
   readonly #snapshots: Map<FunctionResult, RuntimeValue>
   readonly #context: { readonly time: number }
@@ -488,7 +489,7 @@ class PreparedCalls implements CallEvaluation {
       // Dependent expressions need the updated value before validation, but the live
       // instance must stay unchanged until the entire evaluation is accepted.
       const update = retained.result.prepareUpdate(args, this.#context)
-      this.#prepared.push(update)
+      this.#prepared.set(key, update)
       this.#snapshots.set(retained.result, update.value)
       site = { name, args, result: retained.result }
     } else {
@@ -520,15 +521,26 @@ class PreparedCalls implements CallEvaluation {
     return this.#snapshots.get(site.result)!
   }
 
+  retire(call: CallExpression) {
+    this.calls.delete(call)
+    const pending = this.#prepared.get(call)
+    this.#prepared.delete(call)
+    pending?.discard()
+  }
+
   commitUpdates() {
-    for (const update of this.#prepared) {
+    for (const update of this.#prepared.values()) {
       update.commit()
     }
   }
 
+  releaseTransient(active: ReadonlySet<FunctionResult>) {
+    disposeCalls(this.#created, active)
+  }
+
   discard() {
     releaseResources([
-      ...[...this.#prepared].map((update) => () => update.discard()),
+      ...[...this.#prepared.values()].map((update) => () => update.discard()),
       ...[...this.#created].map((result) => () => result.dispose()),
     ])
   }

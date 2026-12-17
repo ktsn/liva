@@ -780,15 +780,13 @@ fn validate_event_structure(event: &OnBlock, diagnostics: &mut Vec<Diagnostic>) 
         ));
     }
 
-    if event
-        .syntax()
-        .children()
-        .any(|child| child.kind() != Kind::Header && Transition::cast(child).is_none())
-        || event.decorators().next().is_some()
+    if event.syntax().children().any(|child| {
+        !matches!(child.kind(), Kind::Header | Kind::Let) && Transition::cast(child).is_none()
+    }) || event.decorators().next().is_some()
     {
         diagnostics.push(Diagnostic::error(
             "syntax.event",
-            "on blocks contain only layer transitions and accept no decorator",
+            "on blocks contain only let declarations and layer transitions and accept no decorator",
             range(),
         ));
     }

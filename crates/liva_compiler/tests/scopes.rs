@@ -169,3 +169,66 @@ fn rejected_self_bindings_do_not_enter_inference_or_hide_the_builtin() {
         }
     }
 }
+
+#[test]
+fn scoped_lets_resolve_forward_references_and_shadow_enclosing_bindings() {
+    let source = r#"motion walk(scale: number) {
+      let base = 10
+      let pointer = drag(target: self)
+      layer step {
+        let height = base * scale
+        state grounded initial { opacity: ${height} }
+        state airborne {
+          let height = local + 1
+          let local = base * scale
+          translate: 0 ${-height}px
+        }
+        on pointer.release {
+          let jumping = height > 0
+          @tween() transition grounded -> airborne when jumping {
+            let peak = height * 2
+            translate ~> { 50%: 0 ${peak}px }
+          }
+        }
+      }
+      @tween() enter { let start = base / 2; opacity: ${start} }
+      @tween() leave { let start = base / 3; opacity: ${start} }
+    }"#;
+
+    valid(source);
+
+    let hovers = liva_compiler::analysis::hovers(source);
+    assert!(
+        hovers
+            .iter()
+            .any(|h| h.label == "peak: number" && h.range.start == source.rfind("peak").unwrap())
+    );
+}
+
+#[test]
+fn scoped_lets_diagnose_cycles_and_inaccessible_names() {
+    for (body, message) in [
+        (
+            "layer base { let a = b; let b = a }",
+            "Cyclic let binding dependency",
+        ),
+        (
+            "layer base { state idle initial { let a = 1 } state other { opacity: ${a} } }",
+            "Unknown",
+        ),
+        ("layer base { let a = 1 } enter { let b = a }", "Unknown"),
+        ("layer base { let a = 1; let a = 2 }", "Duplicate variable"),
+    ] {
+        let result = compile(&format!("motion walk {{ {body} }}"), true);
+
+        assert!(result.definitions.is_empty());
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(message)),
+            "{body}: {:?}",
+            result.diagnostics
+        );
+    }
+}

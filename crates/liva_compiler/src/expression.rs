@@ -203,7 +203,7 @@ pub(crate) trait ExprExt {
     fn error(&self, message: impl Into<String>) -> TypeError;
     fn check(&self, scope: &Scope) -> Result<Type, TypeError>;
     fn dependencies(&self) -> BTreeMap<String, Range>;
-    fn to_output(&self) -> Result<Expression, TypeError>;
+    fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError>;
 }
 
 fn operand(expr: &Expr, index: usize) -> Result<Expr, TypeError> {
@@ -439,7 +439,7 @@ impl ExprExt for Expr {
         }
     }
 
-    fn to_output(&self) -> Result<Expression, TypeError> {
+    fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError> {
         let kind = match self.view() {
             ExprView::Number => ExpressionKind::Number {
                 value: self
@@ -456,10 +456,17 @@ impl ExprExt for Expr {
             ExprView::Reference => ExpressionKind::Reference {
                 path: self
                     .names()
-                    .map(|name| Name { text: name.text() })
+                    .enumerate()
+                    .map(|(index, name)| Name {
+                        text: if index == 0 {
+                            scope.output_name(&name.text())
+                        } else {
+                            name.text()
+                        },
+                    })
                     .collect(),
             },
-            ExprView::Parenthesized => return operand(self, 0)?.to_output(),
+            ExprView::Parenthesized => return operand(self, 0)?.to_output(scope),
             ExprView::Call => ExpressionKind::Call {
                 function: Name {
                     text: self
@@ -480,19 +487,19 @@ impl ExprExt for Expr {
                             value: argument
                                 .value()
                                 .ok_or_else(|| self.error("Expected argument value"))?
-                                .to_output()?,
+                                .to_output(scope)?,
                         })
                     })
                     .collect::<Result<_, TypeError>>()?,
             },
             ExprView::Unary => ExpressionKind::Unary {
                 operator: self.operator().unwrap_or_default(),
-                operand: Box::new(operand(self, 0)?.to_output()?),
+                operand: Box::new(operand(self, 0)?.to_output(scope)?),
             },
             ExprView::Binary => ExpressionKind::Binary {
                 operator: self.operator().unwrap_or_default(),
-                left: Box::new(operand(self, 0)?.to_output()?),
-                right: Box::new(operand(self, 1)?.to_output()?),
+                left: Box::new(operand(self, 0)?.to_output(scope)?),
+                right: Box::new(operand(self, 1)?.to_output(scope)?),
             },
         };
         Ok(Expression { kind })
@@ -501,7 +508,7 @@ impl ExprExt for Expr {
 
 pub fn parse(text: &str) -> Result<Expression, String> {
     parse_with_diagnostics(text)
-        .and_then(|expr| expr.to_output())
+        .and_then(|expr| expr.to_output(&Scope::motion()))
         .map_err(|error| error.message)
 }
 

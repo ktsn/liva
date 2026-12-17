@@ -57,7 +57,9 @@ pub fn completions(source: &str, offset: usize) -> Vec<Completion> {
     };
     let parameters = compiler.parameters(&motion);
     let bindings = compiler.let_bindings(&motion);
-    let scope = compiler.motion_scope(&motion, &parameters, &bindings);
+    let motion_scope = compiler.motion_scope(&motion, &parameters, &bindings);
+    let scopes = super::nested_scopes(&mut compiler, &motion, &motion_scope);
+    let scope = super::scope_at(&scopes, offset);
     if motion
         .syntax()
         .descendants()
@@ -73,7 +75,7 @@ pub fn completions(source: &str, offset: usize) -> Vec<Completion> {
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-'))
             .next()
             .unwrap_or_default();
-        return name_choices(&scope, typed)
+        return name_choices(scope, typed)
             .into_iter()
             .filter(|item| item.detail == "target")
             .collect();
@@ -81,7 +83,7 @@ pub fn completions(source: &str, offset: usize) -> Vec<Completion> {
     let context = argument_context(&motion, offset);
     let mut choices = context
         .as_ref()
-        .map_or_else(Vec::new, |context| literal_choices(context, &scope));
+        .map_or_else(Vec::new, |context| literal_choices(context, scope));
 
     // Names remain available for empty argument values and normal expression contexts.
     // Inside quotes only literal edits can replace the value without corrupting it.
@@ -97,7 +99,7 @@ pub fn completions(source: &str, offset: usize) -> Vec<Completion> {
         .rsplit(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.'))
         .next()
         .unwrap_or_default();
-    choices.extend(name_choices(&scope, typed));
+    choices.extend(name_choices(scope, typed));
 
     choices
 }

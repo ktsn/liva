@@ -4,6 +4,7 @@ import type {
   Definition,
   Expression,
   Frame,
+  LetBinding,
   Target,
   Timing,
   Transition,
@@ -207,11 +208,18 @@ export function motionFeatures(
     css(item.value)
   }
 
+  const bindings = (items?: readonly LetBinding[]) => {
+    for (const binding of items ?? []) {
+      expression(binding.initializer)
+    }
+  }
+
   const transition = (item?: Transition) => {
     if (!item) {
       return
     }
 
+    bindings(item.letBindings)
     timing(item)
 
     for (const target of item.targets) {
@@ -263,25 +271,26 @@ export function motionFeatures(
     }
   }
 
-  for (const binding of definition.letBindings ?? []) {
-    expression(binding.initializer)
-  }
+  bindings(definition.letBindings)
 
   for (const event of definition.events ?? []) {
     expression(event.when)
   }
 
   for (const layer of definition.layers) {
+    bindings(layer.letBindings)
     timing(layer)
     expression(layer.when)
     declarations(layer.targets)
 
     for (const state of layer.states ?? []) {
+      bindings(state.letBindings)
       timing(state)
       declarations(state.targets)
     }
 
     for (const guarded of layer.transitions ?? []) {
+      bindings(guarded.eventBindings)
       expression(guarded.event)
       expression(guarded.when)
       transition(guarded.transition)

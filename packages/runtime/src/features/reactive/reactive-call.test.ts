@@ -1,3 +1,5 @@
+import { resolveComposition, resolveLayers } from '../../composition/layers.ts'
+import type { Definition } from '../../model/definition.ts'
 import { createEventValue } from '../../evaluation/events.ts'
 import { ReactiveCallStore } from './reactive-call-store.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -79,6 +81,68 @@ function installCounter() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('stable reactive calls', () => {
+  it('retains active calls across updates and retires them on exit independently per instance', () => {
+    const { instances, commits, disposed, publishers } = installCounter()
+    const definition: Definition = {
+      name: 'step',
+      layers: [{
+        name: 'active',
+        when: {kind:'reference', path:['active']},
+        letBindings: bindings,
+        targets: [{name:'self', properties:[{name:'opacity', value:{kind:'template', parts:[{kind:'reference', path:['alias','input']}]}}]}],
+      }],
+    }
+    const first = new EvaluationFixture([], {})
+    const second = new EvaluationFixture([], {})
+    const notify = vi.fn()
+
+    first.bind(new Map(), notify)
+
+    function sample(fixture: EvaluationFixture, input: number, active = true, fail = false) {
+      return fixture.evaluate({active, input}, (values) => {
+        const result = resolveLayers(definition, values)
+
+        if (fail) {
+          throw new Error('Invalid presentation')
+        }
+
+        if (active) {
+          const preview = resolveComposition(definition, values, result.composition)
+          expect(preview.presentation).toEqual(result.presentation)
+          expect(result.presentation.targets[0].properties[0].value).toBe(String(input))
+        }
+      })
+    }
+
+    sample(first, 1)
+    sample(second, 2)
+    sample(first, 1)
+
+    expect(instances).toHaveLength(2)
+    expect(commits).toEqual([])
+
+    sample(first, 3)
+    expect(commits).toEqual([3])
+
+    sample(first, 3, false)
+    notify.mockClear()
+    publishers[0]()
+
+    expect(notify).not.toHaveBeenCalled()
+    expect(disposed).toEqual([instances[0]])
+
+    expect(() => sample(first, 4, true, true)).toThrow('Invalid presentation')
+    expect(disposed).toEqual([instances[0], instances[2]])
+
+    sample(first, 4)
+    expect(instances).toHaveLength(4)
+
+    first.dispose()
+    second.dispose()
+
+    expect(disposed).toEqual([instances[0], instances[2], instances[3], instances[1]])
+  })
+
   it.each([false, true])(
     'preserves rejection/cleanup causes, releases every new call, suppresses failed publications and permits reuse when second cleanup fails=%s',
     async (secondFails) => {

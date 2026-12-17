@@ -1,3 +1,4 @@
+import { evaluateLocals, retireLocals } from '../evaluation/let-bindings.ts'
 import { compiledDefinitionFacts, selectedLayerProgram } from './compiled-layers.ts'
 import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
@@ -152,12 +153,20 @@ function selectStatefulLayer(
   event?: RuntimeValue,
 ): readonly [State, GuardedTransition | undefined] {
   current ??= layer.initialState
+  const source = layer.states?.find((candidate) => candidate.name === current)
+  evaluateLocals(values, source?.letBindings)
+
   const transition = advance
     ? layer.transitions?.findLast(
-        (item) =>
-          matchesTransitionSource(item, current) &&
-          (!item.event || (event !== undefined && evaluate(item.event, values) === event)) &&
-          evaluate(item.when, values) === true,
+        (item) => {
+          if (!matchesTransitionSource(item, current) || (item.event && (event === undefined || evaluate(item.event, values) !== event))) {
+            return false
+          }
+
+          evaluateLocals(values, item.eventBindings, true)
+
+          return evaluate(item.when, values) === true
+        },
       )
     : undefined
   const next = transition?.to ?? current
@@ -166,6 +175,13 @@ function selectStatefulLayer(
   if (!state) {
     throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
   }
+
+  if (transition) {
+    evaluateLocals(values, transition.transition.letBindings, true)
+    retireLocals(values, source?.letBindings)
+  }
+
+  evaluateLocals(values, state.letBindings)
 
   return [state, transition]
 }
@@ -195,6 +211,8 @@ export function resolveLayers(
     if (!active) {
       continue
     }
+
+    evaluateLocals(values, layer.letBindings)
 
     if (!stateful) {
       selection.push({ layer })
@@ -318,6 +336,20 @@ export function resolveComposition(
   const states = new Map(
     selection.flatMap(({ layer, state }) => (state ? [[layer.name, state.name]] : [])),
   )
+  for (const {layer, state} of selection) {
+    evaluateLocals(values, layer.letBindings)
+    const transition = transitions.get(layer.name)
+
+    if (transition) {
+      const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
+      evaluateLocals(values, source?.letBindings)
+      evaluateLocals(values, transition.eventBindings, true)
+      evaluateLocals(values, transition.transition.letBindings, true)
+    }
+
+    evaluateLocals(values, state?.letBindings)
+  }
+
   const layers = Object.assign(Object.create(null), composition.layers)
   return resolveSelection(selection, layers, states, transitions, values, derive)
 }
