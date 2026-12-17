@@ -245,3 +245,33 @@ fn incomplete_local_declarations_hide_builtin_completions() {
 
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn prefix_decorators_see_block_bindings_but_guards_see_the_parent() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(duration: boolean) {
+        @tween(duration: duration) layer base when duration {
+            let duration = 100
+            opacity: 1
+        }
+    }";
+    let found = hovers(source);
+
+    for (suffix, expected) in [("duration)", "number"), ("duration {", "boolean")] {
+        let offset = source.find(suffix).unwrap();
+        let completion = completions(source, offset + "dur".len());
+
+        assert!(
+            found.iter().any(|hover| hover.range.start == offset
+                && hover.label == format!("duration: {expected}")),
+            "{found:?}"
+        );
+        assert!(
+            completion
+                .iter()
+                .any(|item| item.label == "duration" && item.detail == expected),
+            "{completion:?}"
+        );
+    }
+}

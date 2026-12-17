@@ -1,4 +1,4 @@
-import { LetBindingGraph, prepareLetBindingNodes } from '../../evaluation/let-bindings.ts'
+import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
 import { standaloneEvaluation } from '../../evaluation/interpreter.ts'
 import { definitionEvaluation } from '../../evaluation/scope.ts'
@@ -11,18 +11,18 @@ import type { ResolvedMotionRuntime } from '../../execution/motion-runtime.ts'
 import type { CallExpression, Definition } from '../../model/definition.ts'
 import { ReactiveEvaluation } from '../reactive/index.ts'
 import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
-import { receivingAddresses } from './controller-preview.ts'
+import { controllerLocalNodes } from '../controller/controller-declarations.ts'
+import { controllerAddresses } from './controller-addresses.ts'
+import { layerTargets } from '../../composition/layers.ts'
 
 type MatchingGraph = Pick<LetBindingGraph, 'nodes'>
 
 // Include conditionally active scopes for call matching without eagerly
 // evaluating them. Only calls the live store still owns can be borrowed.
 function matchingGraph(definition: Definition, graph: LetBindingGraph) {
-  const locals = definition.layers.flatMap((layer) =>
-    [layer, ...(layer.states ?? [])].flatMap((scope) => scope.letBindings ?? []),
-  )
+  const nodes = [...graph.nodes, ...controllerLocalNodes(definition)]
 
-  return { nodes: [...graph.nodes, ...prepareLetBindingNodes(locals)] }
+  return { nodes, addresses: controllerAddresses(nodes, layerTargets(definition)) }
 }
 
 /** Matches calls only when their entire initializer and controller addresses agree. */
@@ -81,17 +81,19 @@ export function evaluateCandidate<T>(
 
   const evaluation = runtime.evaluation
   const live = evaluation instanceof ReactiveEvaluation ? evaluation : undefined
-  const calls = live
-    ? live.calls.fork(
-        scope.reactive,
-        matchingCalls(
-          matchingGraph(definition, graph),
-          matchingGraph(runtime.definition, live.program.graph),
-          receivingAddresses(definition, graph),
-          receivingAddresses(runtime.definition, live.program.graph),
-        ),
-      )
-    : new ReactiveCallStore(scope.reactive)
+  let calls: ReactiveCallStore
+
+  if (live) {
+    const candidate = matchingGraph(definition, graph)
+    const previous = matchingGraph(runtime.definition, live.program.graph)
+
+    calls = live.calls.fork(
+      scope.reactive,
+      matchingCalls(candidate, previous, candidate.addresses, previous.addresses),
+    )
+  } else {
+    calls = new ReactiveCallStore(scope.reactive)
+  }
 
   try {
     return calls.evaluate((invoke) => graph.evaluate(values, invoke, read))

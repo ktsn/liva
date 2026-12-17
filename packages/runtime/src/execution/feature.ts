@@ -3,7 +3,7 @@ import type {
   EvaluatedLayer,
   LayerResolution,
 } from '../composition/layers.ts'
-import type { Definition } from '../model/definition.ts'
+import type { CallExpression, Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
 import type { LetBindingGraph } from '../evaluation/let-bindings.ts'
@@ -89,6 +89,12 @@ export interface MotionEvaluation {
     validate: (values: VariableValues) => T,
     notification?: ReactiveNotification,
   ): T
+  /** Creates an independent evaluation bound to the captured playback targets. */
+  playback(graph: LetBindingGraph, targets: ReadonlyMap<string, HTMLElement>): MotionEvaluation
+  /** Release completed transition calls without resampling other scopes. */
+  release(calls: Iterable<CallExpression>): void
+  /** Delay disposal of outgoing calls until their terminal writes have completed. */
+  deferDisposal(): Cleanup
   /** Connects to the current receivers after the previous binding has been released. */
   bind(notify: ReactiveListener): void
   /** Releases the current receiver binding while retaining accepted evaluation data. */

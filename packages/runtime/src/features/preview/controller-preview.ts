@@ -1,20 +1,13 @@
-import { layerTargets } from '../../composition/layers.ts'
 import { evaluate, type VariableValues } from '../../evaluation/expression.ts'
 import type { CandidatePresentationInput } from '../../execution/feature.ts'
 import { layerPropertyKey } from '../../model/presentation.ts'
-import { collectDefinitionFacts } from '../../model/targets.ts'
+import { controllerDeclarations } from '../controller/controller-declarations.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { RuntimeValue } from '../../evaluation/reactive-value.ts'
 import { propertyController } from '../../motion/controllers.ts'
 import { encodeProperty } from '../../motion/property-codec.ts'
-import { controllerAddresses } from './controller-addresses.ts'
 import { resolveControllerPresentation } from '../controller/controller-presentation.ts'
 import type { ControllerBinding } from '../controller/controller-planning.ts'
-import type { LetBindingGraph } from '../../evaluation/let-bindings.ts'
-
-export function receivingAddresses(definition: Definition, graph: LetBindingGraph) {
-  return controllerAddresses(graph.nodes, layerTargets(definition))
-}
 
 /**
  * Freezes attached controller observations before temporary styles reach their receivers.
@@ -25,9 +18,7 @@ export function* holdControllerSnapshots(
   values: VariableValues,
 ): Iterable<() => void> {
   const controllers = new Set(
-    collectDefinitionFacts(definition).controllers.flatMap(({ property }) => {
-      const expression = property.value.expression
-
+    controllerDeclarations(definition).flatMap(({ expression }) => {
       return expression.kind === 'reference' && !Object.hasOwn(values, expression.path[0])
         ? []
         : [propertyController(evaluate(expression, values))]

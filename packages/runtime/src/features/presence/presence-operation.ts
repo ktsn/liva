@@ -22,7 +22,11 @@ export interface PresenceParticipant {
     captures: readonly PresenceCapture[],
   ): void
   play(operation: PresenceOperation): void
-  end(operation: PresenceOperation, result: PresenceResult): void
+  end(
+    operation: PresenceOperation,
+    result: PresenceResult,
+    captures: readonly PresenceCapture[],
+  ): void
 }
 
 /** Carries the participant and phase privately while the executor retains the captured work. */
@@ -237,9 +241,9 @@ export class PresenceOperation implements EffectOwner {
   }
 
   private complete(result: PresenceResult) {
-    for (const participant of this.#participants.keys()) {
+    for (const [participant, captures] of this.#participants) {
       try {
-        participant.end(this, result)
+        participant.end(this, result, captures)
       } catch (error) {
         this.report(error)
       }

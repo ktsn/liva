@@ -1,3 +1,4 @@
+import { assembleRuntime } from '../../__test__/helpers/assembly.ts'
 import { expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { interaction } from './interaction.ts'
@@ -169,4 +170,121 @@ it('rejects a target without a browsing context', () => {
   expect(() => subscription.bind(new Map([['body', element]]), () => {})).toThrow(
     'browsing context',
   )
+})
+
+const localInteraction = {
+  name: 'ui',
+  initializer: {
+    kind: 'call',
+    function: 'interaction',
+    arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
+  },
+} as const
+
+it('samples focus on layer activation without advancing any layer a second time', async () => {
+  const element = document.createElement('button')
+  document.body.append(element)
+  const instance = assembleRuntime(
+    {
+      name: 'active',
+      parameters: [{ name: 'enabled', type: 'boolean' }],
+      layers: [
+        {
+          name: 'status',
+          targets: [],
+          initialState: 'off',
+          states: ['off', 'on', 'next'].map((name) => ({ name, targets: [] })),
+          transitions: ['off', 'on'].map((from, index) => ({
+            from,
+            to: index === 0 ? 'on' : 'next',
+            when: { kind: 'reference', path: ['enabled'] },
+            transition: { targets: [] },
+          })),
+        },
+        {
+          name: 'local',
+          when: { kind: 'reference', path: ['enabled'] },
+          letBindings: [localInteraction],
+          targets: [
+            {
+              name: 'self',
+              properties: [
+                {
+                  name: '--focus',
+                  value: {
+                    kind: 'template',
+                    parts: [{ kind: 'reference', path: ['ui', 'focus'] }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    { enabled: false },
+  )
+
+  try {
+    instance.executor.bind([['self', element]])
+    element.focus()
+
+    instance.runtime.updateParameters({ enabled: true })
+
+    expect(element.style.getPropertyValue('--focus')).toBe('true')
+
+    await nextFrame()
+
+    expect(instance.runtime.composition.states.status).toBe('on')
+  } finally {
+    instance.runtime.dispose()
+    element.remove()
+  }
+})
+
+it('samples hover for a transient handler before releasing its subscription', async () => {
+  const element = document.createElement('button')
+  element.textContent = 'Release here'
+  document.body.append(element)
+  const instance = assembleRuntime({
+    name: 'release',
+    letBindings: [
+      { name: 'pointer', initializer: { ...localInteraction.initializer, function: 'drag' } },
+    ],
+    layers: [
+      {
+        name: 'status',
+        targets: [],
+        initialState: 'idle',
+        states: [
+          { name: 'idle', targets: [] },
+          { name: 'done', targets: [] },
+        ],
+        transitions: [
+          {
+            from: 'idle',
+            to: 'done',
+            event: { kind: 'reference', path: ['pointer', 'release'] },
+            eventBindings: [localInteraction],
+            when: { kind: 'reference', path: ['ui', 'hover'] },
+            transition: { targets: [] },
+          },
+        ],
+      },
+    ],
+  })
+
+  try {
+    instance.executor.bind([['self', element]])
+    await userEvent.hover(element)
+
+    expect(element.matches(':hover')).toBe(true)
+
+    await userEvent.click(element)
+
+    expect(instance.runtime.composition.states.status).toBe('done')
+  } finally {
+    instance.runtime.dispose()
+    element.remove()
+  }
 })

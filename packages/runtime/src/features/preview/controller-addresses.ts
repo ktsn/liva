@@ -1,3 +1,4 @@
+import { controllerOrigin } from '../controller/controller-declarations.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import type { Property, Target } from '../../model/definition.ts'
 import type { LetBindingNode } from '../../evaluation/let-bindings.ts'
@@ -9,11 +10,7 @@ export function controllerAddresses(
 ): ReadonlyMap<string, string> {
   const addresses = new Map<string, Set<string>>()
 
-  const add = (name: string, address: string) => {
-    const entries = getOrAdd(addresses, name, () => new Set())
-
-    entries.add(address)
-  }
+  const origin = controllerOrigin(nodes)
 
   // Include inactive states too: an attachment belongs to the call's lifetime,
   // not just to the currently effective style. Duplicate declarations share a key.
@@ -23,23 +20,11 @@ export function controllerAddresses(
         continue
       }
 
-      const expression = property.value.expression
+      const address = JSON.stringify([target.name, property.name])
 
-      if (expression.kind === 'reference' && expression.path.length === 1) {
-        add(expression.path[0], JSON.stringify([target.name, property.name]))
-      }
-    }
-  }
-
-  // Consumers precede dependencies in reverse topological order. Propagating here
-  // resolves forward aliases without evaluating calls or duplicating cycle checks.
-  for (const { definition } of nodes.toReversed()) {
-    const expression = definition.initializer
-
-    if (expression.kind === 'reference' && expression.path.length === 1) {
-      for (const address of addresses.get(definition.name) ?? []) {
-        add(expression.path[0], address)
-      }
+      origin(property.value.expression, (name) => {
+        getOrAdd(addresses, name, () => new Set()).add(address)
+      })
     }
   }
 
