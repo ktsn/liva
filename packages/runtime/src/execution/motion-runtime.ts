@@ -27,11 +27,18 @@ import {
   type PresentationPlan,
 } from './presentation-planner.ts'
 
+const maxImmediateEvents = 100
+
+/** All updates synchronously triggered by the same input share one event budget. */
+interface EventChain {
+  count: number
+}
+
 /**
  * Owns accepted inputs, event and state-machine history,
  * and update ordering. Browser work is delegated through logical execution requests.
- * Candidate evaluation commits calls before events; event callbacks still observe
- * the previous composition, and may invalidate the binding before presentation.
+ * Condition edges can invalidate the binding before presentation. Occurrence
+ * listeners see committed state and playback before queued changes are evaluated.
  */
 export class ResolvedMotionRuntime {
   readonly definition: Definition
@@ -46,10 +53,14 @@ export class ResolvedMotionRuntime {
   #bindingRevision = 0
   #stateEvaluationRevision = 0
   #pendingInputResolution?: LayerResolution
-  #applying = false
+  #applying?: EventChain
   #scheduled = false
   private disposed = false
-  readonly #queue: { values: VariableValues; notification?: ReactiveNotification }[] = []
+  readonly #queue: {
+    values: VariableValues
+    notification?: ReactiveNotification
+    chain?: EventChain
+  }[] = []
 
   readonly #execution: ExecutionPort
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
@@ -125,6 +136,7 @@ export class ResolvedMotionRuntime {
   }
 
   readonly environment = {
+    notify: (notification: ReactiveNotification) => this.#applyValues(this.values, notification),
     definition: () => this.definition,
     values: () => this.values,
     invalidateBinding: () => this.#invalidateBinding(),
@@ -280,13 +292,12 @@ export class ResolvedMotionRuntime {
   }
 
   #applyValues(values: VariableValues, notification?: ReactiveNotification) {
-    /* v8 ignore if -- @preserve: Public updates guard disposal; graph subscriptions and queued updates are cleared before disposal completes. */
     if (this.disposed) {
       return
     }
 
     if (this.#applying || this.#scheduled) {
-      this.#queue.push({ values, notification })
+      this.#queue.push({ values, notification, chain: this.#applying })
 
       return
     }
@@ -294,13 +305,32 @@ export class ResolvedMotionRuntime {
     this.#runUpdate(values, notification)
   }
 
-  #runUpdate(values: VariableValues, notification?: ReactiveNotification) {
-    this.#applying = true
+  #runUpdate(
+    values: VariableValues,
+    notification?: ReactiveNotification,
+    chain: EventChain = { count: 0 },
+  ) {
+    this.#applying = chain
 
     try {
+      if (notification?.isCurrent && !notification.isCurrent()) {
+        return
+      }
+
+      if (notification?.event !== undefined && ++chain.count > maxImmediateEvents) {
+        if (chain.count === maxImmediateEvents + 1) {
+          this.report({
+            code: 'runtime.event-limit',
+            message: `Stopped a chain of more than ${maxImmediateEvents} immediate events`,
+          })
+        }
+
+        return
+      }
+
       this.#applyTransaction(values, notification)
     } finally {
-      this.#applying = false
+      this.#applying = undefined
 
       if (this.#queue.length > 0 && !this.#scheduled) {
         this.#scheduled = true
@@ -310,7 +340,11 @@ export class ResolvedMotionRuntime {
           const next = this.#queue.shift()
 
           if (next) {
-            this.#runUpdate(next.notification ? this.values : next.values, next.notification)
+            this.#runUpdate(
+              next.notification ? this.values : next.values,
+              next.notification,
+              next.chain,
+            )
           }
         })
       }
@@ -320,6 +354,7 @@ export class ResolvedMotionRuntime {
   #applyTransaction(values: VariableValues, notification?: ReactiveNotification) {
     const previous = this.values
     const bindingRevision = this.#bindingRevision
+    let outgoing: readonly string[] | undefined
 
     try {
       this.#execution.endTransientPresentation()
@@ -356,11 +391,24 @@ export class ResolvedMotionRuntime {
       // Validation resolves presentation synchronously before accepting reactive calls.
       const next = this.#resolvePresentation(resolution!, time)
       this.#applyPresentation(this.#resolution, next)
-      this.onUpdate?.()
+      outgoing = next.outgoing
     } catch (error) {
       this.values = previous
       this.report({ code: 'runtime.expression', message: String(error), error })
+      return
     }
+
+    // Listener failures cannot roll back a completed presentation. Rebinding or
+    // disposal from a listener invalidates all remaining messages in this batch.
+    for (const name of outgoing ?? []) {
+      if (this.disposed || bindingRevision !== this.#bindingRevision) {
+        return
+      }
+
+      this.onEvent?.(name)
+    }
+
+    this.onUpdate?.()
   }
 
   #applyPresentation(previous: LayerResolution, next: LayerResolution) {

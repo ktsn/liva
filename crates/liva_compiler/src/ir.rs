@@ -65,9 +65,24 @@ pub struct Event {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct Occurrence {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_bindings: Vec<LetBinding>,
+    pub event: Expression,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when: Option<Expression>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Layer {
     #[serde(rename = "letBindings", default, skip_serializing_if = "Vec::is_empty")]
     pub let_bindings: Vec<LetBinding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrences: Vec<Occurrence>,
     #[serde(rename = "timingExpression", skip_serializing_if = "Option::is_none")]
     pub timing_expression: Option<Expression>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

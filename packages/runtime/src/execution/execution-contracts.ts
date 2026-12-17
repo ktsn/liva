@@ -1,5 +1,6 @@
 import type { Composition, LayerResolution } from '../composition/layers.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
+import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import type { BrowserExecutor } from './browser-executor.ts'
@@ -49,6 +50,9 @@ export interface BindingFacts {
 
 /** Evaluation callbacks carry accepted environments, never browser observations. */
 export interface ExecutionEnvironment {
+  /** Enqueue a playback occurrence, deferring delivery until the current update has committed. */
+  readonly notify: (notification: ReactiveNotification) => void
+
   /** Returns the compiled definition. */
   readonly definition: () => Definition
 

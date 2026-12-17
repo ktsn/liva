@@ -93,6 +93,32 @@ describe('generated playback program', () => {
     runtime.dispose()
   })
 
+  it('evaluates serialized event sources and optional guards from the release snapshot', () => {
+    const { definitions, diagnostics } = compile(
+      `motion card {
+        let pointer = drag(target: self)
+        layer base {
+          on pointer.release { event moved when pointer.offset.x > 0 }
+        }
+      }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const [layer] = loadProgram(json, tables).definitions[0].layers
+    const [occurrence] = layer.occurrences!
+    const release = {}
+
+    expect(evaluate(occurrence.event, { pointer: { release } })).toBe(release)
+
+    for (const x of [0, 1]) {
+      expect(evaluate(occurrence.when!, { pointer: { offset: { x } } })).toBe(x > 0)
+    }
+  })
+
   it('omits a program when there are no definitions', () => {
     expect(emitLayerProgram([], new Map())).toBeUndefined()
   })

@@ -1200,6 +1200,38 @@ impl Compiler {
         targets
     }
 
+    fn event_name(&mut self, event: &syn::Event) -> String {
+        let name = event.header().unwrap_or_default();
+
+        if !liva_syntax::is_name(&name) {
+            self.error("semantic.event", "Expected an event name", event);
+        }
+
+        name
+    }
+
+    fn event_condition(
+        &mut self,
+        event: &syn::Event,
+        scope: &expression::Scope,
+    ) -> Option<expression::Expression> {
+        let parsed = self.expression_view(&event.condition()?)?;
+
+        match parsed.check(scope).and_then(|ty| {
+            if ty == expression::Type::Boolean {
+                parsed.to_output(scope)
+            } else {
+                Err(parsed.error("Event condition must be Boolean"))
+            }
+        }) {
+            Ok(when) => Some(when),
+            Err(error) => {
+                self.expression_error(error);
+                None
+            }
+        }
+    }
+
     fn definition(&mut self, node: &syn::Motion) -> Definition {
         let name = node.name().unwrap_or_default();
         self.mapping(&name, node, "block");
@@ -1240,28 +1272,11 @@ impl Compiler {
         let mut events = BTreeMap::new();
 
         for event in node.events() {
-            let event_name = event.header().unwrap_or_default();
-            if !liva_syntax::is_name(&event_name) {
-                self.error("semantic.event", "Expected an event name", &event);
-            }
-            self.unique(&mut events, &event_name, &event);
+            let name = self.event_name(&event);
+            self.unique(&mut events, &name, &event);
 
-            if let Some(condition) = event.condition()
-                && let Some(parsed) = self.expression_view(&condition)
-            {
-                match parsed.check(&scope).and_then(|ty| {
-                    if ty == expression::Type::Boolean {
-                        parsed.to_output(&scope)
-                    } else {
-                        Err(parsed.error("Event condition must be Boolean"))
-                    }
-                }) {
-                    Ok(when) => definition.events.push(Event {
-                        name: event_name,
-                        when,
-                    }),
-                    Err(error) => self.expression_error(error),
-                }
+            if let Some(when) = self.event_condition(&event, &scope) {
+                definition.events.push(Event { name, when });
             }
         }
 
@@ -1370,6 +1385,7 @@ impl Compiler {
 
                     // Check each header even when its block contains no transitions.
                     // Reuse the result so several transitions do not duplicate diagnostics.
+                    let mut occurrences = vec![];
                     let events: BTreeMap<_, _> = layer.event_blocks().filter_map(|block| {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
@@ -1382,6 +1398,17 @@ impl Compiler {
                         }) {
                             Ok(event) => {
                                 let (scope, bindings) = self.local_scope(&block, scope);
+
+                                for notification in block.children::<syn::Event>() {
+                                    occurrences.push(Occurrence {
+                                        event: event.clone(),
+                                        state: block.enclosing_state().and_then(|state| state.name()),
+                                        event_bindings: bindings.clone(),
+                                        name: self.event_name(&notification),
+                                        when: self.event_condition(&notification, &scope),
+                                    });
+                                }
+
                                 Some((block.range().start, (event, scope, bindings)))
                             }
 
@@ -1500,6 +1527,7 @@ impl Compiler {
                     definition.layers.push(Layer {
                         let_bindings,
                         timing_expression: self.decorator_expression(&layer, &scope, expression::Type::Timing),
+                        occurrences,
                         transitions: guarded,
                         states: layer_states,
                         initial_state: initial_states.into_iter().next(),
