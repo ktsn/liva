@@ -464,6 +464,33 @@ describe('generated playback program', () => {
       runtime.dispose()
     })
 
+    it('ignores the hidden timing of a reentered preview state', () => {
+      const { runtime, preview } = sampleMotion(
+        `motion cycle(reset: boolean, divisor: number) {
+          layer phase {
+            state idle initial {
+              let size = math.random(min: 1, max: 2)
+              scale: \${size}
+              @tween(duration: size / divisor)
+              transition -> idle when reset
+            }
+          }
+          layer overlay { scale: 3 }
+        }`,
+        { reset: false, divisor: 0 },
+      )
+      const current = runtime.composition
+
+      const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
+        resolveComposition(preview, values, current, current, [{ layer: 'phase', index: 0 }]),
+      )
+
+      expect(after.transitions.has('phase')).toBe(false)
+      expect(after.presentation.targets[0].properties[0].value).toBe('3')
+
+      runtime.dispose()
+    })
+
     it('redraws on an explicit self-transition and keeps that sample on later updates', () => {
       const draw = vi
         .spyOn(Math, 'random')

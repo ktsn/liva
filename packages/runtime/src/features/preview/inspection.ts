@@ -1,6 +1,7 @@
 import type { PreviewOperation, RuntimeInspection } from '../../execution/inspection-contracts.ts'
 import {
   resolveComposition,
+  ownedTransition,
   layerTrackTemplates,
   completeLayerTrack,
   type Composition,
@@ -73,7 +74,13 @@ export class PreviewInspection implements RuntimeInspection {
   }
 
   private evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
-    return evaluateCandidate(this.#runtime, this.#capabilities.features, definition, transform)
+    return evaluateCandidate(
+      this.#runtime,
+      this.#capabilities.features,
+      definition,
+      transform,
+      new Map(this.#execution.representativeTargets()),
+    )
   }
 
   #resolveComposition(
@@ -162,31 +169,17 @@ export class PreviewInspection implements RuntimeInspection {
           ...resolution,
           transitions: new Map(
             [...resolution.transitions].flatMap(([name, transition]) => {
-              const targets = transition.transition.targets.flatMap((target) => {
-                const properties = target.properties.filter((property) =>
-                  resolution.presentation.targets
-                    .find((item) => item.name === target.name)
-                    ?.properties.some((item) => item.name === property.name && item.owner === name),
-                )
+              const owned = ownedTransition(
+                transition.transition,
+                name,
+                resolution.presentation.targets,
+              )
 
-                return resolution.presentation.targets.some(
-                  (item) =>
-                    item.name === target.name &&
-                    item.properties.some((property) => property.owner === name),
-                )
-                  ? [{ ...target, properties }]
-                  : []
-              })
-
-              if (
-                !resolution.presentation.targets.some((target) =>
-                  target.properties.some((property) => property.owner === name),
-                )
-              ) {
+              if (!owned) {
                 return []
               }
 
-              const rendered = renderTransition({ ...transition.transition, targets }, values)
+              const rendered = renderTransition(owned, values)
 
               return [
                 [

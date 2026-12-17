@@ -180,7 +180,10 @@ type InspectionPresentationPort = Pick<
   ExecutionPort,
   'bindingFacts' | 'presentationFacts' | 'applyPlan'
 >
-type InspectionReceiverPort = Pick<BrowserExecutor, 'receiver' | 'project'>
+type InspectionReceiverPort = Pick<
+  BrowserExecutor,
+  'receiver' | 'project' | 'representativeTargets'
+>
 
 /** Browser capabilities used only by isolated inspection/preview coordination. */
 export interface InspectionExecutionPort
