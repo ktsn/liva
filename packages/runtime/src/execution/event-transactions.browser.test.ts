@@ -280,6 +280,54 @@ describe('event snapshot transactions', () => {
     expect(errors).toEqual([])
   })
 
+  it('reads focus from the receiver when creating each handler scope', () => {
+    const { instance, element, update, errors } = setup((definition) => ({
+      ...definition,
+      events: [],
+      layers: [
+        {
+          ...definition.layers[0],
+          occurrences: [
+            {
+              name: 'focused',
+              event: reference('pointer', 'release'),
+              eventBindings: [
+                {
+                  name: 'ui',
+                  initializer: {
+                    kind: 'call',
+                    function: 'interaction',
+                    arguments: [{ name: 'target', value: reference('self') }],
+                  },
+                },
+              ],
+              when: reference('ui', 'focus'),
+            },
+          ],
+        },
+        definition.layers[1],
+      ],
+    }))
+    const received: string[] = []
+    instance.runtime.onEvent = (name) => received.push(name)
+    element.tabIndex = 0
+
+    update(false, 0, true)
+
+    expect(received).toEqual([])
+
+    element.focus()
+    update(false, 0, true)
+
+    expect(received).toEqual(['focused'])
+
+    element.blur()
+    update(false, 0, true)
+
+    expect(received).toEqual(['focused'])
+    expect(errors).toEqual([])
+  })
+
   it('shares handler locals with transitions and evaluates them afresh on a later release', () => {
     const { instance, errors, update } = setup((definition) => {
       const [position, dragging] = definition.layers
