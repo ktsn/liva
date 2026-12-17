@@ -169,13 +169,18 @@ export class ReactiveCallStore {
   }
 
   /**
-   * Runs read synchronously and returns its result after accepting candidate calls.
+   * Runs read synchronously. When nested, the parent owns settlement of the
+   * prepared calls and staged connections until its validation completes.
    * read must complete all validation before returning and must not retain its reader.
    * Evaluation or subscription-binding failures propagate, preserving committed calls
    * and releasing candidate resources. Disposed or recursive evaluation throws.
    * Notifications emitted during evaluation are deferred until it finishes.
    */
-  evaluate<T>(read: (evaluation: CallEvaluation) => T, notification?: ReactiveNotification): T {
+  evaluate<T>(
+    read: (evaluation: CallEvaluation) => T,
+    notification?: ReactiveNotification,
+    parent?: CallEvaluation,
+  ): T {
     if (this.disposed) {
       throw new Error('Cannot evaluate a disposed let graph')
     }
@@ -200,64 +205,83 @@ export class ReactiveCallStore {
       (source) => this.#stage(source, added),
       notification,
     )
-    let committed = false
-
-    try {
-      let value: T
-
-      try {
-        value = read(evaluation)
-      } catch (error) {
-        this.#rejectConnections([...added.values()], error)
-      }
-
-      const active = callResults(evaluation.calls)
-
-      // Bind additions before committing updates: binding can fail, whereas prepared
-      // commits must be infallible. Failed additions leave existing bindings intact.
-      this.#updateSubscriptions(active, added)
-      evaluation.commitUpdates()
-
-      // Publish cache ownership only after all updates commit. Mark acceptance before
-      // retiring obsolete calls so finalization cannot discard already accepted state.
-      const removed = callResults(this.#calls)
-      this.#calls = evaluation.calls
-      committed = true
-
-      // Initial caches belong to a live graph until its caller accepts the candidate.
-      // Never update or dispose these borrowed instances during initial evaluation.
-      if (!this.#borrowed) {
-        this.#retire(callDisposals(removed, active))
-      }
-
-      this.#borrowed = false
-      evaluation.releaseTransient(active)
-
-      return value
-    } catch (error) {
-      if (!committed) {
-        // A broken disposer must not hide the validation failure or leave the store
-        // evaluating forever. Failed-attempt publications are suppressed in either case.
-        try {
-          evaluation.discard()
-        } catch (cleanupError) {
-          // eslint-disable-next-line preserve-caught-error -- Both failures are retained; cause identifies the rejected evaluation.
-          throw new AggregateError(
-            [error, cleanupError],
-            'Could not discard failed call evaluation',
-            { cause: error },
-          )
-        } finally {
-          this.#notificationPending = pendingNotification
-          this.#eventNotifications.length = pendingEvents
-        }
-      }
-
-      throw error
-    } finally {
+    const finish = () => {
       this.#evaluating = false
       this.#flushNotifications()
     }
+
+    const discard = () => {
+      try {
+        releaseResources([
+          () => releaseConnections([...added.values()]),
+          () => evaluation.discard(),
+        ])
+      } finally {
+        this.#notificationPending = pendingNotification
+        this.#eventNotifications.length = pendingEvents
+        finish()
+      }
+    }
+
+    const reject = (error: unknown): never => {
+      const failure = this.#rollbackConnections(added, error)
+
+      try {
+        discard()
+      } catch (cleanupError) {
+        // eslint-disable-next-line preserve-caught-error -- Both failures are retained; cause identifies the rejected evaluation.
+        throw new AggregateError(
+          [failure, cleanupError],
+          'Could not discard failed call evaluation',
+          { cause: failure },
+        )
+      }
+
+      throw failure
+    }
+
+    let value: T
+    let active: Set<FunctionResult>
+
+    try {
+      value = read(evaluation)
+      active = callResults(evaluation.calls)
+      this.#stageSubscriptions(active, added)
+    } catch (error) {
+      return reject(error)
+    }
+
+    const commit = () => {
+      try {
+        this.#acceptSubscriptions(active, added)
+        evaluation.commitUpdates()
+      } catch (error) {
+        reject(error)
+      }
+
+      const removed = callResults(this.#calls)
+      this.#calls = evaluation.calls
+
+      try {
+        // Never dispose borrowed instances during initial evaluation.
+        if (!this.#borrowed) {
+          this.#retire(callDisposals(removed, active))
+        }
+
+        this.#borrowed = false
+        evaluation.releaseTransient(active)
+      } finally {
+        finish()
+      }
+    }
+
+    if (parent?.defer) {
+      parent.defer(commit, discard)
+    } else {
+      commit()
+    }
+
+    return value
   }
 
   /**
@@ -377,24 +401,36 @@ export class ReactiveCallStore {
     })
   }
 
-  #updateSubscriptions(
+  #updateSubscriptions(results: ReadonlySet<FunctionResult>) {
+    const added = new Map<ReactiveSubscription, SubscriptionConnection>()
+
+    try {
+      this.#stageSubscriptions(results, added)
+      this.#acceptSubscriptions(results, added)
+    } catch (error) {
+      throw this.#rollbackConnections(added, error)
+    }
+  }
+
+  #stageSubscriptions(
     results: ReadonlySet<FunctionResult>,
-    added = new Map<ReactiveSubscription, SubscriptionConnection>(),
+    added: Map<ReactiveSubscription, SubscriptionConnection>,
+  ) {
+    for (const result of results) {
+      if (isReactiveSubscription(result)) {
+        this.#stage(result, added)
+      }
+    }
+  }
+
+  #acceptSubscriptions(
+    results: ReadonlySet<FunctionResult>,
+    added: Map<ReactiveSubscription, SubscriptionConnection>,
   ) {
     const binding = this.binding
 
     if (!binding) {
       return
-    }
-
-    try {
-      for (const result of results) {
-        if (isReactiveSubscription(result)) {
-          this.#stage(result, added)
-        }
-      }
-    } catch (error) {
-      this.#rejectConnections([...added.values()], error)
     }
 
     // A failed retirement cannot undo a backend release. Remove its logical
@@ -415,28 +451,28 @@ export class ReactiveCallStore {
       }
     }
 
-    try {
-      this.#retire(invalidateConnections(retired.map(([, connection]) => connection)))
-    } catch (error) {
-      this.#rejectConnections([...added.values()], error)
-    }
+    this.#retire(invalidateConnections(retired.map(([, connection]) => connection)))
 
     for (const [subscription, connection] of added) {
       binding.connections.set(subscription, connection)
     }
+
+    added.clear()
   }
 
-  #rejectConnections(connections: readonly SubscriptionConnection[], error: unknown): never {
+  #rollbackConnections(added: Map<ReactiveSubscription, SubscriptionConnection>, error: unknown) {
+    const connections = [...added.values()]
+    added.clear()
+
     try {
       releaseConnections(connections)
     } catch (cleanupError) {
-      // eslint-disable-next-line preserve-caught-error -- Retain both failures; cause identifies the original subscription failure.
-      throw new AggregateError([error, cleanupError], 'Could not roll back source connections', {
+      return new AggregateError([error, cleanupError], 'Could not roll back source connections', {
         cause: error,
       })
     }
 
-    throw error
+    return error
   }
 
   /**
@@ -515,6 +551,7 @@ function releaseConnections(connections: readonly SubscriptionConnection[]) {
 class PreparedCalls implements CallEvaluation {
   readonly calls: CallSites = new Map()
   readonly #prepared = new Map<CallExpression, PreparedUpdate>()
+  readonly #nested: { commit: () => void; discard: () => void }[] = []
   readonly #retired = new Set<CallExpression>()
   readonly #created = new Set<ReactiveCall>()
   readonly #snapshots: Map<FunctionResult, RuntimeValue>
@@ -609,9 +646,17 @@ class PreparedCalls implements CallEvaluation {
     this.#retired.add(call)
   }
 
+  defer(commit: () => void, discard: () => void) {
+    this.#nested.push({ commit, discard })
+  }
+
   commitUpdates() {
     for (const update of this.#prepared.values()) {
       update.commit()
+    }
+
+    while (this.#nested.length) {
+      this.#nested.shift()!.commit()
     }
   }
 
@@ -621,6 +666,7 @@ class PreparedCalls implements CallEvaluation {
 
   discard() {
     releaseResources([
+      ...this.#nested.map(({ discard }) => discard),
       ...[...this.#prepared.values()].map((update) => () => update.discard()),
       ...[...this.#created].map((result) => () => result.dispose()),
     ])
