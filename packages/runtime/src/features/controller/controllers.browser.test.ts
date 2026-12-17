@@ -325,7 +325,145 @@ afterEach(() => {
   }
 })
 
+function withLocalAlias(value: Definition, receiver = 'self'): Definition {
+  return {
+    ...value,
+    layers: [
+      value.layers[0],
+      {
+        ...value.layers[1],
+        letBindings: [{ name: 'alias', initializer: reference('movement') }],
+        targets: [
+          {
+            name: receiver,
+            properties: [
+              { name: 'translate', value: { kind: 'binding', expression: reference('alias') } },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+}
+
 describe('relative property controllers', () => {
+  it('attaches the outer controller before a layer-local alias becomes active', () => {
+    const { instance, element, inputs, errors } = setup('x', withLocalAlias)
+
+    expect(element.style.getPropertyValue('--observed')).toBe('100')
+
+    instance.runtime.updateParameters({ ...inputs, enabled: true })
+    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 25 })
+
+    expect(decodeProperty(element, 'translate')?.values).toEqual([125, 20, 3])
+    expect(errors).toEqual([])
+  })
+
+  it('does not borrow a live controller when a local alias changes receiver in a preview', () => {
+    const { instance, errors } = setup('x', withLocalAlias, { enabled: true })
+    const selected = instance.runtime.composition
+    const candidate = withLocalAlias(definition(), 'knob')
+
+    const preview = instance.inspection.inspectComposition(selected, undefined, [], candidate)
+    const observed = preview.presentation.targets
+      .find((target) => target.name === 'self')
+      ?.properties.find((property) => property.name === '--observed')
+
+    expect(observed?.value).toBe('0')
+    expect(errors).toEqual([])
+  })
+
+  it('rechecks local drag guards when rebinding clears the active pointer', () => {
+    const { instance, element, errors } = setup('x', (value) => ({
+      ...value,
+      letBindings: [],
+      layers: [
+        {
+          name: 'drag',
+          letBindings: [
+            {
+              name: 'p',
+              initializer: {
+                kind: 'call',
+                function: 'drag',
+                arguments: [{ name: 'target', value: reference('self') }],
+              },
+            },
+          ],
+          targets: [{ name: 'self', properties: [] }],
+          initialState: 'idle',
+          states: [
+            { name: 'idle', targets: [] },
+            { name: 'moving', targets: [] },
+          ],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'moving',
+              when: reference('p', 'active'),
+              transition: { targets: [] },
+            },
+            {
+              from: 'moving',
+              to: 'idle',
+              when: { kind: 'unary', operator: '!', operand: reference('p', 'active') },
+              transition: { targets: [] },
+            },
+          ],
+        },
+      ],
+    }))
+    const capture = vi.spyOn(element, 'setPointerCapture').mockImplementation(() => {})
+
+    try {
+      element.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true }))
+
+      expect(instance.runtime.composition.states.drag).toBe('moving')
+
+      instance.runtime.environment.clearBindings()()
+
+      expect(instance.runtime.composition.states.drag).toBe('idle')
+      expect(errors).toEqual([])
+    } finally {
+      capture.mockRestore()
+    }
+  })
+
+  it('does not advance on rebind just because exited state locals left the snapshot', () => {
+    const { instance, inputs, errors } = setup('x', (value) => ({
+      ...value,
+      letBindings: [],
+      layers: [
+        {
+          name: 'phase',
+          targets: [],
+          initialState: 'idle',
+          states: [
+            {
+              name: 'idle',
+              targets: [],
+              letBindings: [{ name: 'previous', initializer: reference('input') }],
+            },
+            { name: 'moving', targets: [] },
+          ],
+          transitions: [
+            { from: 'idle', to: 'moving', when: reference('enabled'), transition: { targets: [] } },
+            { from: 'moving', to: 'idle', when: reference('enabled'), transition: { targets: [] } },
+          ],
+        },
+      ],
+    }))
+
+    instance.runtime.updateParameters({ ...inputs, enabled: true })
+
+    expect(instance.runtime.composition.states.phase).toBe('moving')
+
+    instance.runtime.environment.clearBindings()()
+
+    expect(instance.runtime.composition.states.phase).toBe('moving')
+    expect(errors).toEqual([])
+  })
+
   it('creates a locally bound controller only for its owning layer', () => {
     const { element, instance, inputs, errors } = setup(
       'x',

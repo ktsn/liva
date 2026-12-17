@@ -35,7 +35,7 @@ impl Symbol {
 pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
-    nested: bool,
+    owner: Option<String>,
 }
 
 #[derive(Debug)]
@@ -49,7 +49,7 @@ impl Scope {
         let mut builtins = Self {
             symbols: BTreeMap::new(),
             parent: None,
-            nested: false,
+            owner: None,
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -67,31 +67,46 @@ impl Scope {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(builtins)),
-            nested: false,
+            owner: None,
         }
     }
 
-    pub(crate) fn child(&self) -> Self {
+    pub(crate) fn child(&self, owner: &str) -> Self {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
-            nested: true,
+            owner: Some(owner.into()),
         }
     }
 
-    /// Use the declaration's byte offset to distinguish shadows and siblings in
-    /// a single evaluation snapshot. Authored identifiers cannot contain '#'.
+    /// Source edits can move a declaration without changing its lexical owner.
+    /// Keep the owner in the runtime key so preview reuses only the same binding.
+    pub(crate) fn qualify(&self, name: &str) -> String {
+        match &self.owner {
+            Some(owner) => format!("#{owner}:{name}"),
+            None => name.into(),
+        }
+    }
+
     pub(crate) fn output_name(&self, name: &str) -> String {
-        if self.nested {
-            if let Some(range) = self
-                .local(name)
-                .and_then(|symbol| symbol.declaration.as_ref())
-            {
-                return format!("#{}:{name}", range.start);
-            }
+        if self.owner.is_some() && self.local(name).is_none() {
             return self.parent.as_ref().unwrap().output_name(name);
         }
-        name.into()
+
+        self.qualify(name)
+    }
+
+    /// Authored names visible at this edit destination, before IR qualification.
+    pub(crate) fn local_names(&self) -> Vec<String> {
+        let mut names = vec![];
+        let mut scope = self;
+
+        while scope.owner.is_some() {
+            names.extend(scope.symbols.keys().cloned());
+            scope = scope.parent.as_ref().unwrap();
+        }
+
+        names
     }
 
     pub fn get(&self, name: &str) -> Option<&Symbol> {
