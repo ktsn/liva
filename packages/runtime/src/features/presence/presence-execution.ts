@@ -51,7 +51,7 @@ function playbackScope(
   let snapshot: VariableValues
 
   function read(inputs: VariableValues, notification?: ReactiveNotification) {
-    if (previous !== inputs || notification) {
+    if (previous !== inputs) {
       snapshot = evaluation
         ? evaluation.evaluate(inputs, (values) => values, notification)
         : graph.evaluate(inputs, undefined, (values) => values)
@@ -177,6 +177,7 @@ export class PresenceExecution {
   readonly #captures = new WeakMap<
     PresenceCapture,
     {
+      readonly locals?: ReturnType<typeof playbackScope>
       readonly work: readonly CapturedPresenceWork[]
       readonly receivers: readonly { readonly target: string; readonly element: HTMLElement }[]
     }
@@ -188,14 +189,10 @@ export class PresenceExecution {
       this.#initializePresence(operation, phase, captures),
     play: (operation) => this.#playPresence(operation),
     end: (operation, _result, captures) => {
-      const scopes = new Set(
-        captures.flatMap((capture) => this.#captures.get(capture)!.work.map((item) => item.locals)),
-      )
-
       try {
         // Cancellation or a sibling failure can precede initialization.
         releaseResources([
-          ...Array.from(scopes, (scope) => () => scope?.dispose()),
+          ...captures.map((capture) => () => this.#captures.get(capture)!.locals?.dispose()),
           () => this.#endPresence(operation),
         ])
       } catch (error) {
@@ -301,6 +298,7 @@ export class PresenceExecution {
     const elements = new Set(work.map((item) => item.element))
 
     this.#captures.set(handle, {
+      locals: work.length ? locals : undefined,
       work,
       receivers: [...targets]
         .filter(([, element]) => elements.has(element))
@@ -432,8 +430,8 @@ export class PresenceExecution {
     this.#operations.set(session, operation)
 
     // Multiple properties from one capture must share one subscription.
-    for (const scope of new Set(work.map((item) => item.locals))) {
-      scope?.bind(operation)
+    for (const capture of captures) {
+      this.#captures.get(capture)!.locals?.bind(operation)
     }
 
     if (!this.#host.disposed) {

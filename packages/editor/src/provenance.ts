@@ -42,14 +42,10 @@ export interface TrackProvenance {
   fields: Inspection['fields']
 }
 
-function timingBindings(
-  { definition, fields }: Inspection,
-  destination: string | undefined,
-): string[] {
+function timingBindings({ definition, fields }: Inspection, block: string | undefined): string[] {
   // The selected transition can be nested in a source state or handler even
   // though its editor address is flattened into the layer.
-  const block = destination?.split('/target/')[0]
-  const locals = fields.find((field) => field.path === block)?.locals
+  const locals = fields.find((item) => item.path === block)?.locals
 
   return [
     ...(locals ?? []),
@@ -72,12 +68,14 @@ function timingField(fields: Inspection['fields'], path: string): DeclarationSou
   )
 }
 
-function scopePath(motion: string, source: TimingSource | PropertySource) {
-  let path = address.layer(motion, source.layer.name)
+function styleBlockPath(motion: string, source: TimingSource | PropertySource) {
+  const layer = address.layer(motion, source.layer.name)
 
-  if (source.state) {
-    path = address.state(path, source.state.name)
-  }
+  return source.state ? address.state(layer, source.state.name) : layer
+}
+
+function scopePath(motion: string, source: TimingSource | PropertySource) {
+  let path = styleBlockPath(motion, source)
 
   if (source.target) {
     path = address.target(path, source.target.name)
@@ -172,7 +170,10 @@ export function trackProvenance(
       : stylePath
 
   return {
-    timingBindings: timingBindings(inspection, timingDestination),
+    timingBindings: timingBindings(
+      inspection,
+      availableTransition ?? (owner && styleBlockPath(definition.name, owner)),
+    ),
     fromDeclarationPath:
       fromSource && fromSource.property.value.kind !== 'binding'
         ? valuePath(definition.name, fromSource)
@@ -257,7 +258,7 @@ export function lifecycleProvenance(
     field(fields, address.field(path, 'timing'))
 
   return {
-    timingBindings: timingBindings(inspection, destination),
+    timingBindings: timingBindings(inspection, path),
     fromDeclarationPath: baselineSource.fromDeclarationPath,
     toDeclarationPath: baselineSource.toDeclarationPath,
     frameDeclarationPath: destination,
