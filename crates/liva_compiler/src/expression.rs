@@ -270,7 +270,11 @@ fn operand(expr: &Expr, index: usize) -> Result<Expr, TypeError> {
         .ok_or_else(|| expr.error("Expected expression"))
 }
 
-fn output_entries(expr: &Expr, scope: Option<&Scope>, base: usize) -> Result<Vec<NamedEntry>, TypeError> {
+fn output_entries(
+    expr: &Expr,
+    scope: Option<&Scope>,
+    base: usize,
+) -> Result<Vec<NamedEntry>, TypeError> {
     expr.named_entries()
         .map(|entry| {
             Ok(NamedEntry {

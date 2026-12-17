@@ -1,6 +1,5 @@
 //! Lexical symbols shared by expression checking and editor analysis.
 use crate::ir::LetBinding;
-use std::cell::RefCell;
 use crate::{
     builtins,
     expression::{Name, Type},
@@ -9,6 +8,7 @@ use liva_syntax::{
     Range,
     ast::{self as syn, AstNode, HasHeader},
 };
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

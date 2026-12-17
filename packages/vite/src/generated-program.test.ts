@@ -564,6 +564,46 @@ describe('generated playback program', () => {
       runtime.dispose()
     })
 
+    it('resamples only the reentered state in a preview and captures its old transition inputs', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0)
+        .mockReturnValue(1 - Number.EPSILON)
+      const { runtime, executor, preview } = sampleMotion(
+        `motion cycle(reset: boolean) {
+          layer phase {
+            state idle initial {
+              let size = math.random(min: 1, max: 2)
+              scale: \${size}
+              @tween(duration: size * 100)
+              transition -> idle when reset
+            }
+          }
+          layer other {
+            state still initial { opacity: \${math.random()} }
+          }
+        }`,
+        { reset: false },
+      )
+      const current = runtime.composition
+      const selected = [{ layer: 'phase', index: 0 }]
+      const { before, after } = evaluateCandidate(runtime, standardFeatures, preview, (values) => ({
+        before: resolveComposition(preview, values, current),
+        after: resolveComposition(preview, values, current, current, selected),
+      }))
+
+      expect(executor.layerResolution.presentation).toMatchObject(before.presentation)
+      expect(after.presentation.targets[0].properties).toMatchObject([
+        { name: 'scale', value: '2' },
+        { name: 'opacity', value: '0' },
+      ])
+      expect(after.transitions.get('phase')?.transition.timing).toMatchObject({ durationMs: 100 })
+      expect(draw).toHaveBeenCalledTimes(3)
+
+      runtime.dispose()
+    })
+
     it('redraws on an explicit self-transition and keeps that sample on later updates', () => {
       const draw = vi
         .spyOn(Math, 'random')

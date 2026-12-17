@@ -347,6 +347,18 @@ function resolveTransitions(
   }
 }
 
+// A self-transition reuses the same lexical names. Discard the outgoing
+// snapshot only after its transition has captured the source values.
+function leaveState(values: VariableValues, source: State | undefined, destination: State) {
+  retireLocals(values, source?.letBindings)
+
+  if (source === destination) {
+    for (const binding of destination.letBindings ?? []) {
+      Reflect.deleteProperty(values, binding.name)
+    }
+  }
+}
+
 /** Advances an accepted stateful layer under the same guard and event ordering. */
 function selectStatefulLayer(
   layer: Layer,
@@ -394,13 +406,7 @@ function selectStatefulLayer(
       )
     }
 
-    retireLocals(values, source?.letBindings)
-
-    if (source === state) {
-      for (const binding of state.letBindings ?? []) {
-        Reflect.deleteProperty(values, binding.name)
-      }
-    }
+    leaveState(values, source, state)
   }
 
   evaluateLocals(values, state.letBindings)
@@ -610,7 +616,16 @@ export function resolveComposition(
     if (transition) {
       const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
       evaluateLocals(values, source?.letBindings)
-      evaluateLocals(values, transition.letBindings, true)
+      evaluateLocals(values, transition.eventBindings, true)
+      evaluateLocals(values, transition.transition.letBindings, true)
+
+      if (source === state && state?.letBindings?.length) {
+        transitions.set(layer.name, {
+          ...transition,
+          transition: renderTransition(transition.transition, values),
+        })
+        leaveState(values, source, state)
+      }
     }
 
     evaluateLocals(values, state?.letBindings)
