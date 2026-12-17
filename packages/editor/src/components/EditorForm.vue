@@ -25,6 +25,7 @@ import {
   type TimelineTrack,
   type LifecyclePhase,
 } from '../timeline.ts'
+import { usePlayback } from '../playback.ts'
 import TimelineRow from './TimelineRow.vue'
 import CompositionSelectors from './CompositionSelectors.vue'
 import { copyComposition, compatibleTransition, selectTransition } from '../compositions.ts'
@@ -49,14 +50,7 @@ const selectedTransition = shallowRef<CompositionTransition>()
 const scope = ref('composition')
 const expanded = ref<string[]>([])
 const selected = ref<{ target: string; property: string; offset?: number; pending?: boolean }>()
-const time = ref(0)
-const playing = ref(false)
-const speed = ref(props.controller.playbackSpeed)
-const loop = ref(props.controller.playbackLoop)
-let clockTime = 0
-let clockPosition = 0
 const busy = ref(false)
-let frameId = 0
 let generation = 0
 const phase = computed<LifecyclePhase | undefined>(() =>
   scope.value.startsWith('enter') ? 'enter' : scope.value.startsWith('leave') ? 'leave' : undefined,
@@ -97,6 +91,11 @@ const timelineResult = computed(() => {
 const tracks = computed(() => timelineResult.value.tracks)
 
 const duration = computed(() => Math.max(0, ...tracks.value.map((track) => track.duration)))
+const { time, playing, speed, loop, stop, seek, play, setPreferences } = usePlayback(
+  props.controller,
+  duration,
+  prepare,
+)
 const roundedDuration = computed(() => Math.round(duration.value))
 const timelineLabelWidth = 190
 
@@ -242,11 +241,6 @@ function report(error: unknown) {
   props.controller.report(error)
 }
 
-function stop() {
-  playing.value = false
-  cancelAnimationFrame(frameId)
-}
-
 function endPreview() {
   generation++
   stop()
@@ -284,97 +278,6 @@ async function prepare() {
       busy.value = false
     }
   }
-}
-
-async function seek(value: number) {
-  stop()
-  time.value = Math.max(0, Math.min(duration.value, value))
-
-  if (!props.controller.previewActive) {
-    await prepare()
-  }
-
-  props.controller.seek(time.value)
-}
-
-async function play() {
-  if (playing.value) {
-    stop()
-    return
-  }
-
-  if (time.value >= duration.value) {
-    time.value = 0
-  }
-
-  if (!props.controller.previewActive && !(await prepare())) {
-    return
-  }
-
-  if (duration.value === 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    await seek(duration.value)
-    return
-  }
-  playing.value = true
-  clockTime = performance.now()
-  clockPosition = time.value
-  const tick = (now: number) => {
-    /* v8 ignore if -- @preserve: stop and controller notifications cancel scheduled frames synchronously; this only guards an already queued browser callback. */
-    if (!playing.value || !props.controller.previewActive) {
-      stop()
-      return
-    }
-    advanceClock(now)
-    props.controller.seek(time.value)
-
-    if (
-      !matchMedia('(prefers-reduced-motion: reduce)').matches &&
-      duration.value > 0 &&
-      (loop.value || time.value < duration.value)
-    ) {
-      frameId = requestAnimationFrame(tick)
-    } else {
-      stop()
-    }
-  }
-  frameId = requestAnimationFrame(tick)
-}
-
-function advanceClock(now: number) {
-  // RAF timestamps can precede a clock anchor created earlier in the same frame.
-  const position = clockPosition + Math.max(0, now - clockTime) * speed.value
-
-  time.value = matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? duration.value
-    : loop.value && duration.value > 0
-      ? position % duration.value
-      : Math.min(duration.value, position)
-}
-
-function changeSpeed(value: number) {
-  if (playing.value) {
-    const now = performance.now()
-    advanceClock(now)
-    props.controller.seek(time.value)
-    clockPosition = time.value
-    clockTime = now
-  }
-
-  speed.value = value
-  props.controller.setPlaybackPreferences(value, loop.value)
-}
-
-function toggleLoop() {
-  if (playing.value) {
-    const now = performance.now()
-    advanceClock(now)
-    props.controller.seek(time.value)
-    clockPosition = time.value
-    clockTime = now
-  }
-
-  loop.value = !loop.value
-  props.controller.setPlaybackPreferences(speed.value, loop.value)
 }
 
 async function editComposition(edits: Edit[]) {
@@ -569,7 +472,7 @@ onScopeDispose(() => {
           compact
           title="Speed"
           :value="speed"
-          @change="changeSpeed(Number(($event.target as HTMLSelectElement).value))"
+          @change="setPreferences(Number(($event.target as HTMLSelectElement).value), loop)"
         >
           <option v-for="rate in [0.1, 0.25, 0.5, 1]" :key="rate" :value="rate">{{ rate }}×</option>
         </AppSelect>
@@ -579,7 +482,7 @@ onScopeDispose(() => {
           icon
           title="Loop"
           :aria-pressed="loop"
-          @click="toggleLoop"
+          @click="setPreferences(speed, !loop)"
         >
           <svg
             aria-hidden="true"
