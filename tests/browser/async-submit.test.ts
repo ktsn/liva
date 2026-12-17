@@ -4,8 +4,8 @@ import { expect, test, type Locator } from '@playwright/test'
 const base = 'http://127.0.0.1:4180'
 const times = [0, 1, 44, 120, 239, 240, 299, 300]
 const outcomes = [
-  { value: 'success', status: 'Saved', label: '· Saved ✓', transition: 3 },
-  { value: 'error', status: 'Request failed', label: '· Failed — try again', transition: 4 },
+  { value: 'success', status: 'Saved', label: '· Saved ✓' },
+  { value: 'error', status: 'Request failed', label: '· Failed — try again' },
 ] as const
 
 async function visibleFeedback(button: Locator) {
@@ -103,7 +103,7 @@ for (const outcome of outcomes) {
     await expect(page.getByLabel('Playhead')).toBeVisible()
     await page
       .getByLabel('Existing transition')
-      .selectOption(JSON.stringify({ layer: 'request', index: outcome.transition }))
+      .selectOption({ label: `request: pending → ${outcome.value}` })
 
     for (const time of times) {
       await setPlayhead(page, time)

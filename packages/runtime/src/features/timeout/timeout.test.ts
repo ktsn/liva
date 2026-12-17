@@ -25,7 +25,7 @@ function setup(duration: number) {
     { duration },
   )
   const publish = vi.fn<(notification?: ReactiveNotification) => void>()
-  const update = (duration: number) => graph.evaluate({ duration }).event
+  const update = (next: number) => graph.evaluate({ duration: next }).event
   const bind = () => graph.bind(new Map(), publish)[0]
 
   return { graph, publish, update, bind }
