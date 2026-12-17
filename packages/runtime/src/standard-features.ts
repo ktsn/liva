@@ -14,6 +14,7 @@ import { dragFeature } from './features/drag/index.ts'
 import { interactionFeature } from './features/interaction/index.ts'
 import { linkFeature } from './features/link/index.ts'
 import { mathFeature } from './features/math.ts'
+import { randomFeature } from './features/random.ts'
 import { timeoutFeature } from './features/timeout/index.ts'
 import { springFeature } from './features/spring/index.ts'
 import { controllerFeature } from './features/controller/index.ts'
@@ -37,6 +38,7 @@ export const standardFeatures: MotionFeatures = [
   interactionFeature,
   linkFeature,
   mathFeature,
+  randomFeature,
   timeoutFeature,
   springFeature,
   controllerFeature,
