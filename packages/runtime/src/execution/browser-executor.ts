@@ -50,7 +50,7 @@ import {
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
-import { registerLayoutAnimation } from '../layout/geometry-animations.ts'
+import { NativeEffects } from './native-effects.ts'
 import { MotionHistory } from '../motion/motion-history.ts'
 
 /** One physical receiver shared by every logical target alias in the current binding. */
@@ -242,10 +242,13 @@ export class BrowserExecutor {
   }
 
   readonly targetReceivers = new Map<string, TargetReceivers>()
-  active: ActiveTrack[] = []
-  /** Failed final cancellations stay owned without remaining live execution entries. */
-  readonly #disposalAnimations = new Set<Animation>()
   readonly propertyMotion = new MotionHistory()
+  readonly #effects = new NativeEffects(this.propertyMotion)
+
+  get active(): readonly ActiveTrack[] {
+    return this.#effects.active
+  }
+
   readonly dirtyProperties = new Map<HTMLElement, Set<string>>()
   private referenceFrame?: number
 
@@ -504,19 +507,8 @@ export class BrowserExecutor {
     }
   }
 
-  /** Detaches native handles from active ownership before any callback may observe them. */
-  takeEffects(select: (entry: ActiveTrack) => boolean): ActiveTrack[] {
-    const removed: ActiveTrack[] = []
-    const retained = this.active.filter((entry) => {
-      if (!select(entry)) {
-        return true
-      }
-
-      removed.push(entry)
-      return false
-    })
-    this.active = retained
-    return removed
+  takeEffects(select: (entry: ActiveTrack) => boolean) {
+    return this.#effects.take(select)
   }
 
   retireEffects(select: (entry: ActiveTrack) => boolean) {
@@ -748,17 +740,7 @@ export class BrowserExecutor {
       this.#cancelTransientEffects('superseded')
     }
 
-    const retained = this.active.filter(
-      (entry) => entry.effectOwner && (!cancelEnter || entry.effectOwner.retainOnDispose),
-    )
-
-    for (const entry of this.active) {
-      if (!retained.includes(entry)) {
-        entry.animation.cancel()
-      }
-    }
-
-    this.active = retained
+    const retained = this.#effects.cancel(cancelEnter)
     this.pruneReceivers()
 
     for (const entry of retained) {
@@ -1017,20 +999,7 @@ export class BrowserExecutor {
 
     this.#hooks.beforeStyleCommit?.()
 
-    const groups = new Set(
-      [...replaced, ...prepared].flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),
-    )
-
-    for (const owner of groups) {
-      owner.replaceEffects(
-        replaced.filter((entry) => entry.effectOwner === owner).map(({ id }) => id),
-        prepared.filter((entry) => entry.effectOwner === owner).map(({ id }) => id),
-      )
-    }
-
-    for (const entry of replaced) {
-      entry.animation.cancel()
-    }
+    this.#effects.replace(replaced, prepared)
 
     effects?.reuseHandles?.(prepared)
 
@@ -1044,7 +1013,7 @@ export class BrowserExecutor {
       return
     }
 
-    this.active.push(...prepared)
+    this.#effects.publish(prepared)
 
     if (effects?.startTransient) {
       effects.startTransient(prepared)
@@ -1054,87 +1023,35 @@ export class BrowserExecutor {
 
     this.flushMotionSamples()
 
-    for (const entry of prepared) {
-      entry.animation.play()
-      const untrack = registerLayoutAnimation(entry.element, entry.track.property, entry.animation)
-      this.propertyMotion.register(
-        entry.element,
-        entry.track.property,
-        entry.animation,
-        entry.trajectory,
-      )
-      void entry.animation.finished
-        .then(
-          () => {
-            untrack?.()
-
-            if (!this.active.includes(entry)) {
-              return undefined
-            }
-
-            if (
-              entry.reference !== undefined &&
-              propertyReference(
-                entry.element,
-                entry.track.property,
-                entry.track.keyframes.at(-1)!.value,
-              ) !== entry.reference
-            ) {
-              this.#refreshReferences()
-
-              return undefined
-            }
-
-            if (entry.effectOwner) {
-              entry.effectOwner.finish(entry.id)
-
-              return undefined
-            }
-
-            const layers = this.presentationLayers(
-              this.layerResolution,
-              this.layerResolution,
-              this.values,
-            )
-            const resolution = this.project(this.layerResolution, entry.receiver, layers)
-            this.applyPlan(
-              planEffectCompletion(resolution, this.presentationFacts().receivers, entry),
-            )
-            this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
-
-            return undefined
-          },
-          (error) => {
-            untrack?.()
-
-            if (!this.active.includes(entry)) {
-              return undefined
-            }
-
-            if (entry.effectOwner) {
-              entry.effectOwner.fail(error)
-
-              return undefined
-            }
-
-            this.active = this.active.filter((item) => item !== entry)
-            this.report({ code: 'runtime.animation', message: String(error), error })
-
-            return undefined
-          },
-        )
-        // Reconciliation may already have removed the effect before a write fails.
-        // Such failures must be reported independently of expected cancellation.
-        .catch((error) => {
-          if (entry.effectOwner && !entry.effectOwner.isFinished) {
-            entry.effectOwner.fail(error)
-          } else {
-            this.report({ code: 'runtime.animation', message: String(error), error })
-          }
-        })
-    }
+    this.#effects.start(prepared, (entry) => this.#finishEffect(entry), this.report)
     this.#hooks.afterEffectsStarted?.(prepared)
     this.#scheduleReferences()
+  }
+
+  #finishEffect(entry: ActiveTrack) {
+    if (
+      entry.reference !== undefined &&
+      propertyReference(
+        entry.element,
+        entry.track.property,
+        entry.track.keyframes.at(-1)!.value,
+      ) !== entry.reference
+    ) {
+      this.#refreshReferences()
+
+      return
+    }
+
+    if (entry.effectOwner) {
+      entry.effectOwner.finish(entry.id)
+
+      return
+    }
+
+    const layers = this.presentationLayers(this.layerResolution, this.layerResolution, this.values)
+    const resolution = this.project(this.layerResolution, entry.receiver, layers)
+    this.applyPlan(planEffectCompletion(resolution, this.presentationFacts().receivers, entry))
+    this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
   }
 
   dispose() {
@@ -1148,26 +1065,7 @@ export class BrowserExecutor {
       () => this.releaseBindings(),
       () => this.#presentationSession?.releaseSnapshots(),
       () => this.#cancelTransientEffects('owner-teardown'),
-      () => {
-        // Native cancellation may notify synchronously. Retire live entries before
-        // attempting it, while retaining failed handles for a later Executor retry.
-        const ending = this.takeEffects((entry) => !entry.effectOwner?.retainOnDispose)
-        const pending = [...this.#disposalAnimations]
-
-        for (const entry of ending) {
-          this.#disposalAnimations.add(entry.animation)
-        }
-
-        const cancel = (animation: Animation) => () => {
-          animation.cancel()
-          this.#disposalAnimations.delete(animation)
-        }
-
-        releaseResources([
-          ...ending.flatMap((entry) => [() => this.retainMotion(entry), cancel(entry.animation)]),
-          ...pending.map(cancel),
-        ])
-      },
+      () => this.#effects.dispose((entry) => this.retainMotion(entry)),
       () => {
         this.#presentationSession?.reset()
         // Final restoration must not replay a projection whose release failed.

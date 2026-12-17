@@ -164,6 +164,65 @@ function setupRepeatedThumb() {
 }
 
 describe('BrowserExecutor', () => {
+  it('ignores late rejection from replaced effects', async () => {
+    const { assembly, errors } = setup()
+
+    updateMode(assembly, 'on', { paused: true })
+    const previous = nativeEffects(assembly.executor)
+    const settled = Promise.allSettled(previous.map((animation) => animation.finished))
+
+    updateMode(assembly, 'off', { paused: true })
+    const current = nativeEffects(assembly.executor)
+
+    const outcomes = await settled
+
+    expect(outcomes.length).toBeGreaterThan(0)
+    expect(outcomes.every((outcome) => outcome.status === 'rejected')).toBe(true)
+    expect(nativeEffects(assembly.executor)).toEqual(current)
+    expect(errors).toEqual([])
+  })
+
+  it('retires only the cancelled live effect and reports its rejection', async () => {
+    const { assembly, errors } = setup()
+
+    updateMode(assembly, 'on', { paused: true })
+    const [cancelled, ...remaining] = nativeEffects(assembly.executor)
+    const finished = cancelled.finished
+
+    cancelled.cancel()
+
+    await expect(finished).rejects.toMatchObject({ name: 'AbortError' })
+
+    expect(nativeEffects(assembly.executor)).toEqual(remaining)
+    expect(errors).toMatchObject([{ code: 'runtime.animation', error: { name: 'AbortError' } }])
+  })
+
+  it('reports a completion failure even after reconciliation retires the effect', async () => {
+    const { assembly, errors } = setup()
+    const cause = new Error('Failed to resume motion sampling')
+
+    updateMode(assembly, 'on', { paused: true })
+    const [animation] = nativeEffects(assembly.executor)
+    const finished = animation.finished
+    const resume = vi
+      .spyOn(assembly.executor.propertyMotion, 'beginControl')
+      .mockImplementationOnce(() => {
+        throw cause
+      })
+
+    try {
+      animation.finish()
+
+      await finished
+      await Promise.resolve()
+
+      expect(nativeEffects(assembly.executor)).not.toContain(animation)
+      expect(errors).toMatchObject([{ code: 'runtime.animation', error: cause }])
+    } finally {
+      resume.mockRestore()
+    }
+  })
+
   it('captures a repeated target from its last accepted receiver', () => {
     const { assembly, second, errors } = setupRepeatedThumb()
 
