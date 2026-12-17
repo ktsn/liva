@@ -22,6 +22,8 @@ export interface Inspection {
   hash: string
   definition: Definition
   fields: {
+    /** Local names visible at this lexical block, including enclosing scopes. */
+    locals?: string[]
     path: string
     kind: 'value' | 'block' | 'layout' | 'layout-value'
     value: string
@@ -82,6 +84,7 @@ function isField(value: unknown): value is Inspection['fields'][number] {
     typeof value.kind === 'string' &&
     ['value', 'block', 'layout', 'layout-value'].includes(value.kind) &&
     typeof value.value === 'string' &&
+    (value.locals === undefined || isArrayOf(value.locals, (name) => typeof name === 'string')) &&
     (value.range === undefined ||
       (isRecord(value.range) &&
         typeof value.range.start === 'number' &&

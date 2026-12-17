@@ -15,6 +15,7 @@ export interface Diagnostic {
   related?: SourceRange[]
 }
 export interface Mapping {
+  locals?: string[]
   kind: 'block' | 'value' | 'layout' | 'layout-value'
   range: SourceRange
 }
@@ -135,6 +136,7 @@ function isMapping(value: unknown): value is Mapping {
     isRecord(value) &&
     typeof value.kind === 'string' &&
     ['block', 'value', 'layout', 'layout-value'].includes(value.kind) &&
+    (value.locals === undefined || isArrayOf(value.locals, (name) => typeof name === 'string')) &&
     isRange(value.range)
   )
 }

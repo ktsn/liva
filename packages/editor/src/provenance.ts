@@ -42,8 +42,17 @@ export interface TrackProvenance {
   fields: Inspection['fields']
 }
 
-function timingBindings(definition: Inspection['definition']): string[] {
+function timingBindings(
+  { definition, fields }: Inspection,
+  destination: string | undefined,
+): string[] {
+  // The selected transition can be nested in a source state or handler even
+  // though its editor address is flattened into the layer.
+  const block = destination?.split('/target/')[0]
+  const locals = fields.find((field) => field.path === block)?.locals
+
   return [
+    ...(locals ?? []),
     ...(definition.parameters ?? []).map((parameter) => parameter.name),
     ...(definition.letBindings ?? []).map((binding) => binding.name),
     ...layerTargets(definition).map((target) => target.name),
@@ -163,7 +172,7 @@ export function trackProvenance(
       : stylePath
 
   return {
-    timingBindings: timingBindings(inspection.definition),
+    timingBindings: timingBindings(inspection, timingDestination),
     fromDeclarationPath:
       fromSource && fromSource.property.value.kind !== 'binding'
         ? valuePath(definition.name, fromSource)
@@ -248,7 +257,7 @@ export function lifecycleProvenance(
     field(fields, address.field(path, 'timing'))
 
   return {
-    timingBindings: timingBindings(inspection.definition),
+    timingBindings: timingBindings(inspection, destination),
     fromDeclarationPath: baselineSource.fromDeclarationPath,
     toDeclarationPath: baselineSource.toDeclarationPath,
     frameDeclarationPath: destination,
