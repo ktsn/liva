@@ -46,18 +46,34 @@ const to = { layers: { base: true, hover: true }, states: { machine: 'active' } 
 
 describe('composition source provenance', () => {
   it.each([
-    { property: 'scale', index: 0, offset: -0, key: '-0' },
-    { property: 'opacity', index: 0, offset: 0, key: '0' },
+    { property: 'scale', index: 0, offset: -0, key: '-0', before: '-0%: 0', after: '-0%: .8' },
+    {
+      property: 'opacity',
+      index: 0,
+      offset: 0,
+      key: '0',
+      before: 'opacity ~> { 0%: 0',
+      after: 'opacity ~> { 0%: .8',
+    },
     {
       property: 'scale',
       index: 1,
       offset: 1.0000000000000001e-7,
       key: '0.00000010000000000000001',
+      before: '0.00001%: .1',
+      after: '0.00001%: .8',
     },
-    { property: 'scale', index: 2, offset: 0.33299999999999996, key: '0.33299999999999996' },
+    {
+      property: 'scale',
+      index: 2,
+      offset: 0.33299999999999996,
+      key: '0.33299999999999996',
+      before: '33.3%: .3',
+      after: '33.3%: .8',
+    },
   ])(
     'resolves $property frame $key after inspection JSON transport',
-    ({ property, index, offset, key }) => {
+    ({ property, index, offset, key, before, after }) => {
       const source = `motion sample { @tween() layer base {
       scale ~> { -0%: 0; 0.00001%: .1; 33.3%: .3; 100%: 1 }
       opacity ~> { 0%: 0; 100%: 1 }
@@ -100,7 +116,7 @@ describe('composition source provenance', () => {
       const edited = applyEdits(source, [{ op: 'set', path, value: '.8' }])
 
       expect(edited.compilation.diagnostics).toEqual([])
-      expect(edited.source).toContain('.8')
+      expect(edited.source).toBe(source.replace(before, after))
     },
   )
 
