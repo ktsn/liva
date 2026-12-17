@@ -232,3 +232,28 @@ fn scoped_lets_diagnose_cycles_and_inaccessible_names() {
         );
     }
 }
+
+#[test]
+fn local_guards_and_handlers_resolve_their_enclosing_state() {
+    valid(
+        r#"motion walk(scale: number, jumping: boolean) {
+      let baseHeight = 10
+      layer step {
+        let height = baseHeight * scale
+        state grounded initial {
+          let pointer = drag(target: self)
+          on pointer.release {
+            let enabled = !pointer.active
+            transition -> airborne when enabled
+          }
+        }
+        state airborne {
+          let jumpHeight = height * 1.2
+          sprite { translate: 0 ${-jumpHeight}px }
+          transition -> grounded when !jumping && jumpHeight > 0
+        }
+        transition grounded -> airborne when jumping
+      }
+    }"#,
+    );
+}

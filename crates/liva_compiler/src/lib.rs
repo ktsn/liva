@@ -948,39 +948,50 @@ impl Compiler {
         node: &impl HasItems,
         parent: &expression::Scope,
     ) -> (expression::Scope, Vec<LetBinding>) {
+        self.lower_scope(node, parent, None)
+    }
+
+    fn lower_scope(
+        &mut self,
+        node: &impl HasItems,
+        parent: &expression::Scope,
+        mut controllers: Option<&mut ControllerBindings>,
+    ) -> (expression::Scope, Vec<LetBinding>) {
         let bindings = self.let_bindings(node);
         let scope = self.resolve_scope(parent.child(), node, &bindings, vec![]);
         let output = bindings
             .into_iter()
-            .filter_map(|binding| {
+            .map(|binding| {
                 let name = scope.output_name(&binding.name);
-                let initializer = binding.initializer.to_output(&scope).ok()?;
-                Some(LetBinding { name, initializer })
+                let initializer = binding
+                    .initializer
+                    .to_output(&scope)
+                    .expect("syntax-checked initializer");
+                let output = LetBinding { name, initializer };
+                let ty = scope
+                    .local(&binding.name)
+                    .and_then(scope::Symbol::value_type);
+
+                if let Some(controllers) = controllers.as_mut() {
+                    controllers.register(&output, ty, binding.initializer.range());
+                } else if matches!(ty, Some(expression::Type::Controller(_)))
+                    && matches!(
+                        output.initializer.kind,
+                        expression::ExpressionKind::Call { .. }
+                    )
+                {
+                    self.error(
+                        "semantic.controller",
+                        "Controller is not bound to a property",
+                        &binding.initializer,
+                    );
+                }
+
+                output
             })
             .collect();
 
         (scope, output)
-    }
-
-    fn style_scope(
-        &mut self,
-        node: &impl HasItems,
-        parent: &expression::Scope,
-        controllers: &mut ControllerBindings,
-    ) -> (expression::Scope, Vec<LetBinding>) {
-        let (scope, bindings) = self.local_scope(node, parent);
-        for binding in &bindings {
-            let name = binding
-                .name
-                .split_once(':')
-                .map_or(binding.name.as_str(), |(_, name)| name);
-            controllers.register(
-                binding,
-                scope.local(name).and_then(scope::Symbol::value_type),
-                node.range(),
-            );
-        }
-        (scope, bindings)
     }
 
     fn resolve_scope(
@@ -1266,7 +1277,7 @@ impl Compiler {
                     self.mapping(&layer_path, &layer, "block");
 
                     let parent = &scope;
-                    let (scope, let_bindings) = self.style_scope(&layer, parent, &mut controllers);
+                    let (scope, let_bindings) = self.lower_scope(&layer, parent, Some(&mut controllers));
                     let layer_index = definition.layers.len();
                     let targets = self.style_targets(
                         &layer,
@@ -1296,6 +1307,7 @@ impl Compiler {
 
                     let mut layer_states = vec![];
                     let mut state_names = BTreeMap::new();
+                    let mut state_scopes = BTreeMap::new();
                     let mut initial_states = vec![];
 
                     for state in layer.states() {
@@ -1316,7 +1328,7 @@ impl Compiler {
                             initial_states.push(state_name.clone());
                         }
 
-                        let (scope, let_bindings) = self.style_scope(&state, &scope, &mut controllers);
+                        let (scope, let_bindings) = self.lower_scope(&state, &scope, Some(&mut controllers));
                         let timing_expression = self.decorator_expression(&state, &scope, expression::Type::Timing);
                         let targets = self.style_targets(
                             &state,
@@ -1325,6 +1337,7 @@ impl Compiler {
                             &mut controllers.scope(layer_index, layer_states.len() + 1),
                         );
 
+                        state_scopes.insert(state.range().start, scope);
                         layer_states.push(State {
                             let_bindings,
                             timing_expression,
@@ -1351,19 +1364,24 @@ impl Compiler {
                         }
                     }
 
+                    let enclosing_scope = |state: Option<syn::State>| {
+                        state.and_then(|state| state_scopes.get(&state.range().start)).unwrap_or(&scope)
+                    };
+
                     // Check each header even when its block contains no transitions.
                     // Reuse the result so several transitions do not duplicate diagnostics.
                     let events: BTreeMap<_, _> = layer.event_blocks().filter_map(|block| {
                         let event = block.event_expression()?;
-                        match event.check(&scope).and_then(|ty| {
+                        let scope = enclosing_scope(block.enclosing_state());
+                        match event.check(scope).and_then(|ty| {
                             if ty == expression::Type::Event {
-                                event.to_output(&scope)
+                                event.to_output(scope)
                             } else {
                                 Err(event.error("on requires an event-typed expression"))
                             }
                         }) {
                             Ok(event) => {
-                                let (scope, bindings) = self.local_scope(&block, &scope);
+                                let (scope, bindings) = self.local_scope(&block, scope);
                                 Some((block.range().start, (event, scope, bindings)))
                             }
 
@@ -1379,7 +1397,7 @@ impl Compiler {
                     for transition in layer.transitions() {
                         let handler = transition.event_block().and_then(|block| events.get(&block.range().start));
                         let event = handler.map(|(event, _, _)| event.clone());
-                        let scope = handler.map_or(&scope, |(_, scope, _)| scope);
+                        let scope = handler.map_or_else(|| enclosing_scope(transition.enclosing_state()), |(_, scope, _)| scope);
                         let event_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
 
                         let Some(syn::TransitionSelector::Directional { from, to }) =
