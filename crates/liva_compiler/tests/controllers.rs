@@ -460,3 +460,39 @@ fn valid_components_do_not_bypass_input_shapes_or_attachment_rules() {
         );
     }
 }
+
+#[test]
+fn hold_infers_the_bound_property_through_forward_aliases() {
+    valid(
+        "motion step {
+            let distance = position.value.x + alias.velocity.z
+            let angle = turn.value + turn.velocity
+            let alias = (position)
+            let position = (hold())
+            let turn = hold()
+            layer base {
+                state idle initial { body { translate := alias; rotate := turn } }
+                state next { scale := hold() }
+                transition idle -> next when position.attached && distance > angle
+            }
+        }",
+    );
+}
+
+#[test]
+fn hold_requires_one_supported_address_and_the_matching_snapshot_shape() {
+    for body in [
+        "let p = hold(); layer base {}",
+        "let p = hold(); layer base { width := p; other { width := p } }",
+        "let p = hold(); layer base { background-color := p }",
+        "layer base { inset := hold() }",
+        "let p = hold(); let x = p.value.x; layer base { opacity := p }",
+        "let p = hold(); let x = p.value + 1; layer base { translate := p }",
+        "layer base { width := hold(input: 1) }",
+    ] {
+        let result = compile(&format!("motion example {{ {body} }}"), true);
+
+        assert!(result.definitions.is_empty(), "{body}");
+        assert!(!result.diagnostics.is_empty(), "{body}");
+    }
+}
