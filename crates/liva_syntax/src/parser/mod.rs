@@ -520,7 +520,9 @@ impl Parser<'_> {
                 let declaration = match (next.next(), next.next(), next.next()) {
                     (Some("state"), Some(name), Some("{" | "when")) => is_name(name),
                     (Some("enter" | "leave" | "transition"), Some("{"), _) => true,
-                    (Some("transition"), Some("->" | "*"), _) => true,
+                    // `transition * value` can multiply a parameter inside this expression.
+                    (Some("transition"), Some("->"), _)
+                    | (Some("transition"), Some("*"), Some("->")) => true,
                     (Some("transition"), Some(name), Some("->" | ",")) => is_name(name),
                     (Some("event"), Some(name), Some("when")) => is_name(name),
                     (Some("let"), Some(name), Some("=")) => is_name(name),
