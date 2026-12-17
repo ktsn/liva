@@ -37,6 +37,7 @@ function setup(
     style?: string
     frames?: readonly Frame[]
     letBindings?: Definition['letBindings']
+    inputs?: Record<string, number>
   } = {},
 ) {
   const element = document.createElement('div')
@@ -49,6 +50,7 @@ function setup(
 
   const definition: Definition = {
     name: 'captured-effects',
+    parameters: Object.keys(options.inputs ?? {}).map((name) => ({ name, type: 'number' })),
     layers: [
       {
         name: 'base',
@@ -79,7 +81,7 @@ function setup(
       ],
     },
   }
-  const instance = assembleRuntime(definition)
+  const instance = assembleRuntime(definition, options.inputs)
 
   instances.push(instance)
   instance.executor.bind([['box', element]])
@@ -301,6 +303,71 @@ describe('lifecycle effects', () => {
       expect(getComputedStyle(element).opacity).toBe('0.75')
     } finally {
       factory.mockRestore()
+      report.mockRestore()
+    }
+  })
+
+  it('keeps the accepted random sample when a changed bound fails frame validation', () => {
+    const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const draw = vi
+      .spyOn(Math, 'random')
+      .mockReturnValueOnce(0)
+      .mockReturnValue(1 - Number.EPSILON)
+    const inputs = { bound: 0.5, divisor: 1 }
+
+    try {
+      const { instance, session, element } = setup(
+        'enter',
+        { kind: 'tween', durationMs: 10000, easing: 'linear' },
+        {
+          inputs,
+          letBindings: [
+            {
+              name: 'start',
+              initializer: {
+                kind: 'call',
+                function: 'math.random',
+                arguments: [
+                  { name: 'min', value: { kind: 'number', value: 0.25 } },
+                  { name: 'max', value: { kind: 'reference', path: ['bound'] } },
+                ],
+              },
+            },
+          ],
+          frames: [
+            {
+              offset: 0.5,
+              value: {
+                kind: 'template',
+                parts: [
+                  {
+                    kind: 'binary',
+                    operator: '/',
+                    left: { kind: 'reference', path: ['start'] },
+                    right: { kind: 'reference', path: ['divisor'] },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      )
+
+      session.initialize()
+      session.play()
+      instance.runtime.updateParameters({ bound: 1, divisor: 0 })
+
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ code: 'runtime.expression' }))
+
+      instance.runtime.updateParameters(inputs)
+      const [animation] = element.getAnimations()
+      animation.pause()
+      animation.currentTime = 5000
+
+      expect(getComputedStyle(element).opacity).toBe('0.25')
+      expect(draw).toHaveBeenCalledTimes(2)
+    } finally {
+      draw.mockRestore()
       report.mockRestore()
     }
   })
