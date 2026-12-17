@@ -36,6 +36,9 @@ export function interaction(args: Readonly<Record<string, RuntimeValue>>): React
     get value() {
       return value
     },
+    readPreview(targets) {
+      return snapshot(targets.get(targetName))
+    },
     bind(targets, update) {
       const element = targets.get(targetName)
       value = snapshot(element)
