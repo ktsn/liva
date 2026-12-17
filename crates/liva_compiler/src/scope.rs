@@ -1,4 +1,6 @@
 //! Lexical symbols shared by expression checking and editor analysis.
+use crate::ir::LetBinding;
+use std::cell::RefCell;
 use crate::{
     builtins,
     expression::{Name, Type},
@@ -66,6 +68,7 @@ pub struct Scope {
     parent: Option<Box<Scope>>,
     properties: Arc<BTreeMap<String, BTreeSet<String>>>,
     owner: Option<String>,
+    samples: RefCell<Vec<LetBinding>>,
 }
 
 #[derive(Debug)]
@@ -81,6 +84,7 @@ impl Scope {
             parent: None,
             owner: None,
             properties: Arc::default(),
+            samples: RefCell::default(),
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -101,6 +105,7 @@ impl Scope {
             parent: Some(Box::new(builtins)),
             owner: None,
             properties: Arc::default(),
+            samples: RefCell::default(),
         }
     }
 
@@ -154,6 +159,7 @@ impl Scope {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
+            samples: RefCell::default(),
             properties: self.properties.clone(),
             owner: Some(owner.into()),
         }
@@ -166,6 +172,29 @@ impl Scope {
             Some(owner) => format!("#{owner}:{name}"),
             None => name.into(),
         }
+    }
+
+    /// Give each random call a binding in its lexical scope, including calls in
+    /// inline CSS, decorators and normally short-circuited expressions. The byte
+    /// offset distinguishes identical calls without a process-wide counter.
+    pub(crate) fn sample(
+        &self,
+        range: Range,
+        initializer: crate::expression::Expression,
+    ) -> String {
+        let name = format!("#{}:random", range.start);
+        self.samples.borrow_mut().push(LetBinding {
+            name: name.clone(),
+            initializer,
+        });
+
+        name
+    }
+
+    /// Seal a scope after lowering all of its declarations and expressions.
+    pub(crate) fn with_samples(&self, mut bindings: Vec<LetBinding>) -> Vec<LetBinding> {
+        bindings.append(&mut self.samples.borrow_mut());
+        bindings
     }
 
     pub(crate) fn output_name(&self, name: &str) -> String {
