@@ -1,5 +1,4 @@
-import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
-import type { ReactiveNotification } from '../../evaluation/events.ts'
+import { activeEvaluation, LetBindingGraph } from '../../evaluation/let-bindings.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import { layerPropertyKey, layerPropertyMatchesTarget } from '../../model/presentation.ts'
@@ -47,35 +46,69 @@ function playbackScope(
 ) {
   const graph = LetBindingGraph.playback(host.values, bindings)
   const evaluation = host.environment?.playbackEvaluation(graph, targets)
-  let previous: VariableValues | undefined
-  let snapshot: VariableValues
+  type Snapshot = { inputs: VariableValues; values: VariableValues }
+  let current: Snapshot | undefined
+  let candidate: Snapshot | undefined
 
-  function read(inputs: VariableValues, notification?: ReactiveNotification) {
-    if (previous !== inputs) {
-      snapshot = evaluation
-        ? evaluation.evaluate(inputs, (values) => values, notification)
-        : graph.evaluate(inputs, undefined, (values) => values)
-      previous = inputs
+  function read(inputs: VariableValues) {
+    const cached = candidate ?? current
+
+    if (cached?.inputs === inputs) {
+      return cached.values
     }
 
-    return snapshot
+    const values = evaluation
+      ? evaluation.evaluate(inputs, (snapshot) => snapshot)
+      : graph.evaluate(inputs, undefined, (snapshot) => snapshot)
+    const parent = activeEvaluation(inputs)
+
+    // Properties share one candidate, but a later track or event may still reject it.
+    if (parent?.defer) {
+      candidate = { inputs, values }
+      parent.defer(
+        () => {
+          current = candidate
+          candidate = undefined
+        },
+        () => {
+          candidate = undefined
+        },
+      )
+    } else {
+      current = { inputs, values }
+    }
+
+    return values
   }
 
   return {
     read,
     bind(operation: PresenceState) {
       // Source connection can change the first snapshot (e.g. an already focused target).
-      previous = undefined
+      current = undefined
       evaluation?.bind((notification) => {
         try {
-          previous = undefined
-          read(host.values, notification)
+          const inputs = host.values
 
-          if (operation.playing && host.presentationMode === 'live') {
-            host.present(host.layerResolution, host.layerResolution, host.values)
-          }
+          // A local source may publish independently of a Motion transaction.
+          // Validate all of its tracks before accepting the source and cache.
+          current = evaluation.evaluate(
+            inputs,
+            (values) => {
+              candidate = { inputs, values }
+
+              if (operation.playing && host.presentationMode === 'live') {
+                host.present(host.layerResolution, host.layerResolution, inputs)
+              }
+
+              return candidate
+            },
+            notification,
+          )
         } catch (error) {
           host.report({ code: 'runtime.expression', message: String(error), error })
+        } finally {
+          candidate = undefined
         }
       })
     },
