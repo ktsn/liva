@@ -29,6 +29,8 @@ export interface LetBindingNode extends OrderedLetBinding {
 export interface CallEvaluation {
   invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
   retire?(call: CallExpression): void
+  /** Settle a nested playback evaluation with the enclosing synchronous validation. */
+  defer?(commit: () => void, discard: () => void): void
 }
 
 /**
@@ -108,6 +110,11 @@ export class LetBindingGraph {
 const locals = /* @__PURE__ */ Symbol('local bindings')
 type LocalSnapshot = VariableValues & {
   readonly [locals]?: { graph: LetBindingGraph; operations?: CallEvaluation }
+}
+
+/** Only a candidate snapshot can enlist playback in its open transaction. */
+export function activeEvaluation(values: LocalSnapshot) {
+  return values[locals]?.operations
 }
 
 function evaluateNodes(

@@ -33,7 +33,12 @@ const reciprocal: Expression = {
   right: ref('offset'),
 }
 
-function setup(point: Expression = midpoint, repeat = false, includeScale = false, overlays: readonly Layer[] = []) {
+function setup(
+  point: Expression = midpoint,
+  repeat = false,
+  includeScale = false,
+  overlays: readonly Layer[] = [],
+) {
   const active = new Set<number>()
   let index = 0
   const errors: RuntimeDiagnostic[] = []
@@ -298,68 +303,81 @@ describe('transition locals', () => {
     expect(errors).toEqual([])
   })
 
-  it.each([false, true])('ignores an invalid hidden frame while playing any winning track (scale=%s)', (includeScale) => {
-    const { assembly, errors, update, element } = setup(reciprocal, false, includeScale, [
-      {
-        name: 'overlay',
-        targets: [{
-          name: 'self',
-          properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.4' } }],
-        }],
-      },
-    ])
+  it.each([false, true])(
+    'ignores an invalid hidden frame while playing any winning track (scale=%s)',
+    (includeScale) => {
+      const { assembly, errors, update, element } = setup(reciprocal, false, includeScale, [
+        {
+          name: 'overlay',
+          targets: [
+            {
+              name: 'self',
+              properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.4' } }],
+            },
+          ],
+        },
+      ])
 
-    update(0, true)
+      update(0, true)
 
-    expect(errors).toEqual([])
-    expect(assembly.runtime.composition.states.step).toBe('moving')
-    expect(getComputedStyle(element).opacity).toBe('0.4')
+      expect(errors).toEqual([])
+      expect(assembly.runtime.composition.states.step).toBe('moving')
+      expect(getComputedStyle(element).opacity).toBe('0.4')
 
-    const tracks = nativeEffects(assembly.executor)
-    expect(tracks).toHaveLength(includeScale ? 1 : 0)
+      const tracks = nativeEffects(assembly.executor)
+      expect(tracks).toHaveLength(includeScale ? 1 : 0)
 
-    if (includeScale) {
-      tracks[0].pause()
-      tracks[0].currentTime = 5000
-    }
+      if (includeScale) {
+        tracks[0].pause()
+        tracks[0].currentTime = 5000
+      }
 
-    expect(getComputedStyle(element).scale).toBe(includeScale ? '1.5' : 'none')
-  })
+      expect(getComputedStyle(element).scale).toBe(includeScale ? '1.5' : 'none')
+    },
+  )
 
   it('resolves a local layout duration during initial selection and binding', () => {
     const definition: Definition = {
       name: 'panel',
       parameters: [{ name: 'expanded', type: 'boolean' }],
-      layers: [{
-        name: 'phase',
-        initialState: 'closed',
-        targets: [{
-          name: 'self',
-          properties: [{
-            kind: 'layout',
-            name: '$layout',
-            axes: { x: true, y: true, width: false, height: false },
-          }],
-        }],
-        states: [
-          { name: 'closed', targets: [] },
-          { name: 'open', targets: [] },
-        ],
-        transitions: [{
-          from: 'closed',
-          to: 'open',
-          when: ref('expanded'),
-          transition: {
-            letBindings: [{ name: 'duration', initializer: { kind: 'number', value: 200 } }],
-            timingExpression: {
-              kind: 'call',
-              function: 'tween',
-              arguments: [{ name: 'duration', value: ref('duration') }],
+      layers: [
+        {
+          name: 'phase',
+          initialState: 'closed',
+          targets: [
+            {
+              name: 'self',
+              properties: [
+                {
+                  kind: 'layout',
+                  name: '$layout',
+                  axes: { x: true, y: true, width: false, height: false },
+                },
+              ],
             },
-            targets: [{ name: 'self', properties: [{ name: '$layout' }] }],
-          },
-        }],
-      }],
+          ],
+          states: [
+            { name: 'closed', targets: [] },
+            { name: 'open', targets: [] },
+          ],
+          transitions: [
+            {
+              from: 'closed',
+              to: 'open',
+              when: ref('expanded'),
+              transition: {
+                letBindings: [{ name: 'duration', initializer: { kind: 'number', value: 200 } }],
+                timingExpression: {
+                  kind: 'call',
+                  function: 'tween',
+                  arguments: [{ name: 'duration', value: ref('duration') }],
+                },
+                targets: [{ name: 'self', properties: [{ name: '$layout' }] }],
+              },
+            },
+          ],
+        },
+      ],
     }
     const errors: RuntimeDiagnostic[] = []
     const assembly = assembleRuntime(definition, { expanded: true }, (error) => errors.push(error))
