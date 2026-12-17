@@ -128,3 +128,26 @@ fn completion_tooling_uses_only_the_receivers_playback_properties() {
     );
     assert!(found.iter().any(|item| item.label == "done: event"));
 }
+
+#[test]
+fn completion_candidates_must_be_valid_expression_members() {
+    let source = r#"motion demo {
+        layer base {
+            --progress: 1
+            background-color: red
+            on self.background-color.finished { event painted }
+        }
+    }"#;
+    valid(source);
+
+    let offset = source.rfind("background-color").unwrap();
+    let candidates = liva_compiler::analysis::completions(source, offset);
+
+    assert_eq!(
+        candidates
+            .iter()
+            .map(|item| item.label.as_str())
+            .collect::<Vec<_>>(),
+        ["background-color"]
+    );
+}

@@ -1324,6 +1324,38 @@ describe('layer lifecycle composition', () => {
     expect(element.style.opacity).toBe('0.5')
   })
 
+  it('delivers property completion when an ordinary layer replaces enter playback', async () => {
+    const source = timedDefinition()
+    const { instance, element, errors } = setup({
+      ...source,
+      enter: lifecycle,
+      layers: [
+        ...source.layers,
+        {
+          name: 'watcher',
+          targets: [],
+          occurrences: [
+            { name: 'settled', event: { kind: 'reference', path: ['body', 'scale', 'finished'] } },
+          ],
+        },
+      ],
+    })
+    const events: string[] = []
+    instance.runtime.onEvent = (name) => events.push(`${name} ${getComputedStyle(element).scale}`)
+    const session = start('enter', instance, element)
+
+    instance.runtime.updateParameters({ hover: true, press: true, size: 1.4 })
+    const [replacement] = element.getAnimations()
+
+    expect(events).toEqual([])
+
+    replacement.finish()
+
+    expect(await session.finished).toBe('completed')
+    expect(events).toEqual(['settled 0.9'])
+    expect(errors).toEqual([])
+  })
+
   it('restores removed enter styles synchronously on cancellation while preserving a running leave', async () => {
     const source: Definition = {
       ...definition,

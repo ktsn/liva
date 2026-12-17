@@ -80,9 +80,27 @@ export class PropertyCompletions {
   }
 
   /** Authored intermediate frames and momentum can move even between equal endpoints. */
-  stationary(element: HTMLElement, snapshot: TrackSnapshot, plan: TrackPlan) {
+  stationary(
+    element: HTMLElement,
+    snapshot: TrackSnapshot,
+    plan: TrackPlan,
+    preparation: ReceiverPresentationChange['preparation'],
+  ) {
     if (!this.#watched.has(address(plan)) || plan.track.keyframes.length !== 2) {
       return false
+    }
+
+    // Probes still see the previous CSS context. A simultaneous declaration
+    // change can alter a percentage basis or custom property after the writes.
+    if (plan.reference !== undefined || plan.track.keyframes.at(-1)!.value.includes('var(')) {
+      const key = layerPropertyKey(snapshot.source.target, snapshot.source.property)
+
+      if (
+        preparation.removedProperties.size ||
+        [...preparation.changed].some((other) => other !== key)
+      ) {
+        return false
+      }
     }
 
     const { start, end } = snapshot.motion ?? {}

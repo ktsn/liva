@@ -224,7 +224,11 @@ velocity into an [endpoint-only spring](animation.md#automatic-spring-momentum).
 
 Use `on target.property.finished` to react to the end of a tween or the
 settling of a spring. Use `self` for a root property. The target must declare
-the named CSS property in a layer or state. As with release events, you can
+the named CSS property in a layer or state. Its name must be a valid
+[expression member](README.md#syntax-and-recovery), such as `background-color`.
+Custom properties such as `--progress` cannot appear in a completion reference.
+
+As with release events, you can
 group the reference with parentheses or name it with a binding. For example,
 `let landed = body.translate.finished` lets you write `on landed { event arrived }`.
 The binding keeps the same target and property even if an inner scope uses the

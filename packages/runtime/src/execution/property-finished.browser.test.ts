@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
+import { decodeProperty } from '../motion/property-codec.ts'
 import type { PropertyValue, Timing } from '../model/definition.ts'
 
 const harness = createBrowserRuntimeHarness()
@@ -218,53 +219,51 @@ describe('property completion', () => {
 
   it.each([
     ['translate', '0px', '0px 0px'],
+    ['translate', '0px', '0%'],
     ['color', 'red', '#ff0000'],
-  ])(
-    'completes equivalent %s values with different CSS spellings immediately',
-    async (name, from, to) => {
-      const { assembly, targets, errors } = harness.setup(
-        {
-          name: 'equivalent',
-          parameters: [{ name: 'end', type: 'string' }],
-          layers: [
-            {
-              name: 'base',
-              targets: [
-                {
-                  name: 'self',
-                  properties: [
-                    {
-                      name,
-                      timing: tween,
-                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['end'] }] },
-                    },
-                  ],
-                },
-              ],
-              occurrences: [
-                {
-                  name: 'landed',
-                  event: { kind: 'reference', path: ['self', name, 'finished'] },
-                },
-              ],
-            },
-          ],
-        },
-        { end: from },
-      )
-      const events: string[] = []
-      assembly.runtime.onEvent = (event) => events.push(event)
+  ])('completes equivalent %s values %s and %s immediately', async (name, from, to) => {
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'equivalent',
+        parameters: [{ name: 'end', type: 'string' }],
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  {
+                    name,
+                    timing: tween,
+                    value: { kind: 'template', parts: [{ kind: 'reference', path: ['end'] }] },
+                  },
+                ],
+              },
+            ],
+            occurrences: [
+              {
+                name: 'landed',
+                event: { kind: 'reference', path: ['self', name, 'finished'] },
+              },
+            ],
+          },
+        ],
+      },
+      { end: from },
+    )
+    const events: string[] = []
+    assembly.runtime.onEvent = (event) => events.push(event)
 
-      assembly.runtime.updateParameters({ end: to })
+    assembly.runtime.updateParameters({ end: to })
 
-      expect(targets.get('self')!.getAnimations()).toHaveLength(0)
+    expect(targets.get('self')!.getAnimations()).toHaveLength(0)
 
-      await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
 
-      expect(events).toEqual(['landed'])
-      expect(errors).toEqual([])
-    },
-  )
+    expect(events).toEqual(['landed'])
+    expect(errors).toEqual([])
+  })
 
   it('compares an explicit start with the endpoint independently of the displayed style', async () => {
     const { element, state, errors } = setup(tween, {
@@ -282,6 +281,111 @@ describe('property completion', () => {
     expect(getComputedStyle(element).opacity).toBe('1')
     expect(errors).toEqual([])
   })
+
+  it.each([
+    ['width', '100%'],
+    ['--distance', 'var(--distance)'],
+  ])('keeps relative playback when %s changes in the same update', async (basis, destination) => {
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'relative',
+        parameters: [
+          { name: 'x', type: 'number' },
+          { name: 'end', type: 'string' },
+        ],
+        layers: [
+          {
+            name: 'move',
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  { name: basis, value: pixels('x'), timing: instant },
+                  { name: 'translate', timing: tween, value: endpoint },
+                ],
+              },
+            ],
+            occurrences: [
+              {
+                name: 'landed',
+                event: { kind: 'reference', path: ['self', 'translate', 'finished'] },
+              },
+            ],
+          },
+        ],
+      },
+      { x: 100, end: '100px' },
+    )
+    const element = targets.get('self')!
+    const events: string[] = []
+    assembly.runtime.onEvent = (event) => events.push(event)
+
+    assembly.runtime.updateParameters({ x: 200, end: destination })
+    const [animation] = element.getAnimations()
+
+    expect(animation).toBeDefined()
+
+    animation.pause()
+    animation.currentTime = 500
+
+    await animation.ready
+
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(150)
+    expect(events).toEqual([])
+
+    animation.finish()
+    await expect.poll(() => events).toEqual(['landed'])
+
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(200)
+    expect(errors).toEqual([])
+  })
+
+  it.each([
+    ['width', 'inline-size', []],
+    ['inset', 'top', ['done']],
+  ] as const)(
+    'completes instant %s only if it owns a component under %s',
+    async (lower, upper, expected) => {
+      const { assembly, errors } = harness.setup(
+        {
+          name: 'instant-ownership',
+          parameters: [{ name: 'x', type: 'number' }],
+          layers: [
+            {
+              name: 'base',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [{ name: lower, value: pixels('x'), timing: instant }],
+                },
+              ],
+              occurrences: [
+                { name: 'done', event: { kind: 'reference', path: ['self', lower, 'finished'] } },
+              ],
+            },
+            {
+              name: 'upper',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [{ name: upper, value: { kind: 'literal', value: '120px' } }],
+                },
+              ],
+            },
+          ],
+        },
+        { x: 0 },
+      )
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
+
+      assembly.runtime.updateParameters({ x: 20 })
+      await new Promise(requestAnimationFrame)
+
+      expect(events).toEqual(expected)
+      expect(errors).toEqual([])
+    },
+  )
 
   it('preserves incoming spring velocity when the new endpoint is the displayed position', async () => {
     const { element, update, state, errors } = setup(spring)

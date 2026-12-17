@@ -14,6 +14,7 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import {
+  ownsCanonicalProperty,
   prepareLayerChange,
   planLayerChange,
   planTrackObservations,
@@ -494,7 +495,11 @@ export class BrowserExecutor {
         // Requests already passed canonical ownership and retain their original source timing.
         const plan = planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!
 
-        if (completions && instant && completions.stationary(element, snapshot, plan)) {
+        if (
+          completions &&
+          instant &&
+          completions.stationary(element, snapshot, plan, preparation)
+        ) {
           instant.add(layerPropertyKey(plan.track.target, plan.sourceProperty))
         } else {
           start.push(plan)
@@ -503,7 +508,21 @@ export class BrowserExecutor {
 
       if (instant) {
         for (const [track, timing] of timings) {
-          if (timing.durationMs === 0) {
+          if (timing.durationMs !== 0) {
+            continue
+          }
+
+          // Zero-duration tracks skip native expansion, but the same cascade
+          // applies. One winning component is enough for a shorthand request.
+          const ownsComponent = addresses.some(
+            (declaration) =>
+              declaration.name === track.property &&
+              declaration.addresses.some((component) =>
+                ownsCanonicalProperty(addresses, declaration.name, component),
+              ),
+          )
+
+          if (ownsComponent) {
             instant.add(layerPropertyKey(track.target, track.sourceProperty ?? track.property))
           }
         }
@@ -1038,15 +1057,19 @@ export class BrowserExecutor {
     }
 
     if (entry.effectOwner) {
+      // An ordinary track replacing enter playback owes completion to both
+      // the presence session and its own property request.
       entry.effectOwner.finish(entry.id)
-
-      return
+    } else {
+      const layers = this.presentationLayers(
+        this.layerResolution,
+        this.layerResolution,
+        this.values,
+      )
+      const resolution = this.project(this.layerResolution, entry.receiver, layers)
+      this.applyPlan(planEffectCompletion(resolution, this.presentationFacts().receivers, entry))
+      this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
     }
-
-    const layers = this.presentationLayers(this.layerResolution, this.layerResolution, this.values)
-    const resolution = this.project(this.layerResolution, entry.receiver, layers)
-    this.applyPlan(planEffectCompletion(resolution, this.presentationFacts().receivers, entry))
-    this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
 
     if (this.environment) {
       this.#completions?.finish(entry, this.environment)

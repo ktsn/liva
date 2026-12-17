@@ -95,13 +95,15 @@ impl Scope {
             .or_default();
 
         properties.extend(
-            syn::animation_properties(block).filter_map(|item| match item {
-                syn::AnimationProperty::Shorthand(value) if !value.is_attachment() => {
-                    value.header()
-                }
-                syn::AnimationProperty::Keyframes(track) => track.header(),
-                _ => None,
-            }),
+            syn::animation_properties(block)
+                .filter_map(|item| match item {
+                    syn::AnimationProperty::Shorthand(value) if !value.is_attachment() => {
+                        value.header()
+                    }
+                    syn::AnimationProperty::Keyframes(track) => track.header(),
+                    _ => None,
+                })
+                .filter(|name| liva_syntax::is_identifier(name)),
         );
     }
 
