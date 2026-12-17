@@ -203,7 +203,11 @@ pub(crate) trait ExprExt {
     fn error(&self, message: impl Into<String>) -> TypeError;
     fn check(&self, scope: &Scope) -> Result<Type, TypeError>;
     fn dependencies(&self) -> BTreeMap<String, Range>;
-    fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError>;
+    fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError> {
+        self.lower(Some(scope))
+    }
+
+    fn lower(&self, scope: Option<&Scope>) -> Result<Expression, TypeError>;
 }
 
 fn operand(expr: &Expr, index: usize) -> Result<Expr, TypeError> {
@@ -437,7 +441,7 @@ impl ExprExt for Expr {
         }
     }
 
-    fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError> {
+    fn lower(&self, scope: Option<&Scope>) -> Result<Expression, TypeError> {
         let kind = match self.view() {
             ExprView::Number => ExpressionKind::Number {
                 value: self
@@ -456,7 +460,7 @@ impl ExprExt for Expr {
                     .names()
                     .enumerate()
                     .map(|(index, name)| Name {
-                        text: if index == 0 {
+                        text: if let Some(scope) = scope.filter(|_| index == 0) {
                             scope.output_name(&name.text())
                         } else {
                             name.text()
@@ -464,7 +468,7 @@ impl ExprExt for Expr {
                     })
                     .collect(),
             },
-            ExprView::Parenthesized => return operand(self, 0)?.to_output(scope),
+            ExprView::Parenthesized => return operand(self, 0)?.lower(scope),
             ExprView::Call => ExpressionKind::Call {
                 function: Name {
                     text: self.function_name(),
@@ -482,28 +486,41 @@ impl ExprExt for Expr {
                             value: argument
                                 .value()
                                 .ok_or_else(|| self.error("Expected argument value"))?
-                                .to_output(scope)?,
+                                .lower(scope)?,
                         })
                     })
                     .collect::<Result<_, TypeError>>()?,
             },
             ExprView::Unary => ExpressionKind::Unary {
                 operator: self.operator().unwrap_or_default(),
-                operand: Box::new(operand(self, 0)?.to_output(scope)?),
+                operand: Box::new(operand(self, 0)?.lower(scope)?),
             },
             ExprView::Binary => ExpressionKind::Binary {
                 operator: self.operator().unwrap_or_default(),
-                left: Box::new(operand(self, 0)?.to_output(scope)?),
-                right: Box::new(operand(self, 1)?.to_output(scope)?),
+                left: Box::new(operand(self, 0)?.lower(scope)?),
+                right: Box::new(operand(self, 1)?.lower(scope)?),
             },
         };
+        if let Some(scope) = scope
+            && let ExpressionKind::Call { function, .. } = &kind
+            && function.text == "math.random"
+        {
+            let text = scope.sample(self.range(), Expression { kind });
+
+            return Ok(Expression {
+                kind: ExpressionKind::Reference {
+                    path: vec![Name { text }],
+                },
+            });
+        }
+
         Ok(Expression { kind })
     }
 }
 
 pub fn parse(text: &str) -> Result<Expression, String> {
     parse_with_diagnostics(text)
-        .and_then(|expr| expr.to_output(&Scope::motion()))
+        .and_then(|expr| expr.lower(None))
         .map_err(|error| error.message)
 }
 

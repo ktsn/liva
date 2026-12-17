@@ -1,6 +1,8 @@
 //! Lexical symbols shared by expression checking and editor analysis.
+use crate::ir::LetBinding;
 use crate::{builtins, expression::Type};
 use liva_syntax::Range;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -54,6 +56,7 @@ pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
     nested: bool,
+    samples: RefCell<Vec<LetBinding>>,
 }
 
 #[derive(Debug)]
@@ -68,6 +71,7 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: None,
             nested: false,
+            samples: RefCell::default(),
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -86,6 +90,7 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(builtins)),
             nested: false,
+            samples: RefCell::default(),
         }
     }
 
@@ -94,7 +99,31 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
             nested: true,
+            samples: RefCell::default(),
         }
+    }
+
+    /// Give each random call a binding in its lexical scope, including calls in
+    /// inline CSS, decorators and normally short-circuited expressions. The byte
+    /// offset distinguishes identical calls without a process-wide counter.
+    pub(crate) fn sample(
+        &self,
+        range: Range,
+        initializer: crate::expression::Expression,
+    ) -> String {
+        let name = format!("#{}:random", range.start);
+        self.samples.borrow_mut().push(LetBinding {
+            name: name.clone(),
+            initializer,
+        });
+
+        name
+    }
+
+    /// Seal a scope after lowering all of its declarations and expressions.
+    pub(crate) fn with_samples(&self, mut bindings: Vec<LetBinding>) -> Vec<LetBinding> {
+        bindings.append(&mut self.samples.borrow_mut());
+        bindings
     }
 
     /// Use the declaration's byte offset to distinguish shadows and siblings in
