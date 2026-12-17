@@ -179,7 +179,9 @@ export class ResolvedMotionRuntime {
     this.#evaluation?.unbind()
 
     try {
-      this.values = this.#evaluateValues(this.values)
+      this.values = this.#evaluateValues(this.values, (values) => {
+        this.#resolveLayers(this.definition, values, this.#resolution.states, false)
+      })
     } catch (error) {
       this.report({ code: 'runtime.expression', message: String(error), error })
     }
@@ -192,15 +194,16 @@ export class ResolvedMotionRuntime {
   }
 
   #rebound(advance: boolean) {
-    this.#resolution = this.#resolveLayers(
-      this.definition,
-      this.values,
-      this.#resolution.states,
-      advance,
-    )
-
     if (advance) {
+      this.#resampleLayers(true)
       this.#stateEvaluationRevision++
+    } else {
+      this.#resolution = this.#resolveLayers(
+        this.definition,
+        this.values,
+        this.#resolution.states,
+        false,
+      )
     }
 
     this.#execution.initialize(this.#resolution)
@@ -208,6 +211,16 @@ export class ResolvedMotionRuntime {
     if (!this.#execution.bindingFacts.suspended) {
       this.#connectBindings()
     }
+  }
+
+  // Scope entry and exit must be part of the same transaction as the
+  // motion-level calls, even when receiver changes trigger the evaluation.
+  #resampleLayers(advance: boolean) {
+    let resolution: LayerResolution | undefined
+    this.values = this.#evaluateValues(this.values, (values) => {
+      resolution = this.#resolveLayers(this.definition, values, this.#resolution.states, advance)
+    })
+    this.#resolution = resolution!
   }
 
   #connectBindings() {
@@ -219,14 +232,8 @@ export class ResolvedMotionRuntime {
     }
 
     this.#evaluation.bind((notification) => this.#applyValues(this.values, notification))
-    this.values = this.#evaluateValues(this.values)
+    this.#resampleLayers(false)
     this.#evaluateEvents(false)
-    this.#resolution = this.#resolveLayers(
-      this.definition,
-      this.values,
-      this.#resolution.states,
-      false,
-    )
     this.#resolution = this.#resolvePresentation(this.#resolution, performance.now())
     this.#execution.initialize(this.#resolution)
   }

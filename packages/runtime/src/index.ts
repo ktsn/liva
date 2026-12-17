@@ -29,6 +29,7 @@ export type {
   Timing,
   Frame,
   Expression,
+  LetBinding,
   CssValue,
   Declaration,
   Target,
