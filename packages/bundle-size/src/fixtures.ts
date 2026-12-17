@@ -25,10 +25,18 @@ const presence = `
 const sources = `
   let pointer = drag(target: button)
   let ui = interaction(target: button)
-  let expired = timeout(when: active, duration: 200)
   layer dragging when pointer.active { button { --drag-x: \${pointer.offset.x}px @instant } }
   layer hovered when ui.hover { button { opacity: 0.8 @tween(easing: ease) } }
-  layer ready when expired { button { opacity: 1 @tween(easing: easeIn) } }
+  layer ready {
+    state idle initial {}
+    state waiting {
+      let timer = timeout(duration: 200)
+      on timer.elapsed { transition -> done when active }
+    }
+    state done { button { opacity: 1 @tween(easing: easeIn) } }
+    transition idle -> waiting when active
+    transition waiting, done -> idle when !active
+  }
 `
 
 const easings = `

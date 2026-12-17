@@ -111,35 +111,142 @@ function setup(
 }
 
 describe('Runtime presentation coordination', () => {
-  it('commits notifications from a bound reactive source', async () => {
+  it('cancels a state timer on exit and starts a fresh deadline on rapid reentry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+
+    try {
+      const source: Definition = {
+        name: 'rest',
+        parameters: [{ name: 'active', type: 'boolean' }],
+        layers: [
+          {
+            name: 'phase',
+            targets: [],
+            initialState: 'waiting',
+            states: [
+              {
+                name: 'waiting',
+                targets: [],
+                letBindings: [
+                  {
+                    name: 'timer',
+                    initializer: {
+                      kind: 'call',
+                      function: 'timeout',
+                      arguments: [{ name: 'duration', value: { kind: 'number', value: 100 } }],
+                    },
+                  },
+                ],
+              },
+              { name: 'done', targets: [] },
+            ],
+            transitions: [
+              {
+                from: 'waiting',
+                to: 'done',
+                event: { kind: 'reference', path: ['timer', 'elapsed'] },
+                when: { kind: 'boolean', value: true },
+                transition: { targets: [] },
+              },
+              {
+                from: 'waiting',
+                to: 'done',
+                when: { kind: 'reference', path: ['active'] },
+                transition: { targets: [] },
+              },
+              {
+                from: 'done',
+                to: 'waiting',
+                when: {
+                  kind: 'unary',
+                  operator: '!',
+                  operand: { kind: 'reference', path: ['active'] },
+                },
+                transition: { targets: [] },
+              },
+            ],
+          },
+        ],
+      }
+      const { runtime, errors } = setup(source, { active: false })
+      runtime.environment.clearBindings()()
+
+      await vi.advanceTimersByTimeAsync(90)
+      runtime.updateParameters({ active: true })
+
+      expect(runtime.composition.states.phase).toBe('done')
+      expect(vi.getTimerCount()).toBe(0)
+
+      runtime.updateParameters({ active: false })
+      await vi.advanceTimersByTimeAsync(99)
+
+      expect(runtime.composition.states.phase).toBe('waiting')
+
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(runtime.composition.states.phase).toBe('done')
+      expect(vi.getTimerCount()).toBe(0)
+      expect(errors).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('consumes unmatched elapsed events and only transitions on a fresh occurrence', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
 
     try {
       const source: Definition = {
         name: 'source-timeout',
+        parameters: [
+          { name: 'enabled', type: 'boolean' },
+          { name: 'duration', type: 'number' },
+        ],
         letBindings: [
           {
-            name: 'expired',
+            name: 'timer',
             initializer: {
               kind: 'call',
               function: 'timeout',
-              arguments: [
-                { name: 'when', value: { kind: 'boolean', value: true } },
-                { name: 'duration', value: { kind: 'number', value: 20 } },
-              ],
+              arguments: [{ name: 'duration', value: { kind: 'reference', path: ['duration'] } }],
             },
           },
         ],
-        layers: [{ name: 'visible', targets: [], when: { kind: 'reference', path: ['expired'] } }],
+        layers: [
+          {
+            name: 'phase',
+            targets: [],
+            initialState: 'waiting',
+            states: [
+              { name: 'waiting', targets: [] },
+              { name: 'done', targets: [] },
+            ],
+            transitions: [
+              {
+                from: 'waiting',
+                to: 'done',
+                event: { kind: 'reference', path: ['timer', 'elapsed'] },
+                when: { kind: 'reference', path: ['enabled'] },
+                transition: { targets: [] },
+              },
+            ],
+          },
+        ],
       }
-      const { runtime, errors } = setup(source, {})
-      expect(runtime.composition.layers.visible).toBe(false)
-
+      const { runtime, errors } = setup(source, { enabled: false, duration: 20 })
       const reconnect = runtime.environment.clearBindings()
       reconnect()
+
+      await vi.advanceTimersByTimeAsync(20)
+      runtime.updateParameters({ enabled: true, duration: 20 })
       await vi.advanceTimersByTimeAsync(20)
 
-      expect(runtime.composition.layers.visible).toBe(true)
+      expect(runtime.composition.states.phase).toBe('waiting')
+
+      runtime.updateParameters({ enabled: true, duration: 10 })
+      await vi.advanceTimersByTimeAsync(10)
+
+      expect(runtime.composition.states.phase).toBe('done')
       expect(errors).toEqual([])
     } finally {
       vi.useRealTimers()

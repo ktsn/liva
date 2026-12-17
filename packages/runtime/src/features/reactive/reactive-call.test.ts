@@ -903,10 +903,10 @@ describe('compiled reactive function table', () => {
 
     try {
       const value = calls.evaluate((evaluation) =>
-        evaluation.invokeAt(callSite('timeout'), { when: false, duration: 100 }),
+        evaluation.invokeAt(callSite('timeout'), { duration: 100 }),
       )
 
-      expect(value).toBe(false)
+      expect(value).toHaveProperty('elapsed')
       expect(() =>
         calls.evaluate((evaluation) => evaluation.invokeAt(callSite('interaction'), {})),
       ).toThrow('Unknown function: interaction')
