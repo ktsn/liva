@@ -105,6 +105,75 @@ afterEach(() => {
 })
 
 describe('lifecycle effects', () => {
+  it('captures lifecycle locals separately and releases their calls at interruption', () => {
+    const element = document.createElement('div')
+    document.body.append(element)
+    elements.push(element)
+    const dispose = vi.fn()
+    const factory = vi.spyOn(functions, 'callBuiltin').mockImplementation(() => ({
+      value: 0.25,
+      bind: () => () => {},
+      prepareUpdate: () => ({ value: 0.25, commit() {}, discard() {} }),
+      dispose,
+    }))
+    try {
+      const instance = assembleRuntime({
+        name: 'lifecycle',
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'box',
+                properties: [{ name: 'opacity', value: { kind: 'literal', value: '1' } }],
+              },
+            ],
+          },
+        ],
+        enter: {
+          letBindings: [
+            { name: 'start', initializer: { kind: 'call', function: 'resource', arguments: [] } },
+          ],
+          timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
+          targets: [
+            {
+              name: 'box',
+              properties: [
+                {
+                  name: 'opacity',
+                  keyframes: [
+                    {
+                      offset: 0,
+                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['start'] }] },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      })
+      instances.push(instance)
+      instance.executor.bind([['box', element]])
+
+      for (let index = 1; index <= 2; index++) {
+        const session = new PresenceOperation(capturePresence(instance, 'enter', ['box']), 'enter')
+        sessions.push(session)
+        session.initialize()
+        expect(element.style.opacity).toBe('0.25')
+
+        session.play()
+        instance.runtime.updateParameters({})
+
+        expect(dispose).toHaveBeenCalledTimes(index - 1)
+        session.cancel('owner-teardown')
+        expect(dispose).toHaveBeenCalledTimes(index)
+      }
+    } finally {
+      factory.mockRestore()
+    }
+  })
+
   it.each(['completed', 'cancelled'] as const)(
     'releases disposed retain registrations when empty leave work is %s',
     async (ending) => {

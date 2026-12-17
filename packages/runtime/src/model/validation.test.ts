@@ -33,6 +33,19 @@ describe('serialized definition validation', () => {
     axes: { x: true, y: false, width: false, height: true },
   }
 
+  it('rejects malformed locals in style, playback and handler scopes', () => {
+    const invalid = [{ name: 'bad', initializer: { kind: 'invalid' } }]
+    const layer = { name: 'phase', targets: [] }
+    const transition = { from: 'idle', to: 'active', when: reference, transition: { targets: [] } }
+
+    expectInvalidDefinition({ ...valid, layers: [{ ...layer, letBindings: invalid }] })
+    expectInvalidDefinition({ ...valid, enter: { targets: [], letBindings: invalid } })
+    expectInvalidDefinition({
+      ...valid,
+      layers: [{ ...layer, transitions: [{ ...transition, eventBindings: invalid }] }],
+    })
+  })
+
   it('decodes and freezes dedicated layout declarations with timing expressions', () => {
     const bundle = decodeBundle(
       JSON.stringify({

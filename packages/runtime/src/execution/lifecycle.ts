@@ -1,3 +1,4 @@
+import { evaluateLocals } from '../evaluation/let-bindings.ts'
 import type { Definition, Timing, Transition } from '../model/definition.ts'
 import type { RenderedState, RenderedFrame } from '../model/presentation.ts'
 import {
@@ -40,6 +41,8 @@ export function captureLifecycleDefinition(
   if (!transition) {
     return undefined
   }
+
+  evaluateLocals(values, transition.letBindings, true)
 
   return renderTransition(transition, values)
 }

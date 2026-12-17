@@ -86,6 +86,95 @@ afterEach(() => {
 })
 
 describe('scoped preview operations', () => {
+  it('renders selected state, source, handler and track locals in inspection and preview', () => {
+    const local = (name: string, value: number) => ({
+      name,
+      initializer: { kind: 'number' as const, value },
+    })
+    const variable = (name: string) => ({
+      kind: 'template' as const,
+      parts: [{ kind: 'reference' as const, path: [name] }],
+    })
+    const state = (name: string, value: number) => ({
+      name,
+      letBindings: [local(name, value)],
+      targets: [{ name: 'body', properties: [{ name: 'opacity', value: variable(name) }] }],
+    })
+    const candidate: Definition = {
+      name: 'scoped',
+      layers: [
+        {
+          name: 'step',
+          initialState: 'rest',
+          targets: [],
+          states: [state('rest', 0.2), state('moving', 0.8)],
+          transitions: [
+            {
+              from: 'rest',
+              to: 'moving',
+              when: { kind: 'boolean', value: false },
+              eventBindings: [local('pulse', 0.4)],
+              transition: {
+                timing,
+                letBindings: [
+                  {
+                    name: 'peak',
+                    initializer: {
+                      kind: 'binary',
+                      operator: '+',
+                      left: { kind: 'reference', path: ['rest'] },
+                      right: { kind: 'reference', path: ['pulse'] },
+                    },
+                  },
+                ],
+                targets: [
+                  {
+                    name: 'body',
+                    properties: [
+                      { name: 'opacity', keyframes: [{ offset: 0.5, value: variable('peak') }] },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      enter: {
+        timing,
+        letBindings: [local('start', 0.1)],
+        targets: [
+          {
+            name: 'body',
+            properties: [{ name: 'opacity', keyframes: [{ offset: 0, value: variable('start') }] }],
+          },
+        ],
+      },
+    }
+    const { inspection, element, errors } = setup(candidate)
+    const rest = { states: { step: 'rest' }, layers: {} }
+    const moving = { states: { step: 'moving' }, layers: {} }
+    const transition = [{ layer: 'step', index: 0 }]
+
+    const selected = inspection.inspectComposition(moving, rest, transition)
+    const lifecycle = inspection.inspectLifecycle('enter', rest)
+
+    expect(selected.presentation.targets[0].properties[0].value).toBe('0.8')
+    expect(lifecycle.transition?.targets[0].properties[0].keyframes?.[0].value).toEqual({
+      kind: 'literal',
+      value: '0.1',
+    })
+
+    const preview = inspection.previewComposition(rest, moving, transition)
+    preview.seek(500)
+    expect(getComputedStyle(element).opacity).toBe('0.6')
+
+    preview.end()
+
+    expect(element.style.opacity).toBe('0.2')
+    expect(errors).toEqual([])
+  })
+
   it('resolves the fallback of a candidate controller without installing live bindings', () => {
     const browser = new BrowserExecutor(console.warn)
     const candidate: Definition = {

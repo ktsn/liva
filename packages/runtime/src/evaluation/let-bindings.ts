@@ -54,6 +54,18 @@ export class LetBindingGraph {
     this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
   }
 
+  /** A Presence capture has a separate call store and evaluates against the
+   * motion snapshot for each update, including detached leave playback. */
+  static playback(values: VariableValues, bindings: readonly LetBinding[]) {
+    // All live and retained Presence values come from graph evaluation.
+    const parent = environments.get(values)!
+
+    return {
+      graph: new LetBindingGraph(bindings, parent.#builtins, parent.#mode),
+      reactive: parent.#builtins.reactive!,
+    }
+  }
+
   /** Dependency-ordered bindings with call identities for candidate matching. */
   get nodes(): readonly LetBindingNode[] {
     return (this.#nodes ??= prepareLetBindingNodes(this.#bindings))
@@ -81,6 +93,7 @@ export class LetBindingGraph {
     // environment. Dependency order makes each completed value available below.
     const values = attachEvaluationScope({ ...variables }, this.#mode, this.#builtins)
 
+    environments.set(values, this)
     evaluateNodes(values, this.#ordered, operations, true)
 
     if (operations) {
@@ -97,6 +110,7 @@ export class LetBindingGraph {
 
 // The transaction is accessible only while validating the candidate. A committed
 // snapshot may outlive its graph, but cannot schedule new operations in it.
+const environments = new WeakMap<VariableValues, LetBindingGraph>()
 const transactions = new WeakMap<VariableValues, CallEvaluation>()
 const programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
 
@@ -106,34 +120,37 @@ function evaluateNodes(
   operations: CallEvaluation | undefined,
   enumerable: boolean,
 ) {
-    for (const node of nodes) {
-      // The graph resolves argument expressions, including nested calls; the store
-      // decides whether to reuse a result, prepare an update, or create an instance.
-      const invoke = operations
-        ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
-            const args = evaluatedArguments(call, scope, invoke)
+  for (const node of nodes) {
+    // The graph resolves argument expressions, including nested calls; the store
+    // decides whether to reuse a result, prepare an update, or create an instance.
+    const invoke = operations
+      ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
+          const args = evaluatedArguments(call, scope, invoke)
 
-            // Serialized expressions have unique identities. Typed input can reuse
-            // an expression, so its graph supplies the identity for this binding.
-            return operations.invokeAt(node.callSites ? node.callSites.get(call)! : call, args)
-          }
-        : undefined
+          // Serialized expressions have unique identities. Typed input can reuse
+          // an expression, so its graph supplies the identity for this binding.
+          return operations.invokeAt(node.callSites ? node.callSites.get(call)! : call, args)
+        }
+      : undefined
 
-      const value = evaluate(node.definition.initializer, values, invoke)
-      Object.defineProperty(values, node.definition.name, {
-        value,
-        enumerable,
-        writable: true,
-        configurable: true,
-      })
-    }
-
+    const value = evaluate(node.definition.initializer, values, invoke)
+    Object.defineProperty(values, node.definition.name, {
+      value,
+      enumerable,
+      writable: true,
+      configurable: true,
+    })
+  }
 }
 
 /** The compiler qualifies local names so all declarations can share one snapshot.
  * Non-enumerable locals never leak through input spreads into the next update.
  */
-export function evaluateLocals(values: VariableValues, bindings?: readonly LetBinding[], transient = false) {
+export function evaluateLocals(
+  values: VariableValues,
+  bindings?: readonly LetBinding[],
+  transient = false,
+) {
   if (!bindings?.length || Object.hasOwn(values, bindings[0].name)) {
     return
   }
@@ -158,11 +175,12 @@ export function evaluateLocals(values: VariableValues, bindings?: readonly LetBi
 export function retireLocals(values: VariableValues, bindings?: readonly LetBinding[]) {
   const operations = transactions.get(values)
 
-  if (!bindings || !operations) {
+  if (!bindings?.length || !operations) {
     return
   }
 
-  for (const node of programs.get(bindings) ?? []) {
+  // Retirement follows evaluation of these bindings in the same transaction.
+  for (const node of programs.get(bindings)!) {
     for (const call of node.callSites.values()) {
       operations.retire?.(call)
     }

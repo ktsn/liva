@@ -1,4 +1,4 @@
-import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
+import { LetBindingGraph, prepareLetBindingNodes } from '../../evaluation/let-bindings.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
 import { standaloneEvaluation } from '../../evaluation/interpreter.ts'
 import { definitionEvaluation } from '../../evaluation/scope.ts'
@@ -13,10 +13,20 @@ import { ReactiveEvaluation } from '../reactive/index.ts'
 import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
 import { receivingAddresses } from './controller-preview.ts'
 
+// Include conditionally active scopes for call matching without eagerly
+// evaluating them. Only calls the live store still owns can be borrowed.
+function matchingGraph(definition: Definition, graph: LetBindingGraph) {
+  const locals = definition.layers.flatMap((layer) =>
+    [layer, ...(layer.states ?? [])].flatMap((scope) => scope.letBindings ?? []),
+  )
+
+  return { nodes: [...graph.nodes, ...prepareLetBindingNodes(locals)] }
+}
+
 /** Matches calls only when their entire initializer and controller addresses agree. */
 export function matchingCalls(
-  candidate: LetBindingGraph,
-  previous: LetBindingGraph,
+  candidate: Pick<LetBindingGraph, 'nodes'>,
+  previous: Pick<LetBindingGraph, 'nodes'>,
   candidateAddresses: ReadonlyMap<string, string>,
   previousAddresses: ReadonlyMap<string, string>,
 ): ReadonlyMap<CallExpression, CallExpression> {
@@ -73,8 +83,8 @@ export function evaluateCandidate<T>(
     ? live.calls.fork(
         scope.reactive,
         matchingCalls(
-          graph,
-          live.program.graph,
+          matchingGraph(definition, graph),
+          matchingGraph(runtime.definition, live.program.graph),
           receivingAddresses(definition, graph),
           receivingAddresses(runtime.definition, live.program.graph),
         ),

@@ -85,12 +85,27 @@ describe('stable reactive calls', () => {
     const { instances, commits, disposed, publishers } = installCounter()
     const definition: Definition = {
       name: 'step',
-      layers: [{
-        name: 'active',
-        when: {kind:'reference', path:['active']},
-        letBindings: bindings,
-        targets: [{name:'self', properties:[{name:'opacity', value:{kind:'template', parts:[{kind:'reference', path:['alias','input']}]}}]}],
-      }],
+      layers: [
+        {
+          name: 'active',
+          when: { kind: 'reference', path: ['active'] },
+          letBindings: bindings,
+          targets: [
+            {
+              name: 'self',
+              properties: [
+                {
+                  name: 'opacity',
+                  value: {
+                    kind: 'template',
+                    parts: [{ kind: 'reference', path: ['alias', 'input'] }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
     }
     const first = new EvaluationFixture([], {})
     const second = new EvaluationFixture([], {})
@@ -99,7 +114,7 @@ describe('stable reactive calls', () => {
     first.bind(new Map(), notify)
 
     function sample(fixture: EvaluationFixture, input: number, active = true, fail = false) {
-      return fixture.evaluate({active, input}, (values) => {
+      return fixture.evaluate({ active, input }, (values) => {
         const result = resolveLayers(definition, values)
 
         if (fail) {

@@ -157,17 +157,18 @@ function selectStatefulLayer(
   evaluateLocals(values, source?.letBindings)
 
   const transition = advance
-    ? layer.transitions?.findLast(
-        (item) => {
-          if (!matchesTransitionSource(item, current) || (item.event && (event === undefined || evaluate(item.event, values) !== event))) {
-            return false
-          }
+    ? layer.transitions?.findLast((item) => {
+        if (
+          !matchesTransitionSource(item, current) ||
+          (item.event && (event === undefined || evaluate(item.event, values) !== event))
+        ) {
+          return false
+        }
 
-          evaluateLocals(values, item.eventBindings, true)
+        evaluateLocals(values, item.eventBindings, true)
 
-          return evaluate(item.when, values) === true
-        },
-      )
+        return evaluate(item.when, values) === true
+      })
     : undefined
   const next = transition?.to ?? current
   const state = layer.states?.find((candidate) => candidate.name === next)
@@ -336,7 +337,7 @@ export function resolveComposition(
   const states = new Map(
     selection.flatMap(({ layer, state }) => (state ? [[layer.name, state.name]] : [])),
   )
-  for (const {layer, state} of selection) {
+  for (const { layer, state } of selection) {
     evaluateLocals(values, layer.letBindings)
     const transition = transitions.get(layer.name)
 

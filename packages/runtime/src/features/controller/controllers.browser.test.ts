@@ -326,6 +326,30 @@ afterEach(() => {
 })
 
 describe('relative property controllers', () => {
+  it('creates a locally bound controller only for its owning layer', () => {
+    const { element, instance, inputs, errors } = setup(
+      'x',
+      ({ letBindings, layers, ...rest }) => ({
+        ...rest,
+        layers: [{ ...layers[1], letBindings }],
+      }),
+    )
+
+    const activate = (input: number) =>
+      instance.runtime.updateParameters({ ...inputs, enabled: true, input })
+    activate(0)
+    activate(25)
+
+    expect(decodeProperty(element, 'translate')?.values).toEqual([125, 20, 3])
+
+    instance.runtime.updateParameters(inputs)
+    activate(30)
+    activate(40)
+
+    expect(decodeProperty(element, 'translate')?.values).toEqual([110, 20, 3])
+    expect(errors).toEqual([])
+  })
+
   it.each([
     ['width', 'inline-size', 'width'],
     ['inline-size', 'width', 'width'],

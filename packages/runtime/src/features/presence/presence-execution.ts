@@ -1,3 +1,5 @@
+import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
+import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import { layerPropertyKey, layerPropertyMatchesTarget } from '../../model/presentation.ts'
 import { presentationWrites } from '../../execution/presentation-planner.ts'
@@ -33,8 +35,29 @@ import {
 import type { BrowserExecutor, Receiver } from '../../execution/browser-executor.ts'
 import type { EffectOwner, PresentationInput } from '../../execution/feature.ts'
 
+/** Separate stores keep simultaneous enter/leave samples independent. */
+function playbackScope(values: VariableValues, bindings: NonNullable<Definition['letBindings']>) {
+  const { graph, reactive } = LetBindingGraph.playback(values, bindings)
+  const calls = new ReactiveCallStore(reactive)
+  let previous: VariableValues | undefined
+  let snapshot: VariableValues
+
+  return {
+    read(inputs: VariableValues) {
+      if (previous !== inputs) {
+        snapshot = calls.evaluate((operations) => graph.evaluate(inputs, operations))
+        previous = inputs
+      }
+
+      return snapshot
+    },
+    dispose: () => calls.dispose(),
+  }
+}
+
 /** Browser-owned capture data; opaque handles never expose these fields. */
 export type CapturedPresenceWork = {
+  readonly locals?: ReturnType<typeof playbackScope>
   readonly element: HTMLElement
   readonly track: ResolvedTrack
   readonly rebased: boolean
@@ -195,18 +218,27 @@ export class PresenceExecution {
 
       return style.getPropertyValue(property)
     }
-    const tracks = captureLifecycleTracks(
-      phase,
-      definition[phase],
-      this.#host.layerResolution.presentation,
-      this.#host.values,
-      read,
-    )
+    const bindings = definition[phase]?.letBindings
+    const locals = bindings && playbackScope(this.#host.values, bindings)
+    let tracks: ResolvedTrack[]
+    try {
+      tracks = captureLifecycleTracks(
+        phase,
+        definition[phase],
+        this.#host.layerResolution.presentation,
+        locals?.read(this.#host.values) ?? this.#host.values,
+        read,
+      )
+    } catch (error) {
+      locals?.dispose()
+      throw error
+    }
 
     const work = tracks
       .filter((track) => !options.properties || options.properties.includes(track.property))
       .map((track): CapturedPresenceWork => ({
         // resolveLifecycleTracks only emits tracks whose receiver supplied a value.
+        locals,
         element: targets.get(track.target)!,
         track: options.interrupted
           ? {
@@ -218,6 +250,10 @@ export class PresenceExecution {
           : track,
         rebased: options.interrupted === true,
       }))
+    if (!work.length) {
+      locals?.dispose()
+    }
+
     const handle = createPresenceCapture(this.#presenceParticipant, phase)
 
     const elements = new Set(work.map((item) => item.element))
@@ -284,7 +320,7 @@ export class PresenceExecution {
           track,
           rebased: item.rebased,
           definition: this.#host.definition,
-          values,
+          values: item.locals?.read(values) ?? values,
           presentation: resolution.presentation,
           addresses: propertyAddresses(binding.element, track.property),
           excluded,
@@ -367,7 +403,7 @@ export class PresenceExecution {
         phase,
         this.#host.definition[phase],
         this.#host.layerResolution.presentation,
-        this.#host.values,
+        item.locals?.read(this.#host.values) ?? this.#host.values,
         track,
         item.rebased,
       )
@@ -407,6 +443,9 @@ export class PresenceExecution {
 
     try {
       this.#operations.delete(session)
+      for (const item of operation.work) {
+        item.locals?.dispose()
+      }
 
       const previous = this.#host.layerResolution
       const elements = new Set(operation.work.map(({ element }) => element))
