@@ -10,42 +10,57 @@ const endpoint: PropertyValue = { kind: 'template', parts: [{ kind: 'reference',
 afterEach(() => harness.dispose())
 
 function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
-  const { assembly, targets, errors } = harness.setup({
-    name: 'step',
-    parameters: [
-      { name: 'moving', type: 'boolean' },
-      { name: 'end', type: 'number' },
-    ],
-    layers: [{
-      name: 'phase',
-      targets: [],
-      initialState: 'idle',
-      states: [
-        { name: 'idle', targets: [{ name: 'self', properties: [
-          { name: 'opacity', value: { kind: 'literal', value: '0.2' } },
-        ] }] },
-        { name: 'moving', targets: [{ name: 'self', properties: [
-          { name: 'opacity', timing, value },
-        ] }] },
-        { name: 'landed', targets: [{ name: 'self', properties: [
-          { name: 'opacity', value: endpoint },
-        ] }] },
+  const { assembly, targets, errors } = harness.setup(
+    {
+      name: 'step',
+      parameters: [
+        { name: 'moving', type: 'boolean' },
+        { name: 'end', type: 'number' },
       ],
-      transitions: [
+      layers: [
         {
-          from: 'idle', to: 'moving',
-          when: { kind: 'reference', path: ['moving'] },
-          transition: { targets: [] },
-        },
-        {
-          from: 'moving', to: 'landed',
-          event: { kind: 'reference', path: ['self', 'opacity', 'finished'] },
-          when: { kind: 'boolean', value: true },
-          transition: { targets: [] },
+          name: 'phase',
+          targets: [],
+          initialState: 'idle',
+          states: [
+            {
+              name: 'idle',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.2' } }],
+                },
+              ],
+            },
+            {
+              name: 'moving',
+              targets: [{ name: 'self', properties: [{ name: 'opacity', timing, value }] }],
+            },
+            {
+              name: 'landed',
+              targets: [{ name: 'self', properties: [{ name: 'opacity', value: endpoint }] }],
+            },
+          ],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'moving',
+              when: { kind: 'reference', path: ['moving'] },
+              transition: { targets: [] },
+            },
+            {
+              from: 'moving',
+              to: 'landed',
+              event: { kind: 'reference', path: ['self', 'opacity', 'finished'] },
+              when: { kind: 'boolean', value: true },
+              transition: { targets: [] },
+            },
+          ],
         },
       ],
-    }],
-  }, { moving: false, end })
+    },
+    { moving: false, end },
+  )
   const { runtime, executor } = assembly
   const element = targets.get('self')!
   const state = () => runtime.composition.states.phase
@@ -57,8 +72,9 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
 }
 
 describe('property completion', () => {
-  it.each([tween, {kind: 'spring-duration', durationMs: 300, bounce: 0.2} as const])(
-    'waits for actual $kind playback and commits the final style', async (timing) => {
+  it.each([tween, { kind: 'spring-duration', durationMs: 300, bounce: 0.2 } as const])(
+    'waits for actual $kind playback and commits the final style',
+    async (timing) => {
       const { element, state, update, errors } = setup(timing)
       const [animation] = element.getAnimations()
       animation.pause()
@@ -79,26 +95,33 @@ describe('property completion', () => {
   it.each([
     { timing: instant, end: 1 },
     { timing: tween, end: 0.2 },
-  ])('queues immediate completion after committing the request to $end', async ({ timing, end }) => {
-    const { element, state, errors } = setup(timing, endpoint, end)
+  ])(
+    'queues immediate completion after committing the request to $end',
+    async ({ timing, end }) => {
+      const { element, state, errors } = setup(timing, endpoint, end)
 
-    expect(state()).toBe('moving')
-    expect(element.getAnimations()).toHaveLength(0)
+      expect(state()).toBe('moving')
+      expect(element.getAnimations()).toHaveLength(0)
 
-    await expect.poll(state).toBe('landed')
+      await expect.poll(state).toBe('landed')
 
-    expect(getComputedStyle(element).opacity).toBe(String(end))
-    expect(errors).toEqual([])
-  })
+      expect(getComputedStyle(element).opacity).toBe(String(end))
+      expect(errors).toEqual([])
+    },
+  )
 
   it('plays intermediate keyframes even when endpoints coincide', async () => {
-    const { element, state } = setup(tween, {
-      kind: 'keyframes',
-      frames: [
-        { offset: 0.5, value: { kind: 'literal', value: '1' } },
-        { offset: 1, value: { kind: 'literal', value: '0.2' } },
-      ],
-    }, 0.2)
+    const { element, state } = setup(
+      tween,
+      {
+        kind: 'keyframes',
+        frames: [
+          { offset: 0.5, value: { kind: 'literal', value: '1' } },
+          { offset: 1, value: { kind: 'literal', value: '0.2' } },
+        ],
+      },
+      0.2,
+    )
     const [animation] = element.getAnimations()
     animation.pause()
     animation.currentTime = 500

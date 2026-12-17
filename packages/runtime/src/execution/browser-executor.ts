@@ -50,6 +50,7 @@ import {
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
+import { PropertyCompletions } from './property-completions.ts'
 import { NativeEffects } from './native-effects.ts'
 import { MotionHistory } from '../motion/motion-history.ts'
 
@@ -239,6 +240,7 @@ export class BrowserExecutor {
 
   readonly targetReceivers = new Map<string, TargetReceivers>()
   readonly propertyMotion = new MotionHistory()
+  #completions?: PropertyCompletions
   readonly #effects = new NativeEffects(this.propertyMotion)
 
   get active(): readonly ActiveTrack[] {
@@ -327,6 +329,7 @@ export class BrowserExecutor {
   }
 
   configureFeatures(definition: Definition, values: VariableValues) {
+    this.#completions = PropertyCompletions.forDefinition(definition)
     this.#hooks.configure?.(definition, values)
   }
 
@@ -424,6 +427,8 @@ export class BrowserExecutor {
     const facts = this.presentationFacts()
     const changes: ReceiverPresentationChange[] = []
     const accepted = new Map<string, LayerResolution>()
+    const completions = facts.suspended ? undefined : this.#completions
+    const instant = completions && new Set<string>()
 
     for (const receiver of facts.receivers) {
       const key = layerPropertyKey(String(receiver.id), receiver.target)
@@ -446,7 +451,7 @@ export class BrowserExecutor {
         next: to,
         values: this.values,
         active,
-        retargets,
+        retargets: completions?.retargets(from, to, retargets) ?? retargets,
       })
       const displayed = new Map(
         this.observeDisplayed(
@@ -488,15 +493,32 @@ export class BrowserExecutor {
         planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!,
       )
 
+      if (instant) {
+        for (const [track, timing] of timings) {
+          if (timing.durationMs === 0) {
+            instant.add(layerPropertyKey(track.target, track.sourceProperty ?? track.property))
+          }
+        }
+      }
+
       changes.push({ receiver: scoped, resolution: to, changed, preparation, active, start })
       accepted.set(key, to)
     }
 
-    this.applyPlan(planPresentation(next, facts, changes), () => contribution?.accept?.())
+    const plan = planPresentation(next, facts, changes)
+    const playback = completions
+      ? { ...plan, start: plan.start.filter((entry) => completions.needsPlayback(entry)) }
+      : plan
+
+    this.applyPlan(playback, () => contribution?.accept?.())
     this.presented.clear()
 
     for (const [key, resolution] of accepted) {
       this.presented.set(key, resolution)
+    }
+
+    if (completions && instant && this.environment) {
+      completions.accept(changes, instant, this.environment)
     }
   }
 
@@ -692,6 +714,7 @@ export class BrowserExecutor {
   }
 
   cancel(cancelEnter = true, preserveControllerSnapshot = false) {
+    this.#completions?.cancel()
     this.clearReferenceFrame()
 
     if (!preserveControllerSnapshot) {
@@ -1012,11 +1035,16 @@ export class BrowserExecutor {
     const resolution = this.project(this.layerResolution, entry.receiver, layers)
     this.applyPlan(planEffectCompletion(resolution, this.presentationFacts().receivers, entry))
     this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
+
+    if (this.environment) {
+      this.#completions?.finish(entry, this.environment)
+    }
   }
 
   dispose() {
     // Runtime disposal is terminal even if a browser cleanup fails. Invalidate
     // callbacks first; detached leave retains its accepted data and normal lifetime.
+    this.#completions?.cancel()
     this.disposed = true
 
     releaseResources([

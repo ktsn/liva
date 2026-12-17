@@ -66,13 +66,17 @@ fn event_type(
         return event.check(scope);
     };
 
-    if member != "finished" || scope.get(target).and_then(scope::Symbol::value_type) != Some(&Type::Target) {
+    if member != "finished"
+        || scope.get(target).and_then(scope::Symbol::value_type) != Some(&Type::Target)
+    {
         return event.check(scope);
     }
 
     fn declares(block: &impl AstNode, property: &str) -> bool {
         syn::animation_properties(block).any(|item| match item {
-            syn::AnimationProperty::Shorthand(value) => !value.is_attachment() && value.header().as_deref() == Some(property),
+            syn::AnimationProperty::Shorthand(value) => {
+                !value.is_attachment() && value.header().as_deref() == Some(property)
+            }
             syn::AnimationProperty::Keyframes(track) => track.header().as_deref() == Some(property),
         })
     }

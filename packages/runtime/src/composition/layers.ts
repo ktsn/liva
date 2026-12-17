@@ -1,4 +1,5 @@
 import { evaluateLocals, retireLocals } from '../evaluation/let-bindings.ts'
+import { finishedProperty } from '../evaluation/events.ts'
 import { compiledDefinitionFacts, selectedLayerProgram } from './compiled-layers.ts'
 import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
@@ -148,7 +149,7 @@ export function matchesTransitionSource(
 }
 
 function matchesEvent(expression: Expression, values: VariableValues, event?: RuntimeValue) {
-  return event !== undefined && evaluate(expression, values) === event
+  return event !== undefined && (finishedProperty(expression) ?? evaluate(expression, values)) === event
 }
 
 /** Advances an accepted stateful layer under the same guard and event ordering. */

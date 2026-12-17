@@ -1,3 +1,5 @@
+import type { Expression } from '../model/definition.ts'
+import { layerPropertyKey } from '../model/presentation.ts'
 import type { ReactiveSubscription, RuntimeValue } from './reactive-value.ts'
 
 /**
@@ -16,4 +18,15 @@ export interface ReactiveNotification {
 /** Creates a distinct token that event conditions match by reference. */
 export function createEventValue(): RuntimeValue {
   return Object.freeze({})
+}
+
+/** Direct completion references use the same logical address as playback. */
+export function finishedProperty(expression: Expression) {
+  if (
+    expression.kind === 'reference' &&
+    expression.path.length === 3 &&
+    expression.path[2] === 'finished'
+  ) {
+    return layerPropertyKey(expression.path[0], expression.path[1])
+  }
 }
