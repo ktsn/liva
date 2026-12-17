@@ -275,3 +275,49 @@ fn prefix_decorators_see_block_bindings_but_guards_see_the_parent() {
         );
     }
 }
+
+#[test]
+fn adjacent_states_do_not_inherit_sibling_bindings() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(xval: boolean) { layer base {
+        state a initial { let xval = 1 }state b {
+            let y = true
+            transition -> a when xval && y
+        }
+    } }";
+    let offset = source.rfind("xval").unwrap();
+
+    let found = hovers(source);
+    let completion = completions(source, offset + "xv".len());
+
+    assert!(
+        found
+            .iter()
+            .any(|hover| hover.range.start == offset && hover.label == "xval: boolean"),
+        "{found:?}"
+    );
+    assert!(
+        completion
+            .iter()
+            .any(|item| item.label == "xval" && item.detail == "boolean"),
+        "{completion:?}"
+    );
+}
+
+#[test]
+fn unfinished_state_keeps_its_bindings_for_completions_at_eof() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(xval: boolean) { layer base {
+        state a initial { let xval = 1; transition -> a when xv";
+
+    let completion = completions(source, source.len());
+
+    assert!(
+        completion
+            .iter()
+            .any(|item| item.label == "xval" && item.detail == "number"),
+        "{completion:?}"
+    );
+}
