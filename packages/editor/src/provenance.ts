@@ -6,6 +6,7 @@ import {
   compositionTransitions,
   resolveLayerCascade,
   transitionPropertySources,
+  type GuardedTransition,
   type Composition,
   type CompositionTransition,
   type PropertySource,
@@ -24,7 +25,7 @@ export interface TrackProvenance {
   fromDeclarationPath?: string
   toDeclarationPath?: string
   frameDeclarationPath?: string
-  transition?: { from: string; to: string }
+  transition?: Pick<GuardedTransition, 'from' | 'to'>
   from?: DeclarationSource
   to?: DeclarationSource
   fromDescription?: string

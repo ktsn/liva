@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useId } from 'vue'
+import { firstTransitionSource, transitionLabel } from '../compositions.ts'
 import AppButton from './common/AppButton.vue'
 import AppSelect from './common/AppSelect.vue'
 import CompositionChoice from './CompositionChoice.vue'
@@ -25,7 +26,8 @@ const transitionId = useId()
 const transitions = props.layers.flatMap((layer) =>
   (layer.transitions ?? []).map((transition, index) => ({
     identity: { layer: layer.name, index },
-    label: `${layer.name}: ${transition.from} → ${transition.to}`,
+    label: `${layer.name}: ${transitionLabel(transition)}`,
+    disabled: firstTransitionSource(layer, transition) === undefined,
     value: JSON.stringify({ layer: layer.name, index }),
   })),
 )
@@ -53,7 +55,7 @@ function choose(value: string) {
           <option value="">No selected transition</option>
           <option value="enter-default">Enter</option>
           <option value="leave-default">Leave</option>
-          <option v-for="item in transitions" :key="item.value" :value="item.value">{{
+          <option v-for="item in transitions" :key="item.value" :value="item.value" :disabled="item.disabled">{{
             item.label
           }}</option>
         </AppSelect>

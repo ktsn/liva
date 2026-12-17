@@ -74,7 +74,7 @@ fn structural_views_expose_parameters_bindings_states_and_transition_tracks() {
     assert_eq!(
         transition.selector(),
         Some(TransitionSelector::Directional {
-            from: "idle".into(),
+            from: vec!["idle".into()],
             to: "active".into()
         })
     );

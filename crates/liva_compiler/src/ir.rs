@@ -81,10 +81,17 @@ pub struct Layer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum TransitionSource {
+    Single(String),
+    Shared(Vec<String>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GuardedTransition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<Expression>,
-    pub from: String,
+    pub from: TransitionSource,
     pub to: String,
     pub when: Expression,
     pub transition: Transition,

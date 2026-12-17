@@ -272,7 +272,10 @@ function isLayer(value: unknown): value is Layer {
         value.transitions.every(
           (item: unknown) =>
             isRecord(item) &&
-            typeof item.from === 'string' &&
+            (typeof item.from === 'string' ||
+              (Array.isArray(item.from) &&
+                item.from.length > 0 &&
+                item.from.every((name: unknown) => typeof name === 'string' && name !== '*'))) &&
             typeof item.to === 'string' &&
             isExpression(item.when) &&
             (item.event === undefined || isExpression(item.event)) &&

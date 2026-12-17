@@ -337,3 +337,39 @@ fn track_conversion_moves_value_timing_to_a_separate_indented_prefix() {
         )));
     }
 }
+
+#[test]
+fn shared_and_local_transitions_are_edited_by_declaration_index() {
+    let source = "motion sample { layer machine {
+        state idle initial { opacity: 1; transition -> loading when false }
+        state loading {}
+        state done {}
+        transition idle, loading -> done when false
+    } }";
+
+    let result = apply_edits(
+        source,
+        &[Edit::Timing {
+            path: "sample/layer/machine/transition/1/target/self/property/opacity".into(),
+            value: Some("tween(duration: 250)".into()),
+        }],
+    )
+    .unwrap();
+
+    let transitions = &result.compilation.definitions[0].layers[0].transitions;
+
+    assert_eq!(transitions.len(), 2);
+    assert!(transitions[0].transition.targets.is_empty());
+    assert!(
+        transitions[1].transition.targets[0].properties[0]
+            .timing_expression
+            .is_some()
+    );
+    assert_eq!(
+        result
+            .source
+            .matches("transition idle, loading -> done")
+            .count(),
+        1
+    );
+}

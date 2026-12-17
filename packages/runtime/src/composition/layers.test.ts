@@ -124,6 +124,40 @@ describe('layer cascade', () => {
 })
 
 describe('layer state machines', () => {
+  it.each([
+    ['*', ['idle', 'loading'], 'success'],
+    [['idle', 'loading'], '*', 'success'],
+  ] as const)('uses the last eligible source in %j then %j', (first, second, expected) => {
+    const source = definition([
+      {
+        ...machine,
+        transitions: [
+          { from: first, to: 'idle', when: ref('go'), transition: { targets: [] } },
+          { from: second, to: 'success', when: ref('go'), transition: { targets: [] } },
+        ],
+      },
+    ])
+
+    const result = resolveLayers(source, { go: true }, new Map([['submission', 'loading']]))
+
+    expect(result.states.get('submission')).toBe(expected)
+  })
+
+  it('excludes the wildcard destination from subsequent updates', () => {
+    const source = definition([
+      {
+        ...machine,
+        transitions: [{ from: '*', to: 'success', when: ref('go'), transition: { targets: [] } }],
+      },
+    ])
+
+    const first = resolveLayers(source, { go: true })
+    const second = resolveLayers(source, { go: true }, first.states)
+
+    expect(first.states.get('submission')).toBe('success')
+    expect(second.transitions.size).toBe(0)
+  })
+
   it('reports an invalid current state instead of silently dropping a machine', () => {
     expect(() =>
       resolveLayers(definition([{ ...machine, initialState: 'missing' }]), {

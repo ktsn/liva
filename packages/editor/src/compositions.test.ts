@@ -26,6 +26,31 @@ const from = { layers: { base: true, hover: false }, states: { machine: 'active'
 const to = { layers: { base: false, hover: true }, states: { machine: 'idle', other: 'initial' } }
 
 describe('composition selection', () => {
+  it.each([
+    { source: ['idle', 'paused'], current: 'paused', expected: 'paused' },
+    { source: ['idle', 'paused'], current: 'active', expected: 'idle' },
+    { source: '*', current: 'active', expected: 'idle' },
+  ])('selects a compatible source for $source from $current', ({ source, current, expected }) => {
+    const layer = definition.layers[0]
+    const shared = {
+      ...definition,
+      layers: [
+        {
+          ...layer,
+          states: [...layer.states!, { name: 'paused', targets: [] }],
+          transitions: [{ ...layer.transitions![0], from: source }],
+        },
+      ],
+    }
+    const identity = { layer: 'machine', index: 0 }
+
+    const next = selectTransition(shared, { ...from, states: { machine: current } }, to, identity)
+
+    expect(next.from.states.machine).toBe(expected)
+    expect(compatibleTransition(shared, next.from, next.to, identity)).toBe(identity)
+    expect(compatibleTransition(shared, next.to, next.to, identity)).toBeUndefined()
+  })
+
   it('copies each selection map independently', () => {
     const copy = copyComposition(from)
     Object.assign(copy.layers, { base: false })

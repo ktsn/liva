@@ -62,7 +62,6 @@ fn misplaced_event_blocks_are_rejected_in_compiled_and_skipped_scopes() {
         "layer base {} enter { on pointer.release {} }",
         "layer base {} leave { self { on pointer.release {} } }",
         "layer base { on pointer.release {} }",
-        "layer base { state idle initial { on pointer.release {} } }",
         "layer base { self { on pointer.release {} } }",
         "layer base { self { unknown { on pointer.release {} } } }",
         "layer base { opacity ~> { on pointer.release {} } }",
@@ -156,4 +155,39 @@ fn targets_named_on_remain_valid_in_style_and_animation_scopes() {
             "{body}"
         );
     }
+}
+
+#[test]
+fn shared_and_state_local_transitions_keep_source_order() {
+    let result = valid(
+        r#"motion walk(jumping: boolean) {
+        let pointer = drag(target: self)
+        layer step {
+            transition * -> falling when false
+            state grounded initial {
+                transition -> airborne when jumping
+                on pointer.release {
+                    transition -> falling when !jumping
+                    transition -> grounded
+                }
+            }
+            state airborne {}
+            state falling {}
+            transition falling, /* also */ airborne -> grounded when true
+        }
+    }"#,
+    );
+
+    let transitions = serde_json::to_value(&result.definitions[0].layers[0].transitions).unwrap();
+    let items = transitions.as_array().unwrap();
+
+    assert_eq!(items.len(), 5);
+    assert_eq!(items[0]["from"], "*");
+    assert_eq!(items[1]["from"], "grounded");
+    assert_eq!(items[1]["to"], "airborne");
+    assert_eq!(items[2]["from"], "grounded");
+    assert_eq!(items[2]["to"], "falling");
+    assert!(items[2]["event"].is_object());
+    assert_ne!(items[2]["when"], items[3]["when"]);
+    assert_eq!(items[4]["from"], serde_json::json!(["falling", "airborne"]));
 }
