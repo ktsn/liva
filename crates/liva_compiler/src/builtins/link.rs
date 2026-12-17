@@ -39,7 +39,7 @@ const SCALAR: &[Field] = &[
         value_type: Type::Boolean,
     },
 ];
-const VECTOR: &[Field] = &[
+pub(crate) const VECTOR: &[Field] = &[
     Field {
         name: "value",
         value_type: Type::Record(XYZ),
@@ -111,4 +111,14 @@ pub const LINK: Function = Function {
             return_type: Type::Controller(VECTOR),
         },
     ],
+};
+
+// Scalar is the default. The attachment supplies the vector shape for named
+// controllers before any dependent bindings are checked.
+pub const HOLD: Function = Function {
+    name: "hold",
+    signatures: &[Signature {
+        parameters: &[],
+        return_type: Type::Controller(SCALAR),
+    }],
 };

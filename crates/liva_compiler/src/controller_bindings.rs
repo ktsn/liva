@@ -1,7 +1,131 @@
-use crate::expression::{Expression, ExpressionKind, Name, Type};
+use crate::builtins::link::{HOLD, LINK, VECTOR};
+use crate::expression::{
+    Argument, ExprExt, Expression, ExpressionKind, Name, Scope, SymbolKind, Type,
+};
 use crate::ir::LetBinding;
+use liva_syntax::ast::{AstNode, HasHeader, Motion, Property, expression::Expr};
 use liva_syntax::{Diagnostic, Range};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Numeric properties with a scalar or XYZ snapshot in the runtime CSS codec.
+/// Inset shorthands combine multiple sides and have neither snapshot shape.
+enum HoldShape {
+    Scalar,
+    Vector,
+}
+
+fn hold_shape(property: &str) -> Option<HoldShape> {
+    match property {
+        "translate" | "scale" => Some(HoldShape::Vector),
+        "rotate" | "opacity" | "width" | "height" | "inline-size" | "block-size" | "top"
+        | "right" | "bottom" | "left" | "inset-inline-start" | "inset-inline-end"
+        | "inset-block-start" | "inset-block-end" => Some(HoldShape::Scalar),
+        _ => None,
+    }
+}
+
+/// A hold has no input from which to infer its snapshot shape. Follow vector
+/// attachments through whole-value aliases before ordinary forward inference.
+/// Leave invalid calls and cycles to the normal expression diagnostics.
+pub(crate) fn infer_vector_holds(
+    motion: &Motion,
+    bindings: &BTreeMap<String, &Expr>,
+    scope: &mut Scope,
+) {
+    let mut visited = BTreeSet::new();
+
+    for property in motion.syntax().descendants().filter_map(Property::cast) {
+        let Some(attachment) = property.attachment() else {
+            continue;
+        };
+
+        if !matches!(
+            property.header().as_deref().and_then(hold_shape),
+            Some(HoldShape::Vector)
+        ) {
+            continue;
+        }
+
+        let mut current = attachment.to_output();
+
+        while let Ok(Expression {
+            kind: ExpressionKind::Reference { path },
+        }) = current
+        {
+            let [name] = path.as_slice() else { break };
+            let Some(binding) = bindings.get(&name.text) else {
+                break;
+            };
+
+            if !visited.insert(name.text.clone()) {
+                break;
+            }
+
+            current = binding.to_output();
+
+            if let Ok(Expression {
+                kind: ExpressionKind::Call { function, .. },
+            }) = &current
+                && function.text == HOLD.name
+                && matches!(
+                    scope.local(&name.text).map(|s| &s.kind),
+                    Some(SymbolKind::Pending)
+                )
+                && binding.check(scope).is_ok()
+            {
+                scope.resolve(&name.text, Type::Controller(VECTOR));
+            }
+        }
+    }
+}
+
+/// A relative controller with constant zero input keeps its entire captured
+/// origin, contributes zero velocity and reads the displayed pose while inactive.
+/// Reuse the existing binding, observation, release and cleanup path.
+fn lower_hold(
+    initializer: &mut Expression,
+    property: &str,
+    range: Range,
+) -> Result<(), Diagnostic> {
+    let ExpressionKind::Call {
+        function,
+        arguments,
+    } = &mut initializer.kind
+    else {
+        unreachable!()
+    };
+
+    if function.text != HOLD.name {
+        return Ok(());
+    }
+
+    let Some(shape) = hold_shape(property) else {
+        return Err(Diagnostic::error(
+            "semantic.controller",
+            format!("Unsupported property for hold(): {property}"),
+            range,
+        ));
+    };
+
+    let argument = |name: &str, kind| Argument {
+        name: Name { text: name.into() },
+        value: Expression { kind },
+    };
+
+    function.text = LINK.name.into();
+    arguments.push(argument("input", ExpressionKind::Number { value: 0.0 }));
+
+    // Selecting X gives the relative controller its XYZ snapshot. The zero
+    // delta preserves every axis, including Y and Z.
+    if matches!(shape, HoldShape::Vector) {
+        arguments.push(argument(
+            "component",
+            ExpressionKind::String { value: "x".into() },
+        ));
+    }
+
+    Ok(())
+}
 
 #[derive(PartialEq)]
 struct AttachmentAddress {
@@ -172,8 +296,13 @@ impl ControllerScope<'_> {
             ));
         }
 
-        self.bindings.addresses.insert(origin, address);
         self.bindings.unmatched.remove(&origin);
+        lower_hold(
+            &mut self.bindings.bindings[origin].initializer,
+            property,
+            range,
+        )?;
+        self.bindings.addresses.insert(origin, address);
 
         Ok(expression)
     }
