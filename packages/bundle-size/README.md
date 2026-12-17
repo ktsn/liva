@@ -25,14 +25,18 @@ pnpm size:compare origin/main HEAD bundle-size-results/comparison
 six production builds. Each revision's `bytes` and `bundle` fields describe
 the Core build. Its `features` object contains the other five builds.
 
-| Feature    | Fixture                                                          |
-| ---------- | ---------------------------------------------------------------- |
-| Core       | A minimal tween-only Button.                                     |
-| Spring     | Button with spring playback.                                     |
-| Controller | Button with a `link` attachment and controller execution.        |
-| Layout     | Button using layout projection.                                  |
-| Presence   | Button with enter and leave transitions.                         |
-| Full       | Button with a compiled Motion that uses all production features. |
+| Feature    | Fixture                                                             |
+| ---------- | ------------------------------------------------------------------- |
+| Core       | A minimal tween-only Button.                                        |
+| Spring     | Button with spring playback.                                        |
+| Controller | Button with a `link` attachment and controller execution.           |
+| Layout     | Button using layout projection.                                     |
+| Presence   | Button with enter and leave transitions.                            |
+| Full       | Button combining playback, input, layout, controllers and Presence. |
+
+The Full component exposes the timeout feature directly so both revisions
+ship its implementation even when their timer syntax differs. Generated
+playback tests exercise the current timer syntax.
 
 Each case builds separately with the same settings and with Vue external.
 Each revision's output directory contains the tween bundle and one subdirectory

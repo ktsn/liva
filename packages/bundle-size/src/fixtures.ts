@@ -1,5 +1,6 @@
 export interface FeatureFixture {
   readonly motion: string
+  readonly script?: string
   readonly presence?: boolean
 }
 
@@ -37,16 +38,7 @@ const sources = `
   layer held when !active { button { translate := hold() } }
   layer dragging when pointer.active { button { --drag-x: \${pointer.offset.x}px @immediate } }
   layer hovered when ui.hover { button { opacity: 0.8 @tween(duration: duration, easing: ease) } }
-  layer ready {
-    state idle initial {}
-    state waiting {
-      let timer = timeout(duration: 200)
-      on timer.elapsed { transition -> done when active }
-    }
-    state done { button { opacity: 1 @tween(duration: duration, easing: easeIn) } }
-    transition idle -> waiting when active
-    transition waiting, done -> idle when !active
-  }
+  layer ready when pointer.released { button { opacity: 1 @tween(duration: duration, easing: easeIn) } }
 `
 
 const easings = `
@@ -83,6 +75,10 @@ const random = `
 export function fullFixture(hasMath: boolean, hasRandom: boolean) {
   return {
     label: 'Full',
+    // Both revisions must compile identical input across the timeout API change.
+    // Expose the implementation so it contributes to the shipped size on both.
+    script: `import { timeoutFeature } from 'liva:runtime/features/timeout'
+defineExpose({ timeoutFeature })`,
     motion:
       link +
       layout +
@@ -106,6 +102,10 @@ export const featureFixtures = {
 
 export function fixtureSource(source: string, variant: FeatureFixture): string {
   source = source.replace('}\n</liva>', variant.motion + '}\n</liva>')
+
+  if (variant.script) {
+    source = source.replace('</script>', variant.script + '\n</script>')
+  }
 
   if (variant.presence) {
     source = source

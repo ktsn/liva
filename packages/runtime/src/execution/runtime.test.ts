@@ -109,6 +109,23 @@ function setup(
   return { runtime, execution, plans, observations, errors }
 }
 
+function waitingState() {
+  return {
+    name: 'waiting',
+    targets: [],
+    letBindings: [
+      {
+        name: 'timer',
+        initializer: {
+          kind: 'call',
+          function: 'timeout',
+          arguments: [{ name: 'duration', value: { kind: 'number', value: 100 } }],
+        },
+      },
+    ],
+  } as const
+}
+
 describe('Runtime presentation coordination', () => {
   it('retains accepted input when an object update fails and accepts a later correction', () => {
     const inputs = { config: { enabled: false } }
@@ -228,6 +245,52 @@ describe('Runtime presentation coordination', () => {
     },
   )
 
+  it('restarts a state timer immediately on an elapsed self-transition', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+
+    try {
+      const event = { kind: 'reference', path: ['timer', 'elapsed'] } as const
+      const { runtime, errors } = setup(
+        {
+          name: 'pulse',
+          layers: [
+            {
+              name: 'phase',
+              targets: [],
+              initialState: 'waiting',
+              states: [waitingState()],
+              transitions: [
+                {
+                  from: 'waiting',
+                  to: 'waiting',
+                  when: { kind: 'boolean', value: true },
+                  event,
+                  transition: { targets: [] },
+                },
+              ],
+              occurrences: [{ name: 'pulse', event, state: 'waiting' }],
+            },
+          ],
+        },
+        {},
+      )
+      const pulses: number[] = []
+      runtime.onEvent = () => pulses.push(performance.now())
+      runtime.environment.clearBindings()()
+
+      await vi.advanceTimersByTimeAsync(300)
+
+      expect(pulses).toEqual([100, 200, 300])
+      expect(errors).toEqual([])
+
+      runtime.dispose()
+
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('cancels a state timer on exit and starts a fresh deadline on rapid reentry', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
 
@@ -240,23 +303,7 @@ describe('Runtime presentation coordination', () => {
             name: 'phase',
             targets: [],
             initialState: 'waiting',
-            states: [
-              {
-                name: 'waiting',
-                targets: [],
-                letBindings: [
-                  {
-                    name: 'timer',
-                    initializer: {
-                      kind: 'call',
-                      function: 'timeout',
-                      arguments: [{ name: 'duration', value: { kind: 'number', value: 100 } }],
-                    },
-                  },
-                ],
-              },
-              { name: 'done', targets: [] },
-            ],
+            states: [waitingState(), { name: 'done', targets: [] }],
             transitions: [
               {
                 from: 'waiting',
