@@ -1578,6 +1578,25 @@ it('clears frame selection after a composition frame is deleted', async () => {
   ])
 })
 
+it('stops looping and resets the playhead when switching to lifecycle tracks', async () => {
+  const { controller } = await setupEditor()
+
+  await input('To toggle state', 'on')
+  await input('Playhead', '50')
+  await click('Loop')
+  await click('Play')
+
+  expect(button('Pause')).toBeDefined()
+
+  await input('Existing transition', 'leave-default')
+
+  await new Promise(requestAnimationFrame)
+
+  expect(button('Play')).toBeDefined()
+  expect(controller.previewActive).toBe(false)
+  expect(host!.querySelector<HTMLInputElement>('[aria-label="Playhead"]')!.value).toBe('0')
+})
+
 it('switches between lifecycle and composition editing in the transition selector', async () => {
   await setupEditor(undefined, compositionDefinition)
   await input('Existing transition', 'leave-default')
