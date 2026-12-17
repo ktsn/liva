@@ -16,6 +16,7 @@ const layoutWritePhase = '/runtime/dist/features/layout/layout-write-phase.js'
 
 const optional = {
   math: ['/runtime/dist/features/math.js'],
+  random: ['/runtime/dist/features/random.js'],
   reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
   builtins: ['drag', 'interaction', 'link', 'timeout'].flatMap(builtinModules),
   presence: [
@@ -62,6 +63,17 @@ interface Variant {
 }
 
 const variants: Record<string, Variant> = {
+  'scoped random sample': {
+    motion: `motion fade(active: boolean) {
+      layer base {
+        state visible initial {
+          let value = math.random()
+          button { opacity: \${value} }
+        }
+      }
+    }`,
+    includes: [...optional.reactive, ...optional.random],
+  },
   full: {
     includes: [
       ...optional.math,
