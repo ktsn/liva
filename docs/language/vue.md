@@ -80,7 +80,8 @@ in Liva for that operation.
 Use `event name when condition` to notify Vue when a Boolean condition becomes
 true. Each instance emits once per false-to-true edge. A condition already true
 at initialization does not emit. Emission is independent of state transitions
-and animation completion.
+and animation completion. These condition listeners run before the updated
+composition is presented.
 
 ```liva
 event dismiss when pointer.released

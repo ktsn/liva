@@ -42,7 +42,13 @@ assert.throws(() => decodeBundle('{"schemaVersion":1,"definitions":[]}'), /Unsup
 const release = createEventValue()
 const pointer = { release }
 const local = `state idle initial {
-  on pointer.release { transition -> moving when ready }
+  let enabled = ready
+  on pointer.release {
+    let canMove = enabled
+    transition -> moving when canMove
+    event released
+    event accepted when canMove
+  }
 }`
 const shared = 'transition idle, moving -> resting when true'
 
@@ -67,6 +73,10 @@ for (const [declarations, expected] of [
   assert.equal(matched.states.get('step'), expected)
   assert.equal(blocked.states.get('step'), 'resting')
   assert.equal(ordinary.states.get('step'), 'resting')
+
+  assert.deepEqual(matched.outgoing, ['released', 'accepted'])
+  assert.deepEqual(blocked.outgoing, ['released'])
+  assert.equal(ordinary.outgoing, undefined)
 }
 
 const constrained = decodeBundle(
