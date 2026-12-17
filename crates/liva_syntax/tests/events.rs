@@ -53,7 +53,8 @@ motion panel { state idle {} }",
             .diagnostics
             .iter()
             .find(|diagnostic| {
-                diagnostic.message == "Events must be declared directly inside a Motion"
+                diagnostic.message
+                    == "Events must be declared directly inside a Motion or an on block"
             })
             .unwrap();
         assert_eq!(&source[error.range.start..error.range.end], "event");

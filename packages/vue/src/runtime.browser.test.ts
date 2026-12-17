@@ -1,3 +1,4 @@
+import { userEvent } from 'vite-plus/test/browser'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   createApp,
@@ -343,6 +344,69 @@ describe('Vue motion directives', () => {
 
     expect(thumb?.style.opacity).toBe('0.25')
     expect(thumb?.style.getPropertyValue('--position')).toBe('end')
+  })
+
+  it('bubbles release notifications after the source state changes and preserves repeated releases', async () => {
+    const event = { kind: 'reference', path: ['pointer', 'release'] } as const
+    const { host, records, errors } = await mount(
+      false,
+      {},
+      {
+        name: 'card',
+        letBindings: [
+          {
+            name: 'pointer',
+            initializer: {
+              kind: 'call',
+              function: 'drag',
+              arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
+            },
+          },
+        ],
+        layers: [
+          {
+            name: 'status',
+            targets: [
+              {
+                name: 'self',
+                properties: [{ name: 'height', value: { kind: 'literal', value: '40px' } }],
+              },
+            ],
+            initialState: 'ready',
+            states: [
+              { name: 'ready', targets: [] },
+              { name: 'done', targets: [] },
+            ],
+            transitions: [
+              {
+                from: 'ready',
+                to: 'done',
+                event,
+                when: { kind: 'boolean', value: true },
+                transition: { targets: [] },
+              },
+            ],
+            occurrences: [{ event, name: 'released' }],
+          },
+        ],
+      },
+    )
+    const states: string[] = []
+    const root = host.firstElementChild
+
+    if (!(root instanceof HTMLElement)) {
+      throw new Error('Expected a motion root')
+    }
+
+    host.addEventListener('liva-released', () =>
+      states.push(records[0].binding.runtime.composition.states.status),
+    )
+
+    await userEvent.click(root)
+    await userEvent.click(root)
+
+    expect(states).toEqual(['done', 'done'])
+    expect(errors).toEqual([])
   })
 
   it('updates reactive parameters and reports invalid snapshots', async () => {
