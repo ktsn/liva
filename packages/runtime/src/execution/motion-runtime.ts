@@ -1,3 +1,5 @@
+import { getOrAdd } from '../evaluation/map.ts'
+import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution } from '../composition/layers.ts'
 import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
@@ -26,6 +28,33 @@ import {
   type PresentationFacts,
   type PresentationPlan,
 } from './presentation-planner.ts'
+
+/** Compare enumerable observations once per pair, even when many bindings share a record. */
+function sameSnapshot(before: VariableValues, after: VariableValues): boolean {
+  const compared = new Map<object, Set<object>>()
+
+  function equal(a: RuntimeValue, b: RuntimeValue): boolean {
+    if (typeof a !== 'object' || typeof b !== 'object') {
+      return a === b
+    }
+
+    const matches = getOrAdd(compared, a, () => new Set<object>())
+
+    if (matches.has(b)) {
+      return true
+    }
+
+    matches.add(b)
+    const keys = Object.keys(a)
+
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]))
+    )
+  }
+
+  return equal(before, after)
+}
 
 /**
  * Owns accepted inputs, event and state-machine history,
@@ -175,7 +204,11 @@ export class ResolvedMotionRuntime {
 
   #clearBindings() {
     const stateRevision = this.#stateEvaluationRevision
-    const previousInputs = JSON.stringify(this.values)
+
+    // Unbinding may mutate a source in place. Capture its displayed fields first,
+    // preserving shared records instead of expanding each path into JSON.
+    const previousInputs = structuredClone(this.values)
+
     this.#evaluation?.unbind()
 
     try {
@@ -184,7 +217,7 @@ export class ResolvedMotionRuntime {
       this.report({ code: 'runtime.expression', message: String(error), error })
     }
 
-    const changed = previousInputs !== JSON.stringify(this.values)
+    const changed = !sameSnapshot(previousInputs, this.values)
 
     // Presence can refresh the cascade while rebinding is pending. Only an
     // accepted state evaluation consumes the pending transition.
