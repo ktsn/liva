@@ -52,7 +52,10 @@ export interface BindingFacts {
 /** Evaluation callbacks carry accepted environments, never browser observations. */
 export interface ExecutionEnvironment {
   /** Creates a separate call owner when this Motion includes the reactive feature. */
-  readonly playbackEvaluation: (graph: LetBindingGraph, targets: ReadonlyMap<string, HTMLElement>) => MotionEvaluation | undefined
+  readonly playbackEvaluation: (
+    graph: LetBindingGraph,
+    targets: ReadonlyMap<string, HTMLElement>,
+  ) => MotionEvaluation | undefined
 
   /** Returns the compiled definition. */
   readonly definition: () => Definition
