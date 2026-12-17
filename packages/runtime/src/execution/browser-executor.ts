@@ -555,6 +555,10 @@ export class BrowserExecutor {
       this.retainMotion(entry)
       entry.animation.cancel()
     }
+
+    // Removed effects no longer deliver native completion callbacks. A partial
+    // Presence takeover can leave other tracks of the same transition alive.
+    this.environment?.reconcileTransitions()
   }
 
   /** Capture a running effect before cancellation; this preserves its displayed derivative. */
@@ -766,6 +770,9 @@ export class BrowserExecutor {
 
     this.#presentationSession?.reset()
     this.#scheduleReferences()
+
+    // Release live scopes before preview tracks can reuse the same layer name.
+    this.environment?.reconcileTransitions()
   }
 
   write(element: HTMLElement, property: string, value: string, priority = '') {
