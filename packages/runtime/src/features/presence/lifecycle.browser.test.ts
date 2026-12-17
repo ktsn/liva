@@ -1,3 +1,4 @@
+import { timeout } from '../timeout/timeout.ts'
 import { presenceFeature } from './index.ts'
 import { MotionHistory } from '../../motion/motion-history.ts'
 import { createBrowserRuntimeHarness } from '../../__test__/helpers/browser-runtime.ts'
@@ -37,6 +38,9 @@ function setup(
     style?: string
     frames?: readonly Frame[]
     letBindings?: Definition['letBindings']
+    parameters?: Definition['parameters']
+    events?: Definition['events']
+    inputs?: Record<string, unknown>
   } = {},
 ) {
   const element = document.createElement('div')
@@ -49,6 +53,8 @@ function setup(
 
   const definition: Definition = {
     name: 'captured-effects',
+    parameters: options.parameters,
+    events: options.events,
     layers: [
       {
         name: 'base',
@@ -79,7 +85,7 @@ function setup(
       ],
     },
   }
-  const instance = assembleRuntime(definition)
+  const instance = assembleRuntime(definition, options.inputs)
 
   instances.push(instance)
   instance.executor.bind([['box', element]])
@@ -253,6 +259,91 @@ describe('lifecycle effects', () => {
     },
   )
 
+  it.each([
+    { enabled: true, invalid: 'frame' },
+    { enabled: false, invalid: 'event' },
+  ])(
+    'preserves an enabled=$enabled playback timeout after a rejected $invalid',
+    ({ enabled, invalid }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+      const timer = timeout({ when: enabled, duration: 1500 })
+      const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue(timer)
+      const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const quotient = {
+        kind: 'binary',
+        operator: '/',
+        left: { kind: 'number', value: 1 },
+        right: { kind: 'reference', path: ['divisor'] },
+      } as const
+
+      try {
+        const { session, instance } = setup(
+          'enter',
+          { kind: 'tween', durationMs: 10000, easing: 'linear' },
+          {
+            parameters: [
+              { name: 'enabled', type: 'boolean' },
+              { name: 'divisor', type: 'number' },
+            ],
+            inputs: { enabled, divisor: 1 },
+            letBindings: [
+              {
+                name: 'expired',
+                initializer: {
+                  kind: 'call',
+                  function: 'timeout',
+                  arguments: [
+                    { name: 'when', value: { kind: 'reference', path: ['enabled'] } },
+                    { name: 'duration', value: { kind: 'number', value: 1500 } },
+                  ],
+                },
+              },
+            ],
+            frames:
+              invalid === 'frame'
+                ? [{ offset: 0.5, value: { kind: 'template', parts: [quotient] } }]
+                : undefined,
+            events:
+              invalid === 'event'
+                ? [
+                    {
+                      name: 'valid',
+                      when: {
+                        kind: 'binary',
+                        operator: '>',
+                        left: quotient,
+                        right: { kind: 'number', value: 0 },
+                      },
+                    },
+                  ]
+                : undefined,
+          },
+        )
+
+        session.play()
+        vi.advanceTimersByTime(500)
+        const pending = vi.getTimerCount()
+        instance.runtime.updateParameters({ enabled: !enabled, divisor: 0 })
+
+        expect(report).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'Error: Expression result must be finite' }),
+        )
+
+        expect(vi.getTimerCount()).toBe(pending)
+        vi.advanceTimersByTime(1000)
+        expect(timer.value).toBe(enabled)
+
+        instance.runtime.updateParameters({ enabled: !enabled, divisor: 1 })
+        vi.advanceTimersByTime(1500)
+        expect(timer.value).toBe(!enabled)
+      } finally {
+        factory.mockRestore()
+        report.mockRestore()
+        vi.useRealTimers()
+      }
+    },
+  )
+
   it('reports a failed local update and accepts the next published value', () => {
     let publish!: (value: number) => void
     const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -291,6 +382,14 @@ describe('lifecycle effects', () => {
       expect(element.getAnimations()[0]).toBe(effect)
 
       present.mockRestore()
+      instance.executor.present(
+        instance.executor.layerResolution,
+        instance.executor.layerResolution,
+        instance.executor.values,
+      )
+
+      expect(element.getAnimations()[0]).toBe(effect)
+
       publish(0.75)
 
       const [replacement] = element.getAnimations()
