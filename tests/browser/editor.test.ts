@@ -1,4 +1,10 @@
-import { application } from './editor-page.ts'
+import {
+  application,
+  expectMessage,
+  openEditor,
+  openLifecycleEditor,
+  setPlayhead,
+} from './editor-page.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,11 +24,8 @@ async function installPlaybackClock(page: Page) {
 }
 
 async function open(page: Page, fixture = false, origin = base) {
-  await page.goto(
-    fixture
-      ? `${origin}/__liva/?url=/tests/editor.html`
-      : `${origin}/__liva/?url=/tests/pulse-toggle.html`,
-  )
+  await openEditor(page, fixture ? '/tests/editor.html' : '/tests/pulse-toggle.html', origin)
+
   await expect(page.getByLabel('Playhead')).toBeVisible()
   await page
     .getByLabel('Existing transition')
@@ -44,21 +47,9 @@ async function restoreEditorToggle(page: Page, source: string) {
     .toContainEqual(expected)
 }
 
-async function expectMessage(page: Page, message: string) {
-  await expect
-    .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.message))
-    .toContain(message)
-}
-
 async function seek(page: Page, time: number) {
-  await page.getByLabel('Playhead').evaluate((element, position) => {
-    if (!(element instanceof HTMLInputElement)) {
-      throw new Error('Expected the playhead input')
-    }
+  await setPlayhead(page, time)
 
-    element.value = String(position)
-    element.dispatchEvent(new Event('input', { bubbles: true }))
-  }, time)
   await expectMessage(page, 'Previewing')
 }
 
@@ -435,7 +426,7 @@ test(
 )
 
 async function openSelf(page: Page) {
-  await page.goto(`${base}/__liva/?url=/tests/editor-self.html`)
+  await openEditor(page, '/tests/editor-self.html')
   await expect(page.getByLabel('Playhead')).toBeVisible()
 }
 
@@ -708,10 +699,7 @@ test('an unsettled spring keeps its parameter controls available for correction'
 })
 
 async function openLifecycle(page: Page) {
-  await page.goto(`${base}/__liva/?url=/tests/editor-lifecycle.html`)
-  await expect(
-    application(page).getByRole('button', { name: 'First lifecycle', exact: true }),
-  ).toHaveCSS('opacity', '1')
+  await openLifecycleEditor(page, '/tests/editor-lifecycle.html')
   await expect(page.getByLabel('Playhead')).toBeVisible()
 }
 

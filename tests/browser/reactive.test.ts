@@ -1,4 +1,4 @@
-import { application } from './editor-page.ts'
+import { application, openEditor } from './editor-page.ts'
 import type { RuntimeAssembly } from '../../packages/runtime/src/__test__/helpers/assembly.ts'
 import { test, expect } from '@playwright/test'
 import { compile } from '../../packages/vite/wasm/liva_wasm.js'
@@ -14,8 +14,6 @@ declare global {
     letInstances: RuntimeAssembly[]
   }
 }
-
-const base = 'http://127.0.0.1:4180'
 
 test('derives aliased controller addresses from inactive property bindings', async ({ page }) => {
   const definitions = ['width', 'height'].map(
@@ -335,7 +333,7 @@ test('parameter updates select states and repeated values retain running effects
 test('normal Vue playground includes a draggable card selectable in the editor', async ({
   page,
 }) => {
-  await page.goto(`${base}/__liva/?url=/drag`)
+  await openEditor(page, '/drag')
   const card = application(page).getByTestId('draggable-card')
   await expect(card).toBeVisible()
   await card.scrollIntoViewIfNeeded()

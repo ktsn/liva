@@ -1,24 +1,13 @@
-import { application } from './editor-page.ts'
+import { application, openLifecycleEditor, setPlayhead } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 
 async function open(page: Page) {
-  await page.goto('http://127.0.0.1:4180/__liva/?url=/tests/editor-layer-lifecycle.html')
-
-  await expect(
-    application(page).getByRole('button', { name: 'First lifecycle', exact: true }),
-  ).toHaveCSS('opacity', '1')
+  await openLifecycleEditor(page, '/tests/editor-layer-lifecycle.html')
 }
 
 async function seek(page: Page, time: number) {
-  await page.getByLabel('Playhead', { exact: true }).evaluate((element, value) => {
-    if (!(element instanceof HTMLInputElement)) {
-      throw new Error('Expected playhead')
-    }
-
-    element.value = String(value)
-    element.dispatchEvent(new Event('input', { bubbles: true }))
-  }, time)
+  await setPlayhead(page, time)
 
   await expect
     .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive))

@@ -1,4 +1,4 @@
-import { application } from './editor-page.ts'
+import { application, openEditor } from './editor-page.ts'
 import { expect, test, type Locator } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
@@ -243,7 +243,7 @@ test('async submit expires error feedback and supports retry', async ({ page }) 
 test('composition selectors preview independently and restore application presentation', async ({
   page,
 }) => {
-  await page.goto(`${base}/__liva/?url=/toggle`)
+  await openEditor(page, '/toggle')
   const button = application(page).getByRole('switch', { name: 'Notifications', exact: true })
 
   await expect(page.getByLabel('From selection enabled')).not.toBeChecked()

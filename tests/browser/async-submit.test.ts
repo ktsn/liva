@@ -1,4 +1,4 @@
-import { application } from './editor-page.ts'
+import { application, openEditor, setPlayhead } from './editor-page.ts'
 import { expect, test, type Locator } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
@@ -98,7 +98,7 @@ for (const outcome of outcomes) {
   test(`async submit editor preview keeps labels exclusive throughout pending to ${outcome.value}`, async ({
     page,
   }) => {
-    await page.goto(`${base}/__liva/?url=/async-submit`)
+    await openEditor(page, '/async-submit')
     const button = application(page).getByTestId('submit')
     await expect(page.getByLabel('Playhead')).toBeVisible()
     await page
@@ -106,14 +106,7 @@ for (const outcome of outcomes) {
       .selectOption(JSON.stringify({ layer: 'request', index: outcome.transition }))
 
     for (const time of times) {
-      await page.getByLabel('Playhead').evaluate((element, position) => {
-        if (!(element instanceof HTMLInputElement)) {
-          throw new Error('Expected playhead input')
-        }
-
-        element.value = String(position)
-        element.dispatchEvent(new Event('input', { bubbles: true }))
-      }, time)
+      await setPlayhead(page, time)
 
       await expect.poll(() => visibleFeedback(button)).toEqual([outcome.label])
     }
