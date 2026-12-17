@@ -26,10 +26,9 @@ describe('serialized definition validation', () => {
     { ...occurrence, state: null },
     { ...occurrence, eventBindings: [{}] },
   ])('rejects malformed event notifications %j', (invalid) => {
-    expectInvalidDefinition({
-      ...valid,
-      layers: [{ name: 'base', targets: [], occurrences: [invalid] }],
-    })
+    const layers = [{ name: 'base', targets: [], occurrences: [invalid] }]
+
+    expect(isDefinition({ ...valid, layers })).toBe(false)
   })
 
   it('accepts unconditional and state-specific guarded notifications', () => {
