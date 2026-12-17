@@ -14,6 +14,22 @@ function definitions(source: string): Compilation['definitions'] {
 }
 
 describe('compiled feature imports', () => {
+  it('includes dependencies of locals used only in an event handler', () => {
+    const [motion] = definitions(`
+      motion card {
+        let pointer = drag(target: self)
+        layer base {
+          on pointer.release {
+            let ui = interaction(target: self)
+            event released when ui.hover
+          }
+        }
+      }
+    `)
+
+    expect(motionFeatures(motion).reactive).toEqual(new Set(['drag', 'interaction']))
+  })
+
   it('shares a reactive dependency across built-in calls in one production motion', () => {
     const motions = definitions(`
       motion track(active: boolean) {

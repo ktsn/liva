@@ -209,6 +209,35 @@ function setup(
   return { instance, element, errors, update, release }
 }
 
+function setupOccurrences() {
+  const event = reference('pointer', 'release')
+
+  return setup((definition) => {
+    const [position, dragging] = definition.layers
+    const far = definition.events?.[0].when
+
+    if (!far) {
+      throw new Error('Expected a distance guard')
+    }
+
+    return {
+      ...definition,
+      events: [],
+      layers: [
+        {
+          ...position,
+          occurrences: [
+            { event, name: 'released' },
+            { event, name: 'started', state: 'closed' },
+            { event, name: 'far', when: far },
+          ],
+        },
+        dragging,
+      ],
+    }
+  })
+}
+
 afterEach(() => {
   for (const instance of instances.splice(0)) {
     instance.runtime.dispose()
@@ -222,43 +251,16 @@ afterEach(() => {
 })
 
 describe('event snapshot transactions', () => {
-  function setupOccurrences() {
-    const event = reference('pointer', 'release')
-
-    return setup((definition) => {
-      const [position, dragging] = definition.layers
-      const far = definition.events?.[0].when
-
-      if (!far) {
-        throw new Error('Expected a distance guard')
-      }
-
-      return {
-        ...definition,
-        events: [],
-        layers: [
-          {
-            ...position,
-            occurrences: [
-              { event, name: 'released' },
-              { event, name: 'started', state: 'closed' },
-              { event, name: 'far', when: far },
-            ],
-          },
-          dragging,
-        ],
-      }
-    })
-  }
-
   it('dispatches each occurrence against its snapshot after committing state and starting playback', async () => {
     const { instance, element, errors, update } = setupOccurrences()
     const received: string[] = []
+    let runningAtDispatch = 0
+
     instance.runtime.onEvent = (name) => {
       received.push(`${name}:${instance.runtime.composition.states.position}`)
 
       if (received.length === 1) {
-        expect(element.getAnimations()).toHaveLength(1)
+        runningAtDispatch = element.getAnimations().length
         update(false, 0, true)
         update(false, 90, true)
       }
@@ -267,6 +269,7 @@ describe('event snapshot transactions', () => {
     update(true, 0)
     update(false, 100, true)
 
+    expect(runningAtDispatch).toBe(1)
     expect(received).toEqual(['released:open', 'started:open', 'far:open'])
 
     await Promise.resolve()
