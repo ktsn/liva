@@ -1,7 +1,8 @@
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   BrowserExecutor,
+  installMotionFeatures,
   MotionRuntime,
   decodeBundle,
   definitionRecords,
@@ -17,6 +18,8 @@ import {
   type Expression,
 } from '@liva/runtime'
 import { evaluate, standardFeatures } from '@liva/runtime/internal'
+import { evaluateCandidate } from '@liva/runtime/features/preview'
+import { emitFeatures } from './features.ts'
 import { compile } from './compiler.ts'
 import { emitLayerProgram } from './layer-program.ts'
 import { staticTiming } from './static-timing.ts'
@@ -183,6 +186,218 @@ describe('generated playback program', () => {
       for (const definition of mathPrograms('math.sqrt(value: -x) == 1')) {
         expect(() => renderScale(definition)).toThrow('Expression result must be finite')
       }
+    })
+  })
+
+  describe('math.random', () => {
+    function sampleMotion(source: string, inputs: Record<string, unknown> = {}) {
+      const { definitions, diagnostics } = compile(source, false)
+
+      expect(diagnostics).toEqual([])
+
+      const folded = staticTiming(definitions)
+      const features = emitFeatures(definitions, folded)
+
+      expect(features.imports).toContain(
+        'import { randomFeature } from "liva:runtime/features/random"',
+      )
+
+      const { tables } = emitLayerProgram(definitions, folded)!
+      const json = JSON.stringify({ schemaVersion: 3, definitions })
+      const [definition] = loadProgram(json, tables).definitions
+      const report = vi.fn()
+      const executor = new BrowserExecutor(report)
+      const hooks = installMotionFeatures(executor, standardFeatures, (feature) =>
+        feature.setupApp?.({ roots: new Map(), reconcile: () => {}, report }),
+      )
+      const runtime = new MotionRuntime(
+        executor,
+        definition,
+        inputs,
+        report,
+        standardFeatures,
+        hooks,
+      )
+
+      vi.stubGlobal('matchMedia', () => new EventTarget())
+      executor.attach(runtime.environment)
+
+      return { runtime, executor, report, preview: definitions[0] }
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    })
+
+    it('preserves independent call sites, inclusive endpoints and shared reads in a preview', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(1 - Number.EPSILON)
+        .mockReturnValueOnce(1 - Number.EPSILON)
+        .mockReturnValueOnce(0)
+      const { runtime, preview } = sampleMotion(`motion sample {
+        let low = math.random()
+        let high = math.random()
+        let first = math.random(min: 8, max: 12)
+        let second = math.random(min: 8, max: 12)
+        let combined = first + first + second
+        layer base { opacity: \${low + high} }
+      }`)
+
+      expect(runtime.environment.values()).toMatchObject({
+        low: 0,
+        high: 1,
+        first: 12,
+        second: 8,
+        combined: 32,
+      })
+      expect(
+        evaluateCandidate(runtime, standardFeatures, preview, (values) => values.combined),
+      ).toBe(32)
+      expect(draw).toHaveBeenCalledTimes(4)
+
+      runtime.dispose()
+    })
+
+    it('draws independent inline samples on entry, including inside a short-circuit expression', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValue(1 - Number.EPSILON)
+      const { runtime, executor } = sampleMotion(
+        `motion sample(enabled: boolean) {
+        let active = enabled && math.random() == 0
+        layer base { translate: \${math.random() + math.random()}px }
+      }`,
+        { enabled: false },
+      )
+
+      expect(draw).toHaveBeenCalledTimes(3)
+      expect(executor.layerResolution.presentation.targets[0].properties[0].value).toBe('2px')
+
+      runtime.updateParameters({ enabled: true })
+
+      expect(runtime.environment.values().active).toBe(true)
+      expect(draw).toHaveBeenCalledTimes(3)
+
+      runtime.dispose()
+    })
+
+    it('samples finite interior values even when subtracting the endpoints would overflow', () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.25)
+      const { runtime } = sampleMotion(
+        `motion sample(limit: number) {
+        let value = math.random(min: -limit, max: limit)
+        layer base { opacity: 1 }
+      }`,
+        { limit: Number.MAX_VALUE },
+      )
+
+      expect(Number(runtime.environment.values().value) / Number.MAX_VALUE).toBeCloseTo(-0.5, 8)
+
+      runtime.dispose()
+    })
+
+    it('shares one sample across event and transition guards and draws again on the next release', () => {
+      const draw = vi.spyOn(Math, 'random').mockReturnValue(0)
+      const { runtime, report } = sampleMotion(`motion sample {
+        let pointer = drag(target: self)
+        let release = pointer.release
+        layer step {
+          state ready initial {}
+          state jumping {}
+          on release {
+            let height = math.random()
+            event stepTaken when height == 0 && math.random() == 0
+            transition ready -> jumping when height == 0 && math.random() == 0
+          }
+        }
+      }`)
+      const notify = vi.fn()
+      runtime.onEvent = notify
+
+      const release = () =>
+        runtime.environment.notify({
+          event: runtime.environment.values().release,
+          time: performance.now(),
+          snapshots: new Map(),
+        })
+
+      expect(draw).not.toHaveBeenCalled()
+
+      release()
+
+      expect(report).not.toHaveBeenCalled()
+      expect(notify).toHaveBeenCalledExactlyOnceWith('stepTaken')
+      expect(runtime.composition.states.step).toBe('jumping')
+      expect(draw).toHaveBeenCalledTimes(3)
+
+      draw.mockReturnValue(1 - Number.EPSILON)
+      release()
+
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(draw).toHaveBeenCalledTimes(6)
+
+      runtime.dispose()
+    })
+
+    it('returns the minimum for equal and reversed bounds', () => {
+      const { runtime } = sampleMotion(`motion sample {
+        let equal = math.random(min: 3, max: 3)
+        let reversed = math.random(min: 9, max: 2)
+        layer base { opacity: 1 }
+      }`)
+
+      expect(runtime.environment.values()).toMatchObject({ equal: 3, reversed: 9 })
+
+      runtime.dispose()
+    })
+
+    it('draws on state entry and bound changes, preserving samples across scale changes', () => {
+      const draw = vi
+        .spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(1 - Number.EPSILON)
+        .mockReturnValueOnce(0)
+      const inputs = { jump: true, scale: 1, bound: 12 }
+      const { runtime, executor, report } = sampleMotion(
+        `motion walk(jump: boolean, scale: number, bound: number) {
+        layer step {
+          state grounded initial {}
+          state airborne {
+            let height = math.random(min: 8, max: bound)
+            let adjusted = height * scale
+            translate: 0 \${adjusted}px
+          }
+          transition grounded -> airborne when jump
+          transition airborne -> grounded when !jump
+        }
+      }`,
+        inputs,
+      )
+      const position = () => executor.layerResolution.presentation.targets[0].properties[0].value
+
+      expect(position()).toBe('0 8px')
+
+      runtime.updateParameters({ ...inputs, scale: 2 })
+
+      expect(position()).toBe('0 16px')
+      expect(draw).toHaveBeenCalledTimes(1)
+
+      runtime.updateParameters({ ...inputs, bound: 20 })
+
+      expect(position()).toBe('0 20px')
+
+      runtime.updateParameters({ ...inputs, bound: 20, jump: false })
+      runtime.updateParameters({ ...inputs, bound: 20 })
+
+      expect(report).not.toHaveBeenCalled()
+      expect(position()).toBe('0 8px')
+      expect(draw).toHaveBeenCalledTimes(3)
+
+      runtime.dispose()
     })
   })
 
