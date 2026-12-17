@@ -276,7 +276,7 @@ export function lifecycleProvenance(
   }
 }
 
-export function typedEasingText(css: string): string {
+export function typedEasingText(css: string, bindings: readonly string[] = []): string {
   const names: Record<string, string> = {
     linear: 'linear',
     ease: 'ease',
@@ -288,7 +288,13 @@ export function typedEasingText(css: string): string {
   }
 
   if (Object.hasOwn(names, css)) {
-    return names[css]
+    const name = names[css]
+
+    if (bindings.includes(name)) {
+      throw new Error(`The easing "${name}" is shadowed here. Edit the timing expression directly.`)
+    }
+
+    return name
   }
 
   const bezier = /^cubic-bezier\(([^)]+)\)$/.exec(css)
@@ -326,7 +332,7 @@ export function typedTimingText(
   }
 
   if (timing.kind === 'tween') {
-    return `tween(duration: ${timing.durationMs}, easing: ${typedEasingText(timing.easing)})`
+    return `tween(duration: ${timing.durationMs}, easing: ${typedEasingText(timing.easing, bindings)})`
   }
 
   if (timing.kind === 'spring-duration') {

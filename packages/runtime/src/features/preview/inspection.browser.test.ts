@@ -100,6 +100,49 @@ const state = (name: string, value: number) => ({
 })
 
 describe('scoped preview operations', () => {
+  it('samples new interaction locals from the preview receiver and leaves live subscriptions intact', () => {
+    const input = {
+      kind: 'call',
+      function: 'interaction',
+      arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
+    } as const
+    const layers: Definition['layers'] = ['base', 'active'].map((name) => ({
+      name,
+      when: { kind: 'boolean', value: name === 'base' },
+      letBindings: [{ name, initializer: { ...input } }],
+      targets: [
+        {
+          name: 'self',
+          properties: [
+            {
+              name: '--focus',
+              value: { kind: 'template', parts: [{ kind: 'reference', path: [name, 'focus'] }] },
+            },
+          ],
+        },
+      ],
+    }))
+    const element = document.createElement('button')
+    document.body.append(element)
+    const assembly = assembleRuntime({ name: 'focused', layers })
+    registrations.push({ assembly, element })
+    assembly.executor.bind([['self', element]])
+
+    element.focus()
+
+    expect(element.style.getPropertyValue('--focus')).toBe('true')
+
+    const selected = assembly.inspection.inspectComposition(to)
+
+    expect(selected.presentation.targets[0].properties[0].value).toBe('true')
+
+    const preview = assembly.inspection.previewComposition(from, to)
+    preview.end()
+    element.blur()
+
+    expect(element.style.getPropertyValue('--focus')).toBe('false')
+  })
+
   it('renders selected state, source, handler and track locals in inspection and preview', () => {
     const candidate: Definition = {
       name: 'scoped',
