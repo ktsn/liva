@@ -1,3 +1,5 @@
+import type { LetBindingGraph } from '../evaluation/let-bindings.ts'
+import type { MotionEvaluation } from './feature.ts'
 import type { Composition, LayerResolution } from '../composition/layers.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
@@ -49,6 +51,9 @@ export interface BindingFacts {
 
 /** Evaluation callbacks carry accepted environments, never browser observations. */
 export interface ExecutionEnvironment {
+  /** Creates a separate call owner when this Motion includes the reactive feature. */
+  readonly playbackEvaluation: (graph: LetBindingGraph, targets: ReadonlyMap<string, HTMLElement>) => MotionEvaluation | undefined
+
   /** Returns the compiled definition. */
   readonly definition: () => Definition
 
@@ -78,6 +83,9 @@ export interface ExecutionEnvironment {
    * written. Does not reevaluate expressions or emit update/event callbacks.
    */
   readonly acceptPresentation: (resolution: LayerResolution) => void
+
+  /** Retire transition scopes after the last associated live track leaves playback. */
+  readonly reconcileTransitions: () => void
 
   /** Requests planned application of the accepted cascade after browser-owned restoration. */
   readonly reconcile: () => void

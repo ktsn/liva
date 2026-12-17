@@ -2,7 +2,7 @@ import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import type { SourceConnection } from '../../evaluation/reactive-value.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 
-type SourceHost = Pick<BrowserExecutor, 'representativeTargets'>
+export type SourceHost = Pick<BrowserExecutor, 'representativeTargets'>
 
 export class SourcesExecution {
   readonly #host: SourceHost

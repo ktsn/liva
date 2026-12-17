@@ -1,5 +1,6 @@
 import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
-import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
+import type { ReactiveNotification } from '../../evaluation/events.ts'
+import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import { layerPropertyKey, layerPropertyMatchesTarget } from '../../model/presentation.ts'
 import { presentationWrites } from '../../execution/presentation-planner.ts'
@@ -35,23 +36,50 @@ import {
 import type { BrowserExecutor, Receiver } from '../../execution/browser-executor.ts'
 import type { EffectOwner, PresentationInput } from '../../execution/feature.ts'
 
-/** Separate stores keep simultaneous enter/leave samples independent. */
-function playbackScope(values: VariableValues, bindings: NonNullable<Definition['letBindings']>) {
-  const { graph, reactive } = LetBindingGraph.playback(values, bindings)
-  const calls = new ReactiveCallStore(reactive)
+/**
+ * A capture can outlive its Motion. Evaluate against its original receivers and
+ * connect sources only when playback takes ownership of the captured work.
+ */
+function playbackScope(
+  host: PresenceHost,
+  bindings: NonNullable<Definition['letBindings']>,
+  targets: ReadonlyMap<string, HTMLElement>,
+) {
+  const graph = LetBindingGraph.playback(host.values, bindings)
+  const evaluation = host.environment?.playbackEvaluation(graph, targets)
   let previous: VariableValues | undefined
   let snapshot: VariableValues
 
-  return {
-    read(inputs: VariableValues) {
-      if (previous !== inputs) {
-        snapshot = calls.evaluate((operations) => graph.evaluate(inputs, operations))
-        previous = inputs
-      }
+  function read(inputs: VariableValues, notification?: ReactiveNotification) {
+    if (previous !== inputs || notification) {
+      snapshot = evaluation
+        ? evaluation.evaluate(inputs, (values) => values, notification)
+        : graph.evaluate(inputs, undefined, (values) => values)
+      previous = inputs
+    }
 
-      return snapshot
+    return snapshot
+  }
+
+  return {
+    read,
+    bind(operation: PresenceState) {
+      // Source connection can change the first snapshot (e.g. an already focused target).
+      previous = undefined
+      evaluation?.bind((notification) => {
+        try {
+          previous = undefined
+          read(host.values, notification)
+
+          if (operation.playing && host.presentationMode === 'live') {
+            host.present(host.layerResolution, host.layerResolution, host.values)
+          }
+        } catch (error) {
+          host.report({ code: 'runtime.expression', message: String(error), error })
+        }
+      })
     },
-    dispose: () => calls.dispose(),
+    dispose: () => evaluation?.dispose(),
   }
 }
 
@@ -159,9 +187,17 @@ export class PresenceExecution {
     initialize: (operation, phase, captures) =>
       this.#initializePresence(operation, phase, captures),
     play: (operation) => this.#playPresence(operation),
-    end: (operation) => {
+    end: (operation, _result, captures) => {
+      const scopes = new Set(
+        captures.flatMap((capture) => this.#captures.get(capture)!.work.map((item) => item.locals)),
+      )
+
       try {
-        this.#endPresence(operation)
+        // Cancellation or a sibling failure can precede initialization.
+        releaseResources([
+          ...Array.from(scopes, (scope) => () => scope?.dispose()),
+          () => this.#endPresence(operation),
+        ])
       } catch (error) {
         this.#host.report({ code: 'runtime.animation', message: String(error), error })
 
@@ -219,7 +255,13 @@ export class PresenceExecution {
       return style.getPropertyValue(property)
     }
     const bindings = definition[phase]?.letBindings
-    const locals = bindings && playbackScope(this.#host.values, bindings)
+    const locals =
+      bindings &&
+      playbackScope(
+        this.#host,
+        bindings,
+        new Map([...this.#host.representativeTargets(), ...targets]),
+      )
     let tracks: ResolvedTrack[]
     try {
       tracks = captureLifecycleTracks(
@@ -389,6 +431,11 @@ export class PresenceExecution {
 
     this.#operations.set(session, operation)
 
+    // Multiple properties from one capture must share one subscription.
+    for (const scope of new Set(work.map((item) => item.locals))) {
+      scope?.bind(operation)
+    }
+
     if (!this.#host.disposed) {
       this.#host.environment?.refreshOwnership()
     }
@@ -443,10 +490,6 @@ export class PresenceExecution {
 
     try {
       this.#operations.delete(session)
-      for (const item of operation.work) {
-        item.locals?.dispose()
-      }
-
       const previous = this.#host.layerResolution
       const elements = new Set(operation.work.map(({ element }) => element))
 
