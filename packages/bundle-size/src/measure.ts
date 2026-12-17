@@ -1,3 +1,4 @@
+import { wasmBindgenVersion } from './wasm-bindgen.ts'
 import type { Plugin } from 'vite-plus'
 import { array, object, text } from './data.ts'
 import { featureFixtures, fixtureSource, type FeatureFixture } from './fixtures.ts'
@@ -230,11 +231,7 @@ export async function measure(
     const metadata: Metadata = {
       node: process.versions.node,
       rustc: execFileSync('rustc', ['--version'], { cwd: target, encoding: 'utf8' }).trim(),
-      wasmBindgen: text(
-        (await readFile(join(target, 'crates/liva_wasm/Cargo.toml'), 'utf8')).match(
-          /^wasm-bindgen = "=([0-9.]+)"$/m,
-        )?.[1],
-      ),
+      wasmBindgen: text(await wasmBindgenVersion(target)),
       packageManager: text(manifest.packageManager),
       zlib: process.versions.zlib,
       brotli: text(process.versions.brotli),

@@ -1,28 +1,25 @@
-import { application } from './editor-page.ts'
+import { application, expectMessage, openEditor, setPlayhead } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 
 const file = new URL('../../playground/src/components/Toggle.vue', import.meta.url)
-const base = 'http://127.0.0.1:4180'
 
 // Saving shared sources also affects pages that only read them through the dev server.
 test.describe.configure({ mode: 'serial', lock: '-exclusive-' })
 
-async function openProperty(page: Page) {
-  await page.goto(`${base}/__liva/?url=/toggle`)
+async function openToggleInstance(page: Page) {
+  await openEditor(page, '/toggle')
   const instances = page.getByLabel('Preview instance', { exact: true })
 
   await instances.selectOption({ label: 'Notifications · toggle' })
   await expect(instances.locator('option:checked')).toHaveText('Notifications · toggle')
+}
+
+async function openProperty(page: Page) {
+  await openToggleInstance(page)
 
   await page.getByRole('button', { name: 'Toggle track tracks' }).click()
   await page.getByLabel('Select track.background-color', { exact: true }).click()
-}
-
-async function expectMessage(page: Page, message: string) {
-  await expect
-    .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.message))
-    .toContain(message)
 }
 
 async function save(page: Page) {
@@ -32,7 +29,7 @@ async function save(page: Page) {
 }
 
 test('the inspector follows the selected endpoint declaration', async ({ page }) => {
-  await page.goto(`${base}/__liva/?url=/interactive-button`)
+  await openEditor(page, '/interactive-button')
   await page.getByLabel('To hover enabled', { exact: true }).check()
   await page.getByRole('button', { name: 'Toggle self tracks', exact: true }).click()
 
@@ -105,7 +102,7 @@ for (const expression of [
 
     try {
       if (expression.startsWith('tween')) {
-        await page.goto(`${base}/__liva/?url=/toggle`)
+        await openEditor(page, '/toggle')
         await expect(
           application(page).getByRole('switch', { name: 'Notifications', exact: true }),
         ).toBeVisible()
@@ -163,14 +160,8 @@ test('ordinary property keyframes preserve the destination and typed easing on s
 
   try {
     await openProperty(page)
-    await page.getByLabel('Playhead', { exact: true }).evaluate((element) => {
-      if (!(element instanceof HTMLInputElement)) {
-        throw new Error('Expected playhead')
-      }
+    await setPlayhead(page, 100)
 
-      element.value = '100'
-      element.dispatchEvent(new Event('input', { bubbles: true }))
-    })
     await expectMessage(page, 'Previewing')
     await page.getByRole('button', { name: 'New keyframe at playhead', exact: true }).click()
     await page.getByLabel('Keyframe source value', { exact: true }).fill('purple')
@@ -242,10 +233,8 @@ test('grouped target edits preview and save only the selected member', async ({
   )
   try {
     await writeFile(file, grouped)
-    await page.goto(`${base}/__liva/?url=/toggle`)
-    await page
-      .getByLabel('Preview instance', { exact: true })
-      .selectOption({ label: 'Notifications · toggle' })
+    await openToggleInstance(page)
+
     await page.getByRole('button', { name: 'Toggle thumb tracks', exact: true }).click()
     await page.getByLabel('Select thumb.opacity', { exact: true }).click()
     await expect(page.getByLabel('Source value', { exact: true })).toHaveValue('1')

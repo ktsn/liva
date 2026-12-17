@@ -1,4 +1,4 @@
-import { application } from './editor-page.ts'
+import { application, openEditor } from './editor-page.ts'
 import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -484,7 +484,7 @@ hmrTest(
     await expect(page.getByRole('button')).toBeVisible()
     expect(await page.evaluate(() => Object.hasOwn(window, '__LIVA_EDITOR__'))).toBe(false)
 
-    await page.goto(new URL('/__liva/?url=/hmr.html', hmr.pageUrl).href)
+    await openEditor(page, '/hmr.html', hmr.pageUrl)
     const address = page.getByLabel('Application URL')
     const timeline = page.getByLabel('Playhead')
     await expect(timeline).toBeVisible()
@@ -518,7 +518,7 @@ hmrTest(
 hmrTest(
   'saves a timing change through the packaged editor and reloads the shared definition',
   async ({ page, hmr }) => {
-    await page.goto(new URL('/__liva/?url=/hmr.html', hmr.pageUrl).href)
+    await openEditor(page, '/hmr.html', hmr.pageUrl)
     await page
       .getByLabel('Existing transition')
       .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))

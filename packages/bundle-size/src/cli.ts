@@ -1,3 +1,4 @@
+import { wasmBindgenVersion } from './wasm-bindgen.ts'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -30,8 +31,8 @@ export async function prepareRevision(revision: string, destination: string): Pr
 
   assert.equal(extracted.status, 0, 'Unable to export revision')
   run('pnpm', ['install', '--frozen-lockfile'], destination)
-  const manifest = await readFile(join(destination, 'crates/liva_wasm/Cargo.toml'), 'utf8')
-  const version = manifest.match(/^wasm-bindgen = "=([0-9.]+)"$/m)?.[1]
+
+  const version = await wasmBindgenVersion(destination)
 
   assert(version, 'Unsupported compiler toolchain manifest')
 
