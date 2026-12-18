@@ -464,6 +464,62 @@ describe('generated playback program', () => {
       runtime.dispose()
     })
 
+    it('skips a covered random duration in live and preview playback', () => {
+      const draw = vi.spyOn(Math, 'random')
+      const { runtime, preview, report } = sampleMotion(
+        `motion step(go: boolean, offset: number) {
+          layer phase {
+            state idle initial { opacity: 0 }
+            state moving { opacity: 1 }
+            @tween(duration: math.random(min: 1 / offset, max: 1000))
+            transition idle -> moving when go
+          }
+          layer overlay { opacity: 0.5 }
+        }`,
+        { go: false, offset: 0 },
+      )
+      const before = runtime.composition
+
+      runtime.updateParameters({ go: true, offset: 0 })
+
+      expect(report).not.toHaveBeenCalled()
+      expect(runtime.composition.states.phase).toBe('moving')
+
+      const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
+        resolveComposition(preview, values, runtime.composition, before, [{ layer: 'phase', index: 0 }]),
+      )
+
+      expect(after.transitions.has('phase')).toBe(false)
+      expect(draw).not.toHaveBeenCalled()
+
+      runtime.dispose()
+    })
+
+    it('preserves the layout timing source of a reentered preview state', () => {
+      const { runtime, preview } = sampleMotion(
+        `motion cycle(reset: boolean) {
+          layer phase {
+            state idle initial {
+              let duration = math.random(min: 100, max: 200)
+              $layout: position
+              @tween(duration: duration)
+              transition -> idle when reset
+            }
+          }
+        }`,
+        { reset: false },
+      )
+      const current = runtime.composition
+
+      const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
+        resolveComposition(preview, values, current, current, [{ layer: 'phase', index: 0 }]),
+      )
+
+      expect(after.layout?.[0].timingSource).toMatchObject({ layer: 'phase', transition: 0 })
+
+      runtime.dispose()
+    })
+
     it('ignores the hidden timing of a reentered preview state', () => {
       const { runtime, preview } = sampleMotion(
         `motion cycle(reset: boolean, divisor: number) {
