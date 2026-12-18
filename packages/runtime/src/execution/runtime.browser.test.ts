@@ -105,6 +105,97 @@ describe('Runtime browser coordination', () => {
     expect(errors.at(-1)?.error).toBe(failure)
   })
 
+  it.each(['spring', 'native'])(
+    'keeps the old state subscribed when %s preparation rejects a new state',
+    (failure) => {
+      const active = new Set<number>()
+      let nextId = 0
+      const sources = vi.spyOn(functions, 'callBuiltin').mockImplementation(() => {
+        const id = ++nextId
+
+        return {
+          value: id,
+          bind() {
+            active.add(id)
+
+            return () => active.delete(id)
+          },
+        }
+      })
+      const def: typeof definition = {
+        name: 'switch',
+        parameters: [{ name: 'go', type: 'boolean' }],
+        layers: [
+          {
+            name: 'phase',
+            targets: [],
+            initialState: 'first',
+            states: ['first', 'second'].map((name) => ({
+              name,
+              letBindings: [
+                { name, initializer: { kind: 'call', function: 'resource', arguments: [] } },
+              ],
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      name: 'scale',
+                      value: { kind: 'template', parts: [{ kind: 'reference', path: [name] }] },
+                    },
+                  ],
+                },
+              ],
+            })),
+            transitions: [
+              {
+                from: 'first',
+                to: 'second',
+                when: { kind: 'reference', path: ['go'] },
+                transition: {
+                  targets: [],
+                  timing:
+                    failure === 'spring'
+                      ? { kind: 'spring-physics', stiffness: 300, damping: 0.0001, mass: 1 }
+                      : { kind: 'tween', durationMs: 200, easing: 'linear' },
+                },
+              },
+            ],
+          },
+        ],
+      }
+      const { assembly, errors } = setup(def, { go: false })
+
+      expect(active).toEqual(new Set([1]))
+
+      const prepare = vi.spyOn(window, 'KeyframeEffect')
+
+      if (failure === 'native') {
+        prepare.mockImplementationOnce(function () {
+          throw new Error('native preparation failed')
+        })
+      }
+
+      try {
+        assembly.runtime.updateParameters({ go: true })
+
+        expect(errors.at(-1)?.message).toContain(
+          failure === 'spring' ? 'Spring did not converge' : 'native preparation failed',
+        )
+        expect(assembly.runtime.composition.states.phase).toBe('first')
+        expect(active).toEqual(new Set([1]))
+
+        assembly.runtime.updateParameters({ go: false })
+
+        expect(active).toEqual(new Set([1]))
+        expect(nextId).toBe(2)
+      } finally {
+        prepare.mockRestore()
+        sources.mockRestore()
+      }
+    },
+  )
+
   it('retains the accepted state after a reactive parameter is rejected', () => {
     const reactive = decodeBundle(JSON.stringify(reactiveFixture)).definitions[0]
     const { assembly, errors } = setup(reactive, { checked: false })

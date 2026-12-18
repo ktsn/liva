@@ -143,6 +143,72 @@ describe('scoped preview operations', () => {
     expect(element.style.getPropertyValue('--focus')).toBe('false')
   })
 
+  const covered: Definition = {
+    name: 'covered',
+    layers: [
+      {
+        name: 'step',
+        initialState: 'rest',
+        targets: [],
+        states: [state('rest', 0.2), state('moving', 0.8)],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: { kind: 'boolean', value: true },
+            transition: {
+              timing,
+              letBindings: [
+                {
+                  name: 'peak',
+                  initializer: {
+                    kind: 'binary',
+                    operator: '/',
+                    left: { kind: 'number', value: 1 },
+                    right: { kind: 'number', value: 0 },
+                  },
+                },
+              ],
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    { name: 'opacity', keyframes: [{ offset: 0.5, value: variable('peak') }] },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      source.layers[0],
+    ],
+  }
+
+  it('skips covered transition locals during initial selection and binding', () => {
+    const { runtime, errors } = setup(covered)
+
+    expect(runtime.composition.states.step).toBe('moving')
+    expect(errors).toEqual([])
+  })
+
+  it('skips transition locals when a higher layer owns every directional track', () => {
+    const { inspection, element, errors } = setup(covered)
+    const rest = { states: { step: 'rest' }, layers: { base: true } }
+    const moving = { states: { step: 'moving' }, layers: { base: true } }
+    const transition = [{ layer: 'step', index: 0 }]
+
+    const selected = inspection.inspectComposition(moving, rest, transition)
+    const preview = inspection.previewComposition(rest, moving, transition)
+    preview.seek(500)
+
+    expect(selected.transitions.size).toBe(0)
+    expect(getComputedStyle(element).opacity).toBe('0.2')
+    expect(errors).toEqual([])
+
+    preview.end()
+  })
+
   it('renders selected state, source, handler and track locals in inspection and preview', () => {
     const candidate: Definition = {
       name: 'scoped',
