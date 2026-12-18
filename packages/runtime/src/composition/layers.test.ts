@@ -168,59 +168,67 @@ describe('layer state machines', () => {
     expect(second.transitions.size).toBe(0)
   })
 
-  it('reads initial self-transition locals from the outgoing state', () => {
-    const source = definition([
-      {
-        ...machine,
-        states: [
-          {
-            name: 'idle',
-            letBindings: [{ name: 'sample', initializer: ref('next') }],
-            targets: [
-              {
-                name: 'self',
-                properties: [
-                  {
-                    kind: 'layout',
-                    name: '$layout',
-                    axes: { x: true, y: true, width: false, height: false },
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        transitions: [
-          {
-            from: 'idle',
-            to: 'idle',
-            when: ref('go'),
-            transition: {
-              letBindings: [{ name: 'duration', initializer: ref('sample') }],
-              timingExpression: {
-                kind: 'call',
-                function: 'tween',
-                arguments: [{ name: 'duration', value: ref('duration') }],
-              },
-              targets: [],
+  it.each(['direct', 'alias'])(
+    'reads initial self-transition timing from the outgoing state (%s)',
+    (binding) => {
+      const source = definition([
+        {
+          ...machine,
+          states: [
+            {
+              name: 'idle',
+              letBindings: [{ name: 'sample', initializer: ref('next') }],
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      kind: 'layout',
+                      name: '$layout',
+                      axes: { x: true, y: true, width: false, height: false },
+                    },
+                  ],
+                },
+              ],
             },
-          },
-        ],
-      },
-    ])
-    let value = 0
-    const values = {
-      go: true,
-      get next() {
-        value += 100
-        return value
-      },
-    }
+          ],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'idle',
+              when: ref('go'),
+              transition: {
+                letBindings:
+                  binding === 'alias'
+                    ? [{ name: 'duration', initializer: ref('sample') }]
+                    : undefined,
+                timingExpression: {
+                  kind: 'call',
+                  function: 'tween',
+                  arguments: [
+                    { name: 'duration', value: ref(binding === 'alias' ? 'duration' : 'sample') },
+                  ],
+                },
+                targets: [],
+              },
+            },
+          ],
+        },
+      ])
+      let value = 0
+      const values = {
+        go: true,
+        get next() {
+          value += 100
+          return value
+        },
+      }
 
-    const initial = resolveLayers(source, values)
+      const initial = resolveLayers(source, values)
 
-    expect(initial.layout?.[0].timing).toMatchObject({ durationMs: 100 })
-  })
+      expect(initial.layout?.[0].timing).toMatchObject({ durationMs: 100 })
+    },
+  )
 
   it('does not match a wildcard when the machine has no initial state', () => {
     const source = definition([
