@@ -984,6 +984,8 @@ impl Compiler {
                 .or_insert(&binding.initializer);
         }
 
+        controller_bindings::infer_vector_holds(node, &by_name, &mut scope);
+
         for binding in bindings {
             if !matches!(
                 scope.local(&binding.name).map(|symbol| &symbol.kind),
