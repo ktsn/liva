@@ -239,15 +239,41 @@ export function ownedTransition(
 
 // Include reserved declarations such as $layout as well as CSS, without
 // evaluating the declarations or their independent timing providers.
-function transitionOwners(selection: readonly LayerSelection[]): TransitionOwners {
+function transitionOwners(
+  selection: readonly LayerSelection[],
+  values?: VariableValues,
+): TransitionOwners {
   return resolveDeclarationCascade(
     (_declaration): _declaration is Declaration => true,
     selection,
-    ({ layer }) => layer.name,
     () => undefined,
-  ).map(({ name, properties }) => ({
-    name,
-    properties: properties.map(({ name: property, value }) => ({ name: property, owner: value })),
+    () => undefined,
+  ).map(({ name: target, properties }) => ({
+    name: target,
+    properties: properties.flatMap(({ name, source, declarations }) => {
+      const { property } = source
+
+      if (!isCssProperty(property) || property.value.kind !== 'binding') {
+        return [{ name, owner: source.layer.name }]
+      }
+
+      // Controller attachments compile to references, including inline calls
+      // and aliases. Read the existing snapshot before live control is acquired.
+      const { expression } = property.value
+      const snapshot = expression.kind === 'reference' && values?.[expression.path[0]]
+
+      if (typeof snapshot !== 'object' || snapshot.attached !== false) {
+        return []
+      }
+
+      // An unreadable controller restores the last ordinary declaration,
+      // skipping every earlier controller just like the fallback CSS cascade.
+      const fallback = declarations.findLast(
+        ({ property: candidate }) => isCssProperty(candidate) && candidate.value.kind !== 'binding',
+      )
+
+      return fallback ? [{ name, owner: fallback.layer.name }] : []
+    }),
   }))
 }
 
@@ -270,7 +296,9 @@ function resolveTransitions(
     const selected = transitions.get(name)
     // Each entry is either a new selection or an existing playback scope.
     const declaration = selected ?? previous!.declaration
-    owners ??= transitionOwners(selection)
+    // Initial guards run before binding. Only live playback can observe a
+    // controller fallback and start a track for the underlying declaration.
+    owners ??= transitionOwners(selection, scopes ? values : undefined)
     const transition = ownedTransition(declaration.transition, name, owners)
 
     if (!transition) {
@@ -551,7 +579,6 @@ export function resolveComposition(
   const transitions = compositionTransitions(definition, composition, from, selected)
 
   const selection = [...compositionLayerSelection(definition, composition)]
-  let owners: TransitionOwners | undefined
   const states = new Map(
     selection.flatMap(({ layer, state }) => (state ? [[layer.name, state.name]] : [])),
   )
@@ -564,23 +591,29 @@ export function resolveComposition(
       const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
       evaluateLocals(values, source?.letBindings)
       evaluateLocals(values, transition.eventBindings, true)
-
-      // A fully covered transition never starts its locals, just as in live playback.
-      owners ??= transitionOwners(selection)
-      const owned = ownedTransition(transition.transition, layer.name, owners)
-
-      if (owned) {
-        evaluateLocals(values, owned.letBindings, true)
-
-        if (owned !== transition.transition) {
-          transitions.set(layer.name, resolvedTransition(transition, owned))
-        }
-      } else {
-        transitions.delete(layer.name)
-      }
     }
 
     evaluateLocals(values, state?.letBindings)
+  }
+
+  // Later layers and states may provide the winning controller alias.
+  let owners: TransitionOwners | undefined
+
+  for (const [name, transition] of transitions) {
+    owners ??= transitionOwners(selection, values)
+    const owned = ownedTransition(transition.transition, name, owners)
+
+    if (!owned) {
+      transitions.delete(name)
+
+      continue
+    }
+
+    evaluateLocals(values, owned.letBindings, true)
+
+    if (owned !== transition.transition) {
+      transitions.set(name, resolvedTransition(transition, owned))
+    }
   }
 
   const layers = Object.assign(Object.create(null), composition.layers)
