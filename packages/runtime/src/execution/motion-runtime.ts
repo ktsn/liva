@@ -48,7 +48,6 @@ export class ResolvedMotionRuntime {
   private values: VariableValues
   private readonly graph: LetBindingGraph
   readonly #evaluation?: MotionEvaluation
-  readonly #scoped: boolean
   #resolution: LayerResolution
   #transitions = new Map<string, TransitionScope>()
   readonly #events = new Map<string, boolean>()
@@ -90,16 +89,13 @@ export class ResolvedMotionRuntime {
     this.#resolveFeaturePresentation = presentationResolver(
       hooks.flatMap((hook) => hook.resolvePresentation ?? []),
     )
-    this.#scoped = definition.layers.some(
-      (layer) =>
-        layer.letBindings?.length || layer.states?.some((state) => state.letBindings?.length),
-    )
     this.#execution = execution
     this.report = report
 
     const variables = parameterValues(definition.parameters ?? [], targetValues(definition), inputs)
     const mode = definitionEvaluation(definition) ?? fallbackMode
-    this.graph = new LetBindingGraph(definition.letBindings ?? [], scope, mode)
+    const localSources = hooks.find((hook) => hook.localSources)?.localSources
+    this.graph = new LetBindingGraph(definition.letBindings ?? [], scope, mode, localSources)
     const evaluation = hooks.find((hook) => typeof hook.createEvaluation === 'function')
     this.#evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope })
 
@@ -196,12 +192,6 @@ export class ResolvedMotionRuntime {
   ): VariableValues {
     const validate = (values: VariableValues) => {
       afterEvaluate(values)
-
-      // Entering a scope can create a controller. Assign its receiving address
-      // before the call store connects newly created subscriptions.
-      if (this.#scoped && this.definition) {
-        this.#execution.configureFeatures(this.definition, values)
-      }
 
       return values
     }

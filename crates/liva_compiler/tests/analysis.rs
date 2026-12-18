@@ -321,3 +321,37 @@ fn unfinished_state_keeps_its_bindings_for_completions_at_eof() {
         "{completion:?}"
     );
 }
+
+#[test]
+fn guard_completion_at_opening_brace_uses_the_enclosing_parameter() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(ready: boolean) { layer base when re{ let ready = 1 } }";
+    let offset = source.find("{ let").unwrap();
+
+    let found = completions(source, offset);
+
+    assert!(
+        found
+            .iter()
+            .any(|item| item.label == "ready" && item.detail == "boolean"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn handler_completion_at_opening_brace_uses_the_enclosing_drag() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test { let pointer = drag(target: self)
+        layer base { on pointer.rel{ let pointer = 1 } }
+    }";
+    let offset = source.find("rel{").unwrap() + "rel".len();
+
+    let found = completions(source, offset);
+
+    assert!(
+        found.iter().any(|item| item.label == "release"),
+        "{found:?}"
+    );
+}
