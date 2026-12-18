@@ -201,7 +201,24 @@ function changeTransform(value: PropertyValue, legacy: boolean) {
   return { element, events, errors }
 }
 
-function widthExcursion(offset: number): PropertyValue {
+async function seekTogether(animations: Animation[], time: number) {
+  for (const animation of animations) {
+    animation.pause()
+    animation.currentTime = time
+  }
+
+  await Promise.all(animations.map((animation) => animation.ready))
+}
+
+async function finishAndExpectDone(animations: Animation[], events: string[]) {
+  for (const animation of animations) {
+    animation.finish()
+  }
+
+  await expect.poll(() => events).toEqual(['done'])
+}
+
+function sizeExcursion(offset: number): PropertyValue {
   return {
     kind: 'keyframes',
     frames: [
@@ -226,7 +243,7 @@ function measureProbes(count: number, name: string, from: string, to: string, di
           targets: names.map((target, index) => ({
             name: target,
             properties: [
-              { name: 'width', timing: tween, value: widthExcursion((index + 1) / (count + 1)) },
+              { name: 'width', timing: tween, value: sizeExcursion((index + 1) / (count + 1)) },
               { name, timing: tween, value: endpoint },
             ],
           })),
@@ -271,6 +288,16 @@ function between(start: string, end: CssValue): PropertyValue {
       { offset: 0, value: { kind: 'literal', value: start } },
       { offset: 1, value: end },
     ],
+  }
+}
+
+function sizeFrames(frames: readonly (readonly [number, number | string])[]): PropertyValue {
+  return {
+    kind: 'keyframes',
+    frames: frames.map(([offset, value]) => ({
+      offset,
+      value: typeof value === 'number' ? { kind: 'literal', value: value + 'px' } : pixels(value),
+    })),
   }
 }
 
@@ -549,7 +576,7 @@ describe('property completion', () => {
         '100px',
         property,
         '100%',
-        widthExcursion(offset),
+        sizeExcursion(offset),
       )
       const [width] = (parent ?? element).getAnimations()
       const [playback] = element.getAnimations().filter((animation) => animation !== width)
@@ -579,6 +606,9 @@ describe('property completion', () => {
 
   it.each([
     ['opacity', '1', '100%', 'block'],
+    ['opacity', '1', '1e0', 'block'],
+    ['rotate', '90deg', '0.25turn', 'block'],
+    ['transform', 'translateY(100px)', 'translateY(100%)', 'block'],
     ['scale', '1', '100%', 'block'],
     ['translate', '0px 100px', '0px 100%', 'block'],
     ['translate', '0px', 'calc(0% + 0px)', 'block'],
@@ -600,7 +630,140 @@ describe('property completion', () => {
   )
 
   it.each([
-    ['peak together', widthExcursion(0.5), widthExcursion(0.5), 1000, 150],
+    ['opacity', '1', 'var(--rate, 1)'],
+    ['transform', 'translateX(100px)', 'translateX(100px) scale(1)'],
+  ])('finishes equivalent %s expressions while width changes', async (name, from, to) => {
+    const { events } = measureProbes(1, name, from, to, 'block')
+
+    await new Promise(requestAnimationFrame)
+
+    expect(events).toHaveLength(1)
+  })
+
+  it.each([
+    ['calc(0px)100%', 'height'],
+    ['0%100%', 'height'],
+    ['0px/**/100%', 'height'],
+    ['0px+100%', 'height'],
+    ['0%100%', 'max-height'],
+  ])('tracks compact translate syntax %s while %s changes', async (end, dimension) => {
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'vertical',
+        parameters: [
+          { name: 'x', type: 'number' },
+          { name: 'end', type: 'string' },
+        ],
+        layers: [
+          {
+            name: 'resize',
+            targets: [
+              {
+                name: 'item',
+                properties: [
+                  { name: dimension, timing: tween, value: sizeExcursion(0.5) },
+                  { name: 'translate', timing: tween, value: endpoint },
+                ],
+              },
+            ],
+            occurrences: [
+              {
+                name: 'done',
+                event: { kind: 'reference', path: ['item', 'translate', 'finished'] },
+              },
+            ],
+          },
+        ],
+      },
+      { x: 100, end: '0px 100px' },
+    )
+    const item = targets.get('item')!
+
+    if (dimension === 'max-height') {
+      item.style.blockSize = '200px'
+    }
+
+    const events: string[] = []
+    assembly.runtime.onEvent = (event) => events.push(event)
+
+    assembly.runtime.updateParameters({ x: 200, end })
+    const animations = item.getAnimations()
+
+    await seekTogether(animations, 500)
+
+    expect(decodeProperty(item, 'translate')?.values[1]).toBe(150)
+    expect(events).toEqual([])
+
+    await finishAndExpectDone(animations, events)
+
+    expect(errors).toEqual([])
+  })
+
+  it('retains a percentage transform when padding changes only the content box', async () => {
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'content',
+        parameters: [
+          { name: 'x', type: 'number' },
+          { name: 'end', type: 'string' },
+        ],
+        layers: [
+          {
+            name: 'resize',
+            targets: [
+              {
+                name: 'item',
+                properties: [
+                  {
+                    name: 'padding-left',
+                    timing: tween,
+                    value: sizeFrames([
+                      [0, 0],
+                      [0.5, 'x'],
+                      [1, 0],
+                    ]),
+                  },
+                  {
+                    name: 'transform',
+                    timing: tween,
+                    value: between('translateX(100px)', endpoint),
+                  },
+                ],
+              },
+            ],
+            occurrences: [
+              {
+                name: 'done',
+                event: { kind: 'reference', path: ['item', 'transform', 'finished'] },
+              },
+            ],
+          },
+        ],
+      },
+      { x: 0, end: 'translateX(100px)' },
+    )
+    const item = targets.get('item')!
+    item.style.cssText += 'box-sizing:border-box;inline-size:100px;transform-box:content-box;'
+    const events: string[] = []
+    assembly.runtime.onEvent = (event) => events.push(event)
+
+    assembly.runtime.updateParameters({ x: 40, end: 'translateX(100%)' })
+    const animations = item.getAnimations()
+
+    await seekTogether(animations, 500)
+
+    // The box stays 100px wide, but its padding leaves only 60px of content.
+    // Read the actual translation as Chromium's computed matrix uses 100px.
+    expect(item.getBoundingClientRect().left - item.offsetLeft).toBe(80)
+    expect(events).toEqual([])
+
+    await finishAndExpectDone(animations, events)
+
+    expect(errors).toEqual([])
+  })
+
+  it.each([
+    ['peak together', sizeExcursion(0.5), sizeExcursion(0.5), 1000, 150],
     [
       'cross',
       pixels('x'),
@@ -630,12 +793,7 @@ describe('property completion', () => {
       )
       const animations = element.getAnimations()
 
-      for (const animation of animations) {
-        animation.pause()
-        animation.currentTime = durationMs / 2
-      }
-
-      await Promise.all(animations.map((animation) => animation.ready))
+      await seekTogether(animations, durationMs / 2)
 
       expect(positions).toEqual([])
       expect(decodeProperty(element, 'translate')?.values[0]).toBe(expected)
@@ -670,7 +828,7 @@ describe('property completion', () => {
                 },
                 {
                   name: 'sibling',
-                  properties: [{ name: 'width', timing: tween, value: widthExcursion(0.5) }],
+                  properties: [{ name: 'width', timing: tween, value: sizeExcursion(0.5) }],
                 },
               ],
               occurrences: [
@@ -698,22 +856,13 @@ describe('property completion', () => {
       assembly.runtime.updateParameters({ x: 150, end: '100%' })
       const animations = row.getAnimations({ subtree: true })
 
-      for (const animation of animations) {
-        animation.pause()
-        animation.currentTime = 500
-      }
-
-      await Promise.all(animations.map((animation) => animation.ready))
+      await seekTogether(animations, 500)
 
       expect(getComputedStyle(item).width).toBe('50px')
       expect(decodeProperty(item, 'translate')?.values[0]).toBe(75)
       expect(events).toEqual([])
 
-      for (const animation of animations) {
-        animation.finish()
-      }
-
-      await expect.poll(() => events).toEqual(['done'])
+      await finishAndExpectDone(animations, events)
 
       expect(errors).toEqual([])
     },
@@ -744,7 +893,7 @@ describe('property completion', () => {
       const size = {
         name: dimension,
         timing: easing ? { ...tween, easing } : tween,
-        value: nested ? widthExcursion(0.5) : between('40px', pixels('x')),
+        value: nested ? sizeExcursion(0.5) : between('40px', pixels('x')),
       }
       const transform = {
         name: 'transform',
@@ -793,12 +942,7 @@ describe('property completion', () => {
       assembly.runtime.updateParameters({ x: nested ? 200 : 100, end: `translate${axis}(100%)` })
       const animations = item.getAnimations({ subtree: true })
 
-      for (const animation of animations) {
-        animation.pause()
-        animation.currentTime = time
-      }
-
-      await Promise.all(animations.map((animation) => animation.ready))
+      await seekTogether(animations, time)
 
       const matrix = new DOMMatrix(getComputedStyle(item).transform)
       const basis = item.getBoundingClientRect()[axis === 'X' ? 'width' : 'height']
@@ -816,11 +960,7 @@ describe('property completion', () => {
       expect(position).toBe(expected)
       expect(events).toEqual([])
 
-      for (const animation of animations) {
-        animation.finish()
-      }
-
-      await expect.poll(() => events).toEqual(['done'])
+      await finishAndExpectDone(animations, events)
 
       expect(errors).toEqual([])
     },
@@ -898,16 +1038,7 @@ describe('property completion', () => {
     })
     const animations = [...targets.values()].flatMap((element) => element.getAnimations())
 
-    async function seek(time: number) {
-      for (const animation of animations) {
-        animation.pause()
-        animation.currentTime = time
-      }
-
-      await Promise.all(animations.map((animation) => animation.ready))
-    }
-
-    return { item, basis: targets.get('parent') ?? item, events, animations, seek, errors }
+    return { item, basis: targets.get('parent') ?? item, events, animations, errors }
   }
 
   it.each([
@@ -931,42 +1062,142 @@ describe('property completion', () => {
   ] as const)(
     'keeps relative playback when $name',
     async ({ scenario, timing, time, width, x }) => {
-      const { item, basis, events, animations, seek, errors } = constrainedWidth(scenario, timing)
+      const { item, basis, events, animations, errors } = constrainedWidth(scenario, timing)
 
-      await seek(time)
+      await seekTogether(animations, time)
 
       expect(basis.getBoundingClientRect().width).toBe(width)
       expect(new DOMMatrix(getComputedStyle(item).transform).e).toBe(x)
       expect(events).toEqual([])
 
-      for (const animation of animations) {
-        animation.finish()
-      }
-
-      await expect.poll(() => events).toEqual(['done'])
+      await finishAndExpectDone(animations, events)
 
       expect(errors).toEqual([])
     },
   )
 
   it('finishes a stationary translation that ends before a width overshoot', async () => {
-    const { item, events, animations, seek, errors } = constrainedWidth('short', {
+    const { item, events, animations, errors } = constrainedWidth('short', {
       ...tween,
       easing: 'cubic-bezier(0.333333,0,0.666667,1.5)',
     })
 
-    await seek(50)
+    await seekTogether(animations, 50)
 
     expect(decodeProperty(item, 'translate')?.values[0]).toBe(100)
     expect(events).toEqual(['done'])
     expect(animations).toHaveLength(1)
 
-    await seek(875)
+    await seekTogether(animations, 875)
 
     expect(item.getBoundingClientRect().width).toBeGreaterThan(100)
     expect(events).toEqual(['done'])
     expect(errors).toEqual([])
   })
+
+  it.each([
+    {
+      name: 'translate',
+      width: [
+        [0, 40],
+        [0.5, 'x'],
+        [0.7, 160],
+        [1, 40],
+      ],
+      maximum: [
+        [0, 200],
+        [0.5, 0],
+        [1, 'max'],
+      ],
+      initial: { x: 40, max: 200, end: '100px' },
+      next: { x: 240, max: 300, end: '100%' },
+      time: 200,
+      basis: 120,
+      position: 108,
+    },
+    {
+      name: 'transform',
+      width: [
+        [0, 10],
+        [1, 'x'],
+      ],
+      maximum: [
+        [0, 500],
+        [0.5, 0],
+        [0.75, 500],
+        [1, 'max'],
+      ],
+      initial: { x: 10, max: 500, end: 'translateX(100px)' },
+      next: { x: 310, max: 0, end: 'translateX(100%)' },
+      time: 350,
+      basis: 115,
+      position: 110.5,
+    },
+  ] as const)(
+    'keeps playback when constraints cross within the $name duration',
+    async ({ name, width, maximum, initial, next, time, basis, position }) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'crossing',
+          parameters: [
+            { name: 'x', type: 'number' },
+            { name: 'max', type: 'number' },
+            { name: 'end', type: 'string' },
+          ],
+          layers: [
+            {
+              name: 'resize',
+              targets: [
+                {
+                  name: 'item',
+                  properties: [
+                    { name: 'width', timing: tween, value: sizeFrames(width) },
+                    { name: 'max-width', timing: tween, value: sizeFrames(maximum) },
+                    {
+                      name,
+                      timing: { ...tween, durationMs: 500 },
+                      value: between(initial.end, endpoint),
+                    },
+                  ],
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'done',
+                  event: { kind: 'reference', path: ['item', name, 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        initial,
+      )
+      const item = targets.get('item')!
+      item.style.minInlineSize = '100px'
+
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
+
+      assembly.runtime.updateParameters(next)
+      const animations = item.getAnimations()
+
+      await seekTogether(animations, time)
+
+      const x =
+        name === 'translate'
+          ? decodeProperty(item, name)?.values[0]
+          : new DOMMatrix(getComputedStyle(item).transform).e
+
+      expect(item.getBoundingClientRect().width).toBe(basis)
+      expect(x).toBe(position)
+      expect(animations).toHaveLength(3)
+      expect(events).toEqual([])
+
+      await finishAndExpectDone(animations, events)
+
+      expect(errors).toEqual([])
+    },
+  )
 
   it('keeps the translation while spring progress crosses a width waypoint', async () => {
     const { element, positions, errors } = resize(
@@ -987,12 +1218,7 @@ describe('property completion', () => {
     )
     const animations = element.getAnimations()
 
-    for (const animation of animations) {
-      animation.pause()
-      animation.currentTime = 135
-    }
-
-    await Promise.all(animations.map((animation) => animation.ready))
+    await seekTogether(animations, 135)
 
     const width = parseFloat(getComputedStyle(element).width)
     expect(width).toBeGreaterThan(100)
@@ -1026,7 +1252,7 @@ describe('property completion', () => {
         from,
         'translate',
         to,
-        widthExcursion(0.25),
+        sizeExcursion(0.25),
       )
       const [width] = element.getAnimations()
 
@@ -1589,12 +1815,7 @@ describe('property completion', () => {
       assembly.runtime.updateParameters({ end: to, skip: false })
       const animations = element.getAnimations()
 
-      for (const animation of animations) {
-        animation.pause()
-        animation.currentTime = 400
-      }
-
-      await Promise.all(animations.map((animation) => animation.ready))
+      await seekTogether(animations, 400)
 
       expect(visible()).toBe(midpoint)
 

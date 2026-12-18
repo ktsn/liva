@@ -1,3 +1,4 @@
+import { getOrAdd } from '../evaluation/map.ts'
 import { boxSize } from '../motion/box-size.ts'
 import { components } from '../motion/computed-value.ts'
 import type { ActiveTrack } from './browser-executor.ts'
@@ -5,7 +6,7 @@ import type { LayerResolution } from '../composition/layers.ts'
 import { finishedProperty } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
-import { decodeProperty, probeDestination } from '../motion/property-codec.ts'
+import { decodeProperty, probeDestination, propertyAddresses } from '../motion/property-codec.ts'
 import { propertyRule } from '../motion/property-rules.ts'
 import type { ExecutionEnvironment } from './execution-contracts.ts'
 import {
@@ -22,6 +23,12 @@ function address({ track, sourceProperty }: TrackPlan) {
   return layerPropertyKey(track.target, sourceProperty)
 }
 
+// For HTML elements, view-box and border-box use the border box. Other
+// references may move independently of it, including as padding animates.
+function usesBorderBox(style: CSSStyleDeclaration) {
+  return style.transformBox === 'view-box' || style.transformBox === 'border-box'
+}
+
 /**
  * Sample native transform interpolation in the receiver's current CSS context.
  * Equal endpoint matrices can hide whole turns or compensating scale factors.
@@ -35,17 +42,29 @@ function stationaryTransform(element: HTMLElement, first: string, last: string) 
     probe.currentTime = 0
 
     const style = getComputedStyle(element)
-    const origin = style.transform
+    // Chromium can serialize percentage translations against the border
+    // box even when it paints them relative to the content box.
+    const pose = () => {
+      if (usesBorderBox(style)) {
+        return style.transform
+      }
+
+      const { x, y } = element.getBoundingClientRect()
+
+      return `${style.transform} ${x} ${y}`
+    }
+
+    const origin = pose()
 
     probe.currentTime = duration
 
-    if (style.transform !== origin) {
+    if (pose() !== origin) {
       return false
     }
 
     probe.currentTime = duration / 2
 
-    if (style.transform !== origin) {
+    if (pose() !== origin) {
       return false
     }
 
@@ -67,7 +86,7 @@ function stationaryTransform(element: HTMLElement, first: string, last: string) 
     for (const progress of samples.slice(0, Math.max(1, degree - 2))) {
       probe.currentTime = duration * progress
 
-      if (style.transform !== origin) {
+      if (pose() !== origin) {
         return false
       }
     }
@@ -133,21 +152,55 @@ function contextCheck(candidate: ActiveTrack) {
     return undefined
   }
 
-  const kind = propertyRule(candidate.track.property)?.kind
-  const parts = [components(first), components(last)]
-  const literals = parts.flat().every((part) => /^(?:none|px|[-+.\d%\s()*/]|calc)+$/i.test(part))
+  // Parse specified CSS before splitting components. The browser accepts
+  // adjoining tokens such as 0%100% and canonicalizes exponents and angles.
+  const { property } = candidate.track
+  const style = candidate.element.ownerDocument.createElement('div').style
+  const values = [first, last].map((value) => {
+    style.setProperty(property, value)
 
-  if (literals && (kind === 'scale' || kind === 'opacity')) {
-    return undefined
+    return style.getPropertyValue(property)
+  })
+  const kind = propertyRule(property)?.kind
+
+  if (kind === 'scale' || kind === 'opacity' || kind === 'rotate') {
+    if (values.every((value) => /^(?:none|deg|grad|rad|turn|calc|[-+.\d%\s()*/])+$/i.test(value))) {
+      return undefined
+    }
   }
 
-  if (!literals || kind !== 'translate') {
+  // A displayed transform may be serialized as a matrix. Only reduce
+  // simple native translations here, leaving other lists to the browser.
+  const parts = values.map((value) => {
+    if (property === 'translate') {
+      return components(value)
+    }
+
+    if (property === 'transform') {
+      if (/^matrix\([-+.\d,e\s]+\)$/i.test(value)) {
+        return []
+      }
+
+      const match = /^translate([xy])\(([^()]+)\)$/i.exec(value)
+
+      if (match) {
+        return match[1].toLowerCase() === 'x' ? [match[2]] : ['0', match[2]]
+      }
+    }
+
+    return [value]
+  })
+
+  if (
+    (property !== 'translate' && property !== 'transform') ||
+    !parts.flat().every((part) => /^(?:none|px|[-+.\d%\s()*/]|calc)+$/i.test(part))
+  ) {
     return () => true
   }
 
   const axes = (['width', 'height'] as const).filter((_, index) =>
-    parts.some((values) =>
-      [...(values[index] ?? '').matchAll(/([\d.]+)%/g)].some((match) => Number(match[1]) !== 0),
+    parts.some((pair) =>
+      [...(pair[index] ?? '').matchAll(/([\d.]+)%/g)].some((match) => Number(match[1]) !== 0),
     ),
   )
 
@@ -155,10 +208,60 @@ function contextCheck(candidate: ActiveTrack) {
     return undefined
   }
 
-  const style = getComputedStyle(candidate.element)
-  const sizes = axes.map((axis) => boxSize(style, axis))
+  const computed = getComputedStyle(candidate.element)
+  const sizes = axes.map((axis) => boxSize(computed, axis))
 
-  return () => axes.some((axis, index) => boxSize(style, axis) !== sizes[index])
+  return () =>
+    !usesBorderBox(computed) || axes.some((axis, index) => boxSize(computed, axis) !== sizes[index])
+}
+
+/**
+ * Add times where the preferred size trades places with its maximum.
+ * A minimum can hide the entire excursion except near that crossing.
+ * Walk the two keyframe lists together, in elapsed milliseconds. This gives
+ * exact intersections for linear values in a common unit. Other interpolations
+ * still use the native samples, which alone decide whether playback moves.
+ */
+function addCrossings(times: Set<number>, size: ActiveTrack, maximum: ActiveTrack) {
+  let i = 1
+  let j = 1
+
+  while (i < size.frames.length && j < maximum.frames.length) {
+    const from = Math.max(
+      size.frames[i - 1].offset * size.durationMs,
+      maximum.frames[j - 1].offset * maximum.durationMs,
+    )
+    const sizeEnd = size.frames[i].offset * size.durationMs
+    const maximumEnd = maximum.frames[j].offset * maximum.durationMs
+    const to = Math.min(sizeEnd, maximumEnd)
+
+    const difference = (time: number) =>
+      interpolatedSize(size, i, time) - interpolatedSize(maximum, j, time)
+
+    const start = difference(from)
+    const end = difference(to)
+
+    if (start * end < 0) {
+      times.add(from + ((to - from) * start) / (start - end))
+    }
+
+    if (sizeEnd <= maximumEnd) {
+      i++
+    }
+
+    if (maximumEnd <= sizeEnd) {
+      j++
+    }
+  }
+}
+
+function interpolatedSize(entry: ActiveTrack, right: number, time: number) {
+  const a = entry.frames[right - 1]
+  const b = entry.frames[right]
+  const progress = (time / entry.durationMs - a.offset) / (b.offset - a.offset)
+  const start = parseFloat(a.value)
+
+  return start + (parseFloat(b.value) - start) * progress
 }
 
 /** Playback positions in milliseconds, shared across all watched properties.
@@ -167,8 +270,15 @@ function contextCheck(candidate: ActiveTrack) {
 function probeTimes(prepared: readonly ActiveTrack[]) {
   const times = new Set<number>()
   const boundaries = new Set<number>()
+  const sizes = new Map<HTMLElement, Map<string, ActiveTrack>>()
 
   for (const entry of prepared) {
+    const property = entry.track.property
+
+    if (property === 'width' || property === 'height') {
+      getOrAdd(sizes, entry.element, () => new Map()).set(property, entry)
+    }
+
     const { durationMs, progress } = entry
     const frames = entry.track.keyframes
     let previous = 0
@@ -197,6 +307,19 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
         if ((value - progress[i - 1].value) * (progress[i + 1].value - value) < 0) {
           times.add(time * durationMs)
         }
+      }
+    }
+  }
+
+  for (const entry of prepared) {
+    const property = entry.track.property
+
+    if (property.startsWith('max-')) {
+      const [axis] = propertyAddresses(entry.element, property.slice(4))
+      const size = sizes.get(entry.element)?.get(axis)
+
+      if (size) {
+        addCrossings(times, size, entry)
       }
     }
   }
