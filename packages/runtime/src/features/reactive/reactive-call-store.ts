@@ -579,11 +579,12 @@ class PreparedCalls implements CallEvaluation {
     this.#context = { time: notification?.time ?? performance.now() }
   }
 
-  invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue {
-    return this.#sample(call, call.function, args)
-  }
-
-  #sample(key: CallExpression, name: string, args: FunctionArguments): RuntimeValue {
+  invokeAt(
+    key: CallExpression,
+    args: FunctionArguments,
+    configure?: (value: RuntimeValue) => void,
+  ): RuntimeValue {
+    const name = key.function
     const retained = this.#retired.has(key) ? undefined : this.#previous.get(key)
     const sameFunction = retained?.name === name
     const matches =
@@ -610,6 +611,13 @@ class PreparedCalls implements CallEvaluation {
 
       if (isReactiveCall(result)) {
         this.#created.add(result)
+
+        // Configure a newly entered controller before any dependent local
+        // reads its position. Rejection releases this provisional connection.
+        if (configure) {
+          configure(result.value)
+          this.#stage(result)
+        }
       }
 
       site = { name, args, result }

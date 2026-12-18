@@ -4,6 +4,7 @@ import { layerPropertyKey } from '../../model/presentation.ts'
 import { propertyController, type PropertyController } from '../../motion/controllers.ts'
 import { definitionFacts } from '../../model/targets.ts'
 import { evaluate, type VariableValues } from '../../evaluation/expression.ts'
+import type { RuntimeValue } from '../../evaluation/reactive-value.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
 type ControllerHost = Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>
@@ -18,7 +19,7 @@ export class ControllersExecution {
   // Only selected controllers are strongly held. Scope retirement is owned
   // by the call store, including calls discarded after validation.
   #controllers = new Map<string, PropertyController>()
-  #declarations?: readonly ControllerBinding[]
+  readonly localSources = new Map<string, (value: RuntimeValue) => void>()
 
   clear() {
     this.#controllers.clear()
@@ -35,20 +36,25 @@ export class ControllersExecution {
   }
 
   configureControllers(definition: Definition, values: VariableValues) {
-    this.#declarations ??= controllerDeclarations(definition)
+    for (const { target, property, expression } of controllerDeclarations(definition)) {
+      const configure = (value: RuntimeValue) =>
+        propertyController(value).configure({
+          target,
+          property,
+          motion: this.#host.propertyMotion,
+          report: (message) => this.#host.report({ code: 'runtime.controller', message }),
+        })
 
-    for (const { target, property, expression } of this.#declarations) {
-      if (expression.kind === 'reference' && !Object.hasOwn(values, expression.path[0])) {
-        continue
+      if (expression.kind === 'reference') {
+        const [name] = expression.path
+        this.localSources.set(name, configure)
+
+        if (!Object.hasOwn(values, name)) {
+          continue
+        }
       }
 
-      const controller = propertyController(evaluate(expression, values))
-      controller.configure({
-        target,
-        property,
-        motion: this.#host.propertyMotion,
-        report: (message) => this.#host.report({ code: 'runtime.controller', message }),
-      })
+      configure(evaluate(expression, values))
     }
   }
 

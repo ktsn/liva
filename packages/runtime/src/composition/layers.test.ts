@@ -695,6 +695,61 @@ describe('composition animation ownership', () => {
     { name: 'cover', targets: targets({ scale: '1' }) },
   ])
 
+  it('releases live transition locals when the only directional track becomes covered', () => {
+    const layers = definition([
+      {
+        ...machine,
+        transitions: [
+          {
+            from: 'idle',
+            to: 'loading',
+            when: ref('go'),
+            transition: {
+              letBindings: [{ name: 'duration', initializer: ref('delay') }],
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    {
+                      name: 'opacity',
+                      timingExpression: {
+                        kind: 'call',
+                        function: 'tween',
+                        arguments: [{ name: 'duration', value: ref('duration') }],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { name: 'cover', when: ref('covered'), targets: targets({ opacity: '0' }) },
+    ])
+    const scopes = new Map<string, TransitionScope>()
+
+    const update = (covered: boolean, previous?: ReadonlyMap<string, string>) =>
+      resolveLiveLayers(
+        layers,
+        builtinValues({ go: true, covered, delay: covered ? -1 : 200 }),
+        previous,
+        true,
+        undefined,
+        undefined,
+        scopes,
+      )
+
+    const visible = update(false)
+
+    expect(scopes.has('submission')).toBe(true)
+
+    const hidden = update(true, visible.states)
+
+    expect(styles(hidden)).toEqual({ opacity: '0', scale: '.8' })
+    expect(scopes.size).toBe(0)
+  })
+
   it.each([false, true])(
     'keeps intermediate motion only for the final owner (covered=%s)',
     (covered) => {

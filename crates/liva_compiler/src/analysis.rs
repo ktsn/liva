@@ -100,7 +100,9 @@ fn nested_scopes(
         }
 
         if let Some(header) = block.header_node() {
-            range.start = header.range().end;
+            // A block with bindings has an opening brace after its header.
+            // A cursor immediately before that brace still completes the header.
+            range.start = header.range().end + 1;
         }
 
         scopes.push((range, nested));
