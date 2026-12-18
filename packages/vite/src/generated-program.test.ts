@@ -626,7 +626,9 @@ describe('generated playback program', () => {
       expect(runtime.composition.states.phase).toBe('moving')
 
       const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
-        resolveComposition(preview, values, runtime.composition, before, [{ layer: 'phase', index: 0 }]),
+        resolveComposition(preview, values, runtime.composition, before, [
+          { layer: 'phase', index: 0 },
+        ]),
       )
 
       expect(after.transitions.has('phase')).toBe(false)
