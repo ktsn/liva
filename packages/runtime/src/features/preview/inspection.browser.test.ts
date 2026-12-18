@@ -348,6 +348,67 @@ describe('scoped preview operations', () => {
     },
   )
 
+  it('previews a self-transition to the fallback of a new state controller', () => {
+    const { runtime, inspection, element } = setup({
+      name: 'rotation',
+      layers: [
+        {
+          name: 'step',
+          initialState: 'rest',
+          targets: [{ name: 'body', properties: [rotate('80deg')] }],
+          states: [
+            {
+              name: 'rest',
+              letBindings: [
+                {
+                  name: 'spin',
+                  initializer: {
+                    kind: 'call',
+                    function: 'link',
+                    arguments: [{ name: 'input', value: { kind: 'number', value: 0 } }],
+                  },
+                },
+              ],
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    { name: 'rotate', value: { kind: 'binding', expression: reference('spin') } },
+                  ],
+                },
+              ],
+            },
+          ],
+          transitions: [
+            {
+              from: 'rest',
+              to: 'rest',
+              when: { kind: 'boolean', value: false },
+              transition: {
+                targets: [{ name: 'body', properties: [{ name: 'rotate', timing }] }],
+              },
+            },
+          ],
+        },
+      ],
+    })
+    const current = runtime.composition
+    const transition = [{ layer: 'step', index: 0 }]
+
+    expect(getComputedStyle(element).rotate).toBe('0deg')
+
+    const selected = inspection.inspectComposition(current, current, transition)
+    const preview = inspection.previewComposition(current, current, transition)
+    preview.seek(500)
+
+    expect.soft(selected.transitions.has('step')).toBe(true)
+    expect(getComputedStyle(element).rotate).toBe('40deg')
+
+    preview.end()
+
+    expect(getComputedStyle(element).rotate).toBe('0deg')
+  })
+
   it.each([true, false])(
     'plays the directional tween restored by a controller fallback (sibling: %s)',
     (sibling) => {
