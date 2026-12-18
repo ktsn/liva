@@ -1,6 +1,8 @@
+import { splitCss } from '../motion/css-parts.ts'
+import { materializeEffect } from './native-effect.ts'
 import { getOrAdd } from '../evaluation/map.ts'
 import { boxSize } from '../motion/box-size.ts'
-import { components } from '../motion/computed-value.ts'
+import { components, numeric } from '../motion/computed-value.ts'
 import type { ActiveTrack } from './browser-executor.ts'
 import type { LayerResolution } from '../composition/layers.ts'
 import { finishedProperty } from '../evaluation/events.ts'
@@ -137,6 +139,59 @@ function turningPoints(easing: string | undefined) {
     .map((t) => 3 * (1 - t) * t * ((1 - t) * x1 + t * x2) + t ** 3)
 }
 
+/** Collect percentage-dependent dimensions from browser-normalized CSS.
+ * Unknown functions or relative units keep full native comparisons. */
+function translationAxes(property: string, values: readonly string[]) {
+  const axes = new Set<'width' | 'height'>()
+
+  for (const value of values) {
+    const parts = components(value)
+
+    if (property === 'translate') {
+      if (!add(parts)) {
+        return undefined
+      }
+
+      continue
+    }
+
+    for (const part of parts) {
+      // Fixed matrix, angle and scale components carry no box reference.
+      if (/^(?:none|(?:matrix|scale|rotate)\w*\([-+.\d,e%\s]+\))$/i.test(part)) {
+        continue
+      }
+
+      const match = /^translate(x|y|3d)?\((.*)\)$/i.exec(part)
+
+      if (!match) {
+        return undefined
+      }
+
+      const args = splitCss(match[2], ',')
+
+      if (!add(match[1]?.toLowerCase() === 'y' ? ['0', ...args] : args)) {
+        return undefined
+      }
+    }
+  }
+
+  return [...axes]
+
+  function add(args: string[]) {
+    return args.every((arg, index) => {
+      if (!/^(?:none|px|[-+.\de%\s()*/]|calc)+$/i.test(arg)) {
+        return false
+      }
+
+      if ([...arg.matchAll(/([\d.]+(?:e[+-]?\d+)?)%/gi)].some((match) => Number(match[1]) !== 0)) {
+        axes.add(index === 0 ? 'width' : 'height')
+      }
+
+      return true
+    })
+  }
+}
+
 /**
  * Decide when a previously coincident pair needs another native comparison.
  * Literal ratios cannot change with layout. A translation made of px and %
@@ -162,53 +217,44 @@ function contextCheck(candidate: ActiveTrack) {
     return style.getPropertyValue(property)
   })
   const kind = propertyRule(property)?.kind
+  const computed = getComputedStyle(candidate.element)
 
   if (kind === 'scale' || kind === 'opacity' || kind === 'rotate') {
-    if (values.every((value) => /^(?:none|deg|grad|rad|turn|calc|[-+.\d%\s()*/])+$/i.test(value))) {
-      return undefined
+    const variables = new Map<string, string>()
+    const fixed = values.every((value) => {
+      const expression = value.replace(
+        /var\(\s*(--[\w-]+)\s*,\s*([-+.\de%]+)\s*\)/gi,
+        (_, name: string, fallback: string) => {
+          const current = computed.getPropertyValue(name)
+          variables.set(name, current)
+
+          return current || fallback
+        },
+      )
+
+      return /^(?:none|deg|grad|rad|turn|calc|[-+.\de%\s()*/])+$/i.test(expression)
+    })
+
+    if (fixed) {
+      const inputs = [...variables]
+
+      return inputs.length
+        ? () => inputs.some(([name, value]) => computed.getPropertyValue(name) !== value)
+        : undefined
     }
   }
 
-  // A displayed transform may be serialized as a matrix. Only reduce
-  // simple native translations here, leaving other lists to the browser.
-  const parts = values.map((value) => {
-    if (property === 'translate') {
-      return components(value)
-    }
+  const axes =
+    (property === 'translate' || property === 'transform') && translationAxes(property, values)
 
-    if (property === 'transform') {
-      if (/^matrix\([-+.\d,e\s]+\)$/i.test(value)) {
-        return []
-      }
-
-      const match = /^translate([xy])\(([^()]+)\)$/i.exec(value)
-
-      if (match) {
-        return match[1].toLowerCase() === 'x' ? [match[2]] : ['0', match[2]]
-      }
-    }
-
-    return [value]
-  })
-
-  if (
-    (property !== 'translate' && property !== 'transform') ||
-    !parts.flat().every((part) => /^(?:none|px|[-+.\d%\s()*/]|calc)+$/i.test(part))
-  ) {
+  if (!axes) {
     return () => true
   }
-
-  const axes = (['width', 'height'] as const).filter((_, index) =>
-    parts.some((pair) =>
-      [...(pair[index] ?? '').matchAll(/([\d.]+)%/g)].some((match) => Number(match[1]) !== 0),
-    ),
-  )
 
   if (!axes.length) {
     return undefined
   }
 
-  const computed = getComputedStyle(candidate.element)
   const sizes = axes.map((axis) => boxSize(computed, axis))
 
   return () =>
@@ -216,82 +262,119 @@ function contextCheck(candidate: ActiveTrack) {
 }
 
 /**
- * Add times where the preferred size trades places with its maximum.
- * A minimum can hide the entire excursion except near that crossing.
- * Walk the two keyframe lists together, in elapsed milliseconds. This gives
- * exact intersections for linear values in a common unit. Other interpolations
- * still use the native samples, which alone decide whether playback moves.
+ * A minimum size can hide a short excursion except near the instant a
+ * preferred size crosses its maximum. Sample both unclamped values in
+ * the receiver's CSS context, including per-keyframe easing and units.
  */
-function addCrossings(times: Set<number>, size: ActiveTrack, maximum: ActiveTrack) {
-  let i = 1
-  let j = 1
+function addCrossings(
+  times: Set<number>,
+  axis: 'width' | 'height',
+  size: ActiveTrack,
+  maximum: ActiveTrack,
+) {
+  const { element } = size
+  const minimum = 'min-' + axis
 
-  while (i < size.frames.length && j < maximum.frames.length) {
-    const from = Math.max(
-      size.frames[i - 1].offset * size.durationMs,
-      maximum.frames[j - 1].offset * maximum.durationMs,
-    )
-    const sizeEnd = size.frames[i].offset * size.durationMs
-    const maximumEnd = maximum.frames[j].offset * maximum.durationMs
-    const to = Math.min(sizeEnd, maximumEnd)
+  // Reading width itself would already include min/max constraints. Project
+  // its frames onto the matching minimum while reading the computed lengths.
+  const probe = materializeEffect({ ...size, track: { ...size.track, property: minimum } }, element)
+  const style = getComputedStyle(element)
+  const clientSize = ({ width: 'clientWidth', height: 'clientHeight' } as const)[axis]
 
-    const difference = (time: number) =>
-      interpolatedSize(size, i, time) - interpolatedSize(maximum, j, time)
+  const difference = (time: number) => {
+    probe.currentTime = time
+    maximum.animation.currentTime = time
 
-    const start = difference(from)
-    const end = difference(to)
+    const preferred = style.getPropertyValue(minimum)
+    const limit = style.getPropertyValue(maximum.track.property)
+    let reference = 0
 
-    if (start * end < 0) {
-      times.add(from + ((to - from) * start) / (start - end))
+    if (preferred.includes('%') || limit.includes('%')) {
+      // Absolute positioning uses the padding box of its containing block.
+      const positioned = style.position === 'absolute' || style.position === 'fixed'
+      const root = element.ownerDocument.documentElement
+      const parent = (positioned ? element.offsetParent : element.parentElement) ?? root
+
+      reference = positioned
+        ? parent[clientSize]
+        : boxSize(getComputedStyle(parent), axis, 'content-box')
     }
 
-    if (sizeEnd <= maximumEnd) {
-      i++
+    // Intrinsic/unsupported sizes still participate in the ordinary native
+    // probes, but cannot supply a numeric crossing.
+    return (numeric(preferred, reference) ?? NaN) - (numeric(limit, reference) ?? NaN)
+  }
+
+  try {
+    const boundaries = new Set<number>()
+
+    for (const entry of [size, maximum]) {
+      for (const frame of entry.track.keyframes) {
+        boundaries.add(frame.offset * entry.durationMs)
+      }
     }
 
-    if (maximumEnd <= sizeEnd) {
-      j++
+    let start = 0
+    let left = difference(start)
+
+    for (const end of [...boundaries].toSorted((a, b) => a - b)) {
+      const right = difference(end)
+
+      if (left * right < 0) {
+        // Locate the change of sign using actual browser interpolation.
+        // Sixteen halvings narrow a one-second interval to under 0.016 ms.
+        let lo = start
+        let hi = end
+
+        for (let i = 0; i < 16; i++) {
+          const mid = (lo + hi) / 2
+
+          if (difference(mid) * left > 0) {
+            lo = mid
+          } else {
+            hi = mid
+          }
+        }
+
+        times.add((lo + hi) / 2)
+      }
+
+      start = end
+      left = right
     }
+  } finally {
+    probe.cancel()
+    maximum.animation.currentTime = 0
   }
 }
 
-function interpolatedSize(entry: ActiveTrack, right: number, time: number) {
-  const a = entry.frames[right - 1]
-  const b = entry.frames[right]
-  const progress = (time / entry.durationMs - a.offset) / (b.offset - a.offset)
-  const start = parseFloat(a.value)
-
-  return start + (parseFloat(b.value) - start) * progress
-}
-
-/** Playback positions in milliseconds, shared across all watched properties.
- * Always retain each track's own intervals. Adding a different track may
- * introduce new boundaries but must not displace an existing midpoint. */
+/** Milliseconds shared by all watched properties. Check each boundary
+ * and interval once. Independent extrema and size crossings remain in the
+ * schedule even when another track divides an interval. */
 function probeTimes(prepared: readonly ActiveTrack[]) {
   const times = new Set<number>()
   const boundaries = new Set<number>()
-  const sizes = new Map<HTMLElement, Map<string, ActiveTrack>>()
+  const sizes = new Map<
+    HTMLElement,
+    Map<string, { axis: 'width' | 'height'; entry: ActiveTrack }>
+  >()
 
   for (const entry of prepared) {
     const property = entry.track.property
 
     if (property === 'width' || property === 'height') {
-      getOrAdd(sizes, entry.element, () => new Map()).set(property, entry)
+      getOrAdd(sizes, entry.element, () => new Map()).set(property, { axis: property, entry })
     }
 
     const { durationMs, progress } = entry
     const frames = entry.track.keyframes
-    let previous = 0
 
     for (let i = 1; i < frames.length; i++) {
       const start = frames[i - 1]
       const offset = frames[i].offset
       const end = offset === 1 ? durationMs : waypointTime(entry, offset)
 
-      times.add(end)
-      times.add((previous + end) / 2)
       boundaries.add(end)
-      previous = end
 
       for (const fraction of turningPoints(start.easing)) {
         times.add(durationMs * (start.offset + fraction * (offset - start.offset)))
@@ -319,7 +402,7 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
       const size = sizes.get(entry.element)?.get(axis)
 
       if (size) {
-        addCrossings(times, size, entry)
+        addCrossings(times, size.axis, size.entry, entry)
       }
     }
   }
@@ -328,6 +411,7 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
   let previous = 0
 
   for (const end of [...boundaries].toSorted((a, b) => a - b)) {
+    times.add(end)
     times.add((previous + end) / 2)
     previous = end
   }

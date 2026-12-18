@@ -291,12 +291,19 @@ function between(start: string, end: CssValue): PropertyValue {
   }
 }
 
-function sizeFrames(frames: readonly (readonly [number, number | string])[]): PropertyValue {
+function sizeFrames(
+  frames: readonly (readonly [number, number | string | CssValue])[],
+): PropertyValue {
   return {
     kind: 'keyframes',
     frames: frames.map(([offset, value]) => ({
       offset,
-      value: typeof value === 'number' ? { kind: 'literal', value: value + 'px' } : pixels(value),
+      value:
+        typeof value === 'number'
+          ? { kind: 'literal', value: value + 'px' }
+          : typeof value === 'string'
+            ? pixels(value)
+            : value,
     })),
   }
 }
@@ -607,6 +614,11 @@ describe('property completion', () => {
   it.each([
     ['opacity', '1', '100%', 'block'],
     ['opacity', '1', '1e0', 'block'],
+    ['opacity', '0.0000001', '1e-7', 'block'],
+    ['opacity', '1', 'var(--rate, 1)', 'block'],
+    ['transform', 'translateX(100px)', 'translateX(100px) scale(1)', 'block'],
+    ['transform', 'translateY(100px)', 'translate(0px, 100%)', 'block'],
+    ['transform', 'translateY(100px)', 'translateY(calc(100% + 0px))', 'block'],
     ['rotate', '90deg', '0.25turn', 'block'],
     ['transform', 'translateY(100px)', 'translateY(100%)', 'block'],
     ['scale', '1', '100%', 'block'],
@@ -630,15 +642,20 @@ describe('property completion', () => {
   )
 
   it.each([
-    ['opacity', '1', 'var(--rate, 1)'],
-    ['transform', 'translateX(100px)', 'translateX(100px) scale(1)'],
-  ])('finishes equivalent %s expressions while width changes', async (name, from, to) => {
-    const { events } = measureProbes(1, name, from, to, 'block')
+    ['opacity', '1', 'var(--rate, calc(100%))'],
+    ['translate', '100px', 'var(--distance, 100px)'],
+    ['transform', 'translateX(100px)', 'var(--move, translateX(100px))'],
+    ['transform', 'translateX(100px)', 'translateX(var(--distance, 100px))'],
+  ])(
+    'checks the CSS context for equivalent %s expressions ending in %s to %s',
+    async (name, from, to) => {
+      const { events } = measureProbes(1, name, from, to, 'block')
 
-    await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
 
-    expect(events).toHaveLength(1)
-  })
+      expect(events).toHaveLength(1)
+    },
+  )
 
   it.each([
     ['calc(0px)100%', 'height'],
@@ -1095,27 +1112,108 @@ describe('property completion', () => {
     expect(errors).toEqual([])
   })
 
+  const crossing = {
+    name: 'translate',
+    width: [
+      [0, 40],
+      [0.5, 'x'],
+      [1, 40],
+    ],
+    maximum: [
+      [0, 200],
+      [0.5, 0],
+      [1, 'max'],
+    ],
+    initial: { x: 40, max: 200, end: '100px' },
+    next: { x: 240, max: 300, end: '100%' },
+    easing: 'linear',
+    time: 200,
+    basis: 120,
+    position: 108,
+  } as const
+
   it.each([
     {
-      name: 'translate',
+      ...crossing,
+      label: 'percentage maximum',
+      maximum: [
+        [0, { kind: 'literal', value: '100%' }],
+        [0.5, 0],
+        [1, { kind: 'template', parts: [{ kind: 'reference', path: ['max'] }, '%'] }],
+      ],
+      initial: { ...crossing.initial, max: 100 },
+      next: { ...crossing.next, max: 150 },
+    },
+    {
+      ...crossing,
+      label: 'fixed percentage maximum',
+      maximum: [
+        [0, { kind: 'literal', value: `${(200 * 100) / document.documentElement.clientWidth}%` }],
+        [0.5, 0],
+        [1, 'max'],
+      ],
+    },
+    {
+      ...crossing,
+      label: 'absolute percentage maximum',
+      maximum: [
+        [0, { kind: 'literal', value: '100%' }],
+        [0.5, 0],
+        [1, 'max'],
+      ],
+    },
+    {
+      ...crossing,
+      label: 'intrinsic sizes after a crossing',
+      width: [
+        [0, 40],
+        [0.5, 'x'],
+        [0.75, { kind: 'literal', value: 'min-content' }],
+        [1, 40],
+      ],
+      maximum: [
+        [0, 200],
+        [0.5, 0],
+        [0.75, { kind: 'literal', value: 'none' }],
+        [1, 'max'],
+      ],
+    },
+    {
+      ...crossing,
+      label: 'calculated maximum',
+      maximum: [
+        [0, { kind: 'literal', value: 'calc(100px + 100px)' }],
+        [0.5, 0],
+        [1, 'max'],
+      ],
+    },
+    { ...crossing, label: 'ease-out', easing: 'ease-out', time: 135 },
+    {
+      ...crossing,
+      label: 'ease-in',
+      easing: 'ease-in',
+      maximum: [
+        [0, 140],
+        [0.5, 0],
+        [1, 'max'],
+      ],
+      initial: { ...crossing.initial, max: 140 },
+      next: { ...crossing.next, x: 440 },
+      time: 185,
+    },
+    {
+      ...crossing,
+      label: 'linear',
       width: [
         [0, 40],
         [0.5, 'x'],
         [0.7, 160],
         [1, 40],
       ],
-      maximum: [
-        [0, 200],
-        [0.5, 0],
-        [1, 'max'],
-      ],
-      initial: { x: 40, max: 200, end: '100px' },
-      next: { x: 240, max: 300, end: '100%' },
-      time: 200,
-      basis: 120,
-      position: 108,
     },
     {
+      easing: 'linear',
+      label: 'multiple peaks',
       name: 'transform',
       width: [
         [0, 10],
@@ -1134,8 +1232,9 @@ describe('property completion', () => {
       position: 110.5,
     },
   ] as const)(
-    'keeps playback when constraints cross within the $name duration',
-    async ({ name, width, maximum, initial, next, time, basis, position }) => {
+    'keeps playback when constraints cross within the $name duration ($label)',
+    async ({ name, width, maximum, initial, next, time, basis, position, easing, label }) => {
+      const timing = { ...tween, easing }
       const { assembly, targets, errors } = harness.setup(
         {
           name: 'crossing',
@@ -1151,8 +1250,8 @@ describe('property completion', () => {
                 {
                   name: 'item',
                   properties: [
-                    { name: 'width', timing: tween, value: sizeFrames(width) },
-                    { name: 'max-width', timing: tween, value: sizeFrames(maximum) },
+                    { name: 'width', timing, value: sizeFrames(width) },
+                    { name: 'max-width', timing, value: sizeFrames(maximum) },
                     {
                       name,
                       timing: { ...tween, durationMs: 500 },
@@ -1173,6 +1272,20 @@ describe('property completion', () => {
         initial,
       )
       const item = targets.get('item')!
+      const container = document.createElement('div')
+      container.style.inlineSize = '200px'
+
+      if (label === 'fixed percentage maximum') {
+        item.style.position = 'fixed'
+      }
+
+      if (label === 'absolute percentage maximum') {
+        container.style.cssText += 'position:relative;box-sizing:border-box;padding-inline:50px;'
+        item.style.position = 'absolute'
+      }
+
+      container.append(item)
+      harness.append(container)
       item.style.minInlineSize = '100px'
 
       const events: string[] = []
@@ -1188,8 +1301,14 @@ describe('property completion', () => {
           ? decodeProperty(item, name)?.values[0]
           : new DOMMatrix(getComputedStyle(item).transform).e
 
-      expect(item.getBoundingClientRect().width).toBe(basis)
-      expect(x).toBe(position)
+      const widthPx = item.getBoundingClientRect().width
+      // Curved widths are fractional. The decoder uses Chromium's computed width,
+      // which is rounded to 0.001 px at this scale. The translation uses its own linear clock.
+      const projected = expect.closeTo(100 + ((widthPx - 100) * time) / 500, 3)
+      const expected = easing === 'linear' ? { widthPx: basis, x: position } : { x: projected }
+
+      expect(widthPx).toBeGreaterThan(100)
+      expect({ widthPx, x }).toMatchObject(expected)
       expect(animations).toHaveLength(3)
       expect(events).toEqual([])
 
