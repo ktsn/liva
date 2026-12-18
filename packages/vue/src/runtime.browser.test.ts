@@ -7,6 +7,7 @@ import {
   reactive,
   ref,
   resolveDirective,
+  watch,
   withDirectives,
   type App,
 } from 'vue'
@@ -39,7 +40,7 @@ async function mount(
   initial?: string | Record<string, unknown> | null,
   override?: Definition,
   source?: LivaOptions['source'],
-  compiled = false,
+  { compiled = false, onDiagnostic }: { compiled?: boolean; onDiagnostic?: () => void } = {},
 ) {
   const value = ref<string | Record<string, unknown> | null | undefined>(
     useReactiveFixture ? { checked: false } : initial === undefined ? { mode: 'off' } : initial,
@@ -93,7 +94,10 @@ async function mount(
     createTestLivaPlugin({
       source,
       observe: (event, binding) => records.push({ event, binding }),
-      onDiagnostic: (error) => errors.push(error),
+      onDiagnostic(error) {
+        errors.push(error)
+        onDiagnostic?.()
+      },
     }),
   )
 
@@ -408,7 +412,7 @@ describe('Vue motion directives', () => {
         },
       })
 
-      const { value, host } = await mount(false, { settings }, theme, undefined, compiled)
+      const { value, host } = await mount(false, { settings }, theme, undefined, { compiled })
 
       expect(unused).not.toHaveBeenCalled()
       expect(opacity).toHaveBeenCalledOnce()
@@ -430,6 +434,117 @@ describe('Vue motion directives', () => {
       expect(host.querySelector<HTMLElement>('[data-target="thumb"]')?.style.opacity).toBe('0.5')
     },
   )
+
+  it('keeps only the last input watcher when Vue patches twice before updated hooks run', async () => {
+    const stale = reactive({ color: { opacity: 0.4 } })
+    const settings = ref({ color: { opacity: 0.2 } })
+    const shown = ref(true)
+    const trigger = ref(false)
+    const records: string[] = []
+
+    // Patch the parent again while Vue is updating its child.
+    const child = defineComponent({
+      props: { trigger: Boolean },
+      setup(props) {
+        watch(
+          () => props.trigger,
+          () => {
+            settings.value = { color: { opacity: 0.6 } }
+          },
+        )
+
+        return () => h('span')
+      },
+    })
+    const component = defineComponent({
+      livaDefinitions: [theme],
+      setup() {
+        const liva = resolveDirective('liva')!
+        const bind = resolveDirective('liva-target')!
+
+        return () =>
+          shown.value
+            ? withDirectives(
+                h('div', [
+                  h(child, { trigger: trigger.value }),
+                  withDirectives(h('div', { 'data-target': 'thumb' }), [
+                    [bind, undefined, 'thumb'],
+                  ]),
+                ]),
+                [[liva, { settings: settings.value }, theme.name]],
+              )
+            : null
+      },
+    })
+    const host = document.createElement('div')
+    const app = createApp(component).use(
+      createTestLivaPlugin({
+        observe: (event) => records.push(event),
+      }),
+    )
+
+    apps.push(app)
+    app.mount(host)
+    const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
+
+    trigger.value = true
+    settings.value = stale
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.6')
+
+    stale.color.opacity = 0.8
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.6')
+
+    shown.value = false
+
+    await nextTick()
+
+    stale.color.opacity = 0.9
+
+    await nextTick()
+
+    expect(records.at(-1)).toBe('unmount')
+  })
+
+  it('releases the watcher when the initial validation callback unmounts the app', async () => {
+    const settings = reactive<{ color?: { opacity: number } }>({})
+    const { value, records, app, errors } = await mount(
+      false,
+      { settings: { color: { opacity: 0.3 } } },
+      theme,
+      undefined,
+      {
+        onDiagnostic: () => app.unmount(),
+      },
+    )
+
+    value.value = { settings }
+
+    await nextTick()
+
+    expect(errors.map(({ code }) => code)).toEqual(['runtime.parameter'])
+    expect(records.at(-1)?.event).toBe('unmount')
+
+    apps.splice(apps.indexOf(app), 1)
+
+    const opacity = vi.fn<() => number>(() => 0.5)
+
+    settings.color = {
+      get opacity() {
+        return opacity()
+      },
+    }
+
+    await nextTick()
+
+    expect(opacity).not.toHaveBeenCalled()
+    expect(records.at(-1)?.event).toBe('unmount')
+  })
 
   it('tracks declared non-enumerable keys and stops tracking on unmount', async () => {
     const color = reactive(

@@ -420,7 +420,13 @@ impl Parser<'_> {
         let mut tokens = self.tokens[self.index + 1..]
             .iter()
             .filter(|token| !token.trivia)
-            .map(|token| token.text);
+            .map(|token| token.text)
+            .peekable();
+
+        if matches!(tokens.peek(), Some(&"@" | &";")) {
+            return false;
+        }
+
         let mut depth = 0usize;
 
         while let Some(text) = tokens.next() {
@@ -429,7 +435,9 @@ impl Parser<'_> {
                 // parenthesis belongs to a call or decorator in the body.
                 ")" => return true,
                 "(" => return false,
-                "{" => depth += 1,
+                // An interpolation has its own closing brace, even when
+                // followed by a comma in a CSS value.
+                "{" | "${" => depth += 1,
                 "}" if depth == 0 => {
                     return matches!(tokens.next(), Some("," | ")" | "{") | None);
                 }

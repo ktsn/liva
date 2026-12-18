@@ -575,18 +575,19 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }
       }
 
-      // A binding can recover from invalid initial inputs before it owns a runtime.
-      const inputWatchers = new WeakMap<HTMLElement, Cleanup>()
-
-      const stopWatchingInputs = (element: HTMLElement) => {
-        inputWatchers.get(element)?.()
-        inputWatchers.delete(element)
+      // A directive can outlive a failed initialization. Keep its input lifetime
+      // independent of the runtime so a missing field can be added in place.
+      interface InputBinding {
+        vnode: VNode
+        stop?: Cleanup
       }
+
+      const inputBindings = new WeakMap<HTMLElement, InputBinding>()
 
       const syncRoot = (
         element: HTMLElement,
         binding: DirectiveBinding<MotionInputs>,
-        vnode: VNode,
+        current: InputBinding,
         creating: boolean,
       ) => {
         const owner = binding.instance
@@ -607,7 +608,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           if (record) {
             record.runtime.updateParameters(inputs)
           } else {
-            mount(element, binding, vnode, owner, component, definition, inputs)
+            mount(element, binding, current.vnode, owner, component, definition, inputs)
 
             if (!creating) {
               roots.get(element)?.observation?.mounted()
@@ -636,7 +637,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
               return { error }
             }
           },
-          (snapshot) => {
+          whileActive((snapshot) => {
             if ('error' in snapshot) {
               const { error } = snapshot
               const code = roots.has(element) ? 'runtime.parameter' : 'vue.initialization'
@@ -645,19 +646,29 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
             } else {
               apply(snapshot.values)
             }
-          },
+          }),
           { immediate: true, flush: 'post' },
         )
 
         creating = false
-        inputWatchers.set(element, stop)
+
+        // An immediate diagnostic can synchronously unmount the app before
+        // watch returns its cleanup handle.
+        if (inputBindings.get(element) === current) {
+          current.stop = stop
+        } else {
+          stop()
+        }
       }
 
       const rootDirective: ObjectDirective<HTMLElement, MotionInputs> = {
         created: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            const current = { vnode }
+
+            inputBindings.set(element, current)
             bindRootTarget(element, binding)
-            syncRoot(element, binding, vnode, true)
+            syncRoot(element, binding, current, true)
           },
         ),
         ...(prepare && {
@@ -666,7 +677,8 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }),
         beforeUpdate: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
-            stopWatchingInputs(element)
+            inputBindings.get(element)?.stop?.()
+            inputBindings.set(element, { vnode })
 
             const record = roots.get(element)
 
@@ -682,6 +694,14 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         ),
         updated: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            // Several patches can queue updated hooks for the same element.
+            // Only the final vnode owns the next subscription.
+            const current = inputBindings.get(element)
+
+            if (current?.vnode !== vnode) {
+              return
+            }
+
             const record = roots.get(element)
 
             if (!record || record.definition.name !== binding.arg) {
@@ -689,7 +709,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
               bindRootTarget(element, binding)
             }
 
-            syncRoot(element, binding, vnode, false)
+            syncRoot(element, binding, current, false)
 
             if (bindingsDirty) {
               reconcile()
@@ -697,7 +717,8 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           },
         ),
         beforeUnmount(element) {
-          stopWatchingInputs(element)
+          inputBindings.get(element)?.stop?.()
+          inputBindings.delete(element)
           releaseResources([() => unbindFeatureTarget(element), () => unmount(element)])
         },
       }

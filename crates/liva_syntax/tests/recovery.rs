@@ -101,6 +101,8 @@ fn malformed_headers_and_groups_do_not_consume_later_motions() {
         "motion a { state on { t { x: fn(1 } } } ",
         "motion broken(value: { state idle {} } ",
         "motion broken(value: { @tween(duration: 100) layer base {} } ",
+        r#"motion broken(value: { @instant layer base { background: ${"red"}, ${"blue"}, ${"green"} } } "#,
+        r#"motion broken(value: { ; layer base { background: ${"red"}, ${"blue"}, ${"green"} } } "#,
         "motion broken(value: {} ",
         "motion broken(value: { /* empty */ } ",
         "motion broken(value: { ; layer base {} } ",
@@ -122,6 +124,20 @@ fn malformed_headers_and_groups_do_not_consume_later_motions() {
             Some("valid"),
             "{source}"
         );
+    }
+}
+
+#[test]
+fn missing_parameter_types_preserve_decorated_layers_at_end_of_input() {
+    for prefix in ["@instant", ";", "/* separator */ ; @instant"] {
+        let source = format!("motion broken(value: {{ {prefix} layer base {{}} }}");
+
+        let parsed = parse(&source);
+        let motion = parsed.root.motions().next().unwrap();
+
+        assert_eq!(parsed.root.text(), source);
+        assert!(!parsed.diagnostics.is_empty(), "{source}");
+        assert_eq!(motion.layers().count(), 1, "{source}");
     }
 }
 
