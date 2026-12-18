@@ -588,7 +588,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         element: HTMLElement,
         binding: DirectiveBinding<MotionInputs>,
         current: InputBinding,
-        creating: boolean,
+        phase: 'create' | 'intermediate' | 'update',
       ) => {
         const owner = binding.instance
         const component: ComponentCustomOptions | undefined = owner?.$options
@@ -610,7 +610,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           } else {
             mount(element, binding, current.vnode, owner, component, definition, inputs)
 
-            if (!creating) {
+            if (phase !== 'create') {
               roots.get(element)?.observation?.mounted()
             }
           }
@@ -620,7 +620,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         const inputs = value === undefined ? {} : value
         const parameters = definition.parameters
 
+        // Apply every queued patch in order so transient event edges survive.
+        // Only the last vnode can keep watching after the update flush.
         if (
+          phase === 'intermediate' ||
           !parameters?.some(({ type }) => typeof type === 'object' && type.kind === 'objectType')
         ) {
           apply(inputs)
@@ -650,7 +653,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           { immediate: true, flush: 'post' },
         )
 
-        creating = false
+        phase = 'update'
 
         // An immediate diagnostic can synchronously unmount the app before
         // watch returns its cleanup handle.
@@ -668,7 +671,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 
             inputBindings.set(element, current)
             bindRootTarget(element, binding)
-            syncRoot(element, binding, current, true)
+            syncRoot(element, binding, current, 'create')
           },
         ),
         ...(prepare && {
@@ -694,11 +697,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         ),
         updated: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
-            // Several patches can queue updated hooks for the same element.
-            // Only the final vnode owns the next subscription.
             const current = inputBindings.get(element)
 
-            if (current?.vnode !== vnode) {
+            if (!current) {
               return
             }
 
@@ -709,7 +710,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
               bindRootTarget(element, binding)
             }
 
-            syncRoot(element, binding, current, false)
+            syncRoot(element, binding, current, current.vnode === vnode ? 'update' : 'intermediate')
 
             if (bindingsDirty) {
               reconcile()

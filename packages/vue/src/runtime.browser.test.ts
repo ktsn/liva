@@ -110,6 +110,70 @@ async function mount(
   return { value, name, shown, target, records, errors, host, app }
 }
 
+function mountQueuedPatches(motion: Definition, initial: Record<string, unknown>) {
+  const inputs = ref(initial)
+  let finalInputs: Record<string, unknown> | null
+  const shown = ref(true)
+  const trigger = ref(false)
+  const records: string[] = []
+
+  // Patch the parent again while Vue is updating its child.
+  const child = defineComponent({
+    props: { trigger: Boolean },
+    setup(props) {
+      watch(
+        () => props.trigger,
+        () => {
+          if (finalInputs) {
+            inputs.value = finalInputs
+          } else {
+            shown.value = false
+          }
+        },
+      )
+
+      return () => h('span')
+    },
+  })
+  const component = defineComponent({
+    livaDefinitions: [motion],
+    setup() {
+      const liva = resolveDirective('liva')!
+      const bind = resolveDirective('liva-target')!
+
+      return () =>
+        shown.value
+          ? withDirectives(
+              h('div', [
+                h(child, { trigger: trigger.value }),
+                withDirectives(h('div', { 'data-target': 'thumb' }), [[bind, undefined, 'thumb']]),
+              ]),
+              [[liva, inputs.value, motion.name]],
+            )
+          : null
+    },
+  })
+  const host = document.createElement('div')
+  const app = createApp(component).use(
+    createTestLivaPlugin({
+      observe: (event) => records.push(event),
+    }),
+  )
+
+  apps.push(app)
+  app.mount(host)
+
+  function patch(first: Record<string, unknown>, last: Record<string, unknown> | null) {
+    finalInputs = last
+    trigger.value = !trigger.value
+    inputs.value = first
+
+    return nextTick()
+  }
+
+  return { host, records, patch, shown }
+}
+
 describe('Vue motion directives', () => {
   it.each([undefined, 'Accessible motion'])(
     'publishes label metadata after created-hook DOM setup and reads fresh bounds on demand: %s',
@@ -435,62 +499,52 @@ describe('Vue motion directives', () => {
     },
   )
 
+  it.each([false, true])(
+    'preserves event edges across two queued patches (object %s)',
+    async (nested) => {
+      const type = nested
+        ? ({ kind: 'objectType', properties: [{ name: 'active', type: 'boolean' }] } as const)
+        : 'boolean'
+      const motion: Definition = {
+        name: 'toggle',
+        parameters: [{ name: 'input', type }],
+        layers: [],
+        events: [
+          {
+            name: 'ready',
+            when: { kind: 'reference', path: nested ? ['input', 'active'] : ['input'] },
+          },
+        ],
+      }
+      const values = (active: boolean) => ({ input: nested ? { active } : active })
+      const { host, patch, records } = mountQueuedPatches(motion, values(false))
+      const ready = vi.fn<() => void>()
+
+      host.addEventListener('liva-ready', ready)
+
+      await patch(values(true), values(false))
+
+      expect(ready).toHaveBeenCalledOnce()
+      expect(records).toEqual(['mount', 'update', 'update'])
+    },
+  )
+
+  it('ignores queued patches after the element is removed in the same tick', async () => {
+    const { records, patch } = mountQueuedPatches(theme, { settings: { color: { opacity: 0.2 } } })
+
+    await patch({ settings: { color: { opacity: 0.4 } } }, null)
+
+    expect(records).toEqual(['mount', 'unmount'])
+  })
+
   it('keeps only the last input watcher when Vue patches twice before updated hooks run', async () => {
     const stale = reactive({ color: { opacity: 0.4 } })
-    const settings = ref({ color: { opacity: 0.2 } })
-    const shown = ref(true)
-    const trigger = ref(false)
-    const records: string[] = []
-
-    // Patch the parent again while Vue is updating its child.
-    const child = defineComponent({
-      props: { trigger: Boolean },
-      setup(props) {
-        watch(
-          () => props.trigger,
-          () => {
-            settings.value = { color: { opacity: 0.6 } }
-          },
-        )
-
-        return () => h('span')
-      },
+    const { host, records, patch, shown } = mountQueuedPatches(theme, {
+      settings: { color: { opacity: 0.2 } },
     })
-    const component = defineComponent({
-      livaDefinitions: [theme],
-      setup() {
-        const liva = resolveDirective('liva')!
-        const bind = resolveDirective('liva-target')!
-
-        return () =>
-          shown.value
-            ? withDirectives(
-                h('div', [
-                  h(child, { trigger: trigger.value }),
-                  withDirectives(h('div', { 'data-target': 'thumb' }), [
-                    [bind, undefined, 'thumb'],
-                  ]),
-                ]),
-                [[liva, { settings: settings.value }, theme.name]],
-              )
-            : null
-      },
-    })
-    const host = document.createElement('div')
-    const app = createApp(component).use(
-      createTestLivaPlugin({
-        observe: (event) => records.push(event),
-      }),
-    )
-
-    apps.push(app)
-    app.mount(host)
     const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
 
-    trigger.value = true
-    settings.value = stale
-
-    await nextTick()
+    await patch({ settings: stale }, { settings: { color: { opacity: 0.6 } } })
 
     expect(thumb?.style.opacity).toBe('0.6')
 
