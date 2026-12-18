@@ -625,6 +625,119 @@ describe('property completion', () => {
     },
   )
 
+  it.each(['flex', 'grid'])(
+    'includes a resizing %s sibling in the percentage basis',
+    async (display) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'row',
+          parameters: [
+            { name: 'x', type: 'number' },
+            { name: 'end', type: 'string' },
+          ],
+          layers: [
+            {
+              name: 'resize',
+              targets: [
+                {
+                  name: 'item',
+                  properties: [{ name: 'translate', timing: tween, value: endpoint }],
+                },
+                {
+                  name: 'sibling',
+                  properties: [{ name: 'width', timing: tween, value: widthExcursion(0.5) }],
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'done',
+                  event: { kind: 'reference', path: ['item', 'translate', 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        { x: 100, end: '100px' },
+      )
+      const item = targets.get('item')!
+      const sibling = targets.get('sibling')!
+      const row = document.createElement('div')
+      row.style.cssText = `display:${display};inline-size:200px;grid-template-columns:1fr auto`
+      item.style.flex = '1'
+      sibling.style.flex = 'none'
+      row.append(item, sibling)
+      harness.append(row)
+      const events: string[] = []
+      assembly.runtime.onEvent = (name) => events.push(name)
+
+      assembly.runtime.updateParameters({ x: 150, end: '100%' })
+      const animations = row.getAnimations({ subtree: true })
+
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = 500
+      }
+
+      await Promise.all(animations.map((animation) => animation.ready))
+
+      expect(getComputedStyle(item).width).toBe('50px')
+      expect(decodeProperty(item, 'translate')?.values[0]).toBe(75)
+      expect(events).toEqual([])
+
+      for (const animation of animations) {
+        animation.finish()
+      }
+
+      await expect.poll(() => events).toEqual(['done'])
+
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('keeps the translation while spring progress crosses a width waypoint', async () => {
+    const { element, positions, errors } = resize(
+      'translate',
+      { ...spring, durationMs: 1000 },
+      tween,
+      '100px',
+      'translate',
+      '100%',
+      {
+        kind: 'keyframes',
+        frames: [
+          { offset: 0.4, value: pixels('x') },
+          { offset: 0.5, value: { kind: 'literal', value: '100px' } },
+          { offset: 1, value: { kind: 'literal', value: '100px' } },
+        ],
+      },
+    )
+    const animations = element.getAnimations()
+
+    for (const animation of animations) {
+      animation.pause()
+      animation.currentTime = 135
+    }
+
+    await Promise.all(animations.map((animation) => animation.ready))
+
+    const width = parseFloat(getComputedStyle(element).width)
+    expect(width).toBeGreaterThan(100)
+    expect(positions).toEqual([])
+    // The translation uses elapsed time, while width follows spring progress.
+    expect(decodeProperty(element, 'translate')?.values[0]).toBeCloseTo(
+      100 + (width - 100) * 0.135,
+      2,
+    )
+
+    for (const animation of animations) {
+      animation.finish()
+    }
+
+    await expect.poll(() => positions).toEqual([100])
+
+    expect(errors).toEqual([])
+  })
+
   it('finishes an unchanged translation despite a width excursion', async () => {
     const { element, positions } = resize(
       'translate',
@@ -883,32 +996,38 @@ describe('property completion', () => {
   })
 
   describe.each([false, true])('transform interpolation (without Typed OM: %s)', (legacy) => {
-    it.each(['translateX(50px)', 'matrix(1,0,0,1,50,0)', 'translateX(50px) rotate(360deg)'])(
-      'completes immediately when the displayed matrix stays at %s',
-      async (value) => {
-        const { element, events, errors } = changeTransform({ kind: 'literal', value }, legacy)
+    it.each([
+      'translateX(50px)',
+      'matrix(1,0,0,1,50,0)',
+      'translateX(50px) rotate(360deg)',
+      'var(--end, translateX(50px))',
+      'matrix(1,0,0,1,50,0) rotate(0deg)',
+      'matrix(1,0,0,1,50,0) scale(1)',
+    ])('completes immediately when the displayed matrix stays at %s', async (value) => {
+      const { element, events, errors } = changeTransform({ kind: 'literal', value }, legacy)
 
-        expect(element.getAnimations()).toHaveLength(0)
+      expect(element.getAnimations()).toHaveLength(0)
 
-        await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
 
-        expect(events).toEqual(['landed'])
-        expect(new DOMMatrix(getComputedStyle(element).transform).e).toBe(50)
-        expect(errors).toEqual([])
-      },
-    )
+      expect(events).toEqual(['landed'])
+      expect(new DOMMatrix(getComputedStyle(element).transform).e).toBe(50)
+      expect(errors).toEqual([])
+    })
 
     const matrix = 'matrix(1, 0, 0, 1, 0, 0)'
     const matrix3d = 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)'
 
     it.each([
+      ['a scale change', 'scale(1)', 'scale(2)', 1.5],
       ['an authored full turn', 'rotate(0deg)', 'rotate(360deg)', -1],
+      ['two full turns', 'rotate(0deg)', 'rotate(720deg)', -1, 250],
       ['a full turn after a matrix', `${matrix} rotate(0deg)`, `${matrix} rotate(360deg)`, -1],
       ['a missing final rotation', `${matrix3d} rotate(360deg)`, matrix3d, -1],
       ['a missing initial rotation', undefined, 'matrix(1, 0, 0, 1, 50, 0) rotate(360deg)', -1],
       ['a rotation from a CSS variable', matrix, `var(--end, ${matrix} rotate(360deg))`, -1],
       ['opposing scales', `${matrix} scale(1)`, 'matrix(2, 0, 0, 2, 0, 0) scale(0.5)', 1.125],
-    ] as const)('interpolates %s when endpoint matrices match', async (_, from, to, scale) => {
+    ] as const)('interpolates %s before notifying', async (_, from, to, scale, time?: number) => {
       const destination = { kind: 'literal', value: to } as const
       const { element, events, errors } = changeTransform(
         from
@@ -927,12 +1046,12 @@ describe('property completion', () => {
       expect(animation).toBeDefined()
 
       animation.pause()
-      animation.currentTime = 500
+      animation.currentTime = time ?? 500
 
       await animation.ready
 
-      const midpoint = new DOMMatrix(getComputedStyle(element).transform)
-      expect([midpoint.a, midpoint.d]).toEqual([scale, scale])
+      const sample = new DOMMatrix(getComputedStyle(element).transform)
+      expect([sample.a, sample.d]).toEqual([scale, scale])
       expect(events).toEqual([])
 
       animation.finish()

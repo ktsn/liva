@@ -521,6 +521,7 @@ export interface TrackPlan {
   readonly sourceProperty: string
   readonly sourceDestination: string
   readonly frames: readonly RenderedFrame[]
+  readonly progress?: ReturnType<SpringPlayback['timing']>['samples']
   readonly durationMs: number
   readonly easing: string
   readonly fill: 'both' | 'backwards'
@@ -612,6 +613,7 @@ export function planTrack(
     sourceProperty: source.sourceProperty ?? source.property,
     sourceDestination: source.sourceDestination ?? source.destinationValue,
     frames: handoff?.frames ?? frames,
+    progress: 'samples' in timing ? timing.samples : undefined,
     durationMs: handoff?.durationMs ?? timing.durationMs,
     easing: handoff ? 'linear' : timing.easing,
     fill,

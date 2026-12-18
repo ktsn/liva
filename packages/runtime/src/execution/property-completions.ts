@@ -22,18 +22,76 @@ function address({ track, sourceProperty }: TrackPlan) {
 }
 
 /**
- * A displayed matrix interpolates as a whole against another single matrix
- * or a different first primitive. Matching matrix prefixes can still have
- * independently interpolated suffixes, padded with identities on either side.
- * Keep the function lists when a variable could supply such a suffix.
+ * Sample native transform interpolation in the receiver's current CSS context.
+ * Equal endpoint matrices can hide whole turns or compensating scale factors.
  */
-function usesMatrixInterpolation(first: string, last: string) {
-  const singleMatrix = /^matrix(?:3d)?\([^()]*\)$/i
+function stationaryTransform(element: HTMLElement, first: string, last: string) {
+  const duration = 1000
+  const probe = element.animate({ transform: [first, last] }, { duration, fill: 'both' })
 
-  return (
-    singleMatrix.test(first) &&
-    (singleMatrix.test(last) || /^(?:translate|scale|rotate|skew|perspective)/i.test(last))
-  )
+  try {
+    probe.pause()
+    probe.currentTime = 0
+
+    const style = getComputedStyle(element)
+    const origin = style.transform
+
+    probe.currentTime = duration
+
+    if (style.transform !== origin) {
+      return false
+    }
+
+    // At half progress an even number of full turns returns to the origin.
+    // Use an irrational fraction to avoid sampling at a whole turn.
+    probe.currentTime = duration * Math.SQRT1_2
+
+    return style.transform === origin
+  } finally {
+    probe.cancel()
+  }
+}
+
+// The native spring easing maps normalized time to progress. Each authored
+// interior offset lies between its first (0) and last (1) samples. Interpolate
+// the first crossing so even a short excursion is observed at its actual time.
+function waypointTime(entry: ActiveTrack, offset: number) {
+  const { durationMs, progress } = entry
+
+  if (!progress) {
+    return durationMs * offset
+  }
+
+  const right = progress.findIndex((point) => point.value >= offset)
+  const a = progress[right - 1]
+  const b = progress[right]
+  const fraction = (offset - a.value) / (b.value - a.value)
+
+  return durationMs * (a.time + fraction * (b.time - a.time))
+}
+
+/** Index local effects and shared formatting contexts once per update.
+ * A flex or grid sibling can change a target's box through its intrinsic size,
+ * including when the animated element is a descendant of that sibling. */
+function layoutInputs(prepared: readonly ActiveTrack[]) {
+  const byElement = new Map<HTMLElement, ActiveTrack[]>()
+  const shared = new Map<HTMLElement, boolean>()
+
+  for (const entry of prepared) {
+    getOrAdd(byElement, entry.element, () => []).push(entry)
+
+    for (let node = entry.element.parentElement; node; node = node.parentElement) {
+      const parent = node
+
+      if (
+        getOrAdd(shared, parent, () => /flex|grid|table/.test(getComputedStyle(parent).display))
+      ) {
+        getOrAdd(byElement, parent, () => []).push(entry)
+      }
+    }
+  }
+
+  return byElement
 }
 
 /**
@@ -118,17 +176,12 @@ export class PropertyCompletions {
 
     const property = plan.track.property
 
-    const compareFunctions =
-      property === 'transform' && !usesMatrixInterpolation(first.trim(), last.trim())
+    if (property === 'transform') {
+      return stationaryTransform(element, first, last)
+    }
 
     function endpoint(value: string) {
       return probeDestination(element, property, value, () => {
-        if (compareFunctions) {
-          // Computed matrices lose whole turns. Compare the function lists
-          // and preserve authored values when Typed OM is unavailable.
-          return [element.computedStyleMap?.().get(property)?.toString() ?? value]
-        }
-
         return propertyRule(property)
           ? decodeProperty(element, property)?.values
           : [getComputedStyle(element).getPropertyValue(property)]
@@ -141,19 +194,14 @@ export class PropertyCompletions {
     return !!origin && origin.every((value, index) => value === destination?.[index])
   }
 
-  /** Recheck coincident endpoints with the prepared group paused at zero.
-   * Only the target and its ancestors supply the box and inherited values
-   * used by relative endpoints. Keep unrelated receivers out of the probes. */
+  /** Recheck coincident endpoints with the prepared group paused at zero. */
   checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
-    const byElement = new Map<HTMLElement, ActiveTrack[]>()
-
-    for (const entry of prepared) {
-      getOrAdd(byElement, entry.element, () => []).push(entry)
-    }
+    let byElement: ReturnType<typeof layoutInputs> | undefined
 
     for (const candidate of candidates) {
       const first = candidate.frames[0].value
-      const last = candidate.track.keyframes.at(-1)!.value
+      // stationary() only accepts two authored frames.
+      const last = candidate.track.keyframes[1].value
 
       // Identical CSS values and literal opacity ratios cannot diverge with
       // layout. A var() or inherited opacity still needs its live context.
@@ -168,7 +216,7 @@ export class PropertyCompletions {
 
       if (
         !this.stationary(candidate.element, candidate) ||
-        this.#movesBetweenEndpoints(candidate, byElement)
+        this.#movesBetweenEndpoints(candidate, (byElement ??= layoutInputs(prepared)))
       ) {
         candidates.delete(candidate)
       }
@@ -179,20 +227,20 @@ export class PropertyCompletions {
     candidate: ActiveTrack,
     byElement: ReadonlyMap<HTMLElement, ActiveTrack[]>,
   ) {
-    const inputs: ActiveTrack[] = []
+    const inputs = new Set<ActiveTrack>()
     const times = new Set<number>()
 
     for (let node: HTMLElement | null = candidate.element; node; node = node.parentElement) {
       for (const entry of byElement.get(node) ?? []) {
-        if (entry === candidate) {
+        if (entry === candidate || inputs.has(entry)) {
           continue
         }
 
-        inputs.push(entry)
+        inputs.add(entry)
 
         for (const frame of entry.track.keyframes) {
           if (frame.offset > 0 && frame.offset < 1) {
-            times.add(frame.offset * entry.durationMs)
+            times.add(waypointTime(entry, frame.offset))
           }
         }
       }
@@ -200,10 +248,10 @@ export class PropertyCompletions {
 
     // Constraints can cross between authored frames. Even two linear tweens
     // (width increasing and max-width decreasing) can have identical endpoints.
-    if (inputs.length > 1) {
+    if (inputs.size > 1) {
       let previous = 0
 
-      const boundaries = new Set([...times, ...inputs.map((entry) => entry.durationMs)])
+      const boundaries = new Set([...times, ...[...inputs].map((entry) => entry.durationMs)])
 
       for (const end of [...boundaries].toSorted((a, b) => a - b)) {
         times.add((previous + end) / 2)
