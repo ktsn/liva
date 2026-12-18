@@ -211,9 +211,9 @@ function widthExcursion(offset: number): PropertyValue {
   }
 }
 
-function measureProbes(count: number, name: string, from: string, to: string) {
+function measureProbes(count: number, name: string, from: string, to: string, display: string) {
   const names = Array.from({ length: count }, (_, index) => 'item' + index)
-  const { assembly, errors } = harness.setup(
+  const { assembly, targets, errors } = harness.setup(
     {
       name: 'group',
       parameters: [
@@ -241,6 +241,15 @@ function measureProbes(count: number, name: string, from: string, to: string) {
   )
   const events: string[] = []
   assembly.runtime.onEvent = (event) => events.push(event)
+
+  const container = document.createElement('div')
+  container.style.cssText = `display:${display};grid-auto-columns:250px;grid-auto-flow:column`
+  harness.append(container)
+
+  for (const element of targets.values()) {
+    element.style.flex = 'none'
+    container.append(element)
+  }
 
   const probes = vi.spyOn(Element.prototype, 'animate')
   try {
@@ -558,13 +567,15 @@ describe('property completion', () => {
   )
 
   it.each([
-    ['opacity', '1', '100%'],
-    ['translate', '0px', '0%'],
+    ['opacity', '1', '100%', 'block'],
+    ['translate', '0px', '0%', 'block'],
+    ['translate', '0px', '0%', 'flex'],
+    ['translate', '0px', '0%', 'grid'],
   ])(
-    'keeps endpoint probes proportional to the number of independent %s targets',
-    async (name, from, to) => {
-      const small = measureProbes(5, name, from, to)
-      const large = measureProbes(30, name, from, to)
+    'keeps endpoint probes proportional for %s from %s to %s in %s',
+    async (name, from, to, display) => {
+      const small = measureProbes(5, name, from, to, display)
+      const large = measureProbes(30, name, from, to, display)
 
       await new Promise(requestAnimationFrame)
 
@@ -694,6 +705,126 @@ describe('property completion', () => {
     },
   )
 
+  it.each([
+    { name: 'intrinsic block height', dimension: 'height', axis: 'Y' },
+    { name: 'intrinsic inline-block width', dimension: 'width', axis: 'X' },
+    { name: 'overshooting width', dimension: 'width', axis: 'X', easing: 'cubic-bezier(0,2,1,2)' },
+    {
+      name: 'late width overshoot',
+      dimension: 'width',
+      axis: 'X',
+      easing: 'cubic-bezier(0.333333,0,0.666667,1.5)',
+      time: 875,
+    },
+    {
+      name: 'quadratic width overshoot',
+      dimension: 'width',
+      axis: 'X',
+      easing: 'cubic-bezier(0,1,1,1.3333333333333333)',
+      time: 750,
+    },
+  ])(
+    'follows $name during a relative transform',
+    async ({ dimension, axis, easing, time = 500 }) => {
+      const nested = !easing
+      const size = {
+        name: dimension,
+        timing: easing ? { ...tween, easing } : tween,
+        value: nested
+          ? widthExcursion(0.5)
+          : {
+              kind: 'keyframes' as const,
+              frames: [
+                { offset: 0, value: { kind: 'literal' as const, value: '40px' } },
+                { offset: 1, value: pixels('x') },
+              ],
+            },
+      }
+      const transform = {
+        name: 'transform',
+        timing: tween,
+        value: {
+          kind: 'keyframes' as const,
+          frames: [
+            { offset: 0, value: { kind: 'literal' as const, value: `translate${axis}(100px)` } },
+            { offset: 1, value: endpoint },
+          ],
+        },
+      }
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'basis',
+          parameters: [
+            { name: 'x', type: 'number' },
+            { name: 'end', type: 'string' },
+          ],
+          layers: [
+            {
+              name: 'resize',
+              targets: nested
+                ? [
+                    { name: 'item', properties: [transform] },
+                    { name: 'child', properties: [size] },
+                  ]
+                : [{ name: 'item', properties: [size, transform] }],
+              occurrences: [
+                {
+                  name: 'done',
+                  event: { kind: 'reference', path: ['item', 'transform', 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        { x: nested ? 100 : 40, end: `translate${axis}(100px)` },
+      )
+      const item = targets.get('item')!
+
+      if (nested) {
+        item.style.display = dimension === 'height' ? 'block' : 'inline-block'
+        item.append(targets.get('child')!)
+      } else {
+        item.style.minInlineSize = '100px'
+      }
+
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
+
+      assembly.runtime.updateParameters({ x: nested ? 200 : 100, end: `translate${axis}(100%)` })
+      const animations = item.getAnimations({ subtree: true })
+
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = time
+      }
+
+      await Promise.all(animations.map((animation) => animation.ready))
+
+      const matrix = new DOMMatrix(getComputedStyle(item).transform)
+      const basis = parseFloat(getComputedStyle(item).getPropertyValue(dimension))
+
+      const position = axis === 'X' ? matrix.e : matrix.f
+
+      if (time === 500) {
+        expect(position).toBe(nested ? 150 : 118.75)
+      } else {
+        expect(basis).toBeGreaterThan(100)
+        // Computed CSS matrices serialize to six significant digits at this scale.
+        expect(position).toBeCloseTo(100 + ((basis - 100) * time) / 1000, 3)
+      }
+
+      expect(events).toEqual([])
+
+      for (const animation of animations) {
+        animation.finish()
+      }
+
+      await expect.poll(() => events).toEqual(['done'])
+
+      expect(errors).toEqual([])
+    },
+  )
+
   it('keeps the translation while spring progress crosses a width waypoint', async () => {
     const { element, positions, errors } = resize(
       'translate',
@@ -738,27 +869,34 @@ describe('property completion', () => {
     expect(errors).toEqual([])
   })
 
-  it('finishes an unchanged translation despite a width excursion', async () => {
-    const { element, positions } = resize(
-      'translate',
-      tween,
-      tween,
-      '0px',
-      'translate',
-      '0%',
-      widthExcursion(0.25),
-    )
-    const [width] = element.getAnimations()
+  it.each([
+    ['0px', '0%'],
+    ['0px 0px', '0px'],
+    ['0px', 'calc(0% + 0px)'],
+  ])(
+    'finishes an unchanged translation from %s to %s despite a width excursion',
+    async (from, to) => {
+      const { element, positions } = resize(
+        'translate',
+        tween,
+        tween,
+        from,
+        'translate',
+        to,
+        widthExcursion(0.25),
+      )
+      const [width] = element.getAnimations()
 
-    width.pause()
-    width.currentTime = 250
+      width.pause()
+      width.currentTime = 250
 
-    await width.ready
+      await width.ready
 
-    expect(getComputedStyle(element).width).toBe('200px')
-    expect(element.getAnimations()).toHaveLength(1)
-    expect(positions).toEqual([0])
-  })
+      expect(getComputedStyle(element).width).toBe('200px')
+      expect(element.getAnimations()).toHaveLength(1)
+      expect(positions).toEqual([0])
+    },
+  )
 
   it('keeps a relative start when its basis is animated', async () => {
     const { element, positions } = resize('translate', tween, tween, '100%', 'translate', '200px')
@@ -1003,6 +1141,8 @@ describe('property completion', () => {
       'var(--end, translateX(50px))',
       'matrix(1,0,0,1,50,0) rotate(0deg)',
       'matrix(1,0,0,1,50,0) scale(1)',
+      'matrix(1,0,0,1,50,0) scale(1) scale(1) scale(1)',
+      'var(--end, translateX(50px)) scale(1) scale(1) scale(1)',
     ])('completes immediately when the displayed matrix stays at %s', async (value) => {
       const { element, events, errors } = changeTransform({ kind: 'literal', value }, legacy)
 
@@ -1027,6 +1167,19 @@ describe('property completion', () => {
       ['a missing initial rotation', undefined, 'matrix(1, 0, 0, 1, 50, 0) rotate(360deg)', -1],
       ['a rotation from a CSS variable', matrix, `var(--end, ${matrix} rotate(360deg))`, -1],
       ['opposing scales', `${matrix} scale(1)`, 'matrix(2, 0, 0, 2, 0, 0) scale(0.5)', 1.125],
+      [
+        'scales that also coincide at an interior point',
+        'scaleX(1) scaleX(1) scaleX(1)',
+        'scaleX(-2.6734937) scaleX(-2.6734937) scaleX(0.13990772)',
+        [0.399051, 1],
+      ],
+      [
+        'scales that also coincide at two interior points',
+        'scaleX(1) scaleX(1) scaleX(1) scaleX(1)',
+        'scaleX(-50.8859865) scaleX(-1.42443191) scaleX(-0.182548466) scaleX(-0.0755756549)',
+        [-2.4283, 1],
+        250,
+      ],
     ] as const)('interpolates %s before notifying', async (_, from, to, scale, time?: number) => {
       const destination = { kind: 'literal', value: to } as const
       const { element, events, errors } = changeTransform(
@@ -1051,7 +1204,7 @@ describe('property completion', () => {
       await animation.ready
 
       const sample = new DOMMatrix(getComputedStyle(element).transform)
-      expect([sample.a, sample.d]).toEqual([scale, scale])
+      expect([sample.a, sample.d]).toEqual(typeof scale === 'number' ? [scale, scale] : scale)
       expect(events).toEqual([])
 
       animation.finish()

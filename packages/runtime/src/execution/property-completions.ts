@@ -1,4 +1,4 @@
-import { getOrAdd } from '../evaluation/map.ts'
+import { components } from '../motion/computed-value.ts'
 import type { ActiveTrack } from './browser-executor.ts'
 import type { LayerResolution } from '../composition/layers.ts'
 import { finishedProperty } from '../evaluation/events.ts'
@@ -42,11 +42,36 @@ function stationaryTransform(element: HTMLElement, first: string, last: string) 
       return false
     }
 
-    // At half progress an even number of full turns returns to the origin.
-    // Use an irrational fraction to avoid sampling at a whole turn.
-    probe.currentTime = duration * Math.SQRT1_2
+    probe.currentTime = duration / 2
 
-    return style.transform === origin
+    if (style.transform !== origin) {
+      return false
+    }
+
+    // A product of n linearly interpolated scales has degree at most n.
+    // Aim for n + 1 distinct positions including the three already checked.
+    // Without Typed OM, count authored functions conservatively and use all
+    // samples if a variable could expand to an unknown number of factors.
+    const list = element.computedStyleMap?.().get('transform')?.toString()
+    const degree = list
+      ? components(list).length
+      : /var\(/i.test(first + last)
+        ? Infinity
+        : Math.max(first.split('(').length, last.split('(').length) - 1
+
+    // Even turns return to the origin at halfway. Include an irrational
+    // fraction and bound synchronous reads for unusually long lists.
+    const samples = [Math.SQRT1_2, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875]
+
+    for (const progress of samples.slice(0, Math.max(1, degree - 2))) {
+      probe.currentTime = duration * progress
+
+      if (style.transform !== origin) {
+        return false
+      }
+    }
+
+    return true
   } finally {
     probe.cancel()
   }
@@ -70,28 +95,49 @@ function waypointTime(entry: ActiveTrack, offset: number) {
   return durationMs * (a.time + fraction * (b.time - a.time))
 }
 
-/** Index local effects and shared formatting contexts once per update.
- * A flex or grid sibling can change a target's box through its intrinsic size,
- * including when the animated element is a descendant of that sibling. */
-function layoutInputs(prepared: readonly ActiveTrack[]) {
-  const byElement = new Map<HTMLElement, ActiveTrack[]>()
-  const shared = new Map<HTMLElement, boolean>()
-
-  for (const entry of prepared) {
-    getOrAdd(byElement, entry.element, () => []).push(entry)
-
-    for (let node = entry.element.parentElement; node; node = node.parentElement) {
-      const parent = node
-
-      if (
-        getOrAdd(shared, parent, () => /flex|grid|table/.test(getComputedStyle(parent).display))
-      ) {
-        getOrAdd(byElement, parent, () => []).push(entry)
-      }
-    }
+/** Times of interior turning points of a tween interval. Built-in CSS
+ * easings are monotonic, but cubicBezier can cross a size constraint
+ * and return entirely before or after the midpoint. */
+function turningPoints(easing: string | undefined) {
+  if (!easing?.startsWith('cubic-bezier(')) {
+    return []
   }
 
-  return byElement
+  const [x1, y1, x2, y2] = easing.slice(13, -1).split(',').map(Number)
+
+  // Solve y'(t) / 3 = a t² + 2 b t + y1, then map curve parameter t
+  // to elapsed time with x(t). A negative discriminant has no real roots.
+  const a = 3 * y1 - 3 * y2 + 1
+  const b = y2 - 2 * y1
+  const root = Math.sqrt(b * b - a * y1)
+  const parameters = a === 0 ? [-y1 / (2 * b)] : [(-b - root) / a, (-b + root) / a]
+
+  return parameters
+    .filter((t) => t > 0 && t < 1)
+    .map((t) => 3 * (1 - t) * t * ((1 - t) * x1 + t * x2) + t ** 3)
+}
+
+/** Already-equivalent literal values that cannot diverge as the box changes. */
+function independentOfLayout(candidate: ActiveTrack) {
+  const first = candidate.frames[0].value
+  // stationary() only accepts two authored frames.
+  const last = candidate.track.keyframes[1].value
+
+  if (first === last) {
+    return true
+  }
+
+  if (candidate.track.property === 'opacity') {
+    return Number.isFinite(parseFloat(first)) && Number.isFinite(parseFloat(last))
+  }
+
+  // Even a percentage translation is independent of its basis at zero.
+  return (
+    candidate.track.property === 'translate' &&
+    [first, last].every((value) =>
+      components(value).every((part) => /^[-+]?(?:0+|0*\.0+)(?:px|%)?$/i.test(part)),
+    )
+  )
 }
 
 /**
@@ -196,89 +242,73 @@ export class PropertyCompletions {
 
   /** Recheck coincident endpoints with the prepared group paused at zero. */
   checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
-    let byElement: ReturnType<typeof layoutInputs> | undefined
+    const pending = new Set([...candidates].filter((entry) => !independentOfLayout(entry)))
 
-    for (const candidate of candidates) {
-      const first = candidate.frames[0].value
-      // stationary() only accepts two authored frames.
-      const last = candidate.track.keyframes[1].value
-
-      // Identical CSS values and literal opacity ratios cannot diverge with
-      // layout. A var() or inherited opacity still needs its live context.
-      if (
-        first === last ||
-        (candidate.track.property === 'opacity' &&
-          Number.isFinite(parseFloat(first)) &&
-          Number.isFinite(parseFloat(last)))
-      ) {
-        continue
-      }
-
-      if (
-        !this.stationary(candidate.element, candidate) ||
-        this.#movesBetweenEndpoints(candidate, (byElement ??= layoutInputs(prepared)))
-      ) {
-        candidates.delete(candidate)
+    const check = () => {
+      for (const candidate of pending) {
+        if (!this.stationary(candidate.element, candidate)) {
+          candidates.delete(candidate)
+          pending.delete(candidate)
+        }
       }
     }
-  }
 
-  #movesBetweenEndpoints(
-    candidate: ActiveTrack,
-    byElement: ReadonlyMap<HTMLElement, ActiveTrack[]>,
-  ) {
-    const inputs = new Set<ActiveTrack>()
+    check()
+
+    if (!pending.size) {
+      return
+    }
+
+    // Intrinsic sizing, sibling constraints and inherited styles can couple
+    // receivers anywhere in the presentation. Seek each effect once per
+    // time and inspect all pending endpoints against the same layout.
     const times = new Set<number>()
+    const boundaries = new Set<number>()
 
-    for (let node: HTMLElement | null = candidate.element; node; node = node.parentElement) {
-      for (const entry of byElement.get(node) ?? []) {
-        if (entry === candidate || inputs.has(entry)) {
-          continue
-        }
+    for (const entry of prepared) {
+      boundaries.add(entry.durationMs)
 
-        inputs.add(entry)
+      const frames = entry.track.keyframes
 
-        for (const frame of entry.track.keyframes) {
-          if (frame.offset > 0 && frame.offset < 1) {
-            times.add(waypointTime(entry, frame.offset))
+      for (const [index, frame] of frames.entries()) {
+        if (index + 1 < frames.length) {
+          for (const fraction of turningPoints(frame.easing)) {
+            const offset = frame.offset + fraction * (frames[index + 1].offset - frame.offset)
+            times.add(entry.durationMs * offset)
           }
         }
+
+        if (frame.offset > 0 && frame.offset < 1) {
+          const time = waypointTime(entry, frame.offset)
+          times.add(time)
+          boundaries.add(time)
+        }
       }
     }
 
-    // Constraints can cross between authored frames. Even two linear tweens
-    // (width increasing and max-width decreasing) can have identical endpoints.
-    if (inputs.size > 1) {
-      let previous = 0
+    // A single easing can overshoot between keyframes. Constraints such
+    // as width and max-width can also cross between two different durations.
+    let previous = 0
 
-      const boundaries = new Set([...times, ...[...inputs].map((entry) => entry.durationMs)])
-
-      for (const end of [...boundaries].toSorted((a, b) => a - b)) {
-        times.add((previous + end) / 2)
-        previous = end
-      }
+    for (const end of [...boundaries].toSorted((a, b) => a - b)) {
+      times.add((previous + end) / 2)
+      previous = end
     }
 
-    if (!times.size) {
-      return false
-    }
-
-    // Seek concurrent effects together. Applying just one width while
-    // max-width stays at its start can hide a real change of reference.
     try {
       for (const time of times) {
-        for (const { animation } of inputs) {
+        for (const { animation } of prepared) {
           animation.currentTime = time
         }
 
-        if (!this.stationary(candidate.element, candidate)) {
-          return true
+        check()
+
+        if (!pending.size) {
+          break
         }
       }
-
-      return false
     } finally {
-      for (const { animation } of inputs) {
+      for (const { animation } of prepared) {
         animation.currentTime = 0
       }
     }
