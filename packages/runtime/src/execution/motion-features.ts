@@ -94,7 +94,7 @@ function combineExternalHooks(hooks: readonly MotionHooks[]): MotionHooks {
   return {
     configure: (definition, values) =>
       hooks.forEach((hook) => hook.configure?.(definition, values)),
-    validateUpdate: (input) => hooks.flatMap((hook) => hook.validateUpdate?.(input) ?? []),
+    validateUpdate: (input) => hooks.forEach((hook) => hook.validateUpdate?.(input)),
     preparePresentation: (time) => hooks.forEach((hook) => hook.preparePresentation?.(time)),
     releaseBindings: (time) => release((hook) => hook.releaseBindings?.(time)),
     onPresentationContextChanged: () => release((hook) => hook.onPresentationContextChanged?.()),
