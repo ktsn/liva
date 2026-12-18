@@ -76,7 +76,7 @@ function setup(
 
     freezeEnvironment() {},
 
-    validateUpdate() {},
+    validateUpdate: () => undefined,
 
     present(_previous, next) {
       observations.push(displayed)
