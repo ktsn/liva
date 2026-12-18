@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { decodeProperty } from '../motion/property-codec.ts'
-import type { PropertyValue, Timing } from '../model/definition.ts'
+import type { CssValue, PropertyValue, Timing } from '../model/definition.ts'
 
 const harness = createBrowserRuntimeHarness()
 const tween = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
@@ -11,7 +11,7 @@ const endpoint: PropertyValue = { kind: 'template', parts: [{ kind: 'reference',
 
 afterEach(() => harness.dispose())
 
-function pixels(name: string): PropertyValue {
+function pixels(name: string): CssValue {
   return { kind: 'template', parts: [{ kind: 'reference', path: [name] }, 'px'] }
 }
 
@@ -99,9 +99,10 @@ function resize(
   initial: string,
   watched: string | undefined,
   destination = '100%',
+  widthValue: PropertyValue = pixels('x'),
 ) {
   const child = { name: property, timing, value: endpoint }
-  const width = { name: 'width', value: pixels('x'), timing: basis }
+  const width = { name: 'width', value: widthValue, timing: basis }
   const { assembly, targets, errors } = harness.setup(
     {
       name: 'relativeChild',
@@ -142,6 +143,66 @@ function resize(
   assembly.runtime.updateParameters({ x: 200, end: destination })
 
   return { element, parent, positions, errors }
+}
+
+const transformState = (name: string, transform: PropertyValue) => ({
+  name,
+  targets: [{ name: 'self', properties: [{ name: 'transform', timing: tween, value: transform }] }],
+})
+
+function changeTransform(value: PropertyValue, legacy: boolean) {
+  const initial = { kind: 'literal', value: 'translateX(50px)' } as const
+  const { assembly, targets, errors } = harness.setup(
+    {
+      name: 'transform',
+      parameters: [{ name: 'active', type: 'boolean' }],
+      layers: [
+        {
+          name: 'move',
+          initialState: 'idle',
+          targets: [],
+          states: [transformState('idle', initial), transformState('active', value)],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'active',
+              when: { kind: 'reference', path: ['active'] },
+              transition: { targets: [] },
+            },
+          ],
+          occurrences: [
+            {
+              name: 'landed',
+              event: { kind: 'reference', path: ['self', 'transform', 'finished'] },
+            },
+          ],
+        },
+      ],
+    },
+    { active: false },
+  )
+  const element = targets.get('self')!
+
+  if (legacy) {
+    Object.defineProperty(element, 'computedStyleMap', { value: undefined })
+  }
+
+  const events: string[] = []
+  assembly.runtime.onEvent = (name) => events.push(name)
+
+  assembly.runtime.updateParameters({ active: true })
+
+  return { element, events, errors }
+}
+
+function widthExcursion(offset: number): PropertyValue {
+  return {
+    kind: 'keyframes',
+    frames: [
+      { offset, value: pixels('x') },
+      { offset: 1, value: { kind: 'literal', value: '100px' } },
+    ],
+  }
 }
 
 describe('property completion', () => {
@@ -405,6 +466,70 @@ describe('property completion', () => {
     expect(errors).toEqual([])
   })
 
+  it.each([
+    ['translate', 0.5, tween, 150],
+    ['width', 0.25, tween, 125],
+    ['translate', 0.25, spring, 100],
+  ] as const)(
+    'keeps %s playback when the width returns after a peak at %f with %j',
+    async (property, offset, timing, expected) => {
+      const { element, parent, positions, errors } = resize(
+        property,
+        tween,
+        timing,
+        '100px',
+        property,
+        '100%',
+        widthExcursion(offset),
+      )
+      const [width] = (parent ?? element).getAnimations()
+      const [playback] = element.getAnimations().filter((animation) => animation !== width)
+
+      expect(playback).toBeDefined()
+
+      width.pause()
+      playback.pause()
+      width.currentTime = offset * tween.durationMs
+      // Only native tweens interpolate against the moving basis. A paused numeric
+      // spring keeps its samples until a live reference update retargets it.
+      playback.currentTime = timing.kind === 'tween' ? width.currentTime : 0
+
+      await Promise.all([width.ready, playback.ready])
+
+      expect(positions).toEqual([])
+      expect(decodeProperty(element, property)?.values[0]).toBe(expected)
+
+      width.finish()
+      playback.finish()
+
+      await expect.poll(() => positions).toEqual([100])
+
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('finishes an unchanged translation despite a width excursion', async () => {
+    const { element, positions } = resize(
+      'translate',
+      tween,
+      tween,
+      '0px',
+      'translate',
+      '0%',
+      widthExcursion(0.25),
+    )
+    const [width] = element.getAnimations()
+
+    width.pause()
+    width.currentTime = 250
+
+    await width.ready
+
+    expect(getComputedStyle(element).width).toBe('200px')
+    expect(element.getAnimations()).toHaveLength(1)
+    expect(positions).toEqual([0])
+  })
+
   it('keeps a relative start when its basis is animated', async () => {
     const { element, positions } = resize('translate', tween, tween, '100%', 'translate', '200px')
     const [width, translation] = element.getAnimations()
@@ -641,54 +766,36 @@ describe('property completion', () => {
   })
 
   it.each([false, true])(
+    'completes identical state transforms immediately (without Typed OM: %s)',
+    async (legacy) => {
+      const { element, events, errors } = changeTransform(
+        { kind: 'literal', value: 'translateX(50px)' },
+        legacy,
+      )
+
+      expect(element.getAnimations()).toHaveLength(0)
+
+      await new Promise(requestAnimationFrame)
+
+      expect(events).toEqual(['landed'])
+      expect(new DOMMatrix(getComputedStyle(element).transform).e).toBe(50)
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each([false, true])(
     'plays an authored full turn when endpoint matrices match (without Typed OM: %s)',
     async (legacy) => {
-      const { assembly, targets, errors } = harness.setup(
+      const { element, events, errors } = changeTransform(
         {
-          name: 'spin',
-          parameters: [{ name: 'active', type: 'boolean' }],
-          layers: [
-            {
-              name: 'turn',
-              when: { kind: 'reference', path: ['active'] },
-              targets: [
-                {
-                  name: 'self',
-                  properties: [
-                    {
-                      name: 'transform',
-                      timing: tween,
-                      value: {
-                        kind: 'keyframes',
-                        frames: [
-                          { offset: 0, value: { kind: 'literal', value: 'rotate(0deg)' } },
-                          { offset: 1, value: { kind: 'literal', value: 'rotate(360deg)' } },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              ],
-              occurrences: [
-                {
-                  name: 'landed',
-                  event: { kind: 'reference', path: ['self', 'transform', 'finished'] },
-                },
-              ],
-            },
+          kind: 'keyframes',
+          frames: [
+            { offset: 0, value: { kind: 'literal', value: 'rotate(0deg)' } },
+            { offset: 1, value: { kind: 'literal', value: 'rotate(360deg)' } },
           ],
         },
-        { active: false },
+        legacy,
       )
-      const element = targets.get('self')!
-      if (legacy) {
-        Object.defineProperty(element, 'computedStyleMap', { value: undefined })
-      }
-
-      const events: string[] = []
-      assembly.runtime.onEvent = (name) => events.push(name)
-
-      assembly.runtime.updateParameters({ active: true })
 
       const [animation] = element.getAnimations()
       expect(animation).toBeDefined()

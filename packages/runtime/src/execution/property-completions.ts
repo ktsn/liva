@@ -101,9 +101,13 @@ export class PropertyCompletions {
 
     const property = plan.track.property
 
+    // Displayed starts (including interruptions) are already matrices. Native
+    // interpolation then uses matrices, so compare the destination in that form.
+    const compareFunctions = property === 'transform' && !/^matrix(?:3d)?\(/i.test(first)
+
     function endpoint(value: string) {
       return probeDestination(element, property, value, () => {
-        if (property === 'transform') {
+        if (compareFunctions) {
           // Computed matrices lose whole turns. Compare the function lists
           // and preserve authored values when Typed OM is unavailable.
           return [element.computedStyleMap?.().get(property)?.toString() ?? value]
