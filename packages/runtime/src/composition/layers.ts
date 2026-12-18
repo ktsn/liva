@@ -416,7 +416,7 @@ export function resolveLayers(
   event?: RuntimeValue,
   derive?: DeriveLayerResolution,
   scopes?: Map<string, TransitionScope>,
-  validate?: (resolution: LayerResolution) => readonly string[] | undefined,
+  controllerFallbacks?: (resolution: LayerResolution) => readonly string[],
 ): LayerResolution {
   const activeLayers: Record<string, boolean> = Object.create(null)
   const states = new Map<string, string>()
@@ -493,9 +493,9 @@ export function resolveLayers(
     compiledDefinitionFacts(definition) !== undefined,
     outgoing,
     (resolution) => {
-      const scopedFallbacks = validate?.(resolution)
-
       if (transitions.size || scopes?.size) {
+        const scopedFallbacks = controllerFallbacks?.(resolution)
+
         resolveTransitions(selection, transitions, capturedInputs, values, scopes, scopedFallbacks)
       }
     },
@@ -716,7 +716,10 @@ export function* layerChanges(previous: LayerResolution, next: LayerResolution) 
   for (const { name: target, properties } of next.presentation.targets) {
     const before = previous.presentation.targets.find((entry) => entry.name === target)?.properties
     for (const property of properties) {
-      const selected = next.transitions.get(property.owner)
+      // Controller declarations cannot play directional tracks. Counting one
+      // here would interrupt the scoped owner that determines its fallback.
+      // A restored ordinary declaration has no binding and can animate.
+      const selected = property.binding ? undefined : next.transitions.get(property.owner)
       const changed = differs(
         before?.find((candidate) => candidate.name === property.name),
         property,
