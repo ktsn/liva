@@ -164,7 +164,8 @@ export interface MotionHooks {
   /** Rechecks presentation ownership after receiver, playback-policy or lifetime changes. */
   onPresentationContextChanged?(): void
   dispose?(): void
-  validateUpdate?(input: PresentationInput): void
+  /** Validate scoped layers. Directional playback also needs the controller fallback keys. */
+  validateUpdate?(input: PresentationInput & { readonly directional: boolean }): readonly string[]
   allowsIncompleteBindings?(definition: Definition): boolean
   retainedBindings?(): readonly RetainedBinding[]
   hasRetainedPresentation?(): boolean
