@@ -13,7 +13,7 @@ import {
   testAppContext,
   type RuntimeAssembly,
 } from '../../__test__/helpers/assembly.ts'
-import type { Definition } from '../../model/definition.ts'
+import type { Declaration, Definition } from '../../model/definition.ts'
 import { PresenceOperation } from '../presence/presence-operation.ts'
 import { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { MotionRuntime } from '../../execution/motion-runtime.ts'
@@ -99,6 +99,52 @@ const state = (name: string, value: number) => ({
   targets: [{ name: 'body', properties: [{ name: 'opacity', value: variable(name) }] }],
 })
 
+function coveredTransition(properties: readonly Declaration[], advance: boolean): Definition {
+  return {
+    name: 'covered',
+    layers: [
+      {
+        name: 'step',
+        initialState: 'rest',
+        targets: [{ name: 'body', properties }],
+        states: [state('rest', 0.2), state('moving', 0.8)],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: { kind: 'boolean', value: advance },
+            transition: {
+              timing: properties.length ? undefined : timing,
+              letBindings: [
+                {
+                  name: 'peak',
+                  initializer: {
+                    kind: 'binary',
+                    operator: '/',
+                    left: { kind: 'number', value: 1 },
+                    right: { kind: 'number', value: 0 },
+                  },
+                },
+              ],
+              targets: [
+                {
+                  name: 'body',
+                  timing,
+                  timingProperties: ['opacity'],
+                  properties: [
+                    { name: 'opacity', keyframes: [{ offset: 0.5, value: variable('peak') }] },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      source.layers[0],
+    ],
+  }
+}
+
 describe('scoped preview operations', () => {
   it('samples new interaction locals from the preview receiver and leaves live subscriptions intact', () => {
     const input = {
@@ -143,71 +189,50 @@ describe('scoped preview operations', () => {
     expect(element.style.getPropertyValue('--focus')).toBe('false')
   })
 
-  const covered: Definition = {
-    name: 'covered',
-    layers: [
-      {
-        name: 'step',
-        initialState: 'rest',
-        targets: [],
-        states: [state('rest', 0.2), state('moving', 0.8)],
-        transitions: [
-          {
-            from: 'rest',
-            to: 'moving',
-            when: { kind: 'boolean', value: true },
-            transition: {
-              timing,
-              letBindings: [
-                {
-                  name: 'peak',
-                  initializer: {
-                    kind: 'binary',
-                    operator: '/',
-                    left: { kind: 'number', value: 1 },
-                    right: { kind: 'number', value: 0 },
-                  },
-                },
-              ],
-              targets: [
-                {
-                  name: 'body',
-                  properties: [
-                    { name: 'opacity', keyframes: [{ offset: 0.5, value: variable('peak') }] },
-                  ],
-                },
-              ],
-            },
-          },
-        ],
-      },
-      source.layers[0],
+  const coveredCases = [
+    ['nothing', []],
+    ['scale', [{ name: 'scale', value: { kind: 'literal', value: '1' } }]],
+    [
+      'layout',
+      [
+        {
+          kind: 'layout',
+          name: '$layout',
+          axes: { x: true, y: true, width: false, height: false },
+        },
+      ],
     ],
-  }
+  ] as const
 
-  it('skips covered transition locals during initial selection and binding', () => {
-    const { runtime, errors } = setup(covered)
+  it.each(coveredCases)(
+    'skips covered transition locals during initial selection and binding when the layer still owns %s',
+    (_, properties) => {
+      const { runtime, errors } = setup(coveredTransition(properties, true))
 
-    expect(runtime.composition.states.step).toBe('moving')
-    expect(errors).toEqual([])
-  })
+      expect(runtime.composition.states.step).toBe('moving')
+      expect(errors).toEqual([])
+    },
+  )
 
-  it('skips transition locals when a higher layer owns every directional track', () => {
-    const { inspection, element, errors } = setup(covered)
-    const rest = { states: { step: 'rest' }, layers: { base: true } }
-    const moving = { states: { step: 'moving' }, layers: { base: true } }
-    const transition = [{ layer: 'step', index: 0 }]
+  it.each(coveredCases)(
+    'skips covered transition locals in preview when the layer still owns %s',
+    (_, properties) => {
+      const { inspection, element, errors } = setup(coveredTransition(properties, false))
+      const rest = { states: { step: 'rest' }, layers: { base: true } }
+      const moving = { states: { step: 'moving' }, layers: { base: true } }
+      const transition = [{ layer: 'step', index: 0 }]
 
-    const selected = inspection.inspectComposition(moving, rest, transition)
-    const preview = inspection.previewComposition(rest, moving, transition)
-    preview.seek(500)
+      const selected = inspection.inspectComposition(moving, rest, transition)
+      const preview = inspection.previewComposition(rest, moving, transition)
+      preview.seek(500)
 
-    expect(selected.transitions.size).toBe(0)
-    expect(getComputedStyle(element).opacity).toBe('0.2')
-    expect(errors).toEqual([])
+      expect(selected.transitions.size).toBe(0)
+      expect(getComputedStyle(element).opacity).toBe('0.2')
+      expect(errors).toEqual([])
 
-    preview.end()
-  })
+      preview.end()
+    },
+  )
 
   it('inspects layout-only timing without exposing a CSS transition', () => {
     const { inspection } = setup({
