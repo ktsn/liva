@@ -801,18 +801,19 @@ describe('property completion', () => {
       await Promise.all(animations.map((animation) => animation.ready))
 
       const matrix = new DOMMatrix(getComputedStyle(item).transform)
-      const basis = parseFloat(getComputedStyle(item).getPropertyValue(dimension))
-
+      const basis = item.getBoundingClientRect()[axis === 'X' ? 'width' : 'height']
       const position = axis === 'X' ? matrix.e : matrix.f
+      // The midpoint cases have exact CSS pixel results. For the late peaks,
+      // match the six significant digits in Chromium's serialized matrix.
+      const expected =
+        time === 500
+          ? nested
+            ? 150
+            : 118.75
+          : Number((100 + ((basis - 100) * time) / 1000).toPrecision(6))
 
-      if (time === 500) {
-        expect(position).toBe(nested ? 150 : 118.75)
-      } else {
-        expect(basis).toBeGreaterThan(100)
-        // Computed CSS matrices serialize to six significant digits at this scale.
-        expect(position).toBeCloseTo(100 + ((basis - 100) * time) / 1000, 3)
-      }
-
+      expect(basis).toBeGreaterThan(100)
+      expect(position).toBe(expected)
       expect(events).toEqual([])
 
       for (const animation of animations) {
