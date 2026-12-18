@@ -99,6 +99,17 @@ export function ownsCanonicalProperty(
   return !contributes || canonicalPropertyOwner(declarations, canonicalProperty) === sourceProperty
 }
 
+/** A shorthand still contributes when only some of its components are covered. */
+export function ownsAnyComponent(declarations: DeclarationAddresses, name: string): boolean {
+  return declarations.some(
+    (declaration) =>
+      declaration.name === name &&
+      declaration.addresses.some(
+        (component) => canonicalPropertyOwner(declarations, component) === name,
+      ),
+  )
+}
+
 /**
  * Ordinary takeovers compare winning canonical declarations, independently of
  * controller output/fallback CSS. A changed obscured shorthand cannot take over

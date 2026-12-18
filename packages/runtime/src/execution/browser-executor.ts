@@ -14,7 +14,7 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import {
-  ownsCanonicalProperty,
+  ownsAnyComponent,
   prepareLayerChange,
   planLayerChange,
   planTrackObservations,
@@ -428,8 +428,12 @@ export class BrowserExecutor {
     const facts = this.presentationFacts()
     const changes: ReceiverPresentationChange[] = []
     const accepted = new Map<string, LayerResolution>()
-    const completions = facts.suspended ? undefined : this.#completions
-    const instant = completions && new Set<string>()
+    const tracker = facts.suspended ? undefined : this.#completions
+    const batch = tracker && {
+      completions: tracker,
+      instant: new Set<string>(),
+      stationary: new Array<ActiveTrack>(),
+    }
 
     for (const receiver of facts.receivers) {
       const key = layerPropertyKey(String(receiver.id), receiver.target)
@@ -452,7 +456,7 @@ export class BrowserExecutor {
         next: to,
         values: this.values,
         active,
-        retargets: completions?.retargets(from, to, retargets) ?? retargets,
+        retargets: tracker?.retargets(from, to, retargets) ?? retargets,
       })
       const displayed = new Map(
         this.observeDisplayed(
@@ -489,24 +493,12 @@ export class BrowserExecutor {
         changed.add(property)
       }
 
-      const start: TrackPlan[] = []
+      // Requests already passed canonical ownership and retain their original source timing.
+      const start = this.observeTracks(observations.requests).map((snapshot) =>
+        planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!,
+      )
 
-      for (const snapshot of this.observeTracks(observations.requests)) {
-        // Requests already passed canonical ownership and retain their original source timing.
-        const plan = planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!
-
-        if (
-          completions &&
-          instant &&
-          completions.stationary(element, snapshot, plan, preparation)
-        ) {
-          instant.add(layerPropertyKey(plan.track.target, plan.sourceProperty))
-        } else {
-          start.push(plan)
-        }
-      }
-
-      if (instant) {
+      if (batch) {
         for (const [track, timing] of timings) {
           if (timing.durationMs !== 0) {
             continue
@@ -514,16 +506,10 @@ export class BrowserExecutor {
 
           // Zero-duration tracks skip native expansion, but the same cascade
           // applies. One winning component is enough for a shorthand request.
-          const ownsComponent = addresses.some(
-            (declaration) =>
-              declaration.name === track.property &&
-              declaration.addresses.some((component) =>
-                ownsCanonicalProperty(addresses, declaration.name, component),
-              ),
-          )
-
-          if (ownsComponent) {
-            instant.add(layerPropertyKey(track.target, track.sourceProperty ?? track.property))
+          if (ownsAnyComponent(addresses, track.property)) {
+            batch.instant.add(
+              layerPropertyKey(track.target, track.sourceProperty ?? track.property),
+            )
           }
         }
       }
@@ -534,16 +520,60 @@ export class BrowserExecutor {
 
     const plan = planPresentation(next, facts, changes)
 
-    this.applyPlan(plan, () => contribution?.accept?.())
+    this.applyPlan(plan, () => contribution?.accept?.(), {
+      afterWrites: batch && ((prepared) => this.#selectPlayback(prepared, batch)),
+    })
     this.presented.clear()
 
     for (const [key, resolution] of accepted) {
       this.presented.set(key, resolution)
     }
 
-    if (completions && instant && this.environment) {
+    if (batch && this.environment) {
+      const { completions, instant, stationary } = batch
+
       completions.accept(changes, plan.cancel, instant, this.environment)
+
+      for (const entry of stationary) {
+        completions.finish(entry, this.environment)
+      }
     }
+  }
+
+  /** Finish stationary requests without starting their prepared native effects. */
+  #selectPlayback(
+    prepared: readonly ActiveTrack[],
+    { completions, stationary }: { completions: PropertyCompletions; stationary: ActiveTrack[] },
+  ) {
+    const moving: ActiveTrack[] = []
+
+    for (const entry of prepared) {
+      // Compare only after all receivers' writes. A parent updated later
+      // in the plan can change the child's percentage endpoint.
+      if (completions.stationary(entry.element, entry)) {
+        stationary.push(entry)
+
+        continue
+      }
+
+      // Native CSS endpoints are resolved at play time. Sample their
+      // reference now so the first frame cannot restart the new effect.
+      // Numeric spring trajectories retain their sampling-time reference.
+      if (entry.reference !== undefined && !entry.trajectory) {
+        const reference = propertyReference(
+          entry.element,
+          entry.track.property,
+          entry.track.keyframes.at(-1)!.value,
+        )
+        moving.push({ ...entry, reference })
+      } else {
+        moving.push(entry)
+      }
+    }
+
+    this.#effects.replace(stationary, [])
+
+    return moving
   }
 
   takeEffects(select: (entry: ActiveTrack) => boolean) {
@@ -973,11 +1003,12 @@ export class BrowserExecutor {
     plan: PresentationPlan,
     accept?: () => void,
     effects?: {
+      readonly afterWrites?: (prepared: readonly ActiveTrack[]) => ActiveTrack[]
       readonly reuseHandles?: (prepared: readonly ActiveTrack[]) => void
       readonly startTransient?: (prepared: readonly ActiveTrack[]) => void
     },
   ) {
-    const prepared: ActiveTrack[] = []
+    let prepared: ActiveTrack[] = []
 
     try {
       for (const track of plan.start) {
@@ -1029,6 +1060,7 @@ export class BrowserExecutor {
       return
     }
 
+    prepared = effects?.afterWrites?.(prepared) ?? prepared
     this.#effects.publish(prepared)
 
     if (effects?.startTransient) {

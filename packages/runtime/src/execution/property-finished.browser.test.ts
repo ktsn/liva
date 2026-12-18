@@ -218,52 +218,65 @@ describe('property completion', () => {
   )
 
   it.each([
-    ['translate', '0px', '0px 0px'],
-    ['translate', '0px', '0%'],
-    ['color', 'red', '#ff0000'],
-  ])('completes equivalent %s values %s and %s immediately', async (name, from, to) => {
-    const { assembly, targets, errors } = harness.setup(
-      {
-        name: 'equivalent',
-        parameters: [{ name: 'end', type: 'string' }],
-        layers: [
-          {
-            name: 'base',
-            targets: [
-              {
-                name: 'self',
-                properties: [
-                  {
-                    name,
-                    timing: tween,
-                    value: { kind: 'template', parts: [{ kind: 'reference', path: ['end'] }] },
-                  },
-                ],
-              },
-            ],
-            occurrences: [
-              {
-                name: 'landed',
-                event: { kind: 'reference', path: ['self', name, 'finished'] },
-              },
-            ],
-          },
-        ],
-      },
-      { end: from },
-    )
-    const events: string[] = []
-    assembly.runtime.onEvent = (event) => events.push(event)
+    ['translate', '0px', '0px 0px', 'red'],
+    ['translate', '0px', '0%', 'red'],
+    ['color', 'red', '#ff0000', 'red'],
+    ['opacity', '1', '100%', 'blue'],
+    ['translate', '0px', '0%', 'blue'],
+  ])(
+    'completes equivalent %s values %s and %s immediately with a %s background',
+    async (name, from, to, shade) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'equivalent',
+          parameters: [
+            { name: 'end', type: 'string' },
+            { name: 'shade', type: 'string' },
+          ],
+          layers: [
+            {
+              name: 'base',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      name: 'background-color',
+                      timing: instant,
+                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['shade'] }] },
+                    },
+                    {
+                      name,
+                      timing: tween,
+                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['end'] }] },
+                    },
+                  ],
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'landed',
+                  event: { kind: 'reference', path: ['self', name, 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        { end: from, shade: 'red' },
+      )
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
 
-    assembly.runtime.updateParameters({ end: to })
+      assembly.runtime.updateParameters({ end: to, shade })
 
-    expect(targets.get('self')!.getAnimations()).toHaveLength(0)
+      expect(targets.get('self')!.getAnimations()).toHaveLength(0)
 
-    await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
 
-    expect(events).toEqual(['landed'])
-    expect(errors).toEqual([])
-  })
+      expect(events).toEqual(['landed'])
+      expect(errors).toEqual([])
+    },
+  )
 
   it('compares an explicit start with the endpoint independently of the displayed style', async () => {
     const { element, state, errors } = setup(tween, {
@@ -337,6 +350,64 @@ describe('property completion', () => {
     await expect.poll(() => events).toEqual(['landed'])
 
     expect(decodeProperty(element, 'translate')?.values[0]).toBe(200)
+    expect(errors).toEqual([])
+  })
+
+  it('compares a child percentage with its parent’s updated width', async () => {
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'relativeChild',
+        parameters: [
+          { name: 'x', type: 'number' },
+          { name: 'end', type: 'string' },
+        ],
+        layers: [
+          {
+            name: 'resize',
+            targets: [
+              { name: 'child', properties: [{ name: 'width', timing: tween, value: endpoint }] },
+              {
+                name: 'parent',
+                properties: [{ name: 'width', value: pixels('x'), timing: instant }],
+              },
+            ],
+            occurrences: [
+              {
+                name: 'resized',
+                event: { kind: 'reference', path: ['child', 'width', 'finished'] },
+              },
+            ],
+          },
+        ],
+      },
+      { x: 100, end: '100px' },
+    )
+    const child = targets.get('child')!
+    targets.get('parent')!.append(child)
+    const widths: string[] = []
+    assembly.runtime.onEvent = () => widths.push(getComputedStyle(child).width)
+
+    assembly.runtime.updateParameters({ x: 200, end: '100%' })
+
+    const [animation] = child.getAnimations()
+    expect(animation).toBeDefined()
+
+    await animation.ready
+    await new Promise(requestAnimationFrame)
+
+    expect(child.getAnimations()[0]).toBe(animation)
+
+    animation.pause()
+    animation.currentTime = 500
+
+    await animation.ready
+
+    expect(getComputedStyle(child).width).toBe('150px')
+    expect(widths).toEqual([])
+
+    animation.finish()
+
+    await expect.poll(() => widths).toEqual(['200px'])
     expect(errors).toEqual([])
   })
 
@@ -525,4 +596,102 @@ describe('property completion', () => {
 
     expect(state()).toBe('moving')
   })
+
+  it.each([
+    ['width', 'inline-size', false, ['faded']],
+    ['inset', 'top', false, ['faded', 'resized']],
+    ['width', 'inline-size', true, ['faded', 'resized']],
+  ] as const)(
+    'rechecks queued %s completion after an earlier handler overlays %s (vertical receiver: %s)',
+    async (lower, upper, verticalReceiver, expected) => {
+      const faded = { kind: 'reference', path: ['self', 'opacity', 'finished'] } as const
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'queued-ownership',
+          // Presence permits one logical target to have multiple physical receivers.
+          enter: { targets: [] },
+          parameters: [
+            { name: 'end', type: 'number' },
+            { name: 'x', type: 'number' },
+          ],
+          layers: [
+            {
+              name: 'base',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    { name: 'opacity', value: endpoint, timing: instant },
+                    { name: lower, value: pixels('x'), timing: instant },
+                  ],
+                },
+              ],
+              occurrences: [
+                { name: 'faded', event: faded },
+                {
+                  name: 'resized',
+                  event: { kind: 'reference', path: ['self', lower, 'finished'] },
+                },
+              ],
+            },
+            {
+              name: 'overlay',
+              targets: [],
+              initialState: 'idle',
+              states: [
+                { name: 'idle', targets: [] },
+                {
+                  name: 'cover',
+                  targets: [
+                    {
+                      name: 'self',
+                      properties: [
+                        {
+                          name: upper,
+                          value: { kind: 'literal', value: '200px' },
+                          timing: instant,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              transitions: [
+                {
+                  from: 'idle',
+                  to: 'cover',
+                  event: faded,
+                  when: { kind: 'boolean', value: true },
+                  transition: { targets: [] },
+                },
+              ],
+            },
+          ],
+        },
+        { end: 0, x: 100 },
+      )
+      const first = targets.get('self')!
+
+      if (verticalReceiver) {
+        const second = document.createElement('div')
+        second.style.writingMode = 'vertical-rl'
+        harness.append(second)
+        assembly.executor.bind([
+          ['self', first],
+          ['self', second],
+        ])
+      }
+
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
+
+      assembly.runtime.updateParameters({ end: 1, x: 120 })
+
+      await new Promise(requestAnimationFrame)
+
+      expect(first.style.getPropertyValue(upper)).toBe('200px')
+      expect(events).toEqual(expected)
+      expect(errors).toEqual([])
+    },
+  )
 })

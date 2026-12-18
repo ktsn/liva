@@ -5,11 +5,11 @@ import { layerPropertyKey } from '../model/presentation.ts'
 import { decodeProperty, probeDestination } from '../motion/property-codec.ts'
 import { propertyRule } from '../motion/property-rules.ts'
 import type { ExecutionEnvironment } from './execution-contracts.ts'
-import type {
-  EffectId,
-  ReceiverPresentationChange,
-  TrackPlan,
-  TrackSnapshot,
+import {
+  ownsAnyComponent,
+  type EffectId,
+  type ReceiverPresentationChange,
+  type TrackPlan,
 } from './presentation-planner.ts'
 
 /** A request can own several native effects when CSS expands a shorthand. */
@@ -79,40 +79,21 @@ export class PropertyCompletions {
     return result
   }
 
-  /** Authored intermediate frames and momentum can move even between equal endpoints. */
-  stationary(
-    element: HTMLElement,
-    snapshot: TrackSnapshot,
-    plan: TrackPlan,
-    preparation: ReceiverPresentationChange['preparation'],
-  ) {
+  /** Compare rendered endpoints after the entire presentation's style writes.
+   * The first frame retains the displayed start captured before the update.
+   * Intermediate frames and carried momentum still require playback. */
+  stationary(element: HTMLElement, plan: TrackPlan) {
     if (!this.#watched.has(address(plan)) || plan.track.keyframes.length !== 2) {
       return false
     }
 
-    // Probes still see the previous CSS context. A simultaneous declaration
-    // change can alter a percentage basis or custom property after the writes.
-    if (plan.reference !== undefined || plan.track.keyframes.at(-1)!.value.includes('var(')) {
-      const key = layerPropertyKey(snapshot.source.target, snapshot.source.property)
-
-      if (
-        preparation.removedProperties.size ||
-        [...preparation.changed].some((other) => other !== key)
-      ) {
-        return false
-      }
-    }
-
-    const { start, end } = snapshot.motion ?? {}
-
-    if (start?.velocity.some((velocity) => velocity !== 0)) {
+    if (plan.trajectory?.(0).velocity.some((velocity) => velocity !== 0)) {
       return false
     }
 
-    // Numeric springs synthesize many samples. Their observed endpoints are
-    // already in the receiver's canonical coordinates.
     const first = plan.frames[0].value
-    const last = plan.frames.at(-1)!.value
+    // Spring frames may have been sampled against an earlier percentage basis.
+    const last = plan.track.keyframes.at(-1)!.value
 
     if (first === last) {
       return true
@@ -120,23 +101,16 @@ export class PropertyCompletions {
 
     const property = plan.track.property
 
-    // The implicit start is already displayed. Only probe authored values
-    // whose computed representation was not observed for spring handoff.
-    function endpoint(value: string, displayed: boolean) {
-      function read() {
-        return propertyRule(property)
+    function endpoint(value: string) {
+      return probeDestination(element, property, value, () =>
+        propertyRule(property)
           ? decodeProperty(element, property)?.values
-          : [displayed ? value : getComputedStyle(element).getPropertyValue(property)]
-      }
-
-      return displayed ? read() : probeDestination(element, property, value, read)
+          : [getComputedStyle(element).getPropertyValue(property)],
+      )
     }
 
-    const origin =
-      snapshot.displayed !== undefined || plan.trajectory
-        ? (start?.value ?? endpoint(first, true))
-        : endpoint(first, false)
-    const destination = end ?? endpoint(last, false)
+    const origin = endpoint(first)
+    const destination = endpoint(last)
 
     return !!origin && origin.every((value, index) => value === destination?.[index])
   }
@@ -157,7 +131,7 @@ export class PropertyCompletions {
       }
     }
 
-    for (const { preparation, active, start } of changes) {
+    for (const { receiver, preparation, active, start } of changes) {
       // A changed shorthand expands to every canonical address, including
       // longhands still owned by a higher declaration. Only retire a physical
       // effect when the accepted plan cancels it.
@@ -170,6 +144,26 @@ export class PropertyCompletions {
       // Queued completions no longer have an effect to cancel.
       for (const key of [...preparation.removedProperties, ...preparation.changed]) {
         this.#requests.delete(key)
+      }
+
+      // A handler ahead of a queued completion may cover the original
+      // declaration with a logical alias without changing its authored value.
+      // The same target can still contribute in a different writing mode.
+      for (const { name } of receiver.addresses) {
+        const key = layerPropertyKey(receiver.target, name)
+
+        if (this.#requests.get(key)?.size !== 0) {
+          continue
+        }
+
+        const retained = changes.some(
+          ({ receiver: other }) =>
+            other.target === receiver.target && ownsAnyComponent(other.addresses, name),
+        )
+
+        if (!retained) {
+          this.#requests.delete(key)
+        }
       }
 
       for (const plan of start) {
@@ -209,7 +203,15 @@ export class PropertyCompletions {
       time: performance.now(),
       snapshots: new Map(),
       event: key,
-      isCurrent: () => this.#requests.get(key) === request,
+      // The runtime checks once at dequeue. Consume this generation so later
+      // unrelated updates do not recheck ownership of a delivered completion.
+      isCurrent: () => {
+        if (this.#requests.get(key) !== request) {
+          return false
+        }
+
+        return this.#requests.delete(key)
+      },
     })
   }
 }
