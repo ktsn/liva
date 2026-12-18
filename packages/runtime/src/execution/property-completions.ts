@@ -1,3 +1,5 @@
+import { getOrAdd } from '../evaluation/map.ts'
+import type { ActiveTrack } from './browser-executor.ts'
 import type { LayerResolution } from '../composition/layers.ts'
 import { finishedProperty } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
@@ -17,6 +19,21 @@ type Request = Set<TrackPlan['id']>
 
 function address({ track, sourceProperty }: TrackPlan) {
   return layerPropertyKey(track.target, sourceProperty)
+}
+
+/**
+ * A displayed matrix interpolates as a whole against another single matrix
+ * or a different first primitive. Matching matrix prefixes can still have
+ * independently interpolated suffixes, padded with identities on either side.
+ * Keep the function lists when a variable could supply such a suffix.
+ */
+function usesMatrixInterpolation(first: string, last: string) {
+  const singleMatrix = /^matrix(?:3d)?\([^()]*\)$/i
+
+  return (
+    singleMatrix.test(first) &&
+    (singleMatrix.test(last) || /^(?:translate|scale|rotate|skew|perspective)/i.test(last))
+  )
 }
 
 /**
@@ -101,9 +118,8 @@ export class PropertyCompletions {
 
     const property = plan.track.property
 
-    // Displayed starts (including interruptions) are already matrices. Native
-    // interpolation then uses matrices, so compare the destination in that form.
-    const compareFunctions = property === 'transform' && !/^matrix(?:3d)?\(/i.test(first)
+    const compareFunctions =
+      property === 'transform' && !usesMatrixInterpolation(first.trim(), last.trim())
 
     function endpoint(value: string) {
       return probeDestination(element, property, value, () => {
@@ -123,6 +139,101 @@ export class PropertyCompletions {
     const destination = endpoint(last)
 
     return !!origin && origin.every((value, index) => value === destination?.[index])
+  }
+
+  /** Recheck coincident endpoints with the prepared group paused at zero.
+   * Only the target and its ancestors supply the box and inherited values
+   * used by relative endpoints. Keep unrelated receivers out of the probes. */
+  checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
+    const byElement = new Map<HTMLElement, ActiveTrack[]>()
+
+    for (const entry of prepared) {
+      getOrAdd(byElement, entry.element, () => []).push(entry)
+    }
+
+    for (const candidate of candidates) {
+      const first = candidate.frames[0].value
+      const last = candidate.track.keyframes.at(-1)!.value
+
+      // Identical CSS values and literal opacity ratios cannot diverge with
+      // layout. A var() or inherited opacity still needs its live context.
+      if (
+        first === last ||
+        (candidate.track.property === 'opacity' &&
+          Number.isFinite(parseFloat(first)) &&
+          Number.isFinite(parseFloat(last)))
+      ) {
+        continue
+      }
+
+      if (
+        !this.stationary(candidate.element, candidate) ||
+        this.#movesBetweenEndpoints(candidate, byElement)
+      ) {
+        candidates.delete(candidate)
+      }
+    }
+  }
+
+  #movesBetweenEndpoints(
+    candidate: ActiveTrack,
+    byElement: ReadonlyMap<HTMLElement, ActiveTrack[]>,
+  ) {
+    const inputs: ActiveTrack[] = []
+    const times = new Set<number>()
+
+    for (let node: HTMLElement | null = candidate.element; node; node = node.parentElement) {
+      for (const entry of byElement.get(node) ?? []) {
+        if (entry === candidate) {
+          continue
+        }
+
+        inputs.push(entry)
+
+        for (const frame of entry.track.keyframes) {
+          if (frame.offset > 0 && frame.offset < 1) {
+            times.add(frame.offset * entry.durationMs)
+          }
+        }
+      }
+    }
+
+    // Constraints can cross between authored frames. Even two linear tweens
+    // (width increasing and max-width decreasing) can have identical endpoints.
+    if (inputs.length > 1) {
+      let previous = 0
+
+      const boundaries = new Set([...times, ...inputs.map((entry) => entry.durationMs)])
+
+      for (const end of [...boundaries].toSorted((a, b) => a - b)) {
+        times.add((previous + end) / 2)
+        previous = end
+      }
+    }
+
+    if (!times.size) {
+      return false
+    }
+
+    // Seek concurrent effects together. Applying just one width while
+    // max-width stays at its start can hide a real change of reference.
+    try {
+      for (const time of times) {
+        for (const { animation } of inputs) {
+          animation.currentTime = time
+        }
+
+        if (!this.stationary(candidate.element, candidate)) {
+          return true
+        }
+      }
+
+      return false
+    } finally {
+      for (const { animation } of inputs) {
+        animation.currentTime = 0
+      }
+    }
   }
 
   /** Commit only after successful native effect installation and final style writes. */

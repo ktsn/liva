@@ -42,12 +42,7 @@ import type {
   DisplayedRequest,
   DisplayedValue,
 } from './execution-contracts.ts'
-import {
-  propertyReference,
-  propertyAddresses,
-  canonicalTracks,
-  probeDestination,
-} from '../motion/property-codec.ts'
+import { propertyReference, propertyAddresses, canonicalTracks } from '../motion/property-codec.ts'
 import {
   composeEvaluatedLayers,
   type EvaluatedLayer,
@@ -571,26 +566,7 @@ export class BrowserExecutor {
     }
 
     if (batch && candidates && projectStart) {
-      const checkContext = () => {
-        for (const entry of candidates) {
-          if (!batch.completions.stationary(entry.element, entry)) {
-            candidates.delete(entry)
-          }
-        }
-      }
-
-      checkContext()
-
-      // A size can return to its initial value after an excursion. Probe the
-      // authored intermediate values directly, independently of offset, easing
-      // and the generated samples of numeric springs.
-      for (const { element, track } of prepared) {
-        for (const frame of track.keyframes) {
-          if (candidates.size && frame.offset > 0 && frame.offset < 1) {
-            probeDestination(element, track.property, frame.value, checkContext)
-          }
-        }
-      }
+      batch.completions.checkIntermediateFrames(prepared, candidates)
     }
 
     for (const entry of prepared) {

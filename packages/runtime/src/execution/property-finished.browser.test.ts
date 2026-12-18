@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { decodeProperty } from '../motion/property-codec.ts'
 import type { CssValue, PropertyValue, Timing } from '../model/definition.ts'
@@ -100,9 +100,15 @@ function resize(
   watched: string | undefined,
   destination = '100%',
   widthValue: PropertyValue = pixels('x'),
+  maximum?: PropertyValue,
 ) {
   const child = { name: property, timing, value: endpoint }
-  const width = { name: 'width', value: widthValue, timing: basis }
+  const widths = [{ name: 'width', value: widthValue, timing: basis }]
+
+  if (maximum) {
+    widths.push({ name: 'max-width', value: maximum, timing: basis })
+  }
+
   const { assembly, targets, errors } = harness.setup(
     {
       name: 'relativeChild',
@@ -117,9 +123,9 @@ function resize(
             property === 'width'
               ? [
                   { name: 'child', properties: [child] },
-                  { name: 'parent', properties: [width] },
+                  { name: 'parent', properties: widths },
                 ]
-              : [{ name: 'child', properties: [width, child] }],
+              : [{ name: 'child', properties: [...widths, child] }],
           occurrences: watched
             ? [
                 {
@@ -202,6 +208,49 @@ function widthExcursion(offset: number): PropertyValue {
       { offset, value: pixels('x') },
       { offset: 1, value: { kind: 'literal', value: '100px' } },
     ],
+  }
+}
+
+function measureProbes(count: number, name: string, from: string, to: string) {
+  const names = Array.from({ length: count }, (_, index) => 'item' + index)
+  const { assembly, errors } = harness.setup(
+    {
+      name: 'group',
+      parameters: [
+        { name: 'x', type: 'number' },
+        { name: 'end', type: 'string' },
+      ],
+      layers: [
+        {
+          name: 'resize',
+          targets: names.map((target, index) => ({
+            name: target,
+            properties: [
+              { name: 'width', timing: tween, value: widthExcursion((index + 1) / (count + 1)) },
+              { name, timing: tween, value: endpoint },
+            ],
+          })),
+          occurrences: names.map((target) => ({
+            name: target,
+            event: { kind: 'reference' as const, path: [target, name, 'finished'] },
+          })),
+        },
+      ],
+    },
+    { x: 100, end: from },
+  )
+  const events: string[] = []
+  assembly.runtime.onEvent = (event) => events.push(event)
+
+  const probes = vi.spyOn(Element.prototype, 'animate')
+  try {
+    assembly.runtime.updateParameters({ x: 200, end: to })
+
+    expect(errors).toEqual([])
+
+    return { probes: probes.mock.calls.length, events }
+  } finally {
+    probes.mockRestore()
   }
 }
 
@@ -508,6 +557,74 @@ describe('property completion', () => {
     },
   )
 
+  it.each([
+    ['opacity', '1', '100%'],
+    ['translate', '0px', '0%'],
+  ])(
+    'keeps endpoint probes proportional to the number of independent %s targets',
+    async (name, from, to) => {
+      const small = measureProbes(5, name, from, to)
+      const large = measureProbes(30, name, from, to)
+
+      await new Promise(requestAnimationFrame)
+
+      expect(small.events).toHaveLength(5)
+      expect(large.events).toHaveLength(30)
+      expect(large.probes).toBeLessThanOrEqual(6 * small.probes)
+    },
+  )
+
+  it.each([
+    ['peak together', widthExcursion(0.5), widthExcursion(0.5), 1000, 150],
+    [
+      'cross',
+      pixels('x'),
+      { kind: 'template', parts: ['calc(300px - ', { kind: 'reference', path: ['x'] }, 'px)'] },
+      1000,
+      125,
+    ],
+    [
+      'cross before the translation ends',
+      pixels('x'),
+      { kind: 'template', parts: ['calc(300px - ', { kind: 'reference', path: ['x'] }, 'px)'] },
+      400,
+      110,
+    ],
+  ] as const)(
+    'keeps relative playback when width and max-width %s',
+    async (_, width, maximum, durationMs, expected) => {
+      const { element, positions, errors } = resize(
+        'translate',
+        { ...tween, durationMs },
+        tween,
+        '100px',
+        'translate',
+        '100%',
+        width,
+        maximum,
+      )
+      const animations = element.getAnimations()
+
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = durationMs / 2
+      }
+
+      await Promise.all(animations.map((animation) => animation.ready))
+
+      expect(positions).toEqual([])
+      expect(decodeProperty(element, 'translate')?.values[0]).toBe(expected)
+
+      for (const animation of animations) {
+        animation.finish()
+      }
+
+      await expect.poll(() => positions).toEqual([100])
+
+      expect(errors).toEqual([])
+    },
+  )
+
   it('finishes an unchanged translation despite a width excursion', async () => {
     const { element, positions } = resize(
       'translate',
@@ -765,35 +882,44 @@ describe('property completion', () => {
     expect(errors).toEqual([])
   })
 
-  it.each([false, true])(
-    'completes identical state transforms immediately (without Typed OM: %s)',
-    async (legacy) => {
+  describe.each([false, true])('transform interpolation (without Typed OM: %s)', (legacy) => {
+    it.each(['translateX(50px)', 'matrix(1,0,0,1,50,0)', 'translateX(50px) rotate(360deg)'])(
+      'completes immediately when the displayed matrix stays at %s',
+      async (value) => {
+        const { element, events, errors } = changeTransform({ kind: 'literal', value }, legacy)
+
+        expect(element.getAnimations()).toHaveLength(0)
+
+        await new Promise(requestAnimationFrame)
+
+        expect(events).toEqual(['landed'])
+        expect(new DOMMatrix(getComputedStyle(element).transform).e).toBe(50)
+        expect(errors).toEqual([])
+      },
+    )
+
+    const matrix = 'matrix(1, 0, 0, 1, 0, 0)'
+    const matrix3d = 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)'
+
+    it.each([
+      ['an authored full turn', 'rotate(0deg)', 'rotate(360deg)', -1],
+      ['a full turn after a matrix', `${matrix} rotate(0deg)`, `${matrix} rotate(360deg)`, -1],
+      ['a missing final rotation', `${matrix3d} rotate(360deg)`, matrix3d, -1],
+      ['a missing initial rotation', undefined, 'matrix(1, 0, 0, 1, 50, 0) rotate(360deg)', -1],
+      ['a rotation from a CSS variable', matrix, `var(--end, ${matrix} rotate(360deg))`, -1],
+      ['opposing scales', `${matrix} scale(1)`, 'matrix(2, 0, 0, 2, 0, 0) scale(0.5)', 1.125],
+    ] as const)('interpolates %s when endpoint matrices match', async (_, from, to, scale) => {
+      const destination = { kind: 'literal', value: to } as const
       const { element, events, errors } = changeTransform(
-        { kind: 'literal', value: 'translateX(50px)' },
-        legacy,
-      )
-
-      expect(element.getAnimations()).toHaveLength(0)
-
-      await new Promise(requestAnimationFrame)
-
-      expect(events).toEqual(['landed'])
-      expect(new DOMMatrix(getComputedStyle(element).transform).e).toBe(50)
-      expect(errors).toEqual([])
-    },
-  )
-
-  it.each([false, true])(
-    'plays an authored full turn when endpoint matrices match (without Typed OM: %s)',
-    async (legacy) => {
-      const { element, events, errors } = changeTransform(
-        {
-          kind: 'keyframes',
-          frames: [
-            { offset: 0, value: { kind: 'literal', value: 'rotate(0deg)' } },
-            { offset: 1, value: { kind: 'literal', value: 'rotate(360deg)' } },
-          ],
-        },
+        from
+          ? {
+              kind: 'keyframes',
+              frames: [
+                { offset: 0, value: { kind: 'literal', value: from } },
+                { offset: 1, value: destination },
+              ],
+            }
+          : destination,
         legacy,
       )
 
@@ -806,7 +932,7 @@ describe('property completion', () => {
       await animation.ready
 
       const midpoint = new DOMMatrix(getComputedStyle(element).transform)
-      expect([midpoint.a, midpoint.d]).toEqual([-1, -1])
+      expect([midpoint.a, midpoint.d]).toEqual([scale, scale])
       expect(events).toEqual([])
 
       animation.finish()
@@ -814,8 +940,8 @@ describe('property completion', () => {
       await expect.poll(() => events).toEqual(['landed'])
 
       expect(errors).toEqual([])
-    },
-  )
+    })
+  })
 
   it('plays intermediate keyframes even when endpoints coincide', async () => {
     const { element, state } = setup(
