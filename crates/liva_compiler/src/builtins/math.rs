@@ -13,15 +13,15 @@ const PAIR: &[Parameter] = &[number("a"), number("b")];
 const ANGLE: &[Parameter] = &[number("angle")];
 
 macro_rules! numeric {
-    ($name:literal, $parameters:expr) => {
+    ($name:literal, $($parameters:expr),+) => {
         (
             $name,
             SymbolKind::Function(&Function {
                 name: $name,
-                signatures: &[Signature {
+                signatures: &[$(Signature {
                     parameters: $parameters,
                     return_type: Type::Number,
-                }],
+                }),+],
             }),
         )
     };
@@ -29,6 +29,7 @@ macro_rules! numeric {
 
 pub const MEMBERS: &[(&str, SymbolKind)] = &[
     ("pi", SymbolKind::Value(Type::Number)),
+    numeric!("random", &[], &[number("min"), number("max")]),
     numeric!("abs", VALUE),
     numeric!("min", PAIR),
     numeric!("max", PAIR),

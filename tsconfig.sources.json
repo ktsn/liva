@@ -20,6 +20,7 @@
       "@liva/runtime/features/math": ["./packages/runtime/src/features/math.ts"],
       "@liva/runtime/features/presence": ["./packages/runtime/src/features/presence/index.ts"],
       "@liva/runtime/features/preview": ["./packages/runtime/src/features/preview/index.ts"],
+      "@liva/runtime/features/random": ["./packages/runtime/src/features/random.ts"],
       "@liva/runtime/features/reactive": ["./packages/runtime/src/features/reactive/index.ts"],
       "@liva/runtime/features/spring": ["./packages/runtime/src/features/spring/index.ts"],
       "@liva/runtime/features/step-end": ["./packages/runtime/src/features/step-end.ts"],

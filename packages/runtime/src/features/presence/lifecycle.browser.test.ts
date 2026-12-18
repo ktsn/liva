@@ -404,6 +404,75 @@ describe('lifecycle effects', () => {
     }
   })
 
+  it('keeps the accepted random sample when a changed bound fails frame validation', () => {
+    const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const draw = vi
+      .spyOn(Math, 'random')
+      .mockReturnValueOnce(0)
+      .mockReturnValue(1 - Number.EPSILON)
+    const inputs = { bound: 0.5, divisor: 1 }
+
+    try {
+      const { instance, session, element } = setup(
+        'enter',
+        { kind: 'tween', durationMs: 10000, easing: 'linear' },
+        {
+          parameters: [
+            { name: 'bound', type: 'number' },
+            { name: 'divisor', type: 'number' },
+          ],
+          inputs,
+          letBindings: [
+            {
+              name: 'start',
+              initializer: {
+                kind: 'call',
+                function: 'math.random',
+                arguments: [
+                  { name: 'min', value: { kind: 'number', value: 0.25 } },
+                  { name: 'max', value: { kind: 'reference', path: ['bound'] } },
+                ],
+              },
+            },
+          ],
+          frames: [
+            {
+              offset: 0.5,
+              value: {
+                kind: 'template',
+                parts: [
+                  {
+                    kind: 'binary',
+                    operator: '/',
+                    left: { kind: 'reference', path: ['start'] },
+                    right: { kind: 'reference', path: ['divisor'] },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      )
+
+      session.initialize()
+      session.play()
+      instance.runtime.updateParameters({ bound: 1, divisor: 0 })
+
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ code: 'runtime.expression' }))
+
+      instance.runtime.updateParameters(inputs)
+      const [animation] = element.getAnimations()
+      animation.pause()
+      animation.currentTime = 5000
+
+      expect(getComputedStyle(element).opacity).toBe('0.25')
+      expect(draw).toHaveBeenCalledTimes(2)
+    } finally {
+      draw.mockRestore()
+      report.mockRestore()
+    }
+  })
+
   it('captures lifecycle locals separately and releases their calls at interruption', () => {
     const unbind = vi.fn<() => void>()
     const dispose = vi.fn<() => void>()

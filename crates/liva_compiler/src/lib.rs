@@ -40,6 +40,14 @@ pub struct Mapping {
     pub kind: String,
 }
 
+struct Handler {
+    event: expression::Expression,
+    scope: expression::Scope,
+    bindings: Vec<LetBinding>,
+    transitions: Vec<usize>,
+    occurrences: Vec<Occurrence>,
+}
+
 struct BindingView {
     name: String,
     initializer: Expr,
@@ -186,21 +194,21 @@ impl Compiler {
         }
 
         let text = decorator.expression_text();
-        let source = text.as_str();
+        let base = decorator.expression_range().start;
 
-        let result = expression::parse_with_diagnostics(source).and_then(|parsed| {
+        let result = expression::parse_with_diagnostics(&text).and_then(|parsed| {
             if parsed.check(scope)? != expected {
                 return Err(parsed.error(format!("Decorator requires {}", expected)));
             }
 
-            parsed.to_output(scope)
+            parsed.lower(Some(scope), base)
         });
 
         match result {
             Ok(value) => Some(value),
             Err(mut error) => {
-                error.range.start += decorator.range().start + 1;
-                error.range.end += decorator.range().start + 1;
+                error.range.start += base;
+                error.range.end += base;
                 self.expression_error(error);
                 None
             }
@@ -488,7 +496,7 @@ impl Compiler {
         });
 
         Transition {
-            let_bindings,
+            let_bindings: scope.with_samples(let_bindings),
             timing: None,
             targets,
             timing_expression,
@@ -1387,8 +1395,7 @@ impl Compiler {
 
                     // Check each header even when its block contains no transitions.
                     // Reuse the result so several transitions do not duplicate diagnostics.
-                    let mut occurrences = vec![];
-                    let events: BTreeMap<_, _> = layer.event_blocks().enumerate().filter_map(|(index, block)| {
+                    let mut events: BTreeMap<_, _> = layer.event_blocks().enumerate().filter_map(|(index, block)| {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
                         match event.check(scope).and_then(|ty| {
@@ -1402,17 +1409,25 @@ impl Compiler {
                                 let path = format!("{layer_path}/on/{index}");
                                 let (scope, bindings) = self.lower_scope(&block, &path, scope, None);
 
+                                let mut occurrences = vec![];
+
                                 for notification in block.children::<syn::Event>() {
                                     occurrences.push(Occurrence {
                                         event: event.clone(),
                                         state: block.enclosing_state().and_then(|state| state.name()),
-                                        event_bindings: bindings.clone(),
+                                        event_bindings: vec![],
                                         name: self.event_name(&notification),
                                         when: self.event_condition(&notification, &scope),
                                     });
                                 }
 
-                                Some((block.range().start, (event, scope, bindings)))
+                                Some((block.range().start, Handler {
+                                    event,
+                                    scope,
+                                    bindings,
+                                    transitions: vec![],
+                                    occurrences,
+                                }))
                             }
 
                             Err(error) => {
@@ -1425,10 +1440,12 @@ impl Compiler {
                     let mut guarded = vec![];
 
                     for transition in layer.transitions() {
-                        let handler = transition.event_block().and_then(|block| events.get(&block.range().start));
-                        let event = handler.map(|(event, _, _)| event.clone());
-                        let scope = handler.map_or_else(|| enclosing_scope(transition.enclosing_state()), |(_, scope, _)| scope);
-                        let event_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
+                        let handler = transition.event_block().and_then(|block| events.get_mut(&block.range().start));
+                        let event = handler.as_ref().map(|handler| handler.event.clone());
+                        let scope = handler.as_ref().map_or_else(
+                            || enclosing_scope(transition.enclosing_state()),
+                            |handler| &handler.scope,
+                        );
 
                         let Some(syn::TransitionSelector::Directional { from, to }) =
                             transition.selector()
@@ -1514,8 +1531,12 @@ impl Compiler {
                             }
                         }
 
+                        if let Some(handler) = handler {
+                            handler.transitions.push(guarded.len());
+                        }
+
                         guarded.push(GuardedTransition {
-                            event_bindings,
+                            event_bindings: vec![],
                             event,
                             from: match from.as_slice() {
                                 [name] => TransitionSource::Single(name.clone()),
@@ -1527,10 +1548,31 @@ impl Compiler {
                         });
                     }
 
+                    // A guard can add inline samples to its enclosing state or handler.
+                    // Finish both after all guards. State scopes are ordered by source offset.
+                    for (state, local) in layer_states.iter_mut().zip(state_scopes.into_values()) {
+                        state.let_bindings = local.with_samples(std::mem::take(&mut state.let_bindings));
+                    }
+
+                    let mut occurrences = vec![];
+
+                    for handler in events.into_values() {
+                        let bindings = handler.scope.with_samples(handler.bindings);
+
+                        for mut occurrence in handler.occurrences {
+                            occurrence.event_bindings = bindings.clone();
+                            occurrences.push(occurrence);
+                        }
+
+                        for index in handler.transitions {
+                            guarded[index].event_bindings = bindings.clone();
+                        }
+                    }
+
                     definition.layers.push(Layer {
-                        let_bindings,
                         timing_expression: self.decorator_expression(&layer, &scope, expression::Type::Timing),
                         occurrences,
+                        let_bindings: scope.with_samples(let_bindings),
                         transitions: guarded,
                         states: layer_states,
                         initial_state: initial_states.into_iter().next(),
@@ -1579,7 +1621,7 @@ impl Compiler {
         }
 
         let (bindings, diagnostics) = controllers.finish();
-        definition.let_bindings = bindings;
+        definition.let_bindings = scope.with_samples(bindings);
         self.diagnostics.extend(diagnostics);
 
         self.validate(&definition, node);

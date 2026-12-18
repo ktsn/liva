@@ -93,9 +93,13 @@ export const reactiveFeature = {
   },
 } satisfies Feature
 
-export function reactiveBuiltinFeature(name: string, builtin: ReactiveBuiltins[string]): Feature {
+export function reactiveBuiltinFeature(
+  name: string,
+  builtin: ReactiveBuiltins[string],
+  id = name,
+): Feature {
   return {
-    id: name,
+    id,
     requires: [reactiveFeature],
     scope: () => ({ reactive: { [name]: builtin } }),
   }

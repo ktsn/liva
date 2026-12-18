@@ -1,6 +1,8 @@
 //! Lexical symbols shared by expression checking and editor analysis.
+use crate::ir::LetBinding;
 use crate::{builtins, expression::Type};
 use liva_syntax::Range;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -53,6 +55,7 @@ impl Symbol {
 pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
+    samples: RefCell<BTreeMap<usize, LetBinding>>,
     owner: Option<String>,
 }
 
@@ -67,6 +70,7 @@ impl Scope {
         let mut builtins = Self {
             symbols: BTreeMap::new(),
             parent: None,
+            samples: RefCell::default(),
             owner: None,
         };
 
@@ -85,6 +89,7 @@ impl Scope {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(builtins)),
+            samples: RefCell::default(),
             owner: None,
         }
     }
@@ -94,7 +99,36 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
             owner: Some(owner.into()),
+            samples: RefCell::default(),
         }
+    }
+
+    /// A grouped target lowers the same syntax once per target. Key the binding
+    /// by the original byte offset so those reads share one draw.
+    pub(crate) fn sample(
+        &self,
+        offset: usize,
+        initializer: crate::expression::Expression,
+    ) -> String {
+        // The runtime key uses the lexical ordinal so edits that shift source
+        // offsets can still match live samples in an editor preview.
+        let mut samples = self.samples.borrow_mut();
+        let index = samples.len();
+
+        samples
+            .entry(offset)
+            .or_insert_with(|| LetBinding {
+                name: self.qualify(&format!("$random{index}")),
+                initializer,
+            })
+            .name
+            .clone()
+    }
+
+    /// Seal a scope after lowering all of its declarations and expressions.
+    pub(crate) fn with_samples(&self, mut bindings: Vec<LetBinding>) -> Vec<LetBinding> {
+        bindings.extend(self.samples.take().into_values());
+        bindings
     }
 
     /// Source edits can move a declaration without changing its lexical owner.

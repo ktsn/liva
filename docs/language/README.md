@@ -247,6 +247,27 @@ the square root of a negative number, fails evaluation. On update the motion
 keeps its last valid presentation. A local declaration named `math` shadows
 the entire namespace.
 
+### Random samples
+
+`math.random()` returns a number between 0 and 1, including both endpoints.
+`math.random(min: a, max: b)` includes both numeric bounds and returns `a` when
+`a >= b`.
+
+Each call draws independently when its enclosing scope starts. The sample lasts
+until a bound changes or the scope ends. Reentering the scope draws again.
+Use one binding to share a sample across several expressions.
+
+```liva
+state airborne {
+  let height = math.random(min: 8, max: 12)
+  let adjustedHeight = height * scale
+  sprite { translate: 0 ${-adjustedHeight}% }
+}
+```
+
+Changing `scale` during this step updates the translation while preserving
+`height`. A new visit to `airborne` samples a new height.
+
 ### Operators and grouping
 
 Operators use their usual precedence. Use parentheses to group an expression.

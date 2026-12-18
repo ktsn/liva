@@ -72,6 +72,10 @@
       "types": "./dist/features/preview/index.d.ts",
       "default": "./dist/features/preview/index.js"
     },
+    "./features/random": {
+      "types": "./dist/features/random.d.ts",
+      "default": "./dist/features/random.js"
+    },
     "./features/reactive": {
       "types": "./dist/features/reactive/index.d.ts",
       "default": "./dist/features/reactive/index.js"
