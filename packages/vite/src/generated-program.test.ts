@@ -13,6 +13,7 @@ import {
   finite,
   loadGeneratedBundle,
   resolveComposition,
+  resolveLayerTracks,
   type Definition,
   type Expression,
   type RuntimeDiagnostic,
@@ -674,14 +675,25 @@ describe('generated playback program', () => {
       expect(report).not.toHaveBeenCalled()
       expect(runtime.composition.states.phase).toBe('moving')
 
-      const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
-        resolveComposition(preview, values, runtime.composition, before, [
+      const candidate = evaluateCandidate(runtime, standardFeatures, preview, (values) => {
+        const previous = resolveComposition(preview, values, before)
+        const after = resolveComposition(preview, values, runtime.composition, before, [
           { layer: 'phase', index: 0 },
-        ]),
-      )
+        ])
+        const tracks = resolveLayerTracks(
+          previous,
+          after,
+          values,
+          () => '0',
+          () => {},
+        )
 
-      expect(after.transitions.get('phase')?.transition.targets.map(({ name }) => name)).toEqual([
-        'body',
+        return { targets: after.transitions.get('phase')?.transition.targets, tracks }
+      })
+
+      expect(candidate.targets).toMatchObject([{ name: 'body' }])
+      expect(candidate.tracks).toMatchObject([
+        { target: 'body', property: 'opacity', timing: { durationMs: 100 } },
       ])
 
       runtime.dispose()
