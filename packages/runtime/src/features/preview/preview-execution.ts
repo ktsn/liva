@@ -6,7 +6,6 @@ import {
   planTrackObservations,
   presentationWrites,
   trackTiming,
-  type PresentationFacts,
   type PresentationPlan,
   type ReceiverFacts,
   type StyleWrite,
@@ -101,20 +100,6 @@ export class PreviewExecution implements PresentationSession {
         }
       },
     })
-  }
-
-  motionChanged(): boolean {
-    if (this.mode === 'live') {
-      return false
-    }
-
-    const plan = planPreviewMotionChange(this.#host.layerResolution, this.#host.presentationFacts())
-
-    if (plan) {
-      this.#host.applyPlan(plan)
-    }
-
-    return true
   }
 
   /** Retargets live effects underneath the paused preview without touching its styles. */
@@ -218,32 +203,5 @@ export function planPreviewPresentation(
     preserveLifecycle: false,
     writes: presentationWrites(resolution, receivers),
     start,
-  }
-}
-
-/** Settles ordinary effects under reduced motion while preserving manual seeking. */
-export function planPreviewMotionChange(
-  resolution: LayerResolution,
-  facts: PresentationFacts,
-): PresentationPlan | undefined {
-  if (!facts.reduced) {
-    return undefined
-  }
-
-  const cancel = facts.active.filter((effect) => !effect.preview).map((effect) => effect.id)
-
-  if (!cancel.length) {
-    return undefined
-  }
-
-  return {
-    resolution,
-    mode: 'maintenance',
-    cancel,
-    restore: false,
-    preserveLifecycle: true,
-    writes: [],
-    start: [],
-    resetMotion: false,
   }
 }

@@ -117,8 +117,8 @@ Enabling layout while changing geometry in the same update uses a fresh
 pre-update shape. Initial mount, replacement, missing geometry, and undefined
 size ratios settle immediately. Interruption carries the displayed physical
 origin, border edges, and velocity into the new destination using current timing.
-Disabling layout or dropping an axis releases its correction. Reduced motion
-settles immediately.
+Disabling layout or dropping an axis releases its correction.
+[Motion preferences](layers.md#motion-preferences) apply to layout animation too.
 
 Projection uses the [supported geometry](#supported-geometry),
 including its single-box HTML scope, 2D transforms, and scroll-neutral coordinates.

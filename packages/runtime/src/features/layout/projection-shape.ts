@@ -224,7 +224,7 @@ function fixedEdge(
  * matching box motion. Direction-changing affine edges keep their six-component
  * trajectory; no independent spring of magnitudes or determinant-sign restriction
  * is imposed. Static reflected frames remain supported. Caller owns cancellation,
- * reduced motion, the common clock and intermediate singular-shape settlement.
+ * the common clock and intermediate singular-shape settlement.
  */
 export function planProjectionVector(
   start: ProjectionVectorState | undefined,
