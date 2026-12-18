@@ -491,6 +491,55 @@ describe('relative property controllers', () => {
     expect(errors).toEqual([])
   })
 
+  it('reads the displayed receiver before evaluating a newly active local controller alias', () => {
+    const { element, instance, inputs, errors } = setup('x', (value) => {
+      const layer = withLocalAlias(value).layers[1]
+
+      return {
+        ...value,
+        letBindings: [],
+        layers: [
+          {
+            ...layer,
+            letBindings: [
+              ...value.letBindings!,
+              ...layer.letBindings!,
+              { name: 'position', initializer: reference('alias', 'value', 'x') },
+            ],
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  ...layer.targets[0].properties,
+                  {
+                    name: '--observed',
+                    value: { kind: 'template', parts: [reference('position')] },
+                  },
+                  {
+                    name: '--attached',
+                    value: { kind: 'template', parts: [reference('alias', 'attached')] },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+    })
+
+    for (const x of [100, 150]) {
+      element.style.translate = `${x}px 20px 3px`
+
+      instance.runtime.updateParameters({ ...inputs, enabled: true })
+
+      expect(element.style.getPropertyValue('--observed')).toBe(String(x))
+      expect(element.style.getPropertyValue('--attached')).toBe('true')
+      expect(errors).toEqual([])
+
+      instance.runtime.updateParameters(inputs)
+    }
+  })
+
   it('creates a locally bound controller only for its owning layer', () => {
     const { element, instance, inputs, errors } = setup(
       'x',
