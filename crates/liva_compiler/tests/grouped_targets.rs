@@ -535,6 +535,40 @@ fn unambiguous_keyword_targets_keep_singleton_and_group_editing_compatibility() 
 }
 
 #[test]
+fn lifecycle_headers_complete_declared_targets_even_when_locals_shadow_them() {
+    for (header, expected) in [
+        ("¦body { opacity: 1 }", vec!["body", "self"]),
+        ("self, ¦", vec!["body", "self"]),
+        ("self, bo¦", vec!["body"]),
+    ] {
+        let marked = format!(
+            "motion sample {{
+                let motionAlias = self
+                layer base {{ state idle initial {{ body {{}} }} }}
+                enter {{
+                    let body = 1
+                    let localAlias = self
+                    {header}
+                }}
+            }}"
+        );
+        let offset = marked.find('¦').unwrap();
+        let source = marked.replace('¦', "");
+
+        let choices = liva_compiler::analysis::completions(&source, offset);
+
+        assert_eq!(
+            choices
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            expected,
+            "{marked}"
+        );
+    }
+}
+
+#[test]
 fn incomplete_group_headers_offer_only_targets_in_all_target_scopes() {
     for body in [
         "layer base { icon {} BODY }",
