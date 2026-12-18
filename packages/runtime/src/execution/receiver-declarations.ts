@@ -1,9 +1,25 @@
+import { layerPropertyKey } from '../model/presentation.ts'
 import type { BrowserExecutor } from './browser-executor.ts'
 import type { EvaluatedLayer, LayerResolution } from '../composition/layers.ts'
 import type { ReceiverAddresses } from './presentation-planner.ts'
 import { propertyAddresses } from '../motion/property-codec.ts'
 
 type ReceiverDeclarationHost = Pick<BrowserExecutor, 'presentationFacts' | 'receiver' | 'project'>
+
+export function controllerTargets(resolution: LayerResolution) {
+  return new Set(
+    resolution.presentation.targets
+      .filter((target) => target.properties.some((property) => property.binding))
+      .map((target) => target.name),
+  )
+}
+
+/** A scoped fallback on any receiver applies to every receiver of that target. */
+export function controllerFallbacks(receivers: readonly ReceiverAddresses[]) {
+  return receivers.flatMap((receiver) =>
+    receiver.fallbacks.map((property) => layerPropertyKey(receiver.target, property)),
+  )
+}
 
 export function observeReceiverDeclarations(
   host: ReceiverDeclarationHost,

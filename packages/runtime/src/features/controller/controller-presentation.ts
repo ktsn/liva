@@ -20,7 +20,7 @@ export interface ControllerPresentationPort {
   ): ReadonlyMap<string, string | undefined>
 }
 
-import { layerPropertyKey } from '../../execution/presentation-planner.ts'
+import { controllerTargets, controllerFallbacks } from '../../execution/receiver-declarations.ts'
 
 /** Resolves controller ownership and values through shared live/isolated browser phases. Times use performance-clock milliseconds. */
 export function resolveControllerPresentation(
@@ -30,11 +30,7 @@ export function resolveControllerPresentation(
   values: VariableValues,
   time: number,
 ): LayerResolution {
-  const targets = new Set(
-    resolution.presentation.targets
-      .filter((target) => target.properties.some((property) => property.binding))
-      .map((target) => target.name),
-  )
+  const targets = controllerTargets(resolution)
 
   if (targets.size === 0) {
     execution.releaseControllers?.(time)
@@ -52,10 +48,8 @@ export function resolveControllerPresentation(
   const bindings = planControllerBindings(resolution, receivers)
   const outputs = new Map(execution.applyControllers(bindings, values, time))
 
-  for (const receiver of receivers) {
-    for (const property of receiver.fallbacks) {
-      outputs.set(layerPropertyKey(receiver.target, property), undefined)
-    }
+  for (const key of controllerFallbacks(receivers)) {
+    outputs.set(key, undefined)
   }
 
   return planControllerPresentation(resolution, normal, outputs, definition)

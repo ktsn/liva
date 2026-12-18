@@ -1,3 +1,8 @@
+import {
+  controllerFallbacks,
+  controllerTargets,
+  observeReceiverDeclarations,
+} from '../../execution/receiver-declarations.ts'
 import { activeEvaluation, LetBindingGraph } from '../../evaluation/let-bindings.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
@@ -429,8 +434,29 @@ export class PresenceExecution {
     )
   }
 
-  validatePresence(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
-    this.presenceLayers(next, values, this.enterExclusions(previous, next), false)
+  validatePresence(
+    previous: LayerResolution,
+    next: LayerResolution,
+    values: VariableValues,
+    directional: boolean,
+  ) {
+    if (!this.hasOperations) {
+      return []
+    }
+
+    // Use the same canonical overlays as controller presentation only when
+    // selecting directional tracks. Other updates just validate expressions.
+    const targets = directional && controllerTargets(next)
+    const overlays = this.presenceLayers(
+      next,
+      values,
+      this.enterExclusions(previous, next),
+      !!targets && targets.size > 0,
+    )
+
+    return targets && targets.size && overlays.length
+      ? controllerFallbacks(observeReceiverDeclarations(this.#host, next, targets, overlays))
+      : []
   }
 
   /** Resolves only executor-owned captures; the boundary receives numeric membership and results. */
