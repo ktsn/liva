@@ -420,6 +420,7 @@ describe('lifecycle effects', () => {
         { kind: 'tween', durationMs: 10000, easing: 'linear' },
         {
           inputs,
+          parameters: Object.keys(inputs).map((name) => ({ name, type: 'number' })),
           letBindings: [
             {
               name: 'start',

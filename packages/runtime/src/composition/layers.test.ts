@@ -168,9 +168,14 @@ describe('layer state machines', () => {
     expect(second.transitions.size).toBe(0)
   })
 
-  it.each(['direct', 'alias'])(
-    'reads initial self-transition timing from the outgoing state (%s)',
-    (binding) => {
+  it.each([
+    ['initial', 'direct'],
+    ['initial', 'alias'],
+    ['explicit', 'direct'],
+    ['explicit', 'alias'],
+  ])(
+    'reads %s self-transition timing from the outgoing state sample (%s reference)',
+    (selection, binding) => {
       const source = definition([
         {
           ...machine,
@@ -224,9 +229,17 @@ describe('layer state machines', () => {
         },
       }
 
-      const initial = resolveLayers(source, values)
+      const current = { layers: {}, states: { submission: 'idle' } }
 
-      expect(initial.layout?.[0].timing).toMatchObject({ durationMs: 100 })
+      const result =
+        selection === 'initial'
+          ? resolveLayers(source, values)
+          : resolveComposition(source, values, current, current, [
+              { layer: 'submission', index: 0 },
+            ])
+
+      expect(result.layout?.[0].timing).toMatchObject({ durationMs: 100 })
+      expect(value).toBe(200)
     },
   )
 

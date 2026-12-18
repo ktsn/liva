@@ -283,6 +283,32 @@ function transitionOwners(
   }))
 }
 
+function captureTransitionInputs(
+  values: VariableValues,
+  source: State | undefined,
+  transition: GuardedTransition,
+): VariableValues {
+  const parents = [...(source?.letBindings ?? []), ...(transition.letBindings ?? [])]
+
+  return Object.fromEntries(parents.map(({ name }) => [name, values[name]]))
+}
+
+function renderCapturedTransition(
+  transition: Transition,
+  values: VariableValues,
+  captured: VariableValues,
+  transient: boolean,
+) {
+  const inputs: VariableValues = Object.assign(
+    Object.defineProperties({}, Object.getOwnPropertyDescriptors(values)),
+    captured,
+  )
+
+  evaluateLocals(inputs, transition.letBindings, transient)
+
+  return renderTransition(transition, inputs)
+}
+
 /** Validate only the tracks selected by the full cascade, before accepting
  * subscriptions. Unchanged instructions must not reset the playback clock. */
 function resolveTransitions(
@@ -324,13 +350,7 @@ function resolveTransitions(
     }
 
     const captured = selected ? capturedInputs.get(name)! : previous!.captured
-    const inputs: VariableValues = Object.assign(
-      Object.defineProperties({}, Object.getOwnPropertyDescriptors(values)),
-      captured,
-    )
-
-    evaluateLocals(inputs, transition.letBindings, !scopes)
-    const rendered = renderTransition(transition, inputs)
+    const rendered = renderCapturedTransition(transition, values, captured, !scopes)
 
     if (scopes && transition.letBindings?.length) {
       if (!selected && JSON.stringify(previous!.rendered) === JSON.stringify(rendered)) {
@@ -399,11 +419,7 @@ function selectStatefulLayer(
       (source === state && state.letBindings?.length)
     ) {
       // Preserve outgoing lexical parents even if this state reenters immediately.
-      const parents = [...(source?.letBindings ?? []), ...(transition.letBindings ?? [])]
-      capturedInputs.set(
-        layer.name,
-        Object.fromEntries(parents.map(({ name }) => [name, values[name]])),
-      )
+      capturedInputs.set(layer.name, captureTransitionInputs(values, source, transition))
     }
 
     leaveState(values, source, state)
@@ -603,6 +619,7 @@ export function resolveComposition(
   }
 
   const transitions = compositionTransitions(definition, composition, from, selected)
+  const capturedInputs = new Map<string, VariableValues>()
 
   const selection = [...compositionLayerSelection(definition, composition)]
   const states = new Map(
@@ -616,14 +633,12 @@ export function resolveComposition(
     if (transition) {
       const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
       evaluateLocals(values, source?.letBindings)
-      evaluateLocals(values, transition.eventBindings, true)
-      evaluateLocals(values, transition.transition.letBindings, true)
+      evaluateLocals(values, transition.letBindings, true)
 
-      if (source === state && state?.letBindings?.length) {
-        transitions.set(layer.name, {
-          ...transition,
-          transition: renderTransition(transition.transition, values),
-        })
+      // Track expressions see the outgoing state, but ownership must see
+      // the new controller snapshots from every reentered state.
+      if (state?.letBindings?.length && source === state) {
+        capturedInputs.set(layer.name, captureTransitionInputs(values, source, transition))
         leaveState(values, source, state)
       }
     }
@@ -640,6 +655,15 @@ export function resolveComposition(
 
     if (!owned) {
       transitions.delete(name)
+
+      continue
+    }
+
+    const captured = capturedInputs.get(name)
+
+    if (captured) {
+      const instruction = renderCapturedTransition(owned, values, captured, true)
+      transitions.set(name, resolvedTransition(transition, instruction))
 
       continue
     }
