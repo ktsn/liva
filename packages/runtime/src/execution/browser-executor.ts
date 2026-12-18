@@ -320,8 +320,13 @@ export class BrowserExecutor {
     return this.#presentationContribution({ previous, next, values })?.layers ?? []
   }
 
-  validateUpdate(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
-    this.#hooks.validateUpdate?.({ previous, next, values })
+  validateUpdate(
+    previous: LayerResolution,
+    next: LayerResolution,
+    values: VariableValues,
+    directional: boolean,
+  ) {
+    return this.#hooks.validateUpdate?.({ previous, next, values, directional })
   }
 
   #cancelTransientEffects(reason: 'superseded' | 'owner-teardown') {

@@ -425,6 +425,68 @@ describe('scoped preview operations', () => {
     },
   )
 
+  it('plays a common rotation tween when scoped leave blocks control on another receiver', () => {
+    const definition = controlledRotation(false)
+    const [step, control] = definition.layers
+    const { executor, element, runtime, capturePresence, errors } = setup(
+      {
+        ...definition,
+        layers: [
+          {
+            ...step,
+            targets: [{ name: 'body', properties: [rotate('80deg')] }],
+            states: [
+              { name: 'rest', targets: [{ name: 'body', properties: [rotate('20deg')] }] },
+              { name: 'moving', targets: control.targets, letBindings: control.letBindings },
+            ],
+          },
+        ],
+        leave: {
+          timing,
+          targets: [
+            {
+              name: 'body',
+              properties: [
+                {
+                  name: 'rotate',
+                  keyframes: [{ offset: 1, value: { kind: 'literal', value: '200deg' } }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { active: false },
+    )
+    const other = document.createElement('div')
+    document.body.append(other)
+
+    executor.bind([
+      ['body', element],
+      ['body', other],
+    ])
+
+    const leave = new PresenceOperation([capturePresence('leave', ['body'], { element })], 'leave')
+
+    try {
+      leave.initialize()
+      leave.play()
+      runtime.updateParameters({ active: true })
+
+      for (const animation of nativeEffects(executor)) {
+        animation.pause()
+        animation.currentTime = 500
+      }
+
+      expect(getComputedStyle(other).rotate).toBe('50deg')
+      expect(getComputedStyle(element).rotate).toBe('110deg')
+      expect(errors).toEqual([])
+    } finally {
+      leave.cancel('owner-teardown')
+      other.remove()
+    }
+  })
+
   it('keeps a covered transition inactive before the controller has a receiver', () => {
     const { runtime, errors } = setup(controlledRotation(false, 'attached'), { active: true })
 
