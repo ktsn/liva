@@ -347,6 +347,33 @@ function withLocalAlias(value: Definition, receiver = 'self'): Definition {
 }
 
 describe('relative property controllers', () => {
+  it('keeps the previous input origin when replacement playback cannot be prepared', () => {
+    const { instance, element, inputs, errors } = setup()
+    instance.runtime.updateParameters({ ...inputs, enabled: true })
+    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 20 })
+
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(120)
+
+    const failure = new Error('Failed to prepare spring')
+    const prepare = vi.spyOn(window, 'KeyframeEffect').mockImplementationOnce(function () {
+      throw failure
+    })
+
+    try {
+      instance.runtime.updateParameters({ ...inputs, input: 40, destination: 240 })
+    } finally {
+      prepare.mockRestore()
+    }
+
+    expect(errors.at(-1)?.error).toBe(failure)
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(120)
+    expect(instance.runtime.composition.layers.active).toBe(true)
+
+    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 30 })
+
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(130)
+  })
+
   it('attaches the outer controller before a layer-local alias becomes active', () => {
     const { instance, element, inputs, errors } = setup('x', withLocalAlias)
 

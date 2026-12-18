@@ -271,26 +271,51 @@ class Link implements ReactiveCall, PropertyController {
 
     const value = this.#capture(next, context.time, session, true)
 
+    const apply = () => {
+      const nextMapped = mapped(next)
+      const sensitivityChanged = next.sensitivity !== this.#current.sensitivity
+
+      // A sensitivity change rebases velocity even if the new raw input happens
+      // to produce the same mapped value; that equality must not retain old motion.
+      this.#history = nextMapped.map((entry, index) => {
+        const history = this.#history[index]
+        return acceptedSample(history, entry, context.time, sensitivityChanged) ?? history
+      })
+
+      this.#current = next
+      // An unreadable target ends the old relative session only on acceptance.
+      // A discarded preparation must not lose the origin of live control.
+      this.#session = typeof value === 'object' && value.attached === true ? session : undefined
+      this.#published = value
+    }
+
+    let restore: (() => void) | undefined
+
     return {
       value,
-      commit: () => {
-        const nextMapped = mapped(next)
-        const sensitivityChanged = next.sensitivity !== this.#current.sensitivity
+      stageControl: () => {
+        // Spring preparation needs this frame's terminal position and velocity.
+        // Keep the previous origin and immutable samples until it succeeds.
+        const current = this.#current
+        const history = this.#history
+        const previousSession = this.#session
+        const published = this.#published
 
-        // A sensitivity change rebases velocity even if the new raw input happens
-        // to produce the same mapped value; that equality must not retain old motion.
-        this.#history = nextMapped.map((entry, index) => {
-          const history = this.#history[index]
-          return acceptedSample(history, entry, context.time, sensitivityChanged) ?? history
-        })
+        restore = () => {
+          this.#current = current
+          this.#history = history
+          this.#session = previousSession
+          this.#published = published
+        }
 
-        this.#current = next
-        // An unreadable target ends the old relative session only on acceptance.
-        // A discarded preparation must not lose the origin of live control.
-        this.#session = typeof value === 'object' && value.attached === true ? session : undefined
-        this.#published = value
+        apply()
       },
-      discard() {},
+      commit: () => {
+        if (!restore) {
+          apply()
+        }
+      },
+      discard: () => restore?.(),
     }
   }
 

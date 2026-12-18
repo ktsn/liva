@@ -6,7 +6,7 @@ import type {
 import type { CallExpression, Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
-import type { LetBindingGraph } from '../evaluation/let-bindings.ts'
+import type { EvaluationOwner, LetBindingGraph } from '../evaluation/let-bindings.ts'
 import type { EvaluationBuiltins, ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
 import type { ResolvedMotionRuntime } from './motion-runtime.ts'
@@ -83,11 +83,12 @@ export interface EvaluationProgram {
 
 /** Owns evaluation resources for one mounted Motion. */
 export interface MotionEvaluation {
-  /** Accepts a complete evaluation after validate returns. A thrown validation rejects it. */
+  /** Validate synchronously. An owner can defer acceptance through effect preparation. */
   evaluate<T>(
     inputs: VariableValues,
     validate: (values: VariableValues) => T,
     notification?: ReactiveNotification,
+    owner?: EvaluationOwner,
   ): T
   /** Creates an independent evaluation bound to the captured playback targets. */
   playback(graph: LetBindingGraph, targets: ReadonlyMap<string, HTMLElement>): MotionEvaluation

@@ -31,6 +31,8 @@ export type FunctionArguments = Readonly<Record<string, RuntimeValue>>
 /** Preparation is pure. Commit must not throw; notifications are delivered after the transaction. */
 export interface PreparedUpdate {
   readonly value: RuntimeValue
+  /** Expose terminal controller input for observation until commit or discard. */
+  stageControl?(): void
   commit(): void
   discard(): void
 }
