@@ -604,38 +604,52 @@ describe('generated playback program', () => {
       runtime.dispose()
     })
 
-    it('skips a covered random duration in live and preview playback', () => {
-      const draw = vi.spyOn(Math, 'random')
-      const { runtime, preview, report } = sampleMotion(
-        `motion step(go: boolean, offset: number) {
+    it.each([
+      [
+        'layer',
+        '',
+        '@tween(duration: math.random(min: 1 / offset, max: 1000)) transition idle -> moving when go',
+      ],
+      [
+        'property',
+        'scale: 1',
+        'transition idle -> moving when go { @tween(duration: math.random(min: 1 / offset, max: 1000)) opacity ~> {} }',
+      ],
+    ])(
+      'skips a covered random duration on a %s in live and preview playback',
+      (_, common, transition) => {
+        const draw = vi.spyOn(Math, 'random')
+        const { runtime, preview, report } = sampleMotion(
+          `motion step(go: boolean, offset: number) {
           layer phase {
             state idle initial { opacity: 0 }
             state moving { opacity: 1 }
-            @tween(duration: math.random(min: 1 / offset, max: 1000))
-            transition idle -> moving when go
+            ${common}
+            ${transition}
           }
           layer overlay { opacity: 0.5 }
         }`,
-        { go: false, offset: 0 },
-      )
-      const before = runtime.composition
+          { go: false, offset: 0 },
+        )
+        const before = runtime.composition
 
-      runtime.updateParameters({ go: true, offset: 0 })
+        runtime.updateParameters({ go: true, offset: 0 })
 
-      expect(report).not.toHaveBeenCalled()
-      expect(runtime.composition.states.phase).toBe('moving')
+        expect(report).not.toHaveBeenCalled()
+        expect(runtime.composition.states.phase).toBe('moving')
 
-      const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
-        resolveComposition(preview, values, runtime.composition, before, [
-          { layer: 'phase', index: 0 },
-        ]),
-      )
+        const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
+          resolveComposition(preview, values, runtime.composition, before, [
+            { layer: 'phase', index: 0 },
+          ]),
+        )
 
-      expect(after.transitions.has('phase')).toBe(false)
-      expect(draw).not.toHaveBeenCalled()
+        expect(after.transitions.has('phase')).toBe(false)
+        expect(draw).not.toHaveBeenCalled()
 
-      runtime.dispose()
-    })
+        runtime.dispose()
+      },
+    )
 
     it('preserves the layout timing source of a reentered preview state', () => {
       const { runtime, preview } = sampleMotion(
