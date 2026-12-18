@@ -209,6 +209,54 @@ describe('scoped preview operations', () => {
     preview.end()
   })
 
+  it('inspects layout-only timing without exposing a CSS transition', () => {
+    const { inspection } = setup({
+      name: 'layout-only',
+      layers: [
+        {
+          name: 'step',
+          initialState: 'rest',
+          targets: [
+            {
+              name: 'body',
+              properties: [
+                {
+                  kind: 'layout',
+                  name: '$layout',
+                  axes: { x: true, y: true, width: false, height: false },
+                },
+              ],
+            },
+          ],
+          states: [
+            { name: 'rest', targets: [] },
+            { name: 'moving', targets: [] },
+          ],
+          transitions: [
+            {
+              from: 'rest',
+              to: 'moving',
+              when: { kind: 'boolean', value: false },
+              transition: { timing, targets: [] },
+            },
+          ],
+        },
+      ],
+    })
+
+    const selected = inspection.inspectComposition(
+      { states: { step: 'moving' }, layers: {} },
+      { states: { step: 'rest' }, layers: {} },
+      [{ layer: 'step', index: 0 }],
+    )
+
+    expect(selected.transitions.size).toBe(0)
+    expect(selected.layout?.[0]).toMatchObject({
+      timing,
+      timingSource: { layer: 'step', transition: 0 },
+    })
+  })
+
   it('renders selected state, source, handler and track locals in inspection and preview', () => {
     const candidate: Definition = {
       name: 'scoped',
