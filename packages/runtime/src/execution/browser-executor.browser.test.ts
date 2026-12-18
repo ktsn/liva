@@ -35,6 +35,16 @@ function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?:
   }
 }
 
+function expectNativeEffects(assembly: RuntimeAssembly, expected: readonly Animation[]) {
+  const active = nativeEffects(assembly.executor)
+
+  expect(active).toHaveLength(expected.length)
+
+  for (const animation of expected) {
+    expect(active).toContain(animation)
+  }
+}
+
 afterEach(() => harness.dispose())
 
 it('preserves style ownership reacquired during restoration', () => {
@@ -174,11 +184,17 @@ describe('BrowserExecutor', () => {
     updateMode(assembly, 'off', { paused: true })
     const current = nativeEffects(assembly.executor)
 
+    expect(current.length).toBeGreaterThan(0)
+
+    for (const animation of current) {
+      expect(previous).not.toContain(animation)
+    }
+
     const outcomes = await settled
 
     expect(outcomes.length).toBeGreaterThan(0)
     expect(outcomes.every((outcome) => outcome.status === 'rejected')).toBe(true)
-    expect(nativeEffects(assembly.executor)).toEqual(current)
+    expectNativeEffects(assembly, current)
     expect(errors).toEqual([])
   })
 
@@ -189,11 +205,13 @@ describe('BrowserExecutor', () => {
     const [cancelled, ...remaining] = nativeEffects(assembly.executor)
     const finished = cancelled.finished
 
+    expect(remaining.length).toBeGreaterThan(0)
+
     cancelled.cancel()
 
     await expect(finished).rejects.toMatchObject({ name: 'AbortError' })
 
-    expect(nativeEffects(assembly.executor)).toEqual(remaining)
+    expectNativeEffects(assembly, remaining)
     expect(errors).toMatchObject([{ code: 'runtime.animation', error: { name: 'AbortError' } }])
   })
 
