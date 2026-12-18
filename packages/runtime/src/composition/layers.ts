@@ -8,6 +8,7 @@ import {
   compositionLayerSelection,
   resolveLayerCascade,
   resolveDeclarationCascade,
+  targetTiming,
   transitionPropertySources,
   type LayerSelection,
 } from './layer-cascade.ts'
@@ -207,10 +208,26 @@ export function ownedTransition(
       winner.properties.some((item) => item.name === property.name && item.owner === name),
     )
 
+    if (properties.length === target.properties.length) {
+      return [target]
+    }
+
+    // A shared transition timing can still animate an unrelated property.
+    // Do not retain a covered target block just because that timing applies.
+    if (
+      !properties.length &&
+      !winner.properties.some((item) => item.owner === name && targetTiming(target, item.name))
+    ) {
+      return []
+    }
+
     return [{ ...target, properties }]
   })
 
-  return { ...transition, targets }
+  return targets.length === transition.targets.length &&
+    targets.every((target, index) => target === transition.targets[index])
+    ? transition
+    : { ...transition, targets }
 }
 
 // Include reserved declarations such as $layout as well as CSS, without
@@ -526,6 +543,10 @@ export function resolveComposition(
 
       if (owned) {
         evaluateLocals(values, owned.letBindings, true)
+
+        if (owned !== transition.transition) {
+          transitions.set(layer.name, resolvedTransition(transition, owned))
+        }
       } else {
         transitions.delete(layer.name)
       }
