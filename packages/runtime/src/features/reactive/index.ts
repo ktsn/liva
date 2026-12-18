@@ -1,5 +1,5 @@
 import type { CallExpression } from '../../model/definition.ts'
-import { activeEvaluation } from '../../evaluation/let-bindings.ts'
+import { activeEvaluation, type EvaluationOwner } from '../../evaluation/let-bindings.ts'
 import { ReactiveCallStore } from './reactive-call-store.ts'
 import { SourcesExecution, type SourceHost } from './sources-execution.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
@@ -33,11 +33,12 @@ export class ReactiveEvaluation implements MotionEvaluation {
     inputs: VariableValues,
     validate: (values: VariableValues) => T,
     notification?: ReactiveNotification,
+    owner?: EvaluationOwner,
   ): T {
     return this.calls.evaluate(
       (invoke) => this.program.graph.evaluate(inputs, invoke, validate),
       notification,
-      activeEvaluation(inputs),
+      owner ?? activeEvaluation(inputs),
     )
   }
 
