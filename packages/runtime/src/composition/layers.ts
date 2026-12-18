@@ -178,8 +178,18 @@ export function ownedTransition(
   name: string,
   owners: TransitionOwners,
 ): Transition | undefined {
+  // An unrelated declaration can outlive the last directional track. Check
+  // the same property instructions and inherited timing as the playback planner.
   const owned = owners.filter((target) =>
-    target.properties.some((property) => property.owner === name),
+    target.properties.some((property) => {
+      if (property.owner !== name) {
+        return false
+      }
+
+      const sources = transitionPropertySources(transition, target.name, property.name)
+
+      return sources.property || sources.timing
+    }),
   )
 
   if (!owned.length) {
