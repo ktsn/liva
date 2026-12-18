@@ -105,6 +105,8 @@ export interface MotionEvaluation {
 }
 
 export interface MotionFeature extends MotionHooks {
+  /** Receiver configuration by lexical name for sources created after initialization. */
+  readonly localSources?: LetBindingGraph['localSources']
   bindRoot?(root: FeatureRoot): Cleanup | void
   /**
    * Runs before Vue patches an existing Motion root. afterPatch queues work

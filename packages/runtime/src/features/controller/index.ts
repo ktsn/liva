@@ -16,6 +16,7 @@ export const controllerFeature = {
         const execution = new ControllersExecution(browser)
 
         return {
+          localSources: execution.localSources,
           configure: (definition, values) => execution.configureControllers(definition, values),
           optionalTargets: (definition) => execution.optionalControllerTargets(definition),
           preparePresentation: () => execution.terminalControls(),

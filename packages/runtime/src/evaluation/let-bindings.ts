@@ -32,7 +32,11 @@ export interface EvaluationOwner {
 
 /** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
 export interface CallEvaluation extends EvaluationOwner {
-  invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
+  invokeAt(
+    call: CallExpression,
+    args: FunctionArguments,
+    configure?: (value: RuntimeValue) => void,
+  ): RuntimeValue
   retire?(call: CallExpression): void
 }
 
@@ -47,13 +51,16 @@ export class LetBindingGraph {
   readonly #builtins: EvaluationBuiltins
   readonly #mode: EvaluationMode
   #nodes?: readonly LetBindingNode[]
+  readonly localSources?: ReadonlyMap<string, (value: RuntimeValue) => void>
   readonly programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
 
   constructor(
     letBindings: readonly LetBinding[],
     builtins: EvaluationBuiltins = {},
     mode: EvaluationMode = 'generated',
+    localSources?: LetBindingGraph['localSources'],
   ) {
+    this.localSources = localSources
     this.#bindings = letBindings
     this.#builtins = builtins
     this.#mode = mode
@@ -125,6 +132,7 @@ function evaluateNodes(
   nodes: readonly (OrderedLetBinding & Partial<LetBindingNode>)[],
   operations: CallEvaluation | undefined,
   enumerable: boolean,
+  sources?: LetBindingGraph['localSources'],
 ) {
   for (const node of nodes) {
     // The graph resolves argument expressions, including nested calls; the store
@@ -133,9 +141,17 @@ function evaluateNodes(
       ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
           const args = evaluatedArguments(call, scope, invoke)
 
+          // Only the initializer itself can own a receiver, never its arguments.
+          const configure =
+            call === node.definition.initializer ? sources?.get(node.definition.name) : undefined
+
           // Serialized expressions have unique identities. Typed input can reuse
           // an expression, so its graph supplies the identity for this binding.
-          return operations.invokeAt(node.callSites ? node.callSites.get(call)! : call, args)
+          const site = node.callSites ? node.callSites.get(call)! : call
+
+          return configure
+            ? operations.invokeAt(site, args, configure)
+            : operations.invokeAt(site, args)
         }
       : undefined
 
@@ -170,7 +186,7 @@ export function evaluateLocals(
     programs?.set(bindings, nodes)
   }
 
-  evaluateNodes(values, nodes, context?.operations, false)
+  evaluateNodes(values, nodes, context?.operations, false, context?.graph.localSources)
 
   if (transient) {
     retireLocals(values, bindings)
