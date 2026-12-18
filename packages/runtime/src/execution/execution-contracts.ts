@@ -115,13 +115,13 @@ export interface ExecutionPort {
     retargets?: ReadonlySet<string>,
   ): void
 
-  /** Validate feature contributions before reactive calls and events are accepted. */
+  /** Validate contributions and return target/property keys where scoped ownership forces controller fallback. */
   validateUpdate(
     previous: LayerResolution,
     next: LayerResolution,
     values: VariableValues,
-    definition: Definition,
-  ): void
+    directional: boolean,
+  ): readonly string[] | undefined
 
   /** Retain accepted inputs before subscription cleanup can change detached observations. */
   freezeEnvironment(): void

@@ -235,6 +235,7 @@ export function ownedTransition(
 function transitionOwners(
   selection: readonly LayerSelection[],
   values?: VariableValues,
+  scopedFallbacks?: readonly string[],
 ): TransitionOwners {
   return resolveDeclarationCascade(
     (_declaration): _declaration is Declaration => true,
@@ -255,7 +256,12 @@ function transitionOwners(
       const { expression } = property.value
       const snapshot = expression.kind === 'reference' && values?.[expression.path[0]]
 
-      if (typeof snapshot !== 'object' || snapshot.attached !== false) {
+      // A scoped owner on any receiver suspends control for the whole target,
+      // even when the controller can still read its representative receiver.
+      if (
+        !scopedFallbacks?.includes(layerPropertyKey(target, name)) &&
+        (typeof snapshot !== 'object' || snapshot.attached !== false)
+      ) {
         return []
       }
 
@@ -278,6 +284,7 @@ function resolveTransitions(
   capturedInputs: ReadonlyMap<string, VariableValues>,
   values: VariableValues,
   scopes?: Map<string, TransitionScope>,
+  scopedFallbacks?: readonly string[],
 ) {
   let owners: TransitionOwners | undefined
 
@@ -291,7 +298,7 @@ function resolveTransitions(
     const declaration = selected ?? previous!.declaration
     // Initial guards run before binding. Only live playback can observe a
     // controller fallback and start a track for the underlying declaration.
-    owners ??= transitionOwners(selection, scopes ? values : undefined)
+    owners ??= transitionOwners(selection, scopes ? values : undefined, scopedFallbacks)
     const transition = ownedTransition(declaration.transition, name, owners)
 
     if (!transition) {
@@ -404,6 +411,7 @@ export function resolveLayers(
   event?: RuntimeValue,
   derive?: DeriveLayerResolution,
   scopes?: Map<string, TransitionScope>,
+  validate?: (resolution: LayerResolution) => readonly string[] | undefined,
 ): LayerResolution {
   const activeLayers: Record<string, boolean> = Object.create(null)
   const states = new Map<string, string>()
@@ -450,10 +458,6 @@ export function resolveLayers(
     selection.push({ layer, state })
   }
 
-  if (transitions.size || scopes?.size) {
-    resolveTransitions(selection, transitions, capturedInputs, values, scopes)
-  }
-
   return resolveSelection(
     selection,
     activeLayers,
@@ -462,6 +466,13 @@ export function resolveLayers(
     values,
     derive,
     compiledDefinitionFacts(definition) !== undefined,
+    (resolution) => {
+      const scopedFallbacks = validate?.(resolution)
+
+      if (transitions.size || scopes?.size) {
+        resolveTransitions(selection, transitions, capturedInputs, values, scopes, scopedFallbacks)
+      }
+    },
   )
 }
 
@@ -473,12 +484,12 @@ function resolveSelection(
   values: VariableValues,
   derive?: DeriveLayerResolution,
   prepared = false,
+  prepareTransitions?: (resolution: LayerResolution) => void,
 ): LayerResolution {
-  return {
+  const resolution = {
     layout: undefined,
     selection: selectedLayers,
     prepared,
-    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
@@ -486,6 +497,15 @@ function resolveSelection(
       name: '@layers',
       targets: renderLayerSelection(selectedLayers, values, undefined, prepared),
     },
+  }
+
+  // Controller fallback depends on the scoped presentation. Resolve its
+  // directional instructions before layout reads their timing providers.
+  prepareTransitions?.(resolution)
+
+  return {
+    ...resolution,
+    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
   }
 }
 
