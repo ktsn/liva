@@ -1,4 +1,4 @@
-import { resolveLayoutConfigurations } from '../../full-resolution.ts'
+import { builtinValues, resolveLayoutConfigurations } from '../../full-resolution.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { layerTargets, resolveLayers as resolveLiveLayers } from '../../composition/layers.ts'
 import { definitionRecords } from '../../composition/compiled-layers.ts'
@@ -477,8 +477,18 @@ describe('layout declaration cascade', () => {
       })
       const from = { layers: {}, states: { phase: 'off' } }
       const to = { layers: {}, states: { phase: 'on' } }
+      const live = resolveLiveLayers(
+        source,
+        builtinValues({}),
+        new Map(),
+        true,
+        undefined,
+        deriveLayout,
+        new Map(),
+      )
       const update = resolveComposition(source, {}, to, from, [{ layer: 'phase', index: 0 }])
 
+      expect(live.layout).toEqual(update.layout)
       expect(update.layout?.[0].timing).toEqual(expected)
       expect(update.layout?.[0].timingSource).toMatchObject({
         layer: 'phase',
