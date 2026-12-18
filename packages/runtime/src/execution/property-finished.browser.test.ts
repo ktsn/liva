@@ -248,6 +248,7 @@ function measureProbes(count: number, name: string, from: string, to: string, di
 
   for (const element of targets.values()) {
     element.style.flex = 'none'
+    element.style.height = '100px'
     container.append(element)
   }
 
@@ -260,6 +261,16 @@ function measureProbes(count: number, name: string, from: string, to: string, di
     return { probes: probes.mock.calls.length, events }
   } finally {
     probes.mockRestore()
+  }
+}
+
+function between(start: string, end: CssValue): PropertyValue {
+  return {
+    kind: 'keyframes',
+    frames: [
+      { offset: 0, value: { kind: 'literal', value: start } },
+      { offset: 1, value: end },
+    ],
   }
 }
 
@@ -568,6 +579,9 @@ describe('property completion', () => {
 
   it.each([
     ['opacity', '1', '100%', 'block'],
+    ['scale', '1', '100%', 'block'],
+    ['translate', '0px 100px', '0px 100%', 'block'],
+    ['translate', '0px', 'calc(0% + 0px)', 'block'],
     ['translate', '0px', '0%', 'block'],
     ['translate', '0px', '0%', 'flex'],
     ['translate', '0px', '0%', 'grid'],
@@ -730,26 +744,12 @@ describe('property completion', () => {
       const size = {
         name: dimension,
         timing: easing ? { ...tween, easing } : tween,
-        value: nested
-          ? widthExcursion(0.5)
-          : {
-              kind: 'keyframes' as const,
-              frames: [
-                { offset: 0, value: { kind: 'literal' as const, value: '40px' } },
-                { offset: 1, value: pixels('x') },
-              ],
-            },
+        value: nested ? widthExcursion(0.5) : between('40px', pixels('x')),
       }
       const transform = {
         name: 'transform',
         timing: tween,
-        value: {
-          kind: 'keyframes' as const,
-          frames: [
-            { offset: 0, value: { kind: 'literal' as const, value: `translate${axis}(100px)` } },
-            { offset: 1, value: endpoint },
-          ],
-        },
+        value: between(`translate${axis}(100px)`, endpoint),
       }
       const { assembly, targets, errors } = harness.setup(
         {
@@ -825,6 +825,148 @@ describe('property completion', () => {
       expect(errors).toEqual([])
     },
   )
+
+  const constrainedWidth = (scenario: 'sibling' | 'parent' | 'short', timing: Timing) => {
+    const short = scenario === 'short'
+    const name = short ? 'translate' : 'transform'
+    const from = short ? '100px' : 'translateX(100px)'
+    const to = short ? '100%' : 'translateX(100%)'
+
+    const width = { name: 'width', timing, value: between('40px', pixels('x')) }
+    const motion = {
+      name,
+      timing: short ? { ...tween, durationMs: 100 } : tween,
+      value: between(from, endpoint),
+    }
+    const properties = scenario === 'parent' ? [motion] : [width, motion]
+    const receivers = [{ name: 'item', properties }]
+
+    if (scenario === 'parent') {
+      receivers.push({ name: 'parent', properties: [width] })
+    }
+
+    if (scenario === 'sibling') {
+      properties.push({ name: 'max-width', timing: tween, value: between('210px', pixels('max')) })
+      receivers.push({
+        name: 'sibling',
+        properties: [
+          {
+            name: 'opacity',
+            timing: { ...tween, durationMs: 500 },
+            value: { kind: 'template', parts: [{ kind: 'reference', path: ['shade'] }] },
+          },
+        ],
+      })
+    }
+
+    const { assembly, targets, errors } = harness.setup(
+      {
+        name: 'constrained',
+        parameters: [
+          { name: 'x', type: 'number' },
+          { name: 'max', type: 'number' },
+          { name: 'end', type: 'string' },
+          { name: 'shade', type: 'number' },
+        ],
+        layers: [
+          {
+            name: 'resize',
+            targets: receivers,
+            occurrences: [
+              {
+                name: 'done',
+                event: { kind: 'reference', path: ['item', name, 'finished'] },
+              },
+            ],
+          },
+        ],
+      },
+      { x: 40, max: 210, end: from, shade: 1 },
+    )
+    const item = targets.get('item')!
+    item.style.minInlineSize = '100px'
+    targets.get('parent')?.append(item)
+
+    const events: string[] = []
+    assembly.runtime.onEvent = (event) => events.push(event)
+
+    assembly.runtime.updateParameters({
+      x: scenario === 'sibling' ? 180 : 100,
+      max: 50,
+      end: to,
+      shade: 0,
+    })
+    const animations = [...targets.values()].flatMap((element) => element.getAnimations())
+
+    async function seek(time: number) {
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = time
+      }
+
+      await Promise.all(animations.map((animation) => animation.ready))
+    }
+
+    return { item, basis: targets.get('parent') ?? item, events, animations, seek, errors }
+  }
+
+  it.each([
+    {
+      name: 'a sibling opacity tween ends at the width crossing',
+      scenario: 'sibling',
+      timing: tween,
+      time: 500,
+      width: 110,
+      x: 105,
+    },
+    {
+      name: 'spring overshoot expands the parent',
+      scenario: 'parent',
+      timing: { ...spring, durationMs: 1000, bounce: 0.5 },
+      time: 275,
+      width: 107.5625,
+      // 27.5% of the way from 100px to the new width, serialized as a CSS matrix.
+      x: 102.08,
+    },
+  ] as const)(
+    'keeps relative playback when $name',
+    async ({ scenario, timing, time, width, x }) => {
+      const { item, basis, events, animations, seek, errors } = constrainedWidth(scenario, timing)
+
+      await seek(time)
+
+      expect(basis.getBoundingClientRect().width).toBe(width)
+      expect(new DOMMatrix(getComputedStyle(item).transform).e).toBe(x)
+      expect(events).toEqual([])
+
+      for (const animation of animations) {
+        animation.finish()
+      }
+
+      await expect.poll(() => events).toEqual(['done'])
+
+      expect(errors).toEqual([])
+    },
+  )
+
+  it('finishes a stationary translation that ends before a width overshoot', async () => {
+    const { item, events, animations, seek, errors } = constrainedWidth('short', {
+      ...tween,
+      easing: 'cubic-bezier(0.333333,0,0.666667,1.5)',
+    })
+
+    await seek(50)
+
+    expect(decodeProperty(item, 'translate')?.values[0]).toBe(100)
+    expect(events).toEqual(['done'])
+    expect(animations).toHaveLength(1)
+
+    await seek(875)
+
+    expect(item.getBoundingClientRect().width).toBeGreaterThan(100)
+    expect(events).toEqual(['done'])
+    expect(errors).toEqual([])
+  })
 
   it('keeps the translation while spring progress crosses a width waypoint', async () => {
     const { element, positions, errors } = resize(

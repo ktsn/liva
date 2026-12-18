@@ -1,3 +1,4 @@
+import { boxSize } from '../motion/box-size.ts'
 import { components } from '../motion/computed-value.ts'
 import type { ActiveTrack } from './browser-executor.ts'
 import type { LayerResolution } from '../composition/layers.ts'
@@ -117,27 +118,98 @@ function turningPoints(easing: string | undefined) {
     .map((t) => 3 * (1 - t) * t * ((1 - t) * x1 + t * x2) + t ** 3)
 }
 
-/** Already-equivalent literal values that cannot diverge as the box changes. */
-function independentOfLayout(candidate: ActiveTrack) {
+/**
+ * Decide when a previously coincident pair needs another native comparison.
+ * Literal ratios cannot change with layout. A translation made of px and %
+ * depends only on the border-box dimensions used by its nonzero percentages.
+ * Leave variables, inherited values and other units to native resolution.
+ */
+function contextCheck(candidate: ActiveTrack) {
   const first = candidate.frames[0].value
   // stationary() only accepts two authored frames.
   const last = candidate.track.keyframes[1].value
 
   if (first === last) {
-    return true
+    return undefined
   }
 
-  if (candidate.track.property === 'opacity') {
-    return Number.isFinite(parseFloat(first)) && Number.isFinite(parseFloat(last))
+  const kind = propertyRule(candidate.track.property)?.kind
+  const parts = [components(first), components(last)]
+  const literals = parts.flat().every((part) => /^(?:none|px|[-+.\d%\s()*/]|calc)+$/i.test(part))
+
+  if (literals && (kind === 'scale' || kind === 'opacity')) {
+    return undefined
   }
 
-  // Even a percentage translation is independent of its basis at zero.
-  return (
-    candidate.track.property === 'translate' &&
-    [first, last].every((value) =>
-      components(value).every((part) => /^[-+]?(?:0+|0*\.0+)(?:px|%)?$/i.test(part)),
-    )
+  if (!literals || kind !== 'translate') {
+    return () => true
+  }
+
+  const axes = (['width', 'height'] as const).filter((_, index) =>
+    parts.some((values) =>
+      [...(values[index] ?? '').matchAll(/([\d.]+)%/g)].some((match) => Number(match[1]) !== 0),
+    ),
   )
+
+  if (!axes.length) {
+    return undefined
+  }
+
+  const style = getComputedStyle(candidate.element)
+  const sizes = axes.map((axis) => boxSize(style, axis))
+
+  return () => axes.some((axis, index) => boxSize(style, axis) !== sizes[index])
+}
+
+/** Playback positions in milliseconds, shared across all watched properties.
+ * Always retain each track's own intervals. Adding a different track may
+ * introduce new boundaries but must not displace an existing midpoint. */
+function probeTimes(prepared: readonly ActiveTrack[]) {
+  const times = new Set<number>()
+  const boundaries = new Set<number>()
+
+  for (const entry of prepared) {
+    const { durationMs, progress } = entry
+    const frames = entry.track.keyframes
+    let previous = 0
+
+    for (let i = 1; i < frames.length; i++) {
+      const start = frames[i - 1]
+      const offset = frames[i].offset
+      const end = offset === 1 ? durationMs : waypointTime(entry, offset)
+
+      times.add(end)
+      times.add((previous + end) / 2)
+      boundaries.add(end)
+      previous = end
+
+      for (const fraction of turningPoints(start.easing)) {
+        times.add(durationMs * (start.offset + fraction * (offset - start.offset)))
+      }
+    }
+
+    // A scalar spring's native easing is piecewise linear. Its extrema
+    // occur at sample boundaries, even without any authored waypoints.
+    if (progress) {
+      for (let i = 1; i < progress.length - 1; i++) {
+        const { value, time } = progress[i]
+
+        if ((value - progress[i - 1].value) * (progress[i + 1].value - value) < 0) {
+          times.add(time * durationMs)
+        }
+      }
+    }
+  }
+
+  // Different tracks can also constrain each other between their boundaries.
+  let previous = 0
+
+  for (const end of [...boundaries].toSorted((a, b) => a - b)) {
+    times.add((previous + end) / 2)
+    previous = end
+  }
+
+  return [...times].toSorted((a, b) => a - b)
 }
 
 /**
@@ -242,66 +314,43 @@ export class PropertyCompletions {
 
   /** Recheck coincident endpoints with the prepared group paused at zero. */
   checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
-    const pending = new Set([...candidates].filter((entry) => !independentOfLayout(entry)))
+    const pending = new Map<ActiveTrack, () => boolean>()
 
-    const check = () => {
-      for (const candidate of pending) {
-        if (!this.stationary(candidate.element, candidate)) {
-          candidates.delete(candidate)
-          pending.delete(candidate)
-        }
+    for (const candidate of candidates) {
+      const changed = contextCheck(candidate)
+
+      if (!changed) {
+        continue
+      }
+
+      if (this.stationary(candidate.element, candidate)) {
+        pending.set(candidate, changed)
+      } else {
+        candidates.delete(candidate)
       }
     }
-
-    check()
 
     if (!pending.size) {
       return
     }
 
     // Intrinsic sizing, sibling constraints and inherited styles can couple
-    // receivers anywhere in the presentation. Seek each effect once per
-    // time and inspect all pending endpoints against the same layout.
-    const times = new Set<number>()
-    const boundaries = new Set<number>()
-
-    for (const entry of prepared) {
-      boundaries.add(entry.durationMs)
-
-      const frames = entry.track.keyframes
-
-      for (const [index, frame] of frames.entries()) {
-        if (index + 1 < frames.length) {
-          for (const fraction of turningPoints(frame.easing)) {
-            const offset = frame.offset + fraction * (frames[index + 1].offset - frame.offset)
-            times.add(entry.durationMs * offset)
-          }
-        }
-
-        if (frame.offset > 0 && frame.offset < 1) {
-          const time = waypointTime(entry, frame.offset)
-          times.add(time)
-          boundaries.add(time)
-        }
-      }
-    }
-
-    // A single easing can overshoot between keyframes. Constraints such
-    // as width and max-width can also cross between two different durations.
-    let previous = 0
-
-    for (const end of [...boundaries].toSorted((a, b) => a - b)) {
-      times.add((previous + end) / 2)
-      previous = end
-    }
-
+    // receivers anywhere in the presentation. Seek only once per time.
     try {
-      for (const time of times) {
+      for (const time of probeTimes(prepared)) {
         for (const { animation } of prepared) {
           animation.currentTime = time
         }
 
-        check()
+        for (const [candidate, changed] of pending) {
+          if (changed() && !this.stationary(candidate.element, candidate)) {
+            candidates.delete(candidate)
+            pending.delete(candidate)
+          } else if (time >= candidate.durationMs) {
+            // Later changes cannot affect a request that already finished.
+            pending.delete(candidate)
+          }
+        }
 
         if (!pending.size) {
           break
