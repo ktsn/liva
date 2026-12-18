@@ -226,6 +226,44 @@ describe('transition locals', () => {
     expect(errors).toEqual([])
   })
 
+  it.each([false, true])(
+    'updates a local midpoint without replaying its sibling (already finished=%s)',
+    async (finished) => {
+      const { assembly, element, update, errors } = setup(midpoint, false, true)
+
+      update(0.2, true)
+
+      const [opacity, scale] = nativeEffects(assembly.executor)
+      scale.pause()
+      scale.currentTime = 5000
+
+      expect(getComputedStyle(element).scale).toBe('1.5')
+
+      if (finished) {
+        scale.finish()
+        await scale.finished
+        await Promise.resolve()
+      }
+
+      update(0.4)
+
+      const active = nativeEffects(assembly.executor)
+
+      expect(errors).toEqual([])
+      expect(active).not.toContain(opacity)
+      expect(active).toHaveLength(finished ? 1 : 2)
+      expect(active.includes(scale)).toBe(!finished)
+      expect(getComputedStyle(element).scale).toBe(finished ? '2' : '1.5')
+
+      // Only opacity is replaced. Scale either kept its paused position or finished.
+      const replacement = active.find((animation) => animation !== scale)!
+      replacement.pause()
+      replacement.currentTime = 5000
+
+      expect(getComputedStyle(element).opacity).toBe('0.5')
+    },
+  )
+
   it('retires sources when a different transition interrupts playback', () => {
     const { active, update, errors } = setup()
     update(0.2, true)

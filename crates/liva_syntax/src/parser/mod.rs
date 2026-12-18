@@ -526,7 +526,9 @@ impl Parser<'_> {
                     (Some("transition"), Some("->"), _)
                     | (Some("transition"), Some("*"), Some("->")) => true,
                     (Some("transition"), Some(name), Some("->" | ",")) => is_name(name),
-                    (Some("event"), Some(name), Some("when")) => is_name(name),
+                    // Within a handler the guard is optional. Two consecutive
+                    // identifiers cannot be part of a valid expression.
+                    (Some("event"), Some(name), _) => is_name(name),
                     (Some("let"), Some(name), Some("=")) => is_name(name),
                     _ => false,
                 };

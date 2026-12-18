@@ -1,7 +1,7 @@
 import type { CallExpression } from '../../model/definition.ts'
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
-import type { CallEvaluation } from '../../evaluation/let-bindings.ts'
+import type { CallEvaluation, EvaluationOwner } from '../../evaluation/let-bindings.ts'
 import {
   isReactiveSubscription,
   isReactiveCall,
@@ -179,7 +179,7 @@ export class ReactiveCallStore {
   evaluate<T>(
     read: (evaluation: CallEvaluation) => T,
     notification?: ReactiveNotification,
-    parent?: CallEvaluation,
+    parent?: EvaluationOwner,
   ): T {
     if (this.disposed) {
       throw new Error('Cannot evaluate a disposed let graph')
@@ -247,6 +247,7 @@ export class ReactiveCallStore {
       value = read(evaluation)
       active = callResults(evaluation.calls)
       this.#stageSubscriptions(active, added)
+      evaluation.stageControls()
     } catch (error) {
       return reject(error)
     }
@@ -648,6 +649,13 @@ class PreparedCalls implements CallEvaluation {
 
   defer(commit: () => void, discard: () => void) {
     this.#nested.push({ commit, discard })
+  }
+
+  /** Terminal writes and velocity handoff need candidate input before acceptance. */
+  stageControls() {
+    for (const update of this.#prepared.values()) {
+      update.stageControl?.()
+    }
   }
 
   commitUpdates() {
