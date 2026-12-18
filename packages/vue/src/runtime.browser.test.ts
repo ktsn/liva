@@ -39,6 +39,7 @@ async function mount(
   initial?: string | Record<string, unknown> | null,
   override?: Definition,
   source?: LivaOptions['source'],
+  compiled = false,
 ) {
   const value = ref<string | Record<string, unknown> | null | undefined>(
     useReactiveFixture ? { checked: false } : initial === undefined ? { mode: 'off' } : initial,
@@ -71,7 +72,14 @@ async function mount(
                   [bind, undefined, target.value],
                 ]),
               ]),
-              [[liva, value.value, name.value]],
+              [
+                [
+                  liva,
+                  compiled ? { value: value.value, owner: [] } : value.value,
+                  name.value,
+                  { compiled },
+                ],
+              ],
             )
           : null
     },
@@ -346,48 +354,147 @@ describe('Vue motion directives', () => {
     expect(thumb?.style.getPropertyValue('--position')).toBe('end')
   })
 
-  it('recovers after an invalid nested parameter changes in place', async () => {
-    const settings = reactive<{ color: { opacity: number | string } }>({ color: { opacity: 0.2 } })
-    const { errors, host } = await mount(
-      false,
-      { settings },
+  const theme: Definition = {
+    name: 'theme',
+    parameters: [
       {
-        name: 'theme',
-        parameters: [
-          {
-            name: 'settings',
-            type: {
-              kind: 'objectType',
-              properties: [
-                {
-                  name: 'color',
-                  type: { kind: 'objectType', properties: [{ name: 'opacity', type: 'number' }] },
-                },
-              ],
+        name: 'settings',
+        type: {
+          kind: 'objectType',
+          properties: [
+            {
+              name: 'color',
+              type: { kind: 'objectType', properties: [{ name: 'opacity', type: 'number' }] },
             },
-          },
-        ],
-        layers: [
+          ],
+        },
+      },
+    ],
+    layers: [
+      {
+        name: 'base',
+        targets: [
           {
-            name: 'base',
-            targets: [
+            name: 'thumb',
+            properties: [
               {
-                name: 'thumb',
-                properties: [
-                  {
-                    name: 'opacity',
-                    value: {
-                      kind: 'template',
-                      parts: [{ kind: 'reference', path: ['settings', 'color', 'opacity'] }],
-                    },
-                  },
-                ],
+                name: 'opacity',
+                value: {
+                  kind: 'template',
+                  parts: [{ kind: 'reference', path: ['settings', 'color', 'opacity'] }],
+                },
               },
             ],
           },
         ],
       },
+    ],
+  }
+
+  it.each([false, true])(
+    'tracks only declared inputs once per change (compiled %s)',
+    async (compiled) => {
+      const opacity = vi.fn<() => number>(() => 0.3)
+      const unused = vi.fn<() => void>()
+      const settings = reactive({
+        color: {
+          get opacity() {
+            return opacity()
+          },
+        },
+        ignored: 1,
+        get unrelated() {
+          return unused()
+        },
+      })
+
+      const { value, host } = await mount(false, { settings }, theme, undefined, compiled)
+
+      expect(unused).not.toHaveBeenCalled()
+      expect(opacity).toHaveBeenCalledOnce()
+
+      settings.ignored++
+
+      await nextTick()
+
+      expect(opacity).toHaveBeenCalledOnce()
+
+      value.value = { settings: { color: { opacity: 0.5 } } }
+
+      await nextTick()
+
+      settings.color = { opacity: 0.6 }
+
+      await nextTick()
+
+      expect(host.querySelector<HTMLElement>('[data-target="thumb"]')?.style.opacity).toBe('0.5')
+    },
+  )
+
+  it('tracks declared non-enumerable keys and stops tracking on unmount', async () => {
+    const color = reactive(
+      Object.defineProperty({ opacity: 0.2 }, 'opacity', { enumerable: false }),
     )
+    const read = vi.fn<() => typeof color>(() => color)
+    const settings = {
+      get color() {
+        return read()
+      },
+    }
+    const { host, shown } = await mount(false, { settings }, theme)
+    const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
+
+    color.opacity = 0.4
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.4')
+
+    shown.value = false
+
+    await nextTick()
+
+    read.mockClear()
+    color.opacity = 0.6
+
+    await nextTick()
+
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('mounts when a missing required property becomes available in place', async () => {
+    const settings = reactive<{ color?: { opacity: number } }>({})
+    const { errors, host, records } = await mount(false, { settings }, theme)
+
+    expect(errors.map(({ code }) => code)).toEqual(['vue.initialization'])
+
+    settings.color = { opacity: 0.7 }
+
+    await nextTick()
+
+    expect(records.map(({ event }) => event)).toContain('mount')
+    expect(host.querySelector<HTMLElement>('[data-target="thumb"]')?.style.opacity).toBe('0.7')
+  })
+
+  it('keeps getter failures inside runtime diagnostics when replacing primitive inputs', async () => {
+    const { value, errors, records } = await mount()
+    const error = new Error('failed input')
+
+    value.value = {
+      get mode() {
+        throw error
+      },
+    }
+
+    await nextTick()
+
+    expect(errors).toMatchObject([{ code: 'runtime.parameter', error }])
+    expect(records.map(({ event }) => event)).not.toContain('unmount')
+  })
+
+  it('recovers after an invalid nested parameter changes in place', async () => {
+    const settings = reactive<{ color: { opacity: number | string } }>({ color: { opacity: 0.2 } })
+    const { errors, host } = await mount(false, { settings }, theme)
     const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
 
     expect(thumb?.style.opacity).toBe('0.2')

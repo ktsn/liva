@@ -413,10 +413,45 @@ impl Parser<'_> {
         }
     }
 
+    // With an incomplete parameter list even an empty motion body looks
+    // like an object type. Only consume its braces if the following token
+    // can continue the parameter list or start the actual motion body.
+    fn object_type_follows(&self) -> bool {
+        let mut tokens = self.tokens[self.index + 1..]
+            .iter()
+            .filter(|token| !token.trivia)
+            .map(|token| token.text);
+        let mut depth = 0usize;
+
+        while let Some(text) = tokens.next() {
+            match text {
+                // A parenthesis can close an unfinished type. An opening
+                // parenthesis belongs to a call or decorator in the body.
+                ")" => return true,
+                "(" => return false,
+                "{" => depth += 1,
+                "}" if depth == 0 => {
+                    return matches!(tokens.next(), Some("," | ")" | "{") | None);
+                }
+                "}" => depth -= 1,
+                _ => {}
+            }
+        }
+
+        true
+    }
+
     // Keep nested properties in one flat reference. If the parameter list
     // is incomplete, an opening brace after a type belongs to the motion.
     fn type_reference(&mut self) {
         self.start(Kind::TypeReference);
+        self.gap();
+
+        if self.at() == "{" && !self.object_type_follows() {
+            self.end();
+            return;
+        }
+
         let mut depth = 0usize;
         let mut expects_type = true;
 

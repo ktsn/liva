@@ -103,6 +103,30 @@ fn object_annotations_group_nested_fields_and_keep_following_parameters() {
 }
 
 #[test]
+fn empty_object_types_can_precede_a_comma_or_closing_parenthesis() {
+    let source = "motion sample(one: {}, two: { /* empty */ }) { layer base {} }";
+
+    let parsed = parse(source);
+    let parameters = parsed
+        .root
+        .motions()
+        .next()
+        .unwrap()
+        .parameters()
+        .map(|parameter| parameter.type_reference().unwrap().annotation().unwrap())
+        .collect::<Vec<_>>();
+
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(
+        parameters,
+        [
+            TypeAnnotation::Object(vec![]),
+            TypeAnnotation::Object(vec![])
+        ]
+    );
+}
+
+#[test]
 fn object_type_errors_preserve_later_parameters_and_the_motion_body() {
     let source = "motion sample(config: { x: number; y: number }, label: string) { layer base {} }";
 

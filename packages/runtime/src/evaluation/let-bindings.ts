@@ -191,7 +191,8 @@ function parameterValue(
   inputs: Readonly<Record<string, unknown>>,
   path: string,
 ): RuntimeValue {
-  if (!Object.hasOwn(inputs, name)) {
+  // A reactive proxy can track a missing key through its has trap.
+  if (!(name in inputs) || !Object.hasOwn(inputs, name)) {
     throw new Error(`Missing motion parameter: ${path}`)
   }
 
@@ -231,6 +232,9 @@ function parameterValue(
   throw new Error(`Motion parameter ${path} requires ${type}`)
 }
 
+/** Copy and validate declared inputs over an existing variable snapshot.
+ * Throws on missing, unknown or invalid parameters. Nested extras are ignored.
+ */
 export function parameterValues(
   parameters: readonly MotionParameter[],
   values: VariableValues,

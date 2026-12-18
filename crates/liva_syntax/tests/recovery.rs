@@ -100,6 +100,16 @@ fn malformed_headers_and_groups_do_not_consume_later_motions() {
         "broken\n",
         "motion a { state on { t { x: fn(1 } } } ",
         "motion broken(value: { state idle {} } ",
+        "motion broken(value: { @tween(duration: 100) layer base {} } ",
+        "motion broken(value: {} ",
+        "motion broken(value: { /* empty */ } ",
+        "motion broken(value: { ; layer base {} } ",
+        "motion broken(value: { x: number } ",
+        "motion broken(value: { x: { y: number } } { layer base {} } ",
+        "motion broken(value: { x: { y: number }) { layer base {} } ",
+        "motion broken(value: { x: { y: number } { layer base {} } ",
+        "motion broken(value: { x: { y: } }) { layer base {} } ",
+        "motion broken(value: { x number, y: string }) { layer base {} } ",
         "motion broken(value { state idle {} } ",
         "motion broken(,) { state idle {} } ",
     ] {
@@ -109,7 +119,8 @@ fn malformed_headers_and_groups_do_not_consume_later_motions() {
         assert_eq!(parsed.root.text(), source);
         assert_eq!(
             parsed.root.motions().last().unwrap().name().as_deref(),
-            Some("valid")
+            Some("valid"),
+            "{source}"
         );
     }
 }
