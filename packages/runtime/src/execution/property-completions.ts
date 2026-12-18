@@ -157,7 +157,11 @@ function translationAxes(property: string, values: readonly string[]) {
 
     for (const part of parts) {
       // Fixed matrix, angle and scale components carry no box reference.
-      if (/^(?:none|(?:matrix|scale|rotate)\w*\([-+.\d,e%\s]+\))$/i.test(part)) {
+      if (
+        /^(?:none|(?:matrix|scale|rotate|skew)\w*\((?:deg|grad|rad|turn|[-+.\d,e%\s])+\))$/i.test(
+          part,
+        )
+      ) {
         continue
       }
 
@@ -196,9 +200,9 @@ function translationAxes(property: string, values: readonly string[]) {
  * Decide when a previously coincident pair needs another native comparison.
  * Literal ratios cannot change with layout. A translation made of px and %
  * depends only on the border-box dimensions used by its nonzero percentages.
- * Leave variables, inherited values and other units to native resolution.
+ * Track scalar variables and defer unrecognized expressions to the browser.
  */
-function contextCheck(candidate: ActiveTrack) {
+function contextCheck(candidate: ActiveTrack, widthOnly: boolean) {
   const first = candidate.frames[0].value
   // stationary() only accepts two authored frames.
   const last = candidate.track.keyframes[1].value
@@ -211,54 +215,89 @@ function contextCheck(candidate: ActiveTrack) {
   // adjoining tokens such as 0%100% and canonicalizes exponents and angles.
   const { property } = candidate.track
   const style = candidate.element.ownerDocument.createElement('div').style
-  const values = [first, last].map((value) => {
-    style.setProperty(property, value)
-
-    return style.getPropertyValue(property)
-  })
-  const kind = propertyRule(property)?.kind
   const computed = getComputedStyle(candidate.element)
+  const variables = new Map<string, string>()
+  const values = [first, last].map((value) => {
+    // Only substitute simple fallbacks for dependency detection. Deeper
+    // expressions stay on the native path, including nested variables.
+    const expression = value.replace(
+      /var\(\s*(--[\w-]+)\s*,((?:[^()]|\([^()]*\))*)\)/gi,
+      (_, name: string, fallback: string) => {
+        const current = computed.getPropertyValue(name)
+        variables.set(name, current)
 
-  if (kind === 'scale' || kind === 'opacity' || kind === 'rotate') {
-    const variables = new Map<string, string>()
-    const fixed = values.every((value) => {
-      const expression = value.replace(
-        /var\(\s*(--[\w-]+)\s*,\s*([-+.\de%]+)\s*\)/gi,
-        (_, name: string, fallback: string) => {
-          const current = computed.getPropertyValue(name)
-          variables.set(name, current)
+        return current || fallback
+      },
+    )
 
-          return current || fallback
-        },
-      )
+    style.removeProperty(property)
+    style.setProperty(property, expression)
 
-      return /^(?:none|deg|grad|rad|turn|calc|[-+.\de%\s()*/])+$/i.test(expression)
-    })
+    return style.getPropertyValue(property) || value
+  })
 
-    if (fixed) {
-      const inputs = [...variables]
+  const inputs = [...variables]
+  const variablesChanged = () =>
+    inputs.some(([name, value]) => computed.getPropertyValue(name) !== value)
+  const fixed = inputs.length ? { changed: variablesChanged, crossings: !widthOnly } : undefined
+  const kind = propertyRule(property)?.kind
 
-      return inputs.length
-        ? () => inputs.some(([name, value]) => computed.getPropertyValue(name) !== value)
-        : undefined
-    }
+  if (
+    (kind === 'scale' || kind === 'opacity' || kind === 'rotate') &&
+    values.every((value) => /^(?:none|deg|grad|rad|turn|calc|[-+.\de%\s()*/])+$/i.test(value))
+  ) {
+    return fixed
   }
 
   const axes =
     (property === 'translate' || property === 'transform') && translationAxes(property, values)
 
   if (!axes) {
-    return () => true
+    return { changed: () => true, crossings: true }
   }
 
   if (!axes.length) {
-    return undefined
+    return fixed
   }
 
+  // A fixed block height cannot follow horizontal crossings. Still check
+  // zero and the regular keyframe schedule for changes in the CSS context.
   const sizes = axes.map((axis) => boxSize(computed, axis))
 
-  return () =>
-    !usesBorderBox(computed) || axes.some((axis, index) => boxSize(computed, axis) !== sizes[index])
+  const height =
+    candidate.element.computedStyleMap?.().get('height')?.toString() ??
+    candidate.element.style.height
+
+  return {
+    changed: () =>
+      variablesChanged() ||
+      !usesBorderBox(computed) ||
+      axes.some((axis, index) => boxSize(computed, axis) !== sizes[index]),
+    crossings: !widthOnly || axes.includes('width') || !height.endsWith('px'),
+  }
+}
+
+function percentageBasis(
+  element: HTMLElement,
+  style: CSSStyleDeclaration,
+  axis: 'width' | 'height',
+) {
+  const root = element.ownerDocument.documentElement
+
+  let parent = element.parentElement
+
+  while (parent && getComputedStyle(parent).display === 'contents') {
+    parent = parent.parentElement
+  }
+
+  if (style.position === 'absolute' || style.position === 'fixed' || !parent) {
+    const containingBlock = element.offsetParent ?? root
+    const clientSize = ({ width: 'clientWidth', height: 'clientHeight' } as const)[axis]
+
+    return containingBlock[clientSize]
+  }
+
+  return boxSize(getComputedStyle(parent), axis, 'content-box')
 }
 
 /**
@@ -270,7 +309,8 @@ function addCrossings(
   times: Set<number>,
   axis: 'width' | 'height',
   size: ActiveTrack,
-  maximum: ActiveTrack,
+  prepared: readonly ActiveTrack[],
+  boundaries: readonly number[],
 ) {
   const { element } = size
   const minimum = 'min-' + axis
@@ -279,26 +319,20 @@ function addCrossings(
   // its frames onto the matching minimum while reading the computed lengths.
   const probe = materializeEffect({ ...size, track: { ...size.track, property: minimum } }, element)
   const style = getComputedStyle(element)
-  const clientSize = ({ width: 'clientWidth', height: 'clientHeight' } as const)[axis]
 
   const difference = (time: number) => {
     probe.currentTime = time
-    maximum.animation.currentTime = time
+
+    // Percentage limits can depend on another active effect, even when
+    // the limit itself is static. Read both sides at the same instant.
+    for (const { animation } of prepared) {
+      animation.currentTime = time
+    }
 
     const preferred = style.getPropertyValue(minimum)
-    const limit = style.getPropertyValue(maximum.track.property)
-    let reference = 0
-
-    if (preferred.includes('%') || limit.includes('%')) {
-      // Absolute positioning uses the padding box of its containing block.
-      const positioned = style.position === 'absolute' || style.position === 'fixed'
-      const root = element.ownerDocument.documentElement
-      const parent = (positioned ? element.offsetParent : element.parentElement) ?? root
-
-      reference = positioned
-        ? parent[clientSize]
-        : boxSize(getComputedStyle(parent), axis, 'content-box')
-    }
+    const limit = style.getPropertyValue('max-' + axis)
+    const reference =
+      preferred.includes('%') || limit.includes('%') ? percentageBasis(element, style, axis) : 0
 
     // Intrinsic/unsupported sizes still participate in the ordinary native
     // probes, but cannot supply a numeric crossing.
@@ -306,18 +340,10 @@ function addCrossings(
   }
 
   try {
-    const boundaries = new Set<number>()
-
-    for (const entry of [size, maximum]) {
-      for (const frame of entry.track.keyframes) {
-        boundaries.add(frame.offset * entry.durationMs)
-      }
-    }
-
     let start = 0
     let left = difference(start)
 
-    for (const end of [...boundaries].toSorted((a, b) => a - b)) {
+    for (const end of boundaries) {
       const right = difference(end)
 
       if (left * right < 0) {
@@ -344,7 +370,6 @@ function addCrossings(
     }
   } finally {
     probe.cancel()
-    maximum.animation.currentTime = 0
   }
 }
 
@@ -354,20 +379,11 @@ function addCrossings(
 function probeTimes(prepared: readonly ActiveTrack[]) {
   const times = new Set<number>()
   const boundaries = new Set<number>()
-  const sizes = new Map<
-    HTMLElement,
-    Map<string, { axis: 'width' | 'height'; entry: ActiveTrack }>
-  >()
 
   for (const entry of prepared) {
-    const property = entry.track.property
-
-    if (property === 'width' || property === 'height') {
-      getOrAdd(sizes, entry.element, () => new Map()).set(property, { axis: property, entry })
-    }
-
     const { durationMs, progress } = entry
     const frames = entry.track.keyframes
+    let previous = 0
 
     for (let i = 1; i < frames.length; i++) {
       const start = frames[i - 1]
@@ -375,6 +391,8 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
       const end = offset === 1 ? durationMs : waypointTime(entry, offset)
 
       boundaries.add(end)
+      times.add((previous + end) / 2)
+      previous = end
 
       for (const fraction of turningPoints(start.easing)) {
         times.add(durationMs * (start.offset + fraction * (offset - start.offset)))
@@ -394,19 +412,6 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
     }
   }
 
-  for (const entry of prepared) {
-    const property = entry.track.property
-
-    if (property.startsWith('max-')) {
-      const [axis] = propertyAddresses(entry.element, property.slice(4))
-      const size = sizes.get(entry.element)?.get(axis)
-
-      if (size) {
-        addCrossings(times, size.axis, size.entry, entry)
-      }
-    }
-  }
-
   // Different tracks can also constrain each other between their boundaries.
   let previous = 0
 
@@ -417,6 +422,54 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
   }
 
   return [...times].toSorted((a, b) => a - b)
+}
+
+/** Only search for narrow extrema when the ordinary samples still agree. */
+function crossingTimes(prepared: readonly ActiveTrack[], intervals: readonly number[]) {
+  const times = new Set<number>()
+  const limits = new Map<HTMLElement, Map<string, ActiveTrack>>()
+
+  for (const entry of prepared) {
+    const {
+      element,
+      track: { property },
+    } = entry
+
+    if (property.startsWith('max-')) {
+      const [axis] = propertyAddresses(element, property.slice(4))
+
+      getOrAdd(limits, element, () => new Map()).set(axis, entry)
+    }
+  }
+
+  for (const entry of prepared) {
+    const axis = entry.track.property
+
+    if (axis !== 'width' && axis !== 'height') {
+      continue
+    }
+
+    const maximum = limits.get(entry.element)?.get(axis)
+
+    if (!maximum && getComputedStyle(entry.element).getPropertyValue('max-' + axis) === 'none') {
+      continue
+    }
+
+    // Absolute lengths need no layout input during bisection. Only seek
+    // the pair during the search, then verify the result with all effects.
+    if (
+      maximum &&
+      [entry, maximum].every(({ frames }) =>
+        frames.every(({ value }) => /^(?:px|calc|[-+.\de\s()*/])+$/i.test(value)),
+      )
+    ) {
+      addCrossings(times, axis, entry, [maximum], probeTimes([entry, maximum]))
+    } else {
+      addCrossings(times, axis, entry, prepared, intervals)
+    }
+  }
+
+  return times
 }
 
 /**
@@ -521,17 +574,25 @@ export class PropertyCompletions {
 
   /** Recheck coincident endpoints with the prepared group paused at zero. */
   checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
-    const pending = new Map<ActiveTrack, () => boolean>()
+    const pending = new Map<ActiveTrack, NonNullable<ReturnType<typeof contextCheck>>>()
+    const parent = prepared[0].element.parentElement
+    const widthOnly = prepared.every(
+      ({ element, track }) =>
+        element.parentElement === parent &&
+        ['width', 'max-width', 'opacity', 'rotate', 'scale', 'transform', 'translate'].includes(
+          track.property,
+        ),
+    )
 
     for (const candidate of candidates) {
-      const changed = contextCheck(candidate)
+      const check = contextCheck(candidate, widthOnly)
 
-      if (!changed) {
+      if (!check) {
         continue
       }
 
       if (this.stationary(candidate.element, candidate)) {
-        pending.set(candidate, changed)
+        pending.set(candidate, check)
       } else {
         candidates.delete(candidate)
       }
@@ -543,24 +604,44 @@ export class PropertyCompletions {
 
     // Intrinsic sizing, sibling constraints and inherited styles can couple
     // receivers anywhere in the presentation. Seek only once per time.
-    try {
-      for (const time of probeTimes(prepared)) {
-        for (const { animation } of prepared) {
-          animation.currentTime = time
-        }
+    const sample = (time: number) => {
+      for (const { animation } of prepared) {
+        animation.currentTime = time
+      }
 
-        for (const [candidate, changed] of pending) {
-          if (changed() && !this.stationary(candidate.element, candidate)) {
-            candidates.delete(candidate)
-            pending.delete(candidate)
-          } else if (time >= candidate.durationMs) {
-            // Later changes cannot affect a request that already finished.
-            pending.delete(candidate)
-          }
+      for (const [candidate, check] of pending) {
+        // Later changes cannot affect a request that already finished.
+        if (
+          time <= candidate.durationMs &&
+          check.changed() &&
+          !this.stationary(candidate.element, candidate)
+        ) {
+          candidates.delete(candidate)
+          pending.delete(candidate)
         }
+      }
+    }
+
+    try {
+      const intervals = probeTimes(prepared)
+
+      for (const time of intervals) {
+        sample(time)
 
         if (!pending.size) {
-          break
+          return
+        }
+      }
+
+      for (const [candidate, check] of pending) {
+        if (!check.crossings) {
+          pending.delete(candidate)
+        }
+      }
+
+      if (pending.size) {
+        for (const time of crossingTimes(prepared, intervals)) {
+          sample(time)
         }
       }
     } finally {
