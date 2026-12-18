@@ -25,12 +25,15 @@ export interface LetBindingNode extends OrderedLetBinding {
   readonly callSites: ReadonlyMap<CallExpression, CallExpression>
 }
 
+/** The owner settles staged calls once its own preparation succeeds or fails. */
+export interface EvaluationOwner {
+  defer?(commit: () => void, discard: () => void): void
+}
+
 /** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
-export interface CallEvaluation {
+export interface CallEvaluation extends EvaluationOwner {
   invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
   retire?(call: CallExpression): void
-  /** Settle a nested playback evaluation with the enclosing synchronous validation. */
-  defer?(commit: () => void, discard: () => void): void
 }
 
 /**
