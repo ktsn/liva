@@ -539,12 +539,13 @@ describe('Vue motion directives', () => {
 
   it('keeps only the last input watcher when Vue patches twice before updated hooks run', async () => {
     const stale = reactive({ color: { opacity: 0.4 } })
+    const latest = reactive({ color: { opacity: 0.6 } })
     const { host, records, patch, shown } = mountQueuedPatches(theme, {
       settings: { color: { opacity: 0.2 } },
     })
     const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
 
-    await patch({ settings: stale }, { settings: { color: { opacity: 0.6 } } })
+    await patch({ settings: stale }, { settings: latest })
 
     expect(thumb?.style.opacity).toBe('0.6')
 
@@ -553,6 +554,12 @@ describe('Vue motion directives', () => {
     await nextTick()
 
     expect(thumb?.style.opacity).toBe('0.6')
+
+    latest.color.opacity = 0.7
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.7')
 
     shown.value = false
 
