@@ -521,7 +521,7 @@ export class BrowserExecutor {
     const plan = planPresentation(next, facts, changes)
 
     this.applyPlan(plan, () => contribution?.accept?.(), {
-      afterWrites: batch && ((prepared) => this.#selectPlayback(prepared, batch)),
+      afterWrites: (prepared) => this.#selectPlayback(prepared, batch),
     })
     this.presented.clear()
 
@@ -540,25 +540,44 @@ export class BrowserExecutor {
     }
   }
 
-  /** Finish stationary requests without starting their prepared native effects. */
+  /** Resolve native references and coincident endpoints in the committed CSS context. */
   #selectPlayback(
     prepared: readonly ActiveTrack[],
-    { completions, stationary }: { completions: PropertyCompletions; stationary: ActiveTrack[] },
+    batch?: { completions: PropertyCompletions; stationary: ActiveTrack[] },
   ) {
     const moving: ActiveTrack[] = []
 
+    // All inline destinations are present now, including instant updates on
+    // other receivers. A concurrent effect can still change a percentage basis
+    // at time zero, even when the final styles make both endpoints coincide.
+    const candidates =
+      batch &&
+      new Set(prepared.filter((entry) => batch.completions.stationary(entry.element, entry)))
+    // Either endpoint can be relative, including a displayed translate of 100%
+    // moving to absolute pixels. Seek the prepared group before rechecking.
+    const projectStart =
+      prepared.length > 1 &&
+      (candidates?.size || prepared.some((entry) => entry.reference !== undefined))
+
+    if (projectStart) {
+      for (const entry of prepared) {
+        entry.animation.currentTime = 0
+      }
+    }
+
     for (const entry of prepared) {
-      // Compare only after all receivers' writes. A parent updated later
-      // in the plan can change the child's percentage endpoint.
-      if (completions.stationary(entry.element, entry)) {
-        stationary.push(entry)
+      if (
+        batch &&
+        candidates?.has(entry) &&
+        (!projectStart || batch.completions.stationary(entry.element, entry))
+      ) {
+        batch.stationary.push(entry)
 
         continue
       }
 
-      // Native CSS endpoints are resolved at play time. Sample their
-      // reference now so the first frame cannot restart the new effect.
-      // Numeric spring trajectories retain their sampling-time reference.
+      // Native CSS resolves relative units at playback start regardless of
+      // handlers. Numeric springs retain their sampling-time reference.
       if (entry.reference !== undefined && !entry.trajectory) {
         const reference = propertyReference(
           entry.element,
@@ -571,7 +590,9 @@ export class BrowserExecutor {
       }
     }
 
-    this.#effects.replace(stationary, [])
+    if (batch) {
+      this.#effects.replace(batch.stationary, [])
+    }
 
     return moving
   }

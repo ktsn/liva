@@ -102,11 +102,17 @@ export class PropertyCompletions {
     const property = plan.track.property
 
     function endpoint(value: string) {
-      return probeDestination(element, property, value, () =>
-        propertyRule(property)
+      return probeDestination(element, property, value, () => {
+        if (property === 'transform') {
+          // Computed matrices lose whole turns. Compare the function lists
+          // and preserve authored values when Typed OM is unavailable.
+          return [element.computedStyleMap?.().get(property)?.toString() ?? value]
+        }
+
+        return propertyRule(property)
           ? decodeProperty(element, property)?.values
-          : [getComputedStyle(element).getPropertyValue(property)],
-      )
+          : [getComputedStyle(element).getPropertyValue(property)]
+      })
     }
 
     const origin = endpoint(first)

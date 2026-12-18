@@ -92,6 +92,58 @@ function setup(timing: Timing, value: PropertyValue = endpoint, end = 1) {
   return { notifications, runtime, executor, element, state, update, errors }
 }
 
+function resize(
+  property: 'width' | 'translate',
+  basis: Timing,
+  timing: Timing,
+  initial: string,
+  watched: string | undefined,
+  destination = '100%',
+) {
+  const child = { name: property, timing, value: endpoint }
+  const width = { name: 'width', value: pixels('x'), timing: basis }
+  const { assembly, targets, errors } = harness.setup(
+    {
+      name: 'relativeChild',
+      parameters: [
+        { name: 'x', type: 'number' },
+        { name: 'end', type: 'string' },
+      ],
+      layers: [
+        {
+          name: 'resize',
+          targets:
+            property === 'width'
+              ? [
+                  { name: 'child', properties: [child] },
+                  { name: 'parent', properties: [width] },
+                ]
+              : [{ name: 'child', properties: [width, child] }],
+          occurrences: watched
+            ? [
+                {
+                  name: 'resized',
+                  event: { kind: 'reference', path: ['child', watched, 'finished'] },
+                },
+              ]
+            : [],
+        },
+      ],
+    },
+    { x: 100, end: initial },
+  )
+  const element = targets.get('child')!
+  const parent = targets.get('parent')
+  parent?.append(element)
+
+  const positions: number[] = []
+  assembly.runtime.onEvent = () => positions.push(decodeProperty(element, property)!.values[0])
+
+  assembly.runtime.updateParameters({ x: 200, end: destination })
+
+  return { element, parent, positions, errors }
+}
+
 describe('property completion', () => {
   it('dispatches once with the committed state and visible endpoint', async () => {
     const { element, notifications, update } = setup(tween)
@@ -353,63 +405,119 @@ describe('property completion', () => {
     expect(errors).toEqual([])
   })
 
-  it('compares a child percentage with its parent’s updated width', async () => {
-    const { assembly, targets, errors } = harness.setup(
-      {
-        name: 'relativeChild',
-        parameters: [
-          { name: 'x', type: 'number' },
-          { name: 'end', type: 'string' },
-        ],
-        layers: [
-          {
-            name: 'resize',
-            targets: [
-              { name: 'child', properties: [{ name: 'width', timing: tween, value: endpoint }] },
-              {
-                name: 'parent',
-                properties: [{ name: 'width', value: pixels('x'), timing: instant }],
-              },
-            ],
-            occurrences: [
-              {
-                name: 'resized',
-                event: { kind: 'reference', path: ['child', 'width', 'finished'] },
-              },
-            ],
-          },
-        ],
-      },
-      { x: 100, end: '100px' },
-    )
-    const child = targets.get('child')!
-    targets.get('parent')!.append(child)
-    const widths: string[] = []
-    assembly.runtime.onEvent = () => widths.push(getComputedStyle(child).width)
+  it('keeps a relative start when its basis is animated', async () => {
+    const { element, positions } = resize('translate', tween, tween, '100%', 'translate', '200px')
+    const [width, translation] = element.getAnimations()
 
-    assembly.runtime.updateParameters({ x: 200, end: '100%' })
+    expect(translation).toBeDefined()
 
-    const [animation] = child.getAnimations()
-    expect(animation).toBeDefined()
+    width.pause()
+    width.currentTime = 500
+    translation.pause()
+    translation.currentTime = 0
 
-    await animation.ready
-    await new Promise(requestAnimationFrame)
+    await Promise.all([width.ready, translation.ready])
 
-    expect(child.getAnimations()[0]).toBe(animation)
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(150)
+    expect(positions).toEqual([])
+  })
 
-    animation.pause()
-    animation.currentTime = 500
+  it('finishes equivalent values immediately even as the percentage basis changes', async () => {
+    const { element, positions } = resize('translate', tween, tween, '0px', 'translate', '0%')
+    const [width] = element.getAnimations()
+    width.pause()
 
-    await animation.ready
+    await width.ready
 
-    expect(getComputedStyle(child).width).toBe('150px')
-    expect(widths).toEqual([])
+    expect(element.getAnimations()).toHaveLength(1)
+    expect(positions).toEqual([0])
+  })
 
-    animation.finish()
+  it('finishes animated relative translation after the reference stops changing', async () => {
+    const short = { ...tween, durationMs: 300 }
+    const { positions, element, errors } = resize('translate', short, short, '200px', 'translate')
 
-    await expect.poll(() => widths).toEqual(['200px'])
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise(requestAnimationFrame)
+    }
+
+    expect(positions).toEqual([])
+    expect(element.getAnimations()).toHaveLength(2)
+
+    await expect.poll(() => positions).toEqual([200])
+
+    expect(element.getAnimations()).toHaveLength(0)
     expect(errors).toEqual([])
   })
+
+  it.each(['width', 'opacity', undefined])(
+    'keeps child playback after an instant parent resize with %s watched',
+    async (watched) => {
+      const { element, positions, errors } = resize('width', instant, tween, '100px', watched)
+      const [animation] = element.getAnimations()
+      expect(animation).toBeDefined()
+
+      await animation.ready
+      await new Promise(requestAnimationFrame)
+
+      expect(element.getAnimations()[0]).toBe(animation)
+
+      animation.pause()
+      animation.currentTime = 500
+
+      await animation.ready
+
+      expect(getComputedStyle(element).width).toBe('150px')
+      expect(positions).toEqual([])
+
+      animation.finish()
+
+      await animation.finished
+      await new Promise(requestAnimationFrame)
+
+      expect(positions).toEqual(watched === 'width' ? [200] : [])
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each([
+    ['translate', tween, 200],
+    ['translate', spring, 200],
+    ['width', tween, 200],
+    ['width', spring, 200],
+    ['width', tween, 100],
+  ] as const)(
+    'waits for %s %j from %ipx when the percentage basis animates',
+    async (property, timing, initial) => {
+      const { element, parent, positions, errors } = resize(
+        property,
+        tween,
+        timing,
+        `${initial}px`,
+        property,
+      )
+      const [basis] = (parent ?? element).getAnimations()
+      const [playback] = element.getAnimations().filter((animation) => animation !== basis)
+
+      expect(playback).toBeDefined()
+
+      basis.pause()
+      playback.pause()
+      basis.currentTime = 500
+      playback.currentTime = 0
+
+      await Promise.all([basis.ready, playback.ready])
+
+      expect(decodeProperty(element, property)?.values[0]).toBe(initial)
+      expect(positions).toEqual([])
+
+      basis.finish()
+      playback.finish()
+
+      await expect.poll(() => positions).toEqual([200])
+      expect(errors).toEqual([])
+    },
+  )
 
   it.each([
     ['width', 'inline-size', []],
@@ -531,6 +639,76 @@ describe('property completion', () => {
     expect(getComputedStyle(element).top).toBe('50px')
     expect(errors).toEqual([])
   })
+
+  it.each([false, true])(
+    'plays an authored full turn when endpoint matrices match (without Typed OM: %s)',
+    async (legacy) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'spin',
+          parameters: [{ name: 'active', type: 'boolean' }],
+          layers: [
+            {
+              name: 'turn',
+              when: { kind: 'reference', path: ['active'] },
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      name: 'transform',
+                      timing: tween,
+                      value: {
+                        kind: 'keyframes',
+                        frames: [
+                          { offset: 0, value: { kind: 'literal', value: 'rotate(0deg)' } },
+                          { offset: 1, value: { kind: 'literal', value: 'rotate(360deg)' } },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'landed',
+                  event: { kind: 'reference', path: ['self', 'transform', 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        { active: false },
+      )
+      const element = targets.get('self')!
+      if (legacy) {
+        Object.defineProperty(element, 'computedStyleMap', { value: undefined })
+      }
+
+      const events: string[] = []
+      assembly.runtime.onEvent = (name) => events.push(name)
+
+      assembly.runtime.updateParameters({ active: true })
+
+      const [animation] = element.getAnimations()
+      expect(animation).toBeDefined()
+
+      animation.pause()
+      animation.currentTime = 500
+
+      await animation.ready
+
+      const midpoint = new DOMMatrix(getComputedStyle(element).transform)
+      expect([midpoint.a, midpoint.d]).toEqual([-1, -1])
+      expect(events).toEqual([])
+
+      animation.finish()
+
+      await expect.poll(() => events).toEqual(['landed'])
+
+      expect(errors).toEqual([])
+    },
+  )
 
   it('plays intermediate keyframes even when endpoints coincide', async () => {
     const { element, state } = setup(
@@ -691,6 +869,95 @@ describe('property completion', () => {
 
       expect(first.style.getPropertyValue(upper)).toBe('200px')
       expect(events).toEqual(expected)
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each([
+    ['opacity', '0', '1', '0.4'],
+    ['inline-size', '100px', '200px', '140px'],
+    ['inset', '100px', '200px', '140px'],
+  ])(
+    'settles an existing %s tween before reporting a directional instant takeover',
+    async (property, from, to, midpoint) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'skip',
+          parameters: [
+            { name: 'end', type: 'string' },
+            { name: 'skip', type: 'boolean' },
+          ],
+          layers: [
+            {
+              name: 'step',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [{ name: property, value: endpoint, timing: tween }],
+                },
+              ],
+              initialState: 'first',
+              states: [
+                { name: 'first', targets: [] },
+                { name: 'last', targets: [] },
+              ],
+              transitions: [
+                {
+                  from: 'first',
+                  to: 'last',
+                  when: { kind: 'reference', path: ['skip'] },
+                  transition: { timing: instant, targets: [] },
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'landed',
+                  event: { kind: 'reference', path: ['self', property, 'finished'] },
+                },
+              ],
+            },
+            {
+              name: 'overlay',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    { name: 'inset-block-start', value: { kind: 'literal', value: '20px' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        { end: from, skip: false },
+      )
+      const element = targets.get('self')!
+      element.style.position = 'absolute'
+      const observed = property === 'inset' ? 'left' : property
+      const visible = () => getComputedStyle(element).getPropertyValue(observed)
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(`${event} ${visible()}`)
+
+      assembly.runtime.updateParameters({ end: to, skip: false })
+      const animations = element.getAnimations()
+
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = 400
+      }
+
+      await Promise.all(animations.map((animation) => animation.ready))
+
+      expect(visible()).toBe(midpoint)
+
+      assembly.runtime.updateParameters({ end: to, skip: true })
+      assembly.runtime.updateParameters({ end: to, skip: true })
+
+      await new Promise(requestAnimationFrame)
+
+      expect(events).toEqual([`landed ${to}`])
+      expect(getComputedStyle(element).top).toBe('20px')
+      expect(element.getAnimations()).toHaveLength(0)
       expect(errors).toEqual([])
     },
   )
