@@ -105,6 +105,72 @@ describe('Runtime browser coordination', () => {
     expect(errors.at(-1)?.error).toBe(failure)
   })
 
+  it('keeps the original state timer deadline when a native handoff fails', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+
+    try {
+      const layer = definition.layers[0]
+      const { assembly, errors } = setup({
+        ...definition,
+        layers: [
+          {
+            ...layer,
+            states: layer.states?.map((state) =>
+              state.name === 'off'
+                ? {
+                    ...state,
+                    letBindings: [
+                      {
+                        name: 'timer',
+                        initializer: {
+                          kind: 'call',
+                          function: 'timeout',
+                          arguments: [{ name: 'duration', value: { kind: 'number', value: 100 } }],
+                        },
+                      },
+                    ],
+                  }
+                : state,
+            ),
+            occurrences: [
+              {
+                name: 'expired',
+                state: 'off',
+                event: { kind: 'reference', path: ['timer', 'elapsed'] },
+              },
+            ],
+          },
+        ],
+      })
+      const delivered = vi.fn<(name: string) => void>()
+      assembly.runtime.onEvent = delivered
+
+      await vi.advanceTimersByTimeAsync(75)
+
+      const failure = new Error('Native handoff failed')
+      const prepare = vi.spyOn(window, 'KeyframeEffect').mockImplementationOnce(function () {
+        throw failure
+      })
+
+      try {
+        updateMode(assembly, 'on')
+      } finally {
+        prepare.mockRestore()
+      }
+
+      expect(errors.at(-1)?.error).toBe(failure)
+      expect(assembly.runtime.composition.states.toggle).toBe('off')
+
+      await vi.advanceTimersByTimeAsync(24)
+      expect(delivered).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(delivered).toHaveBeenCalledExactlyOnceWith('expired')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('retains the accepted state after a reactive parameter is rejected', () => {
     const reactive = decodeBundle(JSON.stringify(reactiveFixture)).definitions[0]
     const { assembly, errors } = setup(reactive, { checked: false })
