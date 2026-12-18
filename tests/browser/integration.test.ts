@@ -258,6 +258,43 @@ test('nearest-root registration handles nested roots and conditional targets', a
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
+hmrTest('compiled object inputs track mutations and replacement', async ({ page, hmr }) => {
+  await writeFile(
+    hmr.file,
+    `<script setup lang="ts">
+import { reactive } from 'vue'
+const theme = reactive({ color: { opacity: 0.2 } })
+</script>
+<template>
+  <div v-liva:shade="{ theme }">
+    <button @click="theme.color.opacity += 0.1">Update</button>
+    <button @click="theme.color = { opacity: 0.5 }">Replace</button>
+  </div>
+</template>
+<liva lang="liva">
+motion shade(theme: { color: { opacity: number } }) {
+  let style = { opacity: theme.color.opacity }
+  layer base { opacity: \${style.opacity} }
+}
+</liva>`,
+  )
+
+  await page.goto(hmr.pageUrl)
+  const update = page.getByRole('button', { name: 'Update' })
+  const root = page.locator('#app > div')
+
+  await expect(root).toHaveCSS('opacity', '0.2')
+
+  await update.click()
+  await expect(root).toHaveCSS('opacity', '0.3')
+
+  await page.getByRole('button', { name: 'Replace' }).click()
+  await expect(root).toHaveCSS('opacity', '0.5')
+
+  await update.click()
+  await expect(root).toHaveCSS('opacity', '0.6')
+})
+
 hmrTest(
   'invalid source retains last valid definition and fixed source resumes HMR',
   { lock: '-exclusive-' },

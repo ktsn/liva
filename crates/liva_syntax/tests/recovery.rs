@@ -88,7 +88,7 @@ fn assert_recoverable(source: &str) {
             expression.names().count(),
             expression.function(),
         );
-        for argument in expression.arguments() {
+        for argument in expression.named_entries() {
             let _ = (argument.name(), argument.value());
         }
     }

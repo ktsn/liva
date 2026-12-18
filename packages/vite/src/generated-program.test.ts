@@ -71,6 +71,28 @@ describe('generated playback program', () => {
     }
   })
 
+  it('reads nested object parameters in generated object properties and call arguments', () => {
+    const { definitions, diagnostics } = compile(
+      `motion card(options: { offset: { x: number }, enabled: boolean }) {
+        let config = { distance: options.offset.x * 2, enabled: options.enabled }
+        let timing = tween(duration: config.distance)
+        layer base { opacity: 1 }
+      }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const [config, timing] = loadProgram(json, tables).definitions[0].letBindings!
+
+    const record = evaluate(config.initializer, { options: { offset: { x: 3 }, enabled: true } })
+
+    expect(record).toEqual({ distance: 6, enabled: true })
+    expect(evaluate(timing.initializer, { config: record })).toMatchObject({ durationMs: 6 })
+  })
+
   it('omits a program when there are no definitions', () => {
     expect(emitLayerProgram([], new Map())).toBeUndefined()
   })

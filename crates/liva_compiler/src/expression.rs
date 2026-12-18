@@ -43,7 +43,7 @@ pub struct Name {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Argument {
+pub struct NamedEntry {
     pub name: Name,
     pub value: Expression,
 }
@@ -52,11 +52,11 @@ pub struct Argument {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ExpressionKind {
     Object {
-        arguments: Vec<Argument>,
+        properties: Vec<NamedEntry>,
     },
     Call {
         function: Name,
-        arguments: Vec<Argument>,
+        arguments: Vec<NamedEntry>,
     },
     Number {
         value: f64,
@@ -263,19 +263,19 @@ fn operand(expr: &Expr, index: usize) -> Result<Expr, TypeError> {
         .ok_or_else(|| expr.error("Expected expression"))
 }
 
-fn output_arguments(expr: &Expr) -> Result<Vec<Argument>, TypeError> {
-    expr.arguments()
-        .map(|argument| {
-            Ok(Argument {
+fn output_entries(expr: &Expr) -> Result<Vec<NamedEntry>, TypeError> {
+    expr.named_entries()
+        .map(|entry| {
+            Ok(NamedEntry {
                 name: Name {
-                    text: argument
+                    text: entry
                         .name()
-                        .ok_or_else(|| expr.error("Expected argument name"))?
+                        .ok_or_else(|| expr.error("Expected entry name"))?
                         .text(),
                 },
-                value: argument
+                value: entry
                     .value()
-                    .ok_or_else(|| expr.error("Expected argument value"))?
+                    .ok_or_else(|| expr.error("Expected entry value"))?
                     .to_output()?,
             })
         })
@@ -361,7 +361,7 @@ impl ExprExt for Expr {
                 let mut fields = vec![];
                 let mut seen = BTreeSet::new();
 
-                for entry in self.arguments() {
+                for entry in self.named_entries() {
                     let name = entry
                         .name()
                         .ok_or_else(|| self.error("Expected property name"))?;
@@ -402,7 +402,7 @@ impl ExprExt for Expr {
                     ));
                 };
                 let mut seen = BTreeSet::new();
-                let arguments: Vec<_> = self.arguments().collect();
+                let arguments: Vec<_> = self.named_entries().collect();
 
                 for argument in &arguments {
                     let name = argument
@@ -561,10 +561,10 @@ impl ExprExt for Expr {
                         .ok_or_else(|| self.error("Expected function name"))?
                         .text(),
                 },
-                arguments: output_arguments(self)?,
+                arguments: output_entries(self)?,
             },
             ExprView::Object => ExpressionKind::Object {
-                arguments: output_arguments(self)?,
+                properties: output_entries(self)?,
             },
             ExprView::Unary => ExpressionKind::Unary {
                 operator: self.operator().unwrap_or_default(),

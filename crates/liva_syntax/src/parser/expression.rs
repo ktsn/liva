@@ -72,7 +72,7 @@ impl Parser<'_, '_, '_> {
     fn named_entries(&mut self, closing: &str, missing_name: &str) {
         while !self.at().is_empty() && self.at() != closing {
             self.gap();
-            self.start(Kind::Argument);
+            self.start(Kind::NamedEntry);
             self.start(Kind::Header);
             let valid = is_identifier(self.at());
             self.name();

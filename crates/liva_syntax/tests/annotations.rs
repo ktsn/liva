@@ -47,8 +47,123 @@ fn annotations_decode_string_members_without_creating_runtime_expressions() {
 }
 
 #[test]
+fn object_annotations_group_nested_fields_and_keep_following_parameters() {
+    let source = r#"motion sample(config: {
+        point: { x: number, y: number, } // a newline separates properties
+        title: 'a,};' |
+            "b", options: { } /* more
+        fields */ active: boolean,
+    }, label: string) { layer base {} }"#;
+
+    let parsed = parse(source);
+    let types = parsed
+        .root
+        .syntax()
+        .descendants()
+        .filter_map(TypeReference::cast)
+        .map(|reference| reference.annotation())
+        .collect::<Result<Vec<_>, _>>();
+
+    let named = |name: &str, start: usize| {
+        TypeAnnotation::Named(
+            name.into(),
+            Range {
+                start,
+                end: start + name.len(),
+            },
+        )
+    };
+
+    assert_eq!(parsed.root.text(), source);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(
+        types.unwrap(),
+        [
+            TypeAnnotation::Object(vec![
+                (
+                    "point".into(),
+                    TypeAnnotation::Object(vec![
+                        ("x".into(), named("number", source.find("number").unwrap())),
+                        ("y".into(), named("number", source.rfind("number").unwrap())),
+                    ])
+                ),
+                (
+                    "title".into(),
+                    TypeAnnotation::StringUnion(vec!["a,};".into(), "b".into()])
+                ),
+                ("options".into(), TypeAnnotation::Object(vec![])),
+                (
+                    "active".into(),
+                    named("boolean", source.find("boolean").unwrap())
+                ),
+            ]),
+            named("string", source.find("string").unwrap()),
+        ]
+    );
+}
+
+#[test]
+fn object_type_errors_preserve_later_parameters_and_the_motion_body() {
+    let source = "motion sample(config: { x: number; y: number }, label: string) { layer base {} }";
+
+    let parsed = parse(source);
+    let mut references = parsed
+        .root
+        .syntax()
+        .descendants()
+        .filter_map(TypeReference::cast);
+
+    assert_eq!(parsed.root.text(), source);
+    assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+    assert!(references.next().unwrap().annotation().is_err());
+    assert_eq!(references.next().unwrap().semantic_text(), "string");
+    assert_eq!(
+        parsed
+            .root
+            .syntax()
+            .descendants()
+            .filter_map(liva_syntax::ast::Layer::cast)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn excessive_object_type_nesting_reports_a_diagnostic_without_losing_source() {
+    for (depth, valid) in [(64, true), (65, false), (1024, false)] {
+        let source = format!(
+            "motion sample(config: {}number{}) {{ layer base {{}} }}",
+            "{ x: ".repeat(depth),
+            " }".repeat(depth)
+        );
+
+        let parsed = parse(&source);
+
+        assert_eq!(parsed.root.text(), source);
+        assert_eq!(
+            parsed.diagnostics.is_empty(),
+            valid,
+            "{depth}: {:?}",
+            parsed.diagnostics
+        );
+    }
+}
+
+#[test]
 fn malformed_annotation_errors_identify_the_member_or_separator() {
     for annotation in [
+        "{ x: number«;» y: string }",
+        "{ x: number«;» }",
+        "{ x: number\n«;» }",
+        "{ x: { nested: boolean«;» } }",
+        "{ x: number «y»: string }",
+        "{ x: string, «x»: boolean }",
+        "{ «1»: string }",
+        "{ x «number» }",
+        "{ x: «}»",
+        "{ x: string, «,» y: number }",
+        "{ x: string«»",
+        "{ x: 'on' | «false» }",
         r#""x" |«»"#,
         r#"«|» "x""#,
         r#""x" «"y"»"#,

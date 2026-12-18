@@ -111,6 +111,44 @@ function setup(
 }
 
 describe('Runtime presentation coordination', () => {
+  it('retains accepted input when an object update fails and accepts a later correction', () => {
+    const inputs = { config: { enabled: false } }
+    const { runtime, errors } = setup(
+      {
+        name: 'settings',
+        parameters: [
+          {
+            name: 'config',
+            type: { kind: 'objectType', properties: [{ name: 'enabled', type: 'boolean' }] },
+          },
+        ],
+        layers: [
+          {
+            name: 'visible',
+            targets: [],
+            when: { kind: 'reference', path: ['config', 'enabled'] },
+          },
+        ],
+      },
+      inputs,
+    )
+
+    expect(runtime.composition.layers.visible).toBe(false)
+
+    inputs.config.enabled = true
+    runtime.updateParameters({ config: { enabled: 1 } })
+
+    expect(errors).toMatchObject([
+      { code: 'runtime.parameter', message: expect.stringContaining('config.enabled') },
+    ])
+    expect(runtime.environment.values().config).toEqual({ enabled: false })
+    expect(runtime.composition.layers.visible).toBe(false)
+
+    runtime.updateParameters(inputs)
+
+    expect(runtime.composition.layers.visible).toBe(true)
+  })
+
   it.each([false, true])(
     'compares shared object snapshots once when unbind changes values=%s',
     (changed) => {
@@ -139,7 +177,7 @@ describe('Runtime presentation coordination', () => {
           name: `item${i}`,
           initializer: {
             kind: 'object',
-            arguments: ['left', 'right'].map((name) => ({
+            properties: ['left', 'right'].map((name) => ({
               name,
               value: { kind: 'reference', path: [`item${i - 1}`] },
             })),

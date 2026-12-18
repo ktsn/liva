@@ -81,7 +81,7 @@ motion progress(value: number, enabled: boolean) {
 A motion without parameters can omit the parentheses or use `()`.
 
 Each motion instance receives a complete parameter object on creation, on
-updates, and on definition replacement. Unknown names, missing parameters,
+updates, and on definition replacement. Unknown top-level names, missing parameters,
 incorrect types, non-finite numbers, and values outside a declared string set
 cause an error. An invalid initial input rejects creation. An invalid update
 reports a runtime diagnostic and retains the previous valid parameters, derived
@@ -103,13 +103,14 @@ templates.
 
 ## Built-in types
 
-| Parameter type           | Example annotation           |
-| ------------------------ | ---------------------------- |
-| Number                   | `progress: number`           |
-| Boolean                  | `enabled: boolean`           |
-| String                   | `label: string`              |
-| Single string literal    | `axis: "x"`                  |
-| Union of string literals | `position: "start" \| 'end'` |
+| Parameter type           | Example annotation                 |
+| ------------------------ | ---------------------------------- |
+| Number                   | `progress: number`                 |
+| Boolean                  | `enabled: boolean`                 |
+| String                   | `label: string`                    |
+| Single string literal    | `axis: "x"`                        |
+| Union of string literals | `position: "start" \| 'end'`       |
+| Object                   | `offset: { x: number, y: number }` |
 
 String literal types use the [expression string rules](#syntax-and-recovery).
 Each member of a union is quoted. Comments and whitespace may surround the `|`
@@ -122,6 +123,31 @@ that constraint. Both also satisfy `string`. A general `string` satisfies only t
 unconstrained string type. Parentheses and aliases preserve literal and union
 types, so you can pass constrained parameters through `let` bindings to built-in
 options.
+
+### Object types
+
+Declare related inputs as a single parameter. Each property is required and
+has its own type, which can itself be an object. Separate properties with a
+comma or a line break. A trailing comma is allowed. Semicolons are invalid,
+including after the last property.
+
+```liva
+motion move(options: {
+  offset: { x: number, y: number }
+  enabled: boolean
+  axis: "x" | "y",
+}) {
+  let distance = options.offset.x
+  layer base { translate: 0px }
+  layer active when options.enabled { translate: ${distance}px }
+}
+```
+
+Use unique identifier names. Each declared property must belong directly to
+the input object. Liva copies the declared properties on update and ignores
+extra properties inside the object. If a value is missing or invalid, the
+diagnostic identifies its path, such as `options.offset.x`. Object types can
+nest up to 64 levels.
 
 ## Expressions and CSS templates
 

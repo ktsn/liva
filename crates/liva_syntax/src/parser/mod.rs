@@ -374,12 +374,7 @@ impl Parser<'_> {
 
             if self.at() == ":" {
                 self.bump();
-                self.start(Kind::TypeReference);
-
-                while !matches!(self.at(), "" | "," | ")" | "{" | "}") {
-                    self.bump();
-                }
-                self.end();
+                self.type_reference();
             } else {
                 self.error("Expected parameter type annotation");
             }
@@ -397,6 +392,50 @@ impl Parser<'_> {
         } else {
             self.error("Expected closing parameter parenthesis");
         }
+        self.end();
+    }
+
+    // A declaration after an incomplete expression or parameter list
+    // should remain part of the motion body.
+    fn declaration_follows(&self) -> bool {
+        let mut next = self.tokens[self.index + 1..]
+            .iter()
+            .filter(|token| !token.trivia)
+            .map(|token| token.text);
+
+        match (next.next(), next.next(), next.next()) {
+            (Some("state" | "layer"), Some(name), Some("{" | "when")) => is_name(name),
+            (Some("enter" | "leave" | "transition"), Some("{"), _) => true,
+            (Some("transition"), Some(name), Some("->")) => is_name(name),
+            (Some("event"), Some(name), Some("when")) => is_name(name),
+            (Some("let"), Some(name), Some("=")) => is_name(name),
+            _ => false,
+        }
+    }
+
+    // Keep nested properties in one flat reference. If the parameter list
+    // is incomplete, an opening brace after a type belongs to the motion.
+    fn type_reference(&mut self) {
+        self.start(Kind::TypeReference);
+        let mut depth = 0usize;
+        let mut expects_type = true;
+
+        while !matches!(self.at(), "" | ")") {
+            match self.at() {
+                "," | "}" if depth == 0 => break,
+                "{" if !expects_type || self.declaration_follows() => break,
+                "{" => depth += 1,
+                "}" => depth -= 1,
+                _ => {}
+            }
+
+            if !self.tokens[self.index].trivia {
+                expects_type = self.at() == ":";
+            }
+
+            self.bump();
+        }
+
         self.end();
     }
 
@@ -516,23 +555,8 @@ impl Parser<'_> {
 
         while !self.at().is_empty() {
             let text = self.at();
-            if matches!(text, "\n" | "\r") && !stack.is_empty() {
-                let mut next = self.tokens[self.index + 1..]
-                    .iter()
-                    .filter(|token| !token.trivia)
-                    .map(|token| token.text);
-                let declaration = match (next.next(), next.next(), next.next()) {
-                    (Some("state" | "layer"), Some(name), Some("{" | "when")) => is_name(name),
-                    (Some("enter" | "leave" | "transition"), Some("{"), _) => true,
-                    (Some("transition"), Some(name), Some("->")) => is_name(name),
-                    (Some("event"), Some(name), Some("when")) => is_name(name),
-                    (Some("let"), Some(name), Some("=")) => is_name(name),
-                    _ => false,
-                };
-
-                if declaration {
-                    break;
-                }
+            if matches!(text, "\n" | "\r") && !stack.is_empty() && self.declaration_follows() {
+                break;
             }
 
             if matches!(text, "\n" | "\r") && stack.is_empty() {

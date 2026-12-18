@@ -11,7 +11,7 @@ pub struct Expr(SyntaxNode);
 pub struct Name(SyntaxNode);
 
 #[derive(Debug, Clone)]
-pub struct Argument(SyntaxNode);
+pub struct NamedEntry(SyntaxNode);
 
 #[derive(Debug, Clone)]
 pub enum ExprView {
@@ -81,11 +81,11 @@ impl Expr {
         header_name(&self.0)
     }
 
-    pub fn arguments(&self) -> impl Iterator<Item = Argument> {
+    pub fn named_entries(&self) -> impl Iterator<Item = NamedEntry> {
         self.0
             .children()
-            .filter(|node| node.kind() == Kind::Argument)
-            .map(Argument)
+            .filter(|node| node.kind() == Kind::NamedEntry)
+            .map(NamedEntry)
     }
 }
 
@@ -97,7 +97,7 @@ fn header_name(node: &SyntaxNode) -> Option<Name> {
         .map(Name)
 }
 
-impl Argument {
+impl NamedEntry {
     pub fn name(&self) -> Option<Name> {
         header_name(&self.0)
     }
@@ -147,9 +147,9 @@ impl AstNode for Name {
     }
 }
 
-impl AstNode for Argument {
+impl AstNode for NamedEntry {
     fn cast(node: SyntaxNode) -> Option<Self> {
-        (node.kind() == Kind::Argument).then_some(Self(node))
+        (node.kind() == Kind::NamedEntry).then_some(Self(node))
     }
 
     fn syntax(&self) -> &SyntaxNode {
@@ -157,5 +157,5 @@ impl AstNode for Argument {
     }
 }
 
-impl HasHeader for Argument {}
-impl HasValue for Argument {}
+impl HasHeader for NamedEntry {}
+impl HasValue for NamedEntry {}

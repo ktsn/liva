@@ -5,7 +5,7 @@ use crate::{
     expression::ExprExt,
     scope::{Scope, Symbol, SymbolKind},
 };
-use liva_syntax::ast::expression::{Argument, Expr, ExprView};
+use liva_syntax::ast::expression::{Expr, ExprView, NamedEntry};
 use liva_syntax::ast::{
     AstNode, Decorator, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
     State, Target, Transition,
@@ -274,7 +274,7 @@ struct LiteralEdit {
 
 struct ArgumentContext {
     call: Expr,
-    argument: Argument,
+    argument: NamedEntry,
     edit: LiteralEdit,
 }
 
@@ -395,7 +395,7 @@ fn names_in(node: &impl AstNode, offset: usize) -> bool {
                 && syntax.parent().is_some_and(|parent| {
                     matches!(
                         parent.kind(),
-                        Kind::Let | Kind::Argument | Kind::Interpolation
+                        Kind::Let | Kind::NamedEntry | Kind::Interpolation
                     ) || Property::cast(parent).is_some_and(|property| property.is_attachment())
                 }));
         let range = syntax.text_range();
@@ -419,7 +419,7 @@ fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentC
             continue;
         }
 
-        for argument in call.arguments() {
+        for argument in call.named_entries() {
             if let Some(edit) = literal_edit(&argument, offset, base) {
                 result.push(ArgumentContext {
                     call: call.clone(),
@@ -433,7 +433,7 @@ fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentC
     result
 }
 
-fn literal_edit(argument: &Argument, offset: usize, base: usize) -> Option<LiteralEdit> {
+fn literal_edit(argument: &NamedEntry, offset: usize, base: usize) -> Option<LiteralEdit> {
     let value = argument.value_node()?;
 
     if !contains(&value.range(), offset) {
@@ -530,7 +530,7 @@ fn literal_choices(context: &ArgumentContext, scope: &Scope) -> Vec<Completion> 
         let mut seen = BTreeSet::from([argument_name.clone()]);
         let compatible = context
             .call
-            .arguments()
+            .named_entries()
             .filter(|argument| argument.syntax() != context.argument.syntax())
             .all(|argument| {
                 let Some(name) = argument.name() else {
@@ -713,7 +713,7 @@ mod tests {
             .unwrap()
             .initializer()
             .unwrap();
-        let argument = call.arguments().next().unwrap().value().unwrap();
+        let argument = call.named_entries().next().unwrap().value().unwrap();
         let decoded = argument.string_value().unwrap();
         let label: String = serde_json::from_str(&item.label).unwrap();
 

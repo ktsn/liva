@@ -4,6 +4,7 @@ import {
   defineComponent,
   h,
   nextTick,
+  reactive,
   ref,
   resolveDirective,
   withDirectives,
@@ -34,13 +35,13 @@ afterEach(() => {
 })
 
 async function mount(
-  reactive = false,
+  useReactiveFixture = false,
   initial?: string | Record<string, unknown> | null,
   override?: Definition,
   source?: LivaOptions['source'],
 ) {
   const value = ref<string | Record<string, unknown> | null | undefined>(
-    reactive ? { checked: false } : initial === undefined ? { mode: 'off' } : initial,
+    useReactiveFixture ? { checked: false } : initial === undefined ? { mode: 'off' } : initial,
   )
   const name = ref(override?.name ?? 'toggle')
   const shown = ref(true)
@@ -49,7 +50,7 @@ async function mount(
   const errors: RuntimeDiagnostic[] = []
   const def =
     override ??
-    (reactive
+    (useReactiveFixture
       ? {
           ...decodeBundle(JSON.stringify(reactiveFixture)).definitions[0],
           events: [{ name: 'ready', when: { kind: 'reference', path: ['checked'] } as const }],
@@ -343,6 +344,67 @@ describe('Vue motion directives', () => {
 
     expect(thumb?.style.opacity).toBe('0.25')
     expect(thumb?.style.getPropertyValue('--position')).toBe('end')
+  })
+
+  it('recovers after an invalid nested parameter changes in place', async () => {
+    const settings = reactive<{ color: { opacity: number | string } }>({ color: { opacity: 0.2 } })
+    const { errors, host } = await mount(
+      false,
+      { settings },
+      {
+        name: 'theme',
+        parameters: [
+          {
+            name: 'settings',
+            type: {
+              kind: 'objectType',
+              properties: [
+                {
+                  name: 'color',
+                  type: { kind: 'objectType', properties: [{ name: 'opacity', type: 'number' }] },
+                },
+              ],
+            },
+          },
+        ],
+        layers: [
+          {
+            name: 'base',
+            targets: [
+              {
+                name: 'thumb',
+                properties: [
+                  {
+                    name: 'opacity',
+                    value: {
+                      kind: 'template',
+                      parts: [{ kind: 'reference', path: ['settings', 'color', 'opacity'] }],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    )
+    const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
+
+    expect(thumb?.style.opacity).toBe('0.2')
+
+    settings.color.opacity = 'invalid'
+
+    await nextTick()
+
+    expect(errors.map(({ code }) => code)).toEqual(['runtime.parameter'])
+    expect(thumb?.style.opacity).toBe('0.2')
+
+    settings.color.opacity = 0.7
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.7')
+    expect(errors).toHaveLength(1)
   })
 
   it('updates reactive parameters and reports invalid snapshots', async () => {

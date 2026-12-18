@@ -69,10 +69,10 @@ fn call_names_arguments_and_members_keep_individual_ranges() {
         .find(|expr| matches!(expr.view(), ExprView::Call))
         .unwrap();
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
-    assert_eq!(call.arguments().count(), 1);
+    assert_eq!(call.named_entries().count(), 1);
 
     let function = call.function().unwrap();
-    let argument = call.arguments().next().unwrap();
+    let argument = call.named_entries().next().unwrap();
     let argument_name = argument.name().unwrap();
     let reference = argument.value().unwrap();
     let names: Vec<_> = reference.names().collect();
@@ -123,7 +123,7 @@ fn named_calls_accept_nested_expressions_and_reject_invalid_argument_syntax() {
     let parsed = liva_syntax::parse_expression("custom(value: 1 + 2, nested: other(flag: true),)");
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let call = parsed.root.expression().unwrap();
-    let arguments: Vec<_> = call.arguments().collect();
+    let arguments: Vec<_> = call.named_entries().collect();
     assert_eq!(call.function().unwrap().text(), "custom");
     assert_eq!(arguments.len(), 2);
     assert!(matches!(

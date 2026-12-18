@@ -1292,7 +1292,7 @@ describe('relative property controllers', () => {
                   name: 'input',
                   value: {
                     kind: 'object',
-                    arguments: [
+                    properties: [
                       { name: 'x', value: reference('horizontal') },
                       { name: 'y', value: { kind: 'number', value: 0 } },
                     ],

@@ -81,6 +81,10 @@ export function evaluateBuiltinReference(node: Expression, value: RuntimeValue |
   return referencePath((node as Extract<Expression, { kind: 'reference' }>).path, value)
 }
 
+export function namedEntries(expression: Extract<Expression, { kind: 'call' | 'object' }>) {
+  return expression.kind === 'object' ? expression.properties : expression.arguments
+}
+
 /** Evaluate object properties and call arguments in source order, including own __proto__ keys. */
 export function evaluatedArguments(
   expression: Expression,
@@ -88,7 +92,8 @@ export function evaluatedArguments(
   invoke?: InvokeCall,
 ): FunctionArguments {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
-  const { arguments: args } = expression as Extract<Expression, { kind: 'call' | 'object' }>
+  const args = namedEntries(expression as Extract<Expression, { kind: 'call' | 'object' }>)
+
   return Object.fromEntries(args.map(({ name, value }) => [name, evaluate(value, values, invoke)]))
 }
 

@@ -65,7 +65,7 @@ it('resolves forward dependencies inside object properties on each input change'
         name: 'config',
         initializer: {
           kind: 'object',
-          arguments: [{ name: 'value', value: { kind: 'reference', path: ['later'] } }],
+          properties: [{ name: 'value', value: { kind: 'reference', path: ['later'] } }],
         },
       },
       { name: 'later', initializer: { kind: 'reference', path: ['input'] } },

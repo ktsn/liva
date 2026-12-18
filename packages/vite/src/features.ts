@@ -144,7 +144,7 @@ export function motionFeatures(
 
     switch (node.kind) {
       case 'object':
-        for (const property of node.arguments) {
+        for (const property of node.properties) {
           expression(property.value)
         }
 

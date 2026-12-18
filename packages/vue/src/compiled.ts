@@ -580,6 +580,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
       }
 
       const rootDirective: ObjectDirective<HTMLElement, MotionInputs> = {
+        // Vue reads nested inputs during render so an in-place change schedules
+        // the same directive update as replacing the parameter object.
+        deep: true,
         created: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
             bindRootTarget(element, binding)
