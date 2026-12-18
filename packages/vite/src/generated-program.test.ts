@@ -511,6 +511,42 @@ describe('generated playback program', () => {
       },
     )
 
+    it('keeps a sampled target timing without exposing a covered target in preview', () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const { runtime, preview, report } = sampleMotion(
+        `motion step(go: boolean, wait: number) {
+          layer phase {
+            state idle initial { scale: 1; opacity: 0; body { opacity: 0 } }
+            state moving { scale: 2; opacity: 1; body { opacity: 1 } }
+            transition idle -> moving when go {
+              @tween(duration: wait) self { opacity ~> {} }
+              @tween(duration: math.random(min: 100, max: 200)) body { opacity ~> {} }
+            }
+          }
+          layer overlay { opacity: 0.5 }
+        }`,
+        { go: false, wait: -1 },
+      )
+      const before = runtime.composition
+
+      runtime.updateParameters({ go: true, wait: -1 })
+
+      expect(report).not.toHaveBeenCalled()
+      expect(runtime.composition.states.phase).toBe('moving')
+
+      const after = evaluateCandidate(runtime, standardFeatures, preview, (values) =>
+        resolveComposition(preview, values, runtime.composition, before, [
+          { layer: 'phase', index: 0 },
+        ]),
+      )
+
+      expect(after.transitions.get('phase')?.transition.targets.map(({ name }) => name)).toEqual([
+        'body',
+      ])
+
+      runtime.dispose()
+    })
+
     it('preserves the layout timing source of a reentered preview state', () => {
       const { runtime, preview } = sampleMotion(
         `motion cycle(reset: boolean) {
