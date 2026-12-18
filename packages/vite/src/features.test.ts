@@ -49,9 +49,13 @@ describe('compiled feature imports', () => {
     const motions = definitions(`
       motion track(active: boolean) {
         let ui = interaction(target: self)
-        let elapsed = timeout(when: active, duration: 20)
+        let timer = timeout(duration: 20)
         layer base { opacity: 0 }
-        layer ready when elapsed && ui.hover { opacity: 1 }
+        layer ready {
+          state waiting initial {}
+          state done { opacity: 1 }
+          on timer.elapsed { transition waiting -> done when active && ui.hover }
+        }
       }
     `)
     const generated = emitFeatures(motions, staticTiming(motions))

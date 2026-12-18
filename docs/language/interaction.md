@@ -65,23 +65,28 @@ trigger. The value catches up on the next observed event. Each instance has its
 own subscription. Replacement and disposal clean up listeners and pending
 checks. `interaction` and `drag` can observe the same target.
 
-### Motion-local feedback timers
+### Scoped timers
 
-`timeout(when: boolean, duration: number)` returns a reactive Boolean, initially
-false. A true condition starts a timer, and expiration publishes true. Duration
-is finite nonnegative milliseconds, with zero still scheduled asynchronously.
+`timeout(duration: number)` starts when its scope becomes active. Its
+`elapsed` event fires once after the specified delay in milliseconds. The
+duration must be finite and nonnegative. Even zero schedules a later task.
 
 ```liva
-let expired = timeout(when: status == "success" || status == "error", duration: 1500)
+state success {
+  let feedback = timeout(duration: 1500)
+  on feedback.elapsed { transition -> idle }
+}
 ```
 
-Use the result in a guarded transition to return feedback to idle. A false
-condition cancels pending work and resets the result. Unchanged arguments leave
-the timer alone, so changing from success to error in the example keeps the
-original schedule. Changing the duration while the condition is true starts a new
-timer from that update, including after expiration. Unbinding, replacement,
-disposal, and hot reload cancel obsolete timers. Vue owns the request, its
-outcome, and prevention of duplicate submissions.
+Changing the duration starts a fresh delay from that update, even after
+expiry. An unchanged duration preserves the deadline. If no guard matches
+when the timer fires, the occurrence is consumed. Later guard changes do
+not replay it.
+
+Leaving the scope cancels pending work. Reentry starts a fresh timer.
+Target replacement, hot reload, and disposal invalidate pending deliveries.
+In the async submit example, leaving the feedback state for a retry cancels
+its timer while Vue continues to own the request and its outcome.
 
 ## Property controllers and release events
 

@@ -713,8 +713,8 @@ describe('generated playback program', () => {
 
   it('loads declaration, expression and let records into a frozen bundle', () => {
     const authored = `motion fade(enabled: boolean, duration: number) {
-      let visible = !waiting
-      let waiting = timeout(when: enabled, duration: 10)
+      let ready = timer.elapsed
+      let timer = timeout(duration: 10)
       @tween(duration: duration, easing: linear)
       layer base {
         $layout: position
@@ -723,7 +723,7 @@ describe('generated playback program', () => {
       layer active {
         state off initial { opacity: 0 }
         state on { opacity: 1 }
-        transition off -> on when visible
+        on ready { transition off -> on when enabled }
       }
     }`
     const { definitions, diagnostics } = compile(authored, false)
