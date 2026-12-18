@@ -713,6 +713,19 @@ describe('conditional event edges', () => {
 })
 
 describe('event lifecycle', () => {
+  it('drops listener input queued before synchronous disposal', async () => {
+    const { runtime, plans, errors } = setup(eventDefinition, { ready: false })
+    runtime.onEvent = () => runtime.updateParameters({ ready: false })
+
+    runtime.updateParameters({ ready: true })
+    runtime.dispose()
+
+    await Promise.resolve()
+
+    expect(plans).toHaveLength(1)
+    expect(errors).toEqual([])
+  })
+
   it('does not emit after disposal', () => {
     const runtime = createEventRuntime(false)
     const emitted: string[] = []

@@ -6,13 +6,12 @@ import {
   type DeclarationSource,
   type LayerSelection,
 } from '../../composition/layer-cascade.ts'
-import type { Composition } from '../../composition/layers.ts'
+import type { Composition, ResolvedTransition } from '../../composition/layers.ts'
 import { renderTiming, type VariableValues } from '../../evaluation/expression.ts'
 import {
   isCssProperty,
   type Declaration,
   type Definition,
-  type GuardedTransition,
   type Target,
 } from '../../model/definition.ts'
 import type {
@@ -53,7 +52,7 @@ export function resolveLayoutConfigurations(
   definition: Definition,
   values: VariableValues,
   composition: Composition,
-  transitions: ReadonlyMap<string, GuardedTransition> = new Map(),
+  transitions: ReadonlyMap<string, ResolvedTransition> = new Map(),
 ): readonly ResolvedLayoutConfiguration[] {
   return resolveSelectedLayout(
     [...compositionLayerSelection(definition, composition)],
@@ -75,7 +74,7 @@ export const deriveLayout: import('../../composition/layers.ts').DeriveLayerReso
 export function resolveSelectedLayout(
   selection: readonly LayerSelection[],
   values: VariableValues,
-  transitions: ReadonlyMap<string, GuardedTransition>,
+  transitions: ReadonlyMap<string, ResolvedTransition>,
   prepared = false,
 ): readonly ResolvedLayoutConfiguration[] {
   if (prepared) {
@@ -147,14 +146,20 @@ export function resolveSelectedLayout(
       const provider = override.timing
       const timing = provider ? renderTiming(provider, values) : property.timing?.timing
 
+      // Rendering may promote an inherited target timing to a property. Look
+      // up the original provider for provenance, but keep the evaluated value.
+      const original = directional?.declaration ?? directional
+      const source = directional?.declaration
+        ? transitionPropertySources(directional.declaration.transition, target.name, '$layout')
+        : override
       const inherited = property.timing?.source
       const timingSource: LayoutTimingSource | undefined =
-        provider && directional
+        provider && original
           ? {
               layer: property.source.layer.name,
-              transition: property.source.layer.transitions?.indexOf(directional),
-              target: provider === directional.transition ? undefined : override.target?.name,
-              property: provider === override.property ? '$layout' : undefined,
+              transition: property.source.layer.transitions?.indexOf(original),
+              target: source.timing === original.transition ? undefined : source.target?.name,
+              property: source.timing === source.property ? '$layout' : undefined,
             }
           : inherited
             ? {

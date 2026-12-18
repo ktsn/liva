@@ -102,6 +102,21 @@ export interface LayerLayoutResolution {
   readonly layout?: readonly ResolvedLayoutConfiguration[]
 }
 
+/** Rendered instructions retain their authored identity for layout provenance.
+ * Only updates within the same playback scope have a previous frame snapshot. */
+export interface ResolvedTransition extends GuardedTransition {
+  readonly declaration?: GuardedTransition
+  readonly previous?: Transition
+}
+
+function resolvedTransition(
+  declaration: GuardedTransition,
+  transition: Transition,
+  previous?: Transition,
+): ResolvedTransition {
+  return { ...declaration, declaration, transition, previous }
+}
+
 export interface LayerResolution extends LayerLayoutResolution {
   /** Names selected by this occurrence, dispatched once after presentation succeeds. */
   readonly outgoing?: readonly string[]
@@ -112,7 +127,7 @@ export interface LayerResolution extends LayerLayoutResolution {
   readonly prepared?: boolean
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
-  readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly transitions: ReadonlyMap<string, ResolvedTransition>
   readonly presentation: RenderedState<LayerProperty>
 }
 
@@ -126,7 +141,7 @@ export function layerTargets(definition: Definition): readonly Target<Property>[
 export interface LayerSelectionInput {
   readonly selection: readonly LayerSelection[]
   readonly values: VariableValues
-  readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly transitions: ReadonlyMap<string, ResolvedTransition>
   readonly prepared: boolean
 }
 
@@ -216,26 +231,30 @@ function resolveTransitions(
   transitions: Map<string, GuardedTransition>,
   capturedInputs: ReadonlyMap<string, VariableValues>,
   values: VariableValues,
-  scopes: Map<string, TransitionScope>,
+  scopes?: Map<string, TransitionScope>,
 ) {
-  const owners = transitionOwners(selection)
+  let owners: TransitionOwners | undefined
 
-  for (const name of new Set([...transitions.keys(), ...scopes.keys()])) {
-    const previous = scopes.get(name)
+  // Without a live store only captured transitions need eager resolution.
+  const names = scopes ? new Set([...transitions.keys(), ...scopes.keys()]) : capturedInputs.keys()
+
+  for (const name of names) {
+    const previous = scopes?.get(name)
     const selected = transitions.get(name)
     // Each entry is either a new selection or an existing playback scope.
     const declaration = selected ?? previous!.declaration
+    owners ??= transitionOwners(selection)
     const transition = ownedTransition(declaration.transition, name, owners)
 
     if (!transition) {
-      scopes.delete(name)
+      scopes?.delete(name)
       transitions.delete(name)
 
       continue
     }
 
     if (selected) {
-      scopes.delete(name)
+      scopes?.delete(name)
 
       if (previous?.declaration === selected) {
         retireLocals(values, transition.letBindings)
@@ -248,10 +267,10 @@ function resolveTransitions(
       captured,
     )
 
-    evaluateLocals(inputs, transition.letBindings)
+    evaluateLocals(inputs, transition.letBindings, !scopes)
     const rendered = renderTransition(transition, inputs)
 
-    if (transition.letBindings?.length) {
+    if (scopes && transition.letBindings?.length) {
       if (!selected && JSON.stringify(previous!.rendered) === JSON.stringify(rendered)) {
         continue
       }
@@ -259,7 +278,10 @@ function resolveTransitions(
       scopes.set(name, { declaration, captured, rendered })
     }
 
-    transitions.set(name, { ...declaration, transition: rendered })
+    transitions.set(
+      name,
+      resolvedTransition(declaration, rendered, selected ? undefined : previous!.rendered),
+    )
   }
 }
 
@@ -281,8 +303,9 @@ function selectStatefulLayer(
   source: State | undefined,
   advance: boolean,
   values: VariableValues,
-  event?: RuntimeValue,
-  capturedInputs?: Map<string, VariableValues>,
+  event: RuntimeValue | undefined,
+  capturedInputs: Map<string, VariableValues>,
+  live: boolean,
 ): readonly [State, GuardedTransition | undefined] {
   const current = source?.name
 
@@ -308,17 +331,17 @@ function selectStatefulLayer(
   }
 
   if (transition) {
-    if (capturedInputs) {
+    if (
+      live ||
+      transition.transition.letBindings?.length ||
+      (source === state && state.letBindings?.length)
+    ) {
       // Preserve outgoing lexical parents even if this state reenters immediately.
       const parents = [...(source?.letBindings ?? []), ...(transition.eventBindings ?? [])]
       capturedInputs.set(
         layer.name,
         Object.fromEntries(parents.map(({ name }) => [name, values[name]])),
       )
-    } else {
-      // Initialization and reconnection can derive directional layout timing
-      // but never retain playback subscriptions.
-      evaluateLocals(values, transition.transition.letBindings, true)
     }
 
     leaveState(values, source, state)
@@ -343,7 +366,7 @@ export function resolveLayers(
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
   let outgoing: string[] | undefined
-  const capturedInputs = scopes && new Map<string, VariableValues>()
+  const capturedInputs = new Map<string, VariableValues>()
 
   for (const layer of definition.layers) {
     const active = !layer.when || evaluate(layer.when, values) === true
@@ -392,6 +415,7 @@ export function resolveLayers(
       values,
       event,
       capturedInputs,
+      !!scopes,
     )
     states.set(layer.name, state.name)
 
@@ -402,8 +426,8 @@ export function resolveLayers(
     selection.push({ layer, state })
   }
 
-  if (scopes && (transitions.size || scopes.size)) {
-    resolveTransitions(selection, transitions, capturedInputs!, values, scopes)
+  if (transitions.size || scopes?.size) {
+    resolveTransitions(selection, transitions, capturedInputs, values, scopes)
   }
 
   return resolveSelection(
@@ -510,6 +534,7 @@ export function resolveComposition(
   const states = new Map(
     selection.flatMap(({ layer, state }) => (state ? [[layer.name, state.name]] : [])),
   )
+
   for (const { layer, state } of selection) {
     evaluateLocals(values, layer.letBindings)
     const transition = transitions.get(layer.name)
@@ -518,21 +543,27 @@ export function resolveComposition(
       const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
       evaluateLocals(values, source?.letBindings)
       evaluateLocals(values, transition.eventBindings, true)
-      evaluateLocals(values, transition.transition.letBindings, true)
 
-      if (source === state && state?.letBindings?.length) {
-        owners ??= transitionOwners(selection)
-        const owned = ownedTransition(transition.transition, layer.name, owners)
+      // Capture only winning transition instructions before a self-transition
+      // replaces the outgoing bindings with a fresh set of samples.
+      owners ??= transitionOwners(selection)
+      const owned = ownedTransition(transition.transition, layer.name, owners)
+      const reenter = source === state && state?.letBindings?.length
 
-        if (owned) {
-          transitions.set(layer.name, {
-            ...transition,
-            transition: renderTransition(owned, values),
-          })
-        } else {
-          transitions.delete(layer.name)
+      if (owned) {
+        evaluateLocals(values, owned.letBindings, true)
+
+        if (reenter) {
+          transitions.set(
+            layer.name,
+            resolvedTransition(transition, renderTransition(owned, values)),
+          )
         }
+      } else {
+        transitions.delete(layer.name)
+      }
 
+      if (reenter) {
         leaveState(values, source, state)
       }
     }
@@ -606,6 +637,12 @@ function differs(before: LayerProperty | undefined, property: LayerProperty) {
   )
 }
 
+// Compare only the winning timing (including inherited defaults) and frames.
+// Other properties on the same target may have changed independently.
+function trackInstruction(sources: ReturnType<typeof transitionPropertySources>) {
+  return JSON.stringify([sources.timing?.timing, sources.property?.keyframes])
+}
+
 /**
  * One authored comparison feeds writes, playback selection and Presence takeovers.
  * @yields The declarations and transition sources in the next presentation.
@@ -614,18 +651,30 @@ export function* layerChanges(previous: LayerResolution, next: LayerResolution) 
   for (const { name: target, properties } of next.presentation.targets) {
     const before = previous.presentation.targets.find((entry) => entry.name === target)?.properties
     for (const property of properties) {
-      const transition = next.transitions.get(property.owner)?.transition
-      const sources = transitionPropertySources(transition, target, property.name)
+      const selected = next.transitions.get(property.owner)
+      const changed = differs(
+        before?.find((candidate) => candidate.name === property.name),
+        property,
+      )
+      let transition = selected?.transition
+      let sources = transitionPropertySources(transition, target, property.name)
+
+      if (!changed && selected?.previous) {
+        const prior = transitionPropertySources(selected.previous, target, property.name)
+
+        if (trackInstruction(prior) === trackInstruction(sources)) {
+          transition = undefined
+          sources = transitionPropertySources(undefined, target, property.name)
+        }
+      }
+
       yield {
         target,
         property,
         transition,
         sources,
         key: layerPropertyKey(target, property.name),
-        changed: differs(
-          before?.find((candidate) => candidate.name === property.name),
-          property,
-        ),
+        changed,
       }
     }
   }

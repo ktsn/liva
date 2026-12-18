@@ -14,7 +14,7 @@ import {
   type RuntimeAssembly,
 } from '../../__test__/helpers/assembly.ts'
 import { capturePresence } from '../../__test__/helpers/presence.ts'
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, it, vi } from 'vite-plus/test'
 import { PresenceOperation, createPresenceCapture } from './presence-operation.ts'
 import { evaluate } from '../../evaluation/expression.ts'
 import { builtinValues } from '../../full-resolution.ts'
@@ -1222,6 +1222,14 @@ describe('lifecycle effects', () => {
   })
 })
 
+const findAnimation = (element: HTMLElement, property: string) =>
+  element
+    .getAnimations()
+    .find(
+      ({ effect }) =>
+        effect instanceof KeyframeEffect && effect.getKeyframes()[0][property] !== undefined,
+    )
+
 function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?: boolean } = {}) {
   assembly.runtime.updateParameters({ mode })
 
@@ -1312,6 +1320,77 @@ describe('lifecycle presentation coordination', () => {
       ],
     },
   }
+
+  it.each(['running', 'finished'])(
+    'does not replay a %s directional transition on a local enter update',
+    async (phase) => {
+      let publish!: (value: number) => void
+      const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
+        value: 0.25,
+        bind(_targets, update) {
+          publish = update
+          return () => {}
+        },
+      })
+      const { assembly, targets, errors } = setupBrowserRuntime({
+        ...definition,
+        enter: {
+          timing: { kind: 'tween', durationMs: 10000, easing: 'linear' },
+          letBindings: [
+            { name: 'level', initializer: { kind: 'call', function: 'resource', arguments: [] } },
+          ],
+          targets: [
+            {
+              name: 'track',
+              properties: [
+                {
+                  name: 'opacity',
+                  keyframes: [
+                    {
+                      offset: 0.5,
+                      value: { kind: 'template', parts: [{ kind: 'reference', path: ['level'] }] },
+                    },
+                    { offset: 1, value: { kind: 'literal', value: '1' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      })
+      const session = startRegisteredLifecycle(assembly, 'enter', 'track')
+      const thumb = targets.get('thumb')!
+
+      try {
+        updateMode(assembly, 'on', { paused: true })
+
+        const scale = findAnimation(thumb, 'scale')
+
+        assert.isDefined(scale)
+
+        if (phase === 'finished') {
+          scale.finish()
+          await scale.finished
+        }
+
+        publish(0.75)
+
+        const track = targets.get('track')!
+        const opacity = findAnimation(track, 'opacity')
+
+        assert.isDefined(opacity)
+        opacity.pause()
+        opacity.currentTime = 5000
+
+        expect(getComputedStyle(track).opacity).toBe('0.75')
+        expect(findAnimation(thumb, 'scale')).toBe(phase === 'finished' ? undefined : scale)
+        expect(errors).toEqual([])
+      } finally {
+        session.cancel('owner-teardown')
+        factory.mockRestore()
+      }
+    },
+  )
 
   it('keeps captured detached leave functional after logical call disposal fails', async () => {
     const failure = new Error('Call disposal failed')
