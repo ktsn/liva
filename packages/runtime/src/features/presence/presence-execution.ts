@@ -7,7 +7,7 @@ import { activeEvaluation, LetBindingGraph } from '../../evaluation/let-bindings
 import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import { layerPropertyKey, layerPropertyMatchesTarget } from '../../model/presentation.ts'
-import { presentationWrites } from '../../execution/presentation-planner.ts'
+import { orderedResolution, presentationWrites } from '../../execution/presentation-planner.ts'
 import type { ReceiverAddresses } from '../../execution/presentation-planner.ts'
 import { propertyAddresses, canonicalTracks } from '../../motion/property-codec.ts'
 import {
@@ -388,7 +388,7 @@ export class PresenceExecution {
   /** Observes/canonicalizes browser values around DOM-free presence evaluation and normalization. */
   presenceLayers(
     resolution: LayerResolution,
-    values: VariableValues,
+    values: VariableValues | undefined,
     exclusions: readonly {
       readonly operation: PresenceState
       readonly excluded: ReadonlySet<string>
@@ -399,17 +399,19 @@ export class PresenceExecution {
       operation.work.flatMap((item, index) => {
         const { track } = item
         const binding = item.receiver
-        const rendered = resolvePresenceTrack({
-          receiver: binding.id,
-          phase: operation.phase,
-          track,
-          rebased: item.rebased,
-          definition: this.#host.definition,
-          values: item.locals?.read(values) ?? values,
-          presentation: resolution.presentation,
-          addresses: propertyAddresses(binding.element, track.property),
-          excluded,
-        })
+        const rendered = !values
+          ? track
+          : resolvePresenceTrack({
+              receiver: binding.id,
+              phase: operation.phase,
+              track,
+              rebased: item.rebased,
+              definition: this.#host.definition,
+              values: item.locals?.read(values) ?? values,
+              presentation: resolution.presentation,
+              addresses: propertyAddresses(binding.element, track.property),
+              excluded,
+            })
 
         if (!rendered) {
           return []
@@ -432,29 +434,28 @@ export class PresenceExecution {
     )
   }
 
-  validatePresence(
-    previous: LayerResolution,
-    next: LayerResolution,
-    values: VariableValues,
-    directional: boolean,
-  ) {
+  /** Determine controller overlap from captured track addresses only. Reading
+   * candidate expressions must wait until directional ownership is final. */
+  controllerFallbacks(next: LayerResolution) {
     if (!this.hasOperations) {
       return []
     }
 
-    // Use the same canonical overlays as controller presentation only when
-    // selecting directional tracks. Other updates just validate expressions.
-    const targets = directional && controllerTargets(next)
-    const overlays = this.presenceLayers(
-      next,
-      values,
-      this.enterExclusions(previous, next),
-      !!targets && targets.size > 0,
-    )
+    const targets = controllerTargets(next)
 
-    return targets && targets.size && overlays.length
-      ? controllerFallbacks(observeReceiverDeclarations(this.#host, next, targets, overlays))
-      : []
+    if (!targets.size) {
+      return []
+    }
+
+    const ordered = orderedResolution(next, this.#host.definition)
+    const exclusions = this.enterExclusions(this.#host.layerResolution, ordered)
+    const overlays = this.presenceLayers(ordered, undefined, exclusions)
+
+    return controllerFallbacks(observeReceiverDeclarations(this.#host, ordered, targets, overlays))
+  }
+
+  validatePresence(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
+    this.presenceLayers(next, values, this.enterExclusions(previous, next), false)
   }
 
   /** Resolves only executor-owned captures; the boundary receives numeric membership and results. */

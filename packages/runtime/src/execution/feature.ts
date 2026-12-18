@@ -115,6 +115,8 @@ export interface MotionFeature extends MotionHooks {
   beforeUpdateRoot?(root: FeatureRoot, afterPatch: (callback: () => void) => void): void
   beforeUnbindRoot?(root: FeatureRoot): void
   inspect?(runtime: ResolvedMotionRuntime): RuntimeInspection
+  /** Target/property keys forced to ordinary CSS by scoped owners, before evaluating directional locals. */
+  readonly controllerFallbacks?: (resolution: LayerResolution) => readonly string[]
   readonly resolvePresentation?: (input: LivePresentationInput) => LayerResolution
   createEvaluation?(program: EvaluationProgram): MotionEvaluation
 }
@@ -164,8 +166,7 @@ export interface MotionHooks {
   /** Rechecks presentation ownership after receiver, playback-policy or lifetime changes. */
   onPresentationContextChanged?(): void
   dispose?(): void
-  /** Validate scoped layers. Directional playback also needs the controller fallback keys. */
-  validateUpdate?(input: PresentationInput & { readonly directional: boolean }): readonly string[]
+  validateUpdate?(input: PresentationInput): void
   allowsIncompleteBindings?(definition: Definition): boolean
   retainedBindings?(): readonly RetainedBinding[]
   hasRetainedPresentation?(): boolean

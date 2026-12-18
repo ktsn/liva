@@ -240,6 +240,44 @@ function withLiveEnter(value: Definition, alias: boolean): Definition {
   }
 }
 
+function withDirectionalEnter(value: Definition, common: boolean): Definition {
+  const source = withLiveEnter(value, false)
+  const [base, control] = source.layers
+  const stateTargets = common ? control.targets : []
+  const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
+
+  return {
+    ...source,
+    layers: [
+      ...(common ? [] : [base]),
+      {
+        ...control,
+        targets: common ? base.targets : control.targets,
+        initialState: 'rest',
+        states: [
+          { name: 'rest', targets: stateTargets },
+          { name: 'moving', targets: stateTargets },
+        ],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: {
+              kind: 'binary',
+              operator: '==',
+              left: reference('phase'),
+              right: { kind: 'number', value: 0 },
+            },
+            transition: {
+              targets: [{ name: 'self', properties: [{ name: 'translate', timing }] }],
+            },
+          },
+        ],
+      },
+    ],
+  }
+}
+
 function setupSwitchingControllers() {
   const fixture = setup(
     'x',
@@ -788,14 +826,19 @@ describe('relative property controllers', () => {
 
   it.each([
     { label: 'bound', hidden: false, alias: false },
+    { label: 'directional', hidden: false, alias: false, fallback: 'base' },
+    { label: 'directional with common fallback', hidden: false, alias: false, fallback: 'common' },
     { label: 'unreadable fallback', hidden: true, alias: false },
     { label: 'unreadable fallback with source-ordered aliases', hidden: true, alias: true },
   ])(
     'rejects invalid still-applicable enter expressions with an unchanged $label controller',
-    async ({ hidden, alias }) => {
+    async ({ hidden, alias, fallback }) => {
       const { instance, element, inputs, errors } = setup(
         'x',
-        (value) => withLiveEnter(value, alias),
+        (value) =>
+          fallback
+            ? withDirectionalEnter(value, fallback === 'common')
+            : withLiveEnter(value, alias),
         { enabled: true, phase: 1 },
       )
 
@@ -815,6 +858,7 @@ describe('relative property controllers', () => {
         session.initialize()
         session.play()
 
+        const before = instance.runtime.composition
         const original = nativeEffects(instance.executor)[0]
 
         original.pause()
@@ -842,6 +886,7 @@ describe('relative property controllers', () => {
           }),
         ])
         expect(events).toEqual([])
+        expect(instance.runtime.composition).toEqual(before)
         expect(session.isFinished).toBe(false)
         expect(nativeEffects(instance.executor)).toContain(original)
 
