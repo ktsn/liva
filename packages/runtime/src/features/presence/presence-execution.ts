@@ -35,6 +35,15 @@ import {
 import type { BrowserExecutor, Receiver } from '../../execution/browser-executor.ts'
 import type { EffectOwner, PresentationInput } from '../../execution/feature.ts'
 
+// Presence redraws the accepted cascade. Directional instructions belong only
+// to the Motion update that selected them, even if a local publishes later.
+function presentPresence(host: PresenceHost, inputs: VariableValues) {
+  const previous = host.layerResolution
+  const next = previous.transitions.size ? { ...previous, transitions: new Map() } : previous
+
+  host.present(previous, next, inputs)
+}
+
 /**
  * A capture can outlive its Motion. Evaluate against its original receivers and
  * connect sources only when playback takes ownership of the captured work.
@@ -98,7 +107,7 @@ function playbackScope(
               candidate = { inputs, values }
 
               if (operation.playing && host.presentationMode === 'live') {
-                host.present(host.layerResolution, host.layerResolution, inputs)
+                presentPresence(host, inputs)
               }
 
               return candidate
@@ -489,7 +498,7 @@ export class PresenceExecution {
     const operation = this.#operations.get(session)!
 
     operation.playing = true
-    this.#host.present(this.#host.layerResolution, this.#host.layerResolution, this.#host.values)
+    presentPresence(this.#host, this.#host.values)
   }
 
   effectOwnerFor(receiver: number, property: string): EffectOwner | undefined {

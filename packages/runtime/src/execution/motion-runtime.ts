@@ -1,6 +1,11 @@
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution, type TransitionScope } from '../composition/layers.ts'
-import { parameterValues, LetBindingGraph, targetValues } from '../evaluation/let-bindings.ts'
+import {
+  parameterValues,
+  LetBindingGraph,
+  targetValues,
+  type EvaluationOwner,
+} from '../evaluation/let-bindings.ts'
 import { evaluate, type VariableValues } from '../evaluation/expression.ts'
 import { standaloneEvaluation } from '../evaluation/interpreter.ts'
 import { definitionEvaluation, type EvaluationMode } from '../evaluation/scope.ts'
@@ -32,6 +37,7 @@ interface EventChain {
 /**
  * Owns accepted inputs, event and state-machine history,
  * and update ordering. Browser work is delegated through logical execution requests.
+ * Calls stay provisional through native preparation.
  * Condition edges can invalidate the binding before presentation. Occurrence
  * listeners see committed state and playback before queued changes are evaluated.
  */
@@ -50,6 +56,12 @@ export class ResolvedMotionRuntime {
   #stateEvaluationRevision = 0
   #pendingInputResolution?: LayerResolution
   #applying?: EventChain
+  #pendingCalls?: { commit(): void; discard(): void }
+  readonly #inputOwner: EvaluationOwner = {
+    defer: (commit, discard) => {
+      this.#pendingCalls = { commit, discard }
+    },
+  }
   #scheduled = false
   private disposed = false
   readonly #queue: {
@@ -142,12 +154,13 @@ export class ResolvedMotionRuntime {
     invalidateBinding: () => this.#invalidateBinding(),
     clearBindings: () => this.#clearBindings(),
     acceptPresentation: (resolution: LayerResolution) => {
-      this.#resolution = resolution
-
       if (this.#pendingInputResolution === resolution) {
+        this.#acceptCalls()
         this.#pendingInputResolution = undefined
         this.#stateEvaluationRevision++
       }
+
+      this.#resolution = resolution
     },
     reconcileTransitions: () => this.#reconcileTransitions(),
     reconcile: () => this.#reconcilePresentation(),
@@ -179,6 +192,7 @@ export class ResolvedMotionRuntime {
     variables: VariableValues,
     afterEvaluate: (values: VariableValues) => void,
     notification?: ReactiveNotification,
+    owner?: EvaluationOwner,
   ): VariableValues {
     const validate = (values: VariableValues) => {
       afterEvaluate(values)
@@ -193,11 +207,20 @@ export class ResolvedMotionRuntime {
     }
 
     return this.#evaluation
-      ? this.#evaluation.evaluate(variables, validate, notification)
+      ? this.#evaluation.evaluate(variables, validate, notification, owner)
       : this.graph.evaluate(variables, undefined, validate)
   }
 
+  #acceptCalls() {
+    const pending = this.#pendingCalls
+    this.#pendingCalls = undefined
+    pending?.commit()
+  }
+
   #clearBindings() {
+    // A condition listener may replace or dispose the binding before presentation.
+    // Complete the in-flight input before the detached graph is sampled again.
+    this.#acceptCalls()
     const stateRevision = this.#stateEvaluationRevision
 
     // Input spreads omit non-enumerable locals. Include only scopes that
@@ -421,6 +444,7 @@ export class ResolvedMotionRuntime {
           }
         },
         notification,
+        this.#inputOwner,
       )
       this.values = values
       this.#evaluateEvents()
@@ -439,7 +463,22 @@ export class ResolvedMotionRuntime {
       outgoing = next.outgoing
     } catch (error) {
       this.values = previous
-      this.report({ code: 'runtime.expression', message: String(error), error })
+      const calls = this.#pendingCalls
+      this.#pendingCalls = undefined
+      try {
+        if (calls) {
+          calls.discard()
+
+          // Terminal writes are observed before planning a handoff. Restore the
+          // accepted owners and their input when preparation rejects that plan.
+          const time = performance.now()
+          this.#resolvePresentation(this.#resolution, time)
+          this.#execution.preparePresentation(time)
+        }
+      } finally {
+        this.report({ code: 'runtime.expression', message: String(error), error })
+      }
+
       return
     }
 
