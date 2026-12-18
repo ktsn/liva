@@ -64,10 +64,10 @@ const from = { layers: { base: true, active: false }, states: {} }
 const to = { layers: { base: true, active: true }, states: {} }
 const registrations: { assembly: RuntimeAssembly; element: HTMLElement }[] = []
 
-function setup(definition = source) {
+function setup(definition = source, inputs: Record<string, unknown> = {}) {
   const element = document.createElement('div')
   const errors: RuntimeDiagnostic[] = []
-  const assembly = assembleRuntime(definition, {}, (diagnostic) => errors.push(diagnostic))
+  const assembly = assembleRuntime(definition, inputs, (diagnostic) => errors.push(diagnostic))
 
   document.body.append(element)
   assembly.executor.bind([['body', element]])
@@ -141,6 +141,97 @@ function coveredTransition(properties: readonly Declaration[], advance: boolean)
       source.layers[0],
     ],
   }
+}
+
+const reference = (name: string) => ({ kind: 'reference' as const, path: [name] })
+const rotate = (value: string) => ({ name: 'rotate', value: { kind: 'literal' as const, value } })
+
+function controlledRotation(
+  sibling: boolean,
+  mode: 'fallback' | 'attached' | 'missing' = 'fallback',
+): Definition {
+  const trigger = reference('active')
+  const opacity = (value: string) =>
+    sibling ? [{ name: 'opacity', value: { kind: 'literal' as const, value } }] : []
+  const rest = [rotate(mode === 'attached' ? '20deg' : 'x 20deg'), ...opacity('0.2')]
+  const moving = mode === 'missing' ? [] : [rotate('x 80deg'), ...opacity('0.8')]
+
+  // Negative duration makes evaluation of an obscured transition observable.
+  const tween = {
+    name: 'rotationTiming',
+    initializer: {
+      kind: 'call',
+      function: 'tween',
+      arguments: [
+        { name: 'duration', value: { kind: 'number', value: mode === 'fallback' ? 1000 : -1 } },
+        { name: 'easing', value: reference('linear') },
+      ],
+    },
+  } as const
+
+  const definition: Definition = {
+    name: 'rotation',
+    parameters: [{ name: 'active', type: 'boolean' }],
+    letBindings: [
+      {
+        name: 'rotation',
+        initializer: {
+          kind: 'call',
+          function: 'link',
+          arguments: [{ name: 'input', value: { kind: 'number', value: 0 } }],
+        },
+      },
+    ],
+    layers: [
+      {
+        name: 'step',
+        initialState: 'rest',
+        targets: [],
+        states: [
+          { name: 'rest', targets: [{ name: 'body', properties: rest }] },
+          { name: 'moving', targets: [{ name: 'body', properties: moving }] },
+        ],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: trigger,
+            transition: {
+              letBindings: [tween],
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    { name: 'rotate', timingExpression: reference('rotationTiming') },
+                    ...(sibling ? [{ name: 'opacity', timing }] : []),
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        name: 'control',
+        when: trigger,
+        letBindings: [{ name: 'alias', initializer: reference('rotation') }],
+        targets: [
+          {
+            name: 'body',
+            properties: [
+              {
+                name: 'rotate',
+                value: { kind: 'binding', expression: reference('alias') },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+
+  return decodeBundle(JSON.stringify({ schemaVersion: 3, definitions: [definition] }))
+    .definitions[0]
 }
 
 describe('scoped preview operations', () => {
@@ -229,6 +320,73 @@ describe('scoped preview operations', () => {
       expect(errors).toEqual([])
 
       preview.end()
+    },
+  )
+
+  it.each([true, false])(
+    'previews the directional tween restored by a controller fallback (sibling: %s)',
+    (sibling) => {
+      const { inspection, element } = setup(controlledRotation(sibling), { active: false })
+      const rest = { states: { step: 'rest' }, layers: { control: false } }
+      const moving = { states: { step: 'moving' }, layers: { control: true } }
+      const transition = [{ layer: 'step', index: 0 }]
+
+      const selected = inspection.inspectComposition(moving, rest, transition)
+      const preview = inspection.previewComposition(rest, moving, transition)
+      preview.seek(500)
+
+      expect(getComputedStyle(element).rotate).toBe('x 50deg')
+      expect(selected.transitions.get('step')?.transition.targets[0].properties).toContainEqual(
+        expect.objectContaining({ name: 'rotate', timing }),
+      )
+
+      preview.end()
+
+      expect(element.style.rotate).toBe('x 20deg')
+    },
+  )
+
+  it.each([true, false])(
+    'plays the directional tween restored by a controller fallback (sibling: %s)',
+    (sibling) => {
+      const { runtime, executor, element } = setup(controlledRotation(sibling), { active: false })
+
+      runtime.updateParameters({ active: true })
+
+      for (const animation of nativeEffects(executor)) {
+        animation.pause()
+        animation.currentTime = 500
+      }
+
+      expect(getComputedStyle(element).rotate).toBe('x 50deg')
+    },
+  )
+
+  it('keeps a covered transition inactive before the controller has a receiver', () => {
+    const { runtime, errors } = setup(controlledRotation(false, 'attached'), { active: true })
+
+    expect(runtime.composition.states.step).toBe('moving')
+    expect(errors).toEqual([])
+  })
+
+  it.each(['attached', 'missing'] as const)(
+    'skips invalid locals when no ordinary rotation can play (%s)',
+    (mode) => {
+      const { inspection, runtime, element, errors } = setup(controlledRotation(false, mode), {
+        active: false,
+      })
+      const rest = { states: { step: 'rest' }, layers: { control: false } }
+      const moving = { states: { step: 'moving' }, layers: { control: true } }
+
+      const selected = inspection.inspectComposition(moving, rest, [{ layer: 'step', index: 0 }])
+      runtime.updateParameters({ active: true })
+
+      expect(selected.transitions.size).toBe(0)
+      expect(runtime.composition).toEqual(moving)
+      expect(getComputedStyle(element).rotate).toBe(mode === 'attached' ? '20deg' : 'none')
+      expect(errors.map((error) => error.code)).toEqual(
+        mode === 'attached' ? [] : ['runtime.controller'],
+      )
     },
   )
 
