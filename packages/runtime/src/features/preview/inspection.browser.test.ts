@@ -567,6 +567,20 @@ describe('scoped preview operations', () => {
   })
 })
 
+const partialTransitionTargets = (scale: string, opacity: string) => [
+  {
+    name: 'self',
+    properties: [
+      { name: 'scale', value: { kind: 'literal' as const, value: scale } },
+      { name: 'opacity', value: { kind: 'literal' as const, value: opacity } },
+    ],
+  },
+  {
+    name: 'body',
+    properties: [{ name: 'opacity', value: { kind: 'literal' as const, value: opacity } }],
+  },
+]
+
 function updateMode(assembly: RuntimeAssembly, mode: string, options: { paused?: boolean } = {}) {
   assembly.runtime.updateParameters({ mode })
 
@@ -591,6 +605,98 @@ describe('composition and lifecycle previews', () => {
   }
 
   afterEach(() => harness.dispose())
+
+  it.each(['body only', 'shared', 'property'])(
+    'keeps visible %s timing when another target’s timing is covered',
+    (provider) => {
+      const timingExpression = {
+        kind: 'call',
+        function: 'tween',
+        arguments: [{ name: 'duration', value: { kind: 'reference', path: ['wait'] } }],
+      } as const
+      const self =
+        provider === 'property'
+          ? {
+              name: 'self',
+              properties: [
+                { name: 'opacity', timingExpression },
+                { name: 'scale', timing },
+              ],
+            }
+          : {
+              name: 'self',
+              timingExpression,
+              timingProperties: ['opacity'],
+              properties: [{ name: 'opacity' }],
+            }
+      const { assembly, targets, errors } = setupBrowserRuntime(
+        {
+          name: 'partial',
+          parameters: [{ name: 'go', type: 'boolean' }],
+          layers: [
+            {
+              name: 'step',
+              initialState: 'rest',
+              targets: [],
+              states: [
+                { name: 'rest', targets: partialTransitionTargets('1', '0') },
+                { name: 'moving', targets: partialTransitionTargets('2', '1') },
+              ],
+              transitions: [
+                {
+                  from: 'rest',
+                  to: 'moving',
+                  when: { kind: 'reference', path: ['go'] },
+                  transition: {
+                    letBindings: [local('wait', -1)],
+                    timing: provider === 'shared' ? timing : undefined,
+                    targets: [self, { name: 'body', properties: [{ name: 'opacity', timing }] }],
+                  },
+                },
+              ],
+            },
+            {
+              name: 'cover',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.3' } }],
+                },
+              ],
+            },
+          ],
+        },
+        { go: false },
+      )
+      const { runtime, inspection } = assembly
+      const before = runtime.composition
+
+      runtime.updateParameters({ go: true })
+
+      expect(errors).toEqual([])
+      expect(runtime.composition.states.step).toBe('moving')
+
+      const selected = [{ layer: 'step', index: 0 }]
+      const inspected = inspection.inspectComposition(runtime.composition, before, selected)
+      const tracks = inspected.transitions.get('step')!.transition.targets
+
+      expect(tracks.map((target) => target.name)).toEqual(
+        provider === 'property' ? ['self', 'body'] : ['body'],
+      )
+
+      const preview = inspection.previewComposition(before, runtime.composition, selected)
+      preview.seek(500)
+
+      const root = getComputedStyle(targets.get('self')!)
+
+      expect(root.opacity).toBe('0.3')
+      expect(root.scale).toBe(provider === 'body only' ? '2' : '1.5')
+      expect(getComputedStyle(targets.get('body')!).opacity).toBe('0.5')
+      expect(errors).toEqual([])
+
+      preview.end()
+    },
+  )
 
   it('previews distinct properties through self and an alias of the same element', async () => {
     const tween = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
