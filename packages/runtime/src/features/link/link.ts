@@ -111,6 +111,17 @@ class Link implements ReactiveCall, PropertyController {
     this.#published = this.#capture(this.#current, performance.now())
   }
 
+  /** Fresh object literals with the same X/Y input preserve the live attachment in a preview. */
+  matchesArguments(args: FunctionArguments) {
+    const next = configuration(args)
+
+    return (
+      next.mask === this.#current.mask &&
+      next.sensitivity === this.#current.sensitivity &&
+      next.input.every((component, index) => component === this.#current.input[index])
+    )
+  }
+
   /** Last published immutable observation, carrying this call's controller capability. */
   get value(): RuntimeValue {
     return this.#published

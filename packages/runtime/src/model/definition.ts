@@ -27,14 +27,20 @@ export interface Frame {
   readonly easing?: string
 }
 
+export interface NamedEntry {
+  readonly name: string
+  readonly value: Expression
+}
+
 export interface CallExpression {
   readonly kind: 'call'
   readonly function: string
-  readonly arguments: readonly { readonly name: string; readonly value: Expression }[]
+  readonly arguments: readonly NamedEntry[]
 }
 
 export type Expression =
   | CallExpression
+  | { readonly kind: 'object'; readonly properties: readonly NamedEntry[] }
   | { readonly kind: 'number'; readonly value: number }
   | { readonly kind: 'boolean'; readonly value: boolean }
   | { readonly kind: 'string'; readonly value: string }
@@ -47,15 +53,18 @@ export type Expression =
       readonly right: Expression
     }
 
+/** Nested object fields have the same required name and type as root inputs. */
 export interface MotionParameter {
   readonly name: string
-  /** Primitive descriptor, or a nonempty set of exact decoded string values. */
-  readonly type:
-    | 'number'
-    | 'boolean'
-    | 'string'
-    | { readonly kind: 'stringUnion'; readonly values: readonly string[] }
+  readonly type: ParameterType
 }
+
+export type ParameterType =
+  | 'number'
+  | 'boolean'
+  | 'string'
+  | { readonly kind: 'stringUnion'; readonly values: readonly string[] }
+  | { readonly kind: 'objectType'; readonly properties: readonly MotionParameter[] }
 
 export interface LetBinding {
   readonly name: string
