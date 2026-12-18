@@ -202,7 +202,7 @@ function translationAxes(property: string, values: readonly string[]) {
  * depends only on the border-box dimensions used by its nonzero percentages.
  * Track scalar variables and defer unrecognized expressions to the browser.
  */
-function contextCheck(candidate: ActiveTrack, widthOnly: boolean) {
+function contextCheck(candidate: ActiveTrack) {
   const first = candidate.frames[0].value
   // stationary() only accepts two authored frames.
   const last = candidate.track.keyframes[1].value
@@ -239,7 +239,7 @@ function contextCheck(candidate: ActiveTrack, widthOnly: boolean) {
   const inputs = [...variables]
   const variablesChanged = () =>
     inputs.some(([name, value]) => computed.getPropertyValue(name) !== value)
-  const fixed = inputs.length ? { changed: variablesChanged, crossings: !widthOnly } : undefined
+  const fixed = inputs.length ? variablesChanged : undefined
   const kind = propertyRule(property)?.kind
 
   if (
@@ -253,7 +253,7 @@ function contextCheck(candidate: ActiveTrack, widthOnly: boolean) {
     (property === 'translate' || property === 'transform') && translationAxes(property, values)
 
   if (!axes) {
-    return { changed: () => true, crossings: true }
+    return () => true
   }
 
   if (!axes.length) {
@@ -264,24 +264,10 @@ function contextCheck(candidate: ActiveTrack, widthOnly: boolean) {
   // can reflow content against an intrinsic limit or alter percentage padding.
   const sizes = axes.map((axis) => boxSize(computed, axis))
 
-  const specified = candidate.element.computedStyleMap?.()
-  const height = specified?.get('height')?.toString() ?? candidate.element.style.height
-  const fixedHeight =
-    widthOnly &&
-    !axes.includes('width') &&
-    height.endsWith('px') &&
-    computed.minHeight === '0px' &&
-    computed.maxHeight === 'none' &&
-    (specified?.get('padding-top')?.toString() ?? computed.paddingTop) === '0px' &&
-    (specified?.get('padding-bottom')?.toString() ?? computed.paddingBottom) === '0px'
-
-  return {
-    changed: () =>
-      variablesChanged() ||
-      !usesBorderBox(computed) ||
-      axes.some((axis, index) => boxSize(computed, axis) !== sizes[index]),
-    crossings: !fixedHeight,
-  }
+  return () =>
+    variablesChanged() ||
+    !usesBorderBox(computed) ||
+    axes.some((axis, index) => boxSize(computed, axis) !== sizes[index])
 }
 
 function percentageBasis(
@@ -318,6 +304,7 @@ function addCrossings(
   size: ActiveTrack,
   prepared: readonly ActiveTrack[],
   boundaries: readonly number[],
+  linear: boolean,
 ) {
   const { element } = size
   const minimum = 'min-' + axis
@@ -353,7 +340,10 @@ function addCrossings(
     for (const end of boundaries) {
       const right = difference(end)
 
-      if (left * right < 0) {
+      if (left * right < 0 && linear) {
+        // Two linear pixel tracks have a linear difference between boundaries.
+        times.add(start + ((end - start) * left) / (left - right))
+      } else if (left * right < 0) {
         // Locate the change of sign using actual browser interpolation.
         // Sixteen halvings narrow a one-second interval to under 0.016 ms.
         let lo = start
@@ -507,26 +497,121 @@ function sizeConstraints(prepared: readonly ActiveTrack[]) {
   }
 }
 
-/** Only search for narrow extrema when the ordinary samples still agree. */
+// Resolved CSSOM sizes lose the distinction between fit-content and a
+// fixed length. Without Typed OM only trust explicit inline sizes.
+function specifiedSize(element: HTMLElement, axis: 'width' | 'height') {
+  return element.computedStyleMap?.().get(axis)?.toString() ?? element.style[axis]
+}
+
+/**
+ * Only split ordinary block siblings with their own width animations.
+ * A local width may still change the element's height, so always run the
+ * native comparison there. Keep intrinsic containers and shared layouts
+ * together so that a change on one receiver can affect another.
+ */
+function independentBlocks(prepared: readonly ActiveTrack[]) {
+  const parent = prepared[0].element.parentElement
+
+  if (!parent || getComputedStyle(parent).display !== 'block') {
+    return undefined
+  }
+
+  const groups = new Map<HTMLElement, ActiveTrack[]>()
+
+  for (const entry of prepared) {
+    if (entry.element.parentElement !== parent) {
+      return undefined
+    }
+
+    getOrAdd(groups, entry.element, () => []).push(entry)
+  }
+
+  if (groups.size < 2) {
+    return undefined
+  }
+
+  // An auto-width block stretches to its container. Follow that chain
+  // because a shrink-to-fit ancestor can still couple ordinary siblings.
+  for (let block: HTMLElement | null = parent; block; block = block.parentElement) {
+    const width = specifiedSize(block, 'width')
+    const style = getComputedStyle(block)
+
+    if (
+      style.display !== 'block' ||
+      style.cssFloat !== 'none' ||
+      style.position === 'absolute' ||
+      style.position === 'fixed'
+    ) {
+      return undefined
+    }
+
+    if (width.endsWith('px')) {
+      break
+    }
+
+    if (width !== 'auto') {
+      return undefined
+    }
+  }
+
+  for (const [element, group] of groups) {
+    const style = getComputedStyle(element)
+
+    if (
+      style.display !== 'block' ||
+      style.cssFloat !== 'none' ||
+      !group.some(({ track }) => track.property === 'width')
+    ) {
+      return undefined
+    }
+  }
+
+  return groups
+}
+
+/** Find additional instants to check, in milliseconds of the watched playback. */
 function crossingTimes(
   prepared: readonly ActiveTrack[],
   intervals: readonly number[],
-  constraints: ReturnType<typeof sizeConstraints>,
+  constraints: ReturnType<typeof sizeConstraints>['moving'],
+  until: number,
 ) {
   const times = new Set<number>()
+  const parent = prepared[0].element.parentElement
+  const siblings = prepared.every(({ element }) => element.parentElement === parent)
 
-  for (const { entry, axis, maximum } of constraints.moving) {
-    // Absolute lengths need no layout input during bisection. Only seek
-    // the pair during the search, then verify the result with all effects.
+  for (const { entry, axis, maximum } of constraints) {
+    // With a fixed parent size the two percentage expressions share a
+    // constant basis even if sibling layout (e.g. flex) couples their used
+    // sizes. Only the final verification needs to seek the entire group.
+    const fixedBasis = siblings && parent && specifiedSize(parent, axis).endsWith('px')
+    const length = fixedBasis ? /^(?:px|calc|[-+.\de%\s()*/])+$/i : /^(?:px|calc|[-+.\de\s()*/])+$/i
+
     if (
       maximum &&
-      [entry, maximum].every(({ frames }) =>
-        frames.every(({ value }) => /^(?:px|calc|[-+.\de\s()*/])+$/i.test(value)),
-      )
+      [entry, maximum].every(({ frames }) => frames.every(({ value }) => length.test(value)))
     ) {
-      addCrossings(times, axis, entry, [maximum], probeTimes([entry, maximum]))
+      const pair = [entry, maximum]
+      const linear = pair.every(
+        ({ frames, easing, durationMs }) =>
+          easing === 'linear' &&
+          frames.length === 2 &&
+          frames[0].easing === 'linear' &&
+          durationMs === entry.durationMs,
+      )
+      const end = Math.min(until, Math.max(entry.durationMs, maximum.durationMs))
+      const boundaries = linear ? [end] : [...probeTimes(pair).filter((time) => time < end), end]
+
+      addCrossings(times, axis, entry, [maximum], boundaries, linear)
     } else {
-      addCrossings(times, axis, entry, prepared, intervals)
+      addCrossings(
+        times,
+        axis,
+        entry,
+        prepared,
+        intervals.filter((time) => time <= until),
+        false,
+      )
     }
   }
 
@@ -635,21 +720,10 @@ export class PropertyCompletions {
 
   /** Recheck coincident endpoints with the prepared group paused at zero. */
   checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
-    const pending = new Map<ActiveTrack, NonNullable<ReturnType<typeof contextCheck>>>()
-    const parent = prepared[0].element.parentElement
-    const widthOnly =
-      !!parent &&
-      getComputedStyle(parent).display === 'block' &&
-      prepared.every(
-        ({ element, track }) =>
-          element.parentElement === parent &&
-          ['width', 'max-width', 'opacity', 'rotate', 'scale', 'transform', 'translate'].includes(
-            track.property,
-          ),
-      )
+    const pending = new Map<ActiveTrack, () => boolean>()
 
     for (const candidate of candidates) {
-      const check = contextCheck(candidate, widthOnly)
+      const check = contextCheck(candidate)
 
       if (!check) {
         continue
@@ -668,16 +742,15 @@ export class PropertyCompletions {
 
     // Intrinsic sizing, sibling constraints and inherited styles can couple
     // receivers anywhere in the presentation. Seek only once per time.
-    const sample = (time: number) => {
-      for (const { animation } of prepared) {
+    const sample = (time: number, group: readonly ActiveTrack[]) => {
+      for (const { animation } of group) {
         animation.currentTime = time
       }
 
-      for (const [candidate, check] of pending) {
-        // Later changes cannot affect a request that already finished.
+      for (const candidate of group) {
         if (
           time <= candidate.durationMs &&
-          check.changed() &&
+          pending.get(candidate)?.() &&
           !this.stationary(candidate.element, candidate)
         ) {
           candidates.delete(candidate)
@@ -686,29 +759,51 @@ export class PropertyCompletions {
       }
     }
 
+    const deadline = (group: readonly ActiveTrack[]) =>
+      group.reduce(
+        (last, entry) => (pending.has(entry) ? Math.max(last, entry.durationMs) : last),
+        0,
+      )
+
     try {
       const intervals = probeTimes(prepared)
       const constraints = sizeConstraints(prepared)
 
       for (const time of intervals) {
-        sample(time)
-
-        if (!pending.size) {
-          return
+        if (time > deadline(prepared)) {
+          break
         }
 
+        sample(time, prepared)
         constraints.observe()
       }
 
-      for (const [candidate, check] of pending) {
-        if (!check.crossings) {
-          pending.delete(candidate)
-        }
+      if (!pending.size || !constraints.moving.length) {
+        return
       }
 
-      if (pending.size) {
-        for (const time of crossingTimes(prepared, intervals, constraints)) {
-          sample(time)
+      const groups = independentBlocks(prepared)
+
+      if (groups) {
+        for (const constraint of constraints.moving) {
+          // The map contains every receiver in the prepared presentation.
+          const group = groups.get(constraint.entry.element)!
+          const until = deadline(group)
+
+          if (until) {
+            for (const time of crossingTimes(group, probeTimes(group), [constraint], until)) {
+              sample(time, group)
+            }
+          }
+        }
+      } else {
+        for (const time of crossingTimes(
+          prepared,
+          intervals,
+          constraints.moving,
+          deadline(prepared),
+        )) {
+          sample(time, prepared)
         }
       }
     } finally {

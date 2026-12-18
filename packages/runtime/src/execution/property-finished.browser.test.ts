@@ -234,9 +234,48 @@ function measureProbes(
   from: string,
   to: string,
   display: string,
-  limits?: 'height' | 'blockSize' | 'legacy' | 'static' | 'percent' | 'distinct',
+  limits?:
+    | 'height'
+    | 'blockSize'
+    | 'legacy'
+    | 'legacyParent'
+    | 'relativeFlex'
+    | 'legacyFlex'
+    | 'static'
+    | 'percent'
+    | 'distinct'
+    | 'relative'
+    | 'short',
 ) {
+  const relative = limits === 'relative' || limits === 'relativeFlex' || limits === 'legacyFlex'
   const staticLimit = limits === 'static' || limits === 'percent' || limits === 'distinct'
+
+  function sizing(index: number) {
+    if (!limits || limits === 'short') {
+      const offset = (index + 1) / (count + 1)
+      const peak = limits === 'short' ? 0.5 + offset / 2 : offset
+
+      return [{ name: 'width', timing: tween, value: sizeExcursion(peak) }]
+    }
+
+    const width = { name: 'width', timing: tween, value: pixels('x') }
+
+    if (staticLimit) {
+      return [width]
+    }
+
+    const maximum: CssValue = {
+      kind: 'template',
+      parts: [
+        relative ? 'calc(100% - ' : `calc(${300 + index}px - `,
+        { kind: 'reference', path: ['x'] },
+        'px)',
+      ],
+    }
+
+    return [width, { name: 'max-width', timing: tween, value: maximum }]
+  }
+
   const names = Array.from({ length: count }, (_, index) => 'item' + index)
   const { assembly, targets, errors } = harness.setup(
     {
@@ -251,32 +290,12 @@ function measureProbes(
           targets: names.map((target, index) => ({
             name: target,
             properties: [
-              ...(staticLimit
-                ? [{ name: 'width', timing: tween, value: pixels('x') }]
-                : limits
-                  ? [
-                      { name: 'width', timing: tween, value: pixels('x') },
-                      {
-                        name: 'max-width',
-                        timing: tween,
-                        value: {
-                          kind: 'template' as const,
-                          parts: [
-                            `calc(${300 + index}px - `,
-                            { kind: 'reference' as const, path: ['x'] },
-                            'px)',
-                          ],
-                        },
-                      },
-                    ]
-                  : [
-                      {
-                        name: 'width',
-                        timing: tween,
-                        value: sizeExcursion((index + 1) / (count + 1)),
-                      },
-                    ]),
-              { name, timing: tween, value: endpoint },
+              ...sizing(index),
+              {
+                name,
+                timing: limits === 'short' ? { ...tween, durationMs: 200 } : tween,
+                value: endpoint,
+              },
             ],
           })),
           occurrences: names.map((target) => ({
@@ -293,6 +312,16 @@ function measureProbes(
 
   const container = document.createElement('div')
   container.style.cssText = `display:${display};grid-auto-columns:250px;grid-auto-flow:column`
+
+  if (limits === 'legacyParent' || limits === 'legacyFlex') {
+    container.style.width = '320px'
+    Object.defineProperty(container, 'computedStyleMap', { value: undefined })
+  }
+
+  if (relative) {
+    container.style.width = '320px'
+  }
+
   if (limits === 'percent') {
     container.style.width = '100px'
   }
@@ -313,7 +342,7 @@ function measureProbes(
             : '100px'
     }
 
-    if (limits === 'legacy') {
+    if (limits === 'legacy' || limits === 'legacyParent') {
       Object.defineProperty(element, 'computedStyleMap', { value: undefined })
     }
 
@@ -728,11 +757,17 @@ describe('property completion', () => {
     ['translate', '100px', '100%', 'static'],
     ['transform', 'translateX(100px)', 'translateX(100%)', 'percent'],
     ['translate', '100px', '6.25em', 'distinct'],
+    ['translate', '100px', '6.25em', 'relative'],
+    ['translate', '100px', '6.25em', 'relativeFlex'],
+    ['translate', '100px', '6.25em', 'legacyFlex'],
+    ['translate', '0px 100px', '0px 100%', 'legacyParent'],
+    ['translate', '100px', '6.25em', 'short'],
   ] as const)(
     'keeps work proportional when independent width limits cross during %s from %s to %s (%s)',
     async (name, from, to, limits) => {
-      const small = measureProbes(5, name, from, to, 'block', limits)
-      const large = measureProbes(30, name, from, to, 'block', limits)
+      const display = limits === 'relativeFlex' || limits === 'legacyFlex' ? 'flex' : 'block'
+      const small = measureProbes(5, name, from, to, display, limits)
+      const large = measureProbes(30, name, from, to, display, limits)
 
       await new Promise(requestAnimationFrame)
 
@@ -1218,6 +1253,22 @@ describe('property completion', () => {
     position: 108,
   } as const
 
+  const intrinsic = {
+    ...crossing,
+    width: [
+      [0, 40],
+      [0.5, 'x'],
+      [0.75, { kind: 'literal', value: 'min-content' }],
+      [1, 40],
+    ],
+    maximum: [
+      [0, 200],
+      [0.5, 0],
+      [0.75, { kind: 'literal', value: 'none' }],
+      [1, 'max'],
+    ],
+  } as const
+
   const percentageCrossing = {
     ...crossing,
     maximum: [
@@ -1269,36 +1320,24 @@ describe('property completion', () => {
       maximum: '100%',
     },
     { ...percentageCrossing, label: 'contents wrapper', layout: 'contents' },
-    {
+    ...(
+      [
+        ['table', 'intrinsic table height', 120, 100, 112],
+        ['wrap', 'intrinsic minimum height', 120, 100, 112],
+        ['padding', 'percentage padding on a fixed height', 200, 220, 208],
+        ['zero-padding', 'initially zero percentage padding', 100, 120, 108],
+        ['legacy', 'zero padding without Typed OM', 100, 120, 108],
+      ] as const
+    ).map(([layout, label, start, height, position]) => ({
       ...crossing,
       name: 'transform',
-      label: 'percentage padding on a fixed height',
-      layout: 'padding',
-      initial: { ...crossing.initial, end: 'translateY(200px)' },
+      label,
+      layout,
+      initial: { ...crossing.initial, end: `translateY(${start}px)` },
       next: { ...crossing.next, end: 'translateY(100%)' },
-      height: 220,
-      position: 208,
-    },
-    {
-      ...crossing,
-      name: 'transform',
-      label: 'initially zero percentage padding',
-      layout: 'zero-padding',
-      initial: { ...crossing.initial, end: 'translateY(100px)' },
-      next: { ...crossing.next, end: 'translateY(100%)' },
-      height: 120,
-      position: 108,
-    },
-    {
-      ...crossing,
-      name: 'transform',
-      label: 'intrinsic minimum height',
-      layout: 'wrap',
-      initial: { ...crossing.initial, end: 'translateY(120px)' },
-      next: { ...crossing.next, end: 'translateY(100%)' },
-      height: 100,
-      position: 112,
-    },
+      height,
+      position,
+    })),
     {
       name: 'transform',
       label: 'overshooting constraints',
@@ -1340,21 +1379,12 @@ describe('property completion', () => {
       ],
     },
     {
-      ...crossing,
-      label: 'intrinsic sizes after a crossing',
-      width: [
-        [0, 40],
-        [0.5, 'x'],
-        [0.75, { kind: 'literal', value: 'min-content' }],
-        [1, 40],
-      ],
-      maximum: [
-        [0, 200],
-        [0.5, 0],
-        [0.75, { kind: 'literal', value: 'none' }],
-        [1, 'max'],
-      ],
+      ...intrinsic,
+      label: 'intrinsic sizes within the translation',
+      durationMs: 800,
+      position: 105,
     },
+    { ...intrinsic, label: 'intrinsic sizes after a crossing' },
     {
       ...crossing,
       label: 'calculated maximum',
@@ -1496,8 +1526,19 @@ describe('property completion', () => {
         item.style.paddingTop = layout === 'padding' ? '100%' : 'calc(100% - 100px)'
       }
 
-      if (layout === 'wrap') {
+      if (layout === 'legacy') {
+        container.style.width = 'fit-content'
+        item.style.cssText += 'height:100px;padding-top:calc(100% - 100px);'
+        Object.defineProperty(item, 'computedStyleMap', { value: undefined })
+      }
+
+      if (layout === 'wrap' || layout === 'table') {
         item.style.cssText += 'height:100px;min-height:min-content;line-height:0;font-size:0;'
+
+        if (layout === 'table') {
+          item.style.cssText += 'display:table;min-height:0;'
+        }
+
         const child = document.createElement('span')
         child.style.cssText = 'display:inline-block;vertical-align:top;width:55px;height:60px;'
         item.append(child, document.createElement('wbr'), child.cloneNode())
@@ -1545,6 +1586,102 @@ describe('property completion', () => {
       expect({ widthPx, heightPx, translation }).toMatchObject(expected)
       expect(animations).toHaveLength(effects)
       expect(events).toEqual([])
+
+      await finishAndExpectDone(animations, events)
+
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each([
+    ['fit-content', 'block', true],
+    ['auto', 'block', true],
+    ['auto', 'inline-block', true],
+    ['300px', 'block', false],
+    ['300px', 'inline-block', false],
+  ] as const)(
+    'checks sibling crossings with %s width and a %s child',
+    async (width, display, moves) => {
+      const { assembly, targets, errors } = harness.setup(
+        {
+          name: 'siblings',
+          parameters: [
+            { name: 'x', type: 'number' },
+            { name: 'max', type: 'number' },
+            { name: 'end', type: 'string' },
+          ],
+          layers: [
+            {
+              name: 'resize',
+              targets: [
+                {
+                  name: 'sibling',
+                  properties: [
+                    { name: 'width', timing: tween, value: sizeFrames(crossing.width) },
+                    { name: 'max-width', timing: tween, value: sizeFrames(crossing.maximum) },
+                  ],
+                },
+                {
+                  name: 'item',
+                  properties: [
+                    { name: 'width', timing: tween, value: between('10px', pixels('x')) },
+                    {
+                      name: 'transform',
+                      timing: { ...tween, durationMs: 500 },
+                      value: between('translateY(200px)', endpoint),
+                    },
+                  ],
+                },
+              ],
+              occurrences: [
+                {
+                  name: 'done',
+                  event: { kind: 'reference', path: ['item', 'transform', 'finished'] },
+                },
+              ],
+            },
+          ],
+        },
+        { ...crossing.initial, end: 'translateY(200px)' },
+      )
+
+      const item = targets.get('item')!
+      const sibling = targets.get('sibling')!
+      const container = document.createElement('div')
+      container.style.width = width
+      item.style.cssText +=
+        'min-width:100px;max-width:100px;height:100px;padding-top:min(100%, 100px);'
+      sibling.style.minWidth = '100px'
+
+      item.style.display = display
+
+      if (moves) {
+        item.style.paddingTop = '100%'
+      }
+
+      container.append(item, sibling)
+
+      if (width === 'auto') {
+        const outer = document.createElement('div')
+        outer.style.display = display
+        outer.style.width = 'fit-content'
+        outer.append(container)
+        harness.append(outer)
+      } else {
+        harness.append(container)
+      }
+
+      const events: string[] = []
+      assembly.runtime.onEvent = (event) => events.push(event)
+
+      assembly.runtime.updateParameters({ ...crossing.next, end: 'translateY(100%)' })
+      const animations = container.getAnimations({ subtree: true })
+
+      await seekTogether(animations, 200)
+
+      expect(sibling.getBoundingClientRect().width).toBe(120)
+      expect(new DOMMatrix(getComputedStyle(item).transform).f).toBe(moves ? 208 : 200)
+      expect(events).toEqual(moves ? [] : ['done'])
 
       await finishAndExpectDone(animations, events)
 
