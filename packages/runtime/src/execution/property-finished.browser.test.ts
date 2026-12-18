@@ -234,8 +234,9 @@ function measureProbes(
   from: string,
   to: string,
   display: string,
-  limits?: 'height' | 'blockSize' | 'legacy',
+  limits?: 'height' | 'blockSize' | 'legacy' | 'static' | 'percent' | 'distinct',
 ) {
+  const staticLimit = limits === 'static' || limits === 'percent' || limits === 'distinct'
   const names = Array.from({ length: count }, (_, index) => 'item' + index)
   const { assembly, targets, errors } = harness.setup(
     {
@@ -250,29 +251,31 @@ function measureProbes(
           targets: names.map((target, index) => ({
             name: target,
             properties: [
-              ...(limits
-                ? [
-                    { name: 'width', timing: tween, value: pixels('x') },
-                    {
-                      name: 'max-width',
-                      timing: tween,
-                      value: {
-                        kind: 'template' as const,
-                        parts: [
-                          `calc(${300 + index}px - `,
-                          { kind: 'reference' as const, path: ['x'] },
-                          'px)',
-                        ],
+              ...(staticLimit
+                ? [{ name: 'width', timing: tween, value: pixels('x') }]
+                : limits
+                  ? [
+                      { name: 'width', timing: tween, value: pixels('x') },
+                      {
+                        name: 'max-width',
+                        timing: tween,
+                        value: {
+                          kind: 'template' as const,
+                          parts: [
+                            `calc(${300 + index}px - `,
+                            { kind: 'reference' as const, path: ['x'] },
+                            'px)',
+                          ],
+                        },
                       },
-                    },
-                  ]
-                : [
-                    {
-                      name: 'width',
-                      timing: tween,
-                      value: sizeExcursion((index + 1) / (count + 1)),
-                    },
-                  ]),
+                    ]
+                  : [
+                      {
+                        name: 'width',
+                        timing: tween,
+                        value: sizeExcursion((index + 1) / (count + 1)),
+                      },
+                    ]),
               { name, timing: tween, value: endpoint },
             ],
           })),
@@ -290,12 +293,25 @@ function measureProbes(
 
   const container = document.createElement('div')
   container.style.cssText = `display:${display};grid-auto-columns:250px;grid-auto-flow:column`
+  if (limits === 'percent') {
+    container.style.width = '100px'
+  }
+
   harness.append(container)
 
   for (const element of targets.values()) {
     element.style.flex = 'none'
     element.style.fontSize = '16px'
     element.style[limits === 'blockSize' ? 'blockSize' : 'height'] = '100px'
+
+    if (staticLimit) {
+      element.style.maxWidth =
+        limits === 'percent'
+          ? '100%'
+          : limits === 'distinct'
+            ? 150 + container.childElementCount / 10 + 'px'
+            : '100px'
+    }
 
     if (limits === 'legacy') {
       Object.defineProperty(element, 'computedStyleMap', { value: undefined })
@@ -709,6 +725,9 @@ describe('property completion', () => {
     ['transform', 'translateY(100px)', 'translateY(100%)', 'height'],
     ['translate', '0px 100px', '0px 100%', 'legacy'],
     ['translate', '0px 100px', '0px 100%', 'blockSize'],
+    ['translate', '100px', '100%', 'static'],
+    ['transform', 'translateX(100px)', 'translateX(100%)', 'percent'],
+    ['translate', '100px', '6.25em', 'distinct'],
   ] as const)(
     'keeps work proportional when independent width limits cross during %s from %s to %s (%s)',
     async (name, from, to, limits) => {
@@ -1251,6 +1270,36 @@ describe('property completion', () => {
     },
     { ...percentageCrossing, label: 'contents wrapper', layout: 'contents' },
     {
+      ...crossing,
+      name: 'transform',
+      label: 'percentage padding on a fixed height',
+      layout: 'padding',
+      initial: { ...crossing.initial, end: 'translateY(200px)' },
+      next: { ...crossing.next, end: 'translateY(100%)' },
+      height: 220,
+      position: 208,
+    },
+    {
+      ...crossing,
+      name: 'transform',
+      label: 'initially zero percentage padding',
+      layout: 'zero-padding',
+      initial: { ...crossing.initial, end: 'translateY(100px)' },
+      next: { ...crossing.next, end: 'translateY(100%)' },
+      height: 120,
+      position: 108,
+    },
+    {
+      ...crossing,
+      name: 'transform',
+      label: 'intrinsic minimum height',
+      layout: 'wrap',
+      initial: { ...crossing.initial, end: 'translateY(120px)' },
+      next: { ...crossing.next, end: 'translateY(100%)' },
+      height: 100,
+      position: 112,
+    },
+    {
       name: 'transform',
       label: 'overshooting constraints',
       durationMs: 600,
@@ -1363,7 +1412,8 @@ describe('property completion', () => {
     'keeps playback when constraints cross within the $name duration ($label)',
     async (test) => {
       const { name, width, maximum, initial, next, time, basis, position, easing } = test
-      const { parent, durationMs, layout, effects } = {
+      const { parent, durationMs, layout, effects, height } = {
+        height: undefined,
         parent: undefined,
         durationMs: 500,
         layout: 'block',
@@ -1440,6 +1490,19 @@ describe('property completion', () => {
         item.style.position = 'absolute'
       }
 
+      if (layout === 'padding' || layout === 'zero-padding') {
+        container.style.cssText = 'display:inline-block'
+        item.style.height = '100px'
+        item.style.paddingTop = layout === 'padding' ? '100%' : 'calc(100% - 100px)'
+      }
+
+      if (layout === 'wrap') {
+        item.style.cssText += 'height:100px;min-height:min-content;line-height:0;font-size:0;'
+        const child = document.createElement('span')
+        child.style.cssText = 'display:inline-block;vertical-align:top;width:55px;height:60px;'
+        item.append(child, document.createElement('wbr'), child.cloneNode())
+      }
+
       if (layout === 'contents') {
         const wrapper = document.createElement('div')
         wrapper.style.display = 'contents'
@@ -1459,22 +1522,27 @@ describe('property completion', () => {
 
       await seekTogether(animations, time)
 
-      const x =
+      const translation =
         name === 'translate'
           ? decodeProperty(item, name)?.values[0]
-          : new DOMMatrix(getComputedStyle(item).transform).e
+          : new DOMMatrix(getComputedStyle(item).transform)[height === undefined ? 'e' : 'f']
 
-      const widthPx = item.getBoundingClientRect().width
+      const { width: widthPx, height: heightPx } = item.getBoundingClientRect()
+
       // Curved widths are fractional. The decoder uses Chromium's computed width,
       // which is rounded to 0.001 px at this scale. The translation uses its own linear clock.
       const projected = expect.closeTo(100 + ((widthPx - 100) * time) / durationMs, 3)
       const expected =
         easing === 'ease-in' || easing === 'ease-out'
-          ? { x: projected }
-          : { widthPx: basis, x: position }
+          ? { translation: projected }
+          : {
+              widthPx: basis,
+              translation: position,
+              ...(height === undefined ? {} : { heightPx: height }),
+            }
 
       expect(widthPx).toBeGreaterThan(100)
-      expect({ widthPx, x }).toMatchObject(expected)
+      expect({ widthPx, heightPx, translation }).toMatchObject(expected)
       expect(animations).toHaveLength(effects)
       expect(events).toEqual([])
 

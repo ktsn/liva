@@ -260,20 +260,27 @@ function contextCheck(candidate: ActiveTrack, widthOnly: boolean) {
     return fixed
   }
 
-  // A fixed block height cannot follow horizontal crossings. Still check
-  // zero and the regular keyframe schedule for changes in the CSS context.
+  // A pixel height alone does not fix the reference box. A width change
+  // can reflow content against an intrinsic limit or alter percentage padding.
   const sizes = axes.map((axis) => boxSize(computed, axis))
 
-  const height =
-    candidate.element.computedStyleMap?.().get('height')?.toString() ??
-    candidate.element.style.height
+  const specified = candidate.element.computedStyleMap?.()
+  const height = specified?.get('height')?.toString() ?? candidate.element.style.height
+  const fixedHeight =
+    widthOnly &&
+    !axes.includes('width') &&
+    height.endsWith('px') &&
+    computed.minHeight === '0px' &&
+    computed.maxHeight === 'none' &&
+    (specified?.get('padding-top')?.toString() ?? computed.paddingTop) === '0px' &&
+    (specified?.get('padding-bottom')?.toString() ?? computed.paddingBottom) === '0px'
 
   return {
     changed: () =>
       variablesChanged() ||
       !usesBorderBox(computed) ||
       axes.some((axis, index) => boxSize(computed, axis) !== sizes[index]),
-    crossings: !widthOnly || axes.includes('width') || !height.endsWith('px'),
+    crossings: !fixedHeight,
   }
 }
 
@@ -424,9 +431,10 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
   return [...times].toSorted((a, b) => a - b)
 }
 
-/** Only search for narrow extrema when the ordinary samples still agree. */
-function crossingTimes(prepared: readonly ActiveTrack[], intervals: readonly number[]) {
-  const times = new Set<number>()
+/** A constant cap cannot introduce another extremum between two size
+ * samples. For an unanimated cap, track its used value during the shared
+ * layout reads so only a moving limit needs its own crossing search. */
+function sizeConstraints(prepared: readonly ActiveTrack[]) {
   const limits = new Map<HTMLElement, Map<string, ActiveTrack>>()
 
   for (const entry of prepared) {
@@ -442,6 +450,13 @@ function crossingTimes(prepared: readonly ActiveTrack[], intervals: readonly num
     }
   }
 
+  const moving: {
+    entry: ActiveTrack
+    axis: 'width' | 'height'
+    maximum?: ActiveTrack
+  }[] = []
+  const observations = new Set<() => void>()
+
   for (const entry of prepared) {
     const axis = entry.track.property
 
@@ -451,10 +466,56 @@ function crossingTimes(prepared: readonly ActiveTrack[], intervals: readonly num
 
     const maximum = limits.get(entry.element)?.get(axis)
 
-    if (!maximum && getComputedStyle(entry.element).getPropertyValue('max-' + axis) === 'none') {
+    if (maximum) {
+      moving.push({ entry, axis, maximum })
+
       continue
     }
 
+    const { element } = entry
+    const style = getComputedStyle(element)
+    const property = 'max-' + axis
+
+    if (style.getPropertyValue(property) === 'none') {
+      continue
+    }
+
+    const read = () => {
+      const limit = style.getPropertyValue(property)
+
+      return numeric(limit, limit.includes('%') ? percentageBasis(element, style, axis) : 0)
+    }
+    const initial = read()
+
+    const observe = () => {
+      if (read() !== initial) {
+        moving.push({ entry, axis })
+        observations.delete(observe)
+      }
+    }
+
+    observations.add(observe)
+  }
+
+  return {
+    moving,
+    observe() {
+      for (const observe of observations) {
+        observe()
+      }
+    },
+  }
+}
+
+/** Only search for narrow extrema when the ordinary samples still agree. */
+function crossingTimes(
+  prepared: readonly ActiveTrack[],
+  intervals: readonly number[],
+  constraints: ReturnType<typeof sizeConstraints>,
+) {
+  const times = new Set<number>()
+
+  for (const { entry, axis, maximum } of constraints.moving) {
     // Absolute lengths need no layout input during bisection. Only seek
     // the pair during the search, then verify the result with all effects.
     if (
@@ -576,13 +637,16 @@ export class PropertyCompletions {
   checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
     const pending = new Map<ActiveTrack, NonNullable<ReturnType<typeof contextCheck>>>()
     const parent = prepared[0].element.parentElement
-    const widthOnly = prepared.every(
-      ({ element, track }) =>
-        element.parentElement === parent &&
-        ['width', 'max-width', 'opacity', 'rotate', 'scale', 'transform', 'translate'].includes(
-          track.property,
-        ),
-    )
+    const widthOnly =
+      !!parent &&
+      getComputedStyle(parent).display === 'block' &&
+      prepared.every(
+        ({ element, track }) =>
+          element.parentElement === parent &&
+          ['width', 'max-width', 'opacity', 'rotate', 'scale', 'transform', 'translate'].includes(
+            track.property,
+          ),
+      )
 
     for (const candidate of candidates) {
       const check = contextCheck(candidate, widthOnly)
@@ -624,6 +688,7 @@ export class PropertyCompletions {
 
     try {
       const intervals = probeTimes(prepared)
+      const constraints = sizeConstraints(prepared)
 
       for (const time of intervals) {
         sample(time)
@@ -631,6 +696,8 @@ export class PropertyCompletions {
         if (!pending.size) {
           return
         }
+
+        constraints.observe()
       }
 
       for (const [candidate, check] of pending) {
@@ -640,7 +707,7 @@ export class PropertyCompletions {
       }
 
       if (pending.size) {
-        for (const time of crossingTimes(prepared, intervals)) {
+        for (const time of crossingTimes(prepared, intervals, constraints)) {
           sample(time)
         }
       }
