@@ -70,7 +70,7 @@ export {
 export { type LayerSelection, resolveDeclarationCascade } from './composition/layer-cascade.ts'
 export { isCssProperty } from './model/definition.ts'
 
-export { prepareLetBindingNodes } from './evaluation/let-bindings.ts'
+export { parameterValues, prepareLetBindingNodes } from './evaluation/let-bindings.ts'
 
 export {
   definitionRecordAddresses,

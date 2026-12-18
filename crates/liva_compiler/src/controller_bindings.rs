@@ -1,6 +1,6 @@
 use crate::builtins::link::{HOLD, VECTOR};
 use crate::expression::{
-    Argument, ExprExt, Expression, ExpressionKind, Name, Scope, SymbolKind, Type,
+    ExprExt, Expression, ExpressionKind, Name, NamedEntry, Scope, SymbolKind, Type,
 };
 use crate::ir::LetBinding;
 use liva_syntax::ast::{AstNode, HasHeader, Motion, Property, expression::Expr};
@@ -107,7 +107,7 @@ fn lower_hold(
         ));
     };
 
-    let argument = |name: &str, kind| Argument {
+    let argument = |name: &str, kind| NamedEntry {
         name: Name { text: name.into() },
         value: Expression { kind },
     };

@@ -151,3 +151,91 @@ fn incomplete_annotations_keep_compiler_diagnostics_within_source_boundaries() {
         }
     }
 }
+
+#[test]
+fn nested_object_parameters_supply_member_types_to_calls_and_tooling() {
+    let source = r#"motion sample(config: {
+        offset: { y: number, x: number },
+        position: 'start' | 'end' | 'start',
+    }, active: boolean) {
+        let x = config.offset.x
+        let step = steps(count: 2, position: config.position)
+        layer base { translate := link(input: config.offset) }
+        layer selected when active { opacity: ${x} }
+    }"#;
+
+    let result = valid(source);
+    let parameters = serde_json::to_value(&result.definitions[0].parameters).unwrap();
+
+    assert_eq!(
+        parameters,
+        json!([
+            {"name":"config", "type":{"kind":"objectType", "properties":[
+                {"name":"offset", "type":{"kind":"objectType", "properties":[
+                    {"name":"y", "type":"number"}, {"name":"x", "type":"number"}
+                ]}},
+                {"name":"position", "type":{"kind":"stringUnion", "values":["end","start"]}}
+            ]}},
+            {"name":"active", "type":"boolean"}
+        ])
+    );
+
+    let decoded: Vec<liva_compiler::ir::MotionParameter> =
+        serde_json::from_value(parameters).unwrap();
+
+    assert_eq!(decoded, result.definitions[0].parameters);
+
+    let found = hovers(source);
+
+    assert!(
+        found
+            .iter()
+            .any(|hover| hover.label == "config.offset.x: number"),
+        "{found:?}"
+    );
+
+    let offset = source.find("offset.x").unwrap() + "offset.".len();
+    let members = liva_compiler::analysis::completions(source, offset);
+
+    assert!(
+        members
+            .iter()
+            .any(|member| member.label == "y" && member.detail == "number"),
+        "{members:?}"
+    );
+}
+
+#[test]
+fn invalid_nested_parameter_types_and_members_are_diagnosed_at_the_source() {
+    for (annotation, reference, expected) in [
+        ("{ point: { x: unknown } }", "1", "unknown"),
+        ("{ point: { x: number } }", "input.point.missing", "missing"),
+        ("{ x: number; y: number }", "1", ";"),
+        ("{ x: boolean; }", "1", ";"),
+    ] {
+        let source = format!(
+            "motion bad(input: {annotation}) {{ let value = {reference}; layer base {{}} }} motion good {{ layer base {{}} }}"
+        );
+
+        let result = compile(&source, false);
+
+        assert_eq!(
+            result
+                .definitions
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>(),
+            ["good"],
+            "{source}: {:?}",
+            result.diagnostics
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| &source[d.range.start..d.range.end] == expected),
+            "{source}: {:?}",
+            result.diagnostics
+        );
+    }
+}
