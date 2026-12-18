@@ -425,9 +425,14 @@ export class ResolvedMotionRuntime {
             notification?.event,
             this.#derive,
             transitions,
+            (next) =>
+              this.#execution.validateUpdate(
+                this.#resolution,
+                next,
+                snapshot,
+                next.transitions.size > 0 || transitions.size > 0,
+              ),
           )
-
-          this.#execution.validateUpdate(this.#resolution, resolution, snapshot, this.definition)
 
           for (const event of this.definition.events ?? []) {
             evaluate(event.when, snapshot)
