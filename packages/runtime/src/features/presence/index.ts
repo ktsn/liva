@@ -19,13 +19,9 @@ function setupPresenceMotion({ browser }: MotionContext) {
       ),
     hasRetainedPresentation: () => execution.hasOperations,
     ownsStyle: (element, property) => execution.lifecycleOwns(element, property),
-    validateUpdate: ({ previous, next, values, directional }) =>
-      execution.validatePresence(
-        previous,
-        orderedResolution(next, browser.definition),
-        values,
-        directional,
-      ),
+    controllerFallbacks: (next) => execution.controllerFallbacks(next),
+    validateUpdate: ({ previous, next, values }) =>
+      execution.validatePresence(previous, orderedResolution(next, browser.definition), values),
     planPresentation: (input) => execution.plan(input),
     effectOwner: (receiver, property) => execution.effectOwnerFor(receiver, property),
     cancelTransientEffects: (reason) => execution.cancelEnterSessions(reason),

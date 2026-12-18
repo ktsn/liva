@@ -78,6 +78,7 @@ export class ResolvedMotionRuntime {
   private readonly report: (diagnostic: RuntimeDiagnostic) => void
 
   readonly #derive: ReturnType<typeof deriveLayers>
+  readonly #controllerFallbacks: MotionFeature['controllerFallbacks']
   readonly #resolveFeaturePresentation: (input: LivePresentationInput) => LayerResolution
 
   constructor(
@@ -91,6 +92,7 @@ export class ResolvedMotionRuntime {
   ) {
     const scope = featureScope(features)
     this.#derive = deriveLayers(features)
+    this.#controllerFallbacks = hooks.find((hook) => hook.controllerFallbacks)?.controllerFallbacks
     this.#resolveFeaturePresentation = presentationResolver(
       hooks.flatMap((hook) => hook.resolvePresentation ?? []),
     )
@@ -431,14 +433,10 @@ export class ResolvedMotionRuntime {
             notification?.event,
             this.#derive,
             transitions,
-            (next) =>
-              this.#execution.validateUpdate(
-                this.#resolution,
-                next,
-                snapshot,
-                next.transitions.size > 0 || transitions.size > 0,
-              ),
+            this.#controllerFallbacks,
           )
+
+          this.#execution.validateUpdate(this.#resolution, resolution, snapshot, this.definition)
 
           for (const event of this.definition.events ?? []) {
             evaluate(event.when, snapshot)
