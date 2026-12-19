@@ -85,6 +85,37 @@ export function readArtifact(zip: Buffer): unknown {
   return JSON.parse(content.toString('utf8'))
 }
 
+async function loadComparison(api: Api, run: Run, pr: PullRequest, repository: string) {
+  const artifactName = `bundle-size-${run.id}-${run.run_attempt}`
+
+  try {
+    const matches = artifacts(await api(`/actions/runs/${run.id}/artifacts`)).filter(
+      (artifact) => artifact.name === artifactName && !artifact.expired,
+    )
+
+    if (matches.length === 0 && run.conclusion !== 'success') {
+      return { result: null }
+    }
+
+    assert.equal(matches.length, 1, 'Missing or duplicate result artifact')
+    assert(matches[0].size_in_bytes <= artifactLimits.archive, 'Artifact too large')
+
+    const result = validateResult(readArtifact(await artifactBytes(api, matches[0].id)))
+
+    verifyContext(result, run, pr, repository)
+    assert.equal(
+      result.status === 'success',
+      run.conclusion === 'success',
+      'Run/result status mismatch',
+    )
+
+    return { result }
+  } catch (artifactError) {
+    // Only a still-current run should post a failure comment and then surface the error.
+    return { result: null, artifactError }
+  }
+}
+
 export async function report(api: Api, event: unknown, repository: string) {
   const notification = object(object(event).workflow_run)
   const run = workflowRun(await api(`/actions/runs/${number(notification.id)}`))
@@ -128,32 +159,7 @@ export async function report(api: Api, event: unknown, repository: string) {
     return 'superseded or closed PR'
   }
 
-  let result: Comparison | null = null
-  let artifactError: unknown
-  const artifactName = `bundle-size-${run.id}-${run.run_attempt}`
-
-  try {
-    const matches = artifacts(await api(`/actions/runs/${run.id}/artifacts`)).filter(
-      (artifact) => artifact.name === artifactName && !artifact.expired,
-    )
-
-    if (matches.length === 0 && run.conclusion !== 'success') {
-      result = null
-    } else {
-      assert.equal(matches.length, 1, 'Missing or duplicate result artifact')
-      assert(matches[0].size_in_bytes <= artifactLimits.archive, 'Artifact too large')
-      result = validateResult(readArtifact(await artifactBytes(api, matches[0].id)))
-      verifyContext(result, run, pr, repository)
-      assert.equal(
-        result.status === 'success',
-        run.conclusion === 'success',
-        'Run/result status mismatch',
-      )
-    }
-  } catch (error) {
-    artifactError = error
-    result = null
-  }
+  const { result, artifactError } = await loadComparison(api, run, pr, repository)
 
   const latest = async () => {
     const runs = await api(
