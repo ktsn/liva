@@ -559,7 +559,6 @@ describe('Vue coordinated layout projection', () => {
           ]),
         ),
       )
-      await nativeTurn()
       frame(0)
       const target = element(host)
 
