@@ -58,16 +58,41 @@ test.describe('layout transitions consumer', () => {
     const cards = await page.getByRole('listitem').elementHandles()
 
     async function reverseOrder() {
-      const sorting = page.waitForFunction(
-        () =>
-          [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
-            (element) => element.style.transform,
-          ).length > 1,
-        undefined,
-        { timeout: 1_000 },
-      )
-      await Promise.all([sorting, reverse.click()])
+      const sorting = await reverse.evaluateHandle((button, topics) => {
+        let observed = false
+        const observer = new MutationObserver(() => {
+          const moving = topics.filter(
+            (topic) => topic instanceof HTMLElement && topic.style.transform,
+          )
+
+          if (moving.length > 1) {
+            observed = true
+            observer.disconnect()
+          }
+        })
+
+        // Start at click dispatch so input delays cannot consume the animation window.
+        function start() {
+          for (const topic of topics) {
+            observer.observe(topic, { attributes: true, attributeFilter: ['style'] })
+          }
+        }
+
+        button.addEventListener('click', start, { capture: true, once: true })
+
+        return () => {
+          button.removeEventListener('click', start, true)
+          observer.disconnect()
+          return observed
+        }
+      }, cards)
+
+      await reverse.click()
       await settled(page)
+
+      const observed = await sorting.evaluate((finish) => finish())
+      await sorting.dispose()
+      expect(observed).toBe(true)
     }
 
     await reverseOrder()
