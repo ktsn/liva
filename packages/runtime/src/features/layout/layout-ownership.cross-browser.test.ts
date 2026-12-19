@@ -330,6 +330,19 @@ describe('Executor temporary layout ownership', () => {
     expect(root.getAnimations()).toEqual([])
   })
 
+  it('anchors the earlier declaration in the new order when subsequence lengths tie', () => {
+    const { assembly, targets } = setup(layoutDefinition(), { active: false })
+    const root = targets.get('self')!
+    root.style.cssText = 'color:red;padding-inline-end:8px;padding-right:12px;'
+    assembly.layout.layoutTransform(root, 'scale(.5)', new Map([['padding-inline-end', '20px']]))
+
+    root.style.cssText = 'padding-right:12px;color:red;padding-inline-end:20px;'
+    assembly.layout.layoutCleanup()
+
+    expect(root.style.paddingInlineEnd).toBe('8px')
+    expect(getComputedStyle(root).paddingRight).toBe('12px')
+  })
+
   it('retains a logical var shorthand through an unrelated serialized style update', () => {
     const { assembly, targets } = setup(layoutDefinition(), { active: false })
     const root = targets.get('self')!
