@@ -2,7 +2,7 @@
 import { useId } from 'vue'
 import AppInput from './common/AppInput.vue'
 import AppSelect from './common/AppSelect.vue'
-import type { Composition, Layer } from '@liva/runtime'
+import type { Composition, Layer } from '@liva-ui/runtime'
 
 const props = defineProps<{
   layers: readonly Layer[]

@@ -1,11 +1,11 @@
-import type { Definition, Expression } from '@liva/runtime'
+import type { Definition, Expression } from '@liva-ui/runtime'
 import {
   definitionTargetNames,
   evaluate,
   standardFeatureScope,
   withBuiltins,
   type RuntimeValue,
-} from '@liva/runtime/internal'
+} from '@liva-ui/runtime/internal'
 
 /** Prepares pure timing/easing expressions with no Motion inputs or reactive calls. */
 export function staticTiming(definitions: readonly Definition[]) {

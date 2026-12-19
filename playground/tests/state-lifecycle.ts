@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import { createCompiledLivaPlugin, type InstanceBinding } from '@liva/vue/compiled'
+import { createCompiledLivaPlugin, type InstanceBinding } from '@liva-ui/vue/compiled'
 import StateLifecycle from './StateLifecycle.vue'
 
 const records = new Set<InstanceBinding>()

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { resolveComposition, resolveLayerTracks } from '@liva/runtime'
+import { resolveComposition, resolveLayerTracks } from '@liva-ui/runtime'
 import { describe, expect, it } from 'vite-plus/test'
 import { applyEdits, compile } from '../../vite/src/compiler.ts'
 import {

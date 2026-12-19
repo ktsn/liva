@@ -1,5 +1,5 @@
 import { createApp, h, ref } from 'vue'
-import plugin from '@liva/vue'
+import plugin from '@liva-ui/vue'
 import Toggle from './PulseToggle.vue'
 
 createApp({

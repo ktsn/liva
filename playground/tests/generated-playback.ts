@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
-import liva from '@liva/vue'
-import { createCompiledLivaPlugin } from '@liva/vue/compiled'
+import liva from '@liva-ui/vue'
+import { createCompiledLivaPlugin } from '@liva-ui/vue/compiled'
 import GeneratedPlayback from './GeneratedPlayback.vue'
 
 const custom = new URLSearchParams(window.location.search).has('custom')

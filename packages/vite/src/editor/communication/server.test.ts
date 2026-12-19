@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rm, symlink, unlink, readdir } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EditorService } from './server.ts'
-import type { EditorRequest } from '@liva/editor/protocol'
+import type { EditorRequest } from '@liva-ui/editor/protocol'
 
 vi.mock('node:fs/promises', { spy: true })
 

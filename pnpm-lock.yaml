@@ -188,7 +188,7 @@ importers:
       '@arethetypeswrong/cli':
         specifier: 0.18.6
         version: 0.18.6
-      '@liva/oxlint-plugin':
+      '@liva-ui/oxlint-plugin':
         specifier: workspace:*
         version: link:packages/oxlint-plugin
       '@playwright/test':
@@ -245,7 +245,7 @@ importers:
 
   packages/bundle-size:
     devDependencies:
-      '@liva/vue':
+      '@liva-ui/vue':
         specifier: workspace:*
         version: link:../vue
       vue:
@@ -254,10 +254,10 @@ importers:
 
   packages/editor:
     dependencies:
-      '@liva/runtime':
+      '@liva-ui/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@liva/vue':
+      '@liva-ui/vue':
         specifier: workspace:*
         version: link:../vue
     devDependencies:
@@ -275,13 +275,13 @@ importers:
 
   packages/vite:
     dependencies:
-      '@liva/editor':
+      '@liva-ui/editor':
         specifier: workspace:*
         version: link:../editor
-      '@liva/runtime':
+      '@liva-ui/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@liva/vue':
+      '@liva-ui/vue':
         specifier: workspace:*
         version: link:../vue
       '@vue/compiler-core':
@@ -303,7 +303,7 @@ importers:
 
   packages/vue:
     dependencies:
-      '@liva/runtime':
+      '@liva-ui/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
@@ -313,10 +313,10 @@ importers:
 
   playground:
     dependencies:
-      '@liva/runtime':
+      '@liva-ui/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
-      '@liva/vue':
+      '@liva-ui/vue':
         specifier: workspace:*
         version: link:../packages/vue
       vue:
@@ -326,7 +326,7 @@ importers:
         specifier: ^5.4.0
         version: 5.7.2(@vue/compiler-sfc@3.5.47)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.12))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
     devDependencies:
-      '@liva/vite':
+      '@liva-ui/vite':
         specifier: workspace:*
         version: link:../packages/vite
       '@vizejs/vite-plugin':

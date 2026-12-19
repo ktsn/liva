@@ -3,7 +3,7 @@ import AppButton from './common/AppButton.vue'
 import AppInput from './common/AppInput.vue'
 import AppSelect from './common/AppSelect.vue'
 import { ref, useId, watch } from 'vue'
-import type { Timing } from '@liva/runtime'
+import type { Timing } from '@liva-ui/runtime'
 
 const props = withDefaults(defineProps<{ timing?: Timing; actionLabel?: string }>(), {
   actionLabel: 'Apply timing',

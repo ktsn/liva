@@ -1,5 +1,5 @@
 import { createApp, h } from 'vue'
-import plugin from '@liva/vue'
+import plugin from '@liva-ui/vue'
 import EditorLifecycle from './EditorLifecycle.vue'
 
 createApp({

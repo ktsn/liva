@@ -1,7 +1,7 @@
 import * as wasm from '../wasm/liva_wasm.js'
 import { createHash } from 'node:crypto'
 import { parse } from '@vue/compiler-sfc'
-import { isArrayOf, isDefinition, isRecord, type Definition } from '@liva/runtime'
+import { isArrayOf, isDefinition, isRecord, type Definition } from '@liva-ui/runtime'
 
 export interface SourceRange {
   start: number

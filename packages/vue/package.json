@@ -1,5 +1,5 @@
 {
-  "name": "@liva/vue",
+  "name": "@liva-ui/vue",
   "version": "0.1.0-alpha.0",
   "description": "Declarative Liva animations for Vue 3",
   "homepage": "https://github.com/ktsn/liva#readme",
@@ -32,7 +32,7 @@
     "build": "vp pack"
   },
   "dependencies": {
-    "@liva/runtime": "workspace:*"
+    "@liva-ui/runtime": "workspace:*"
   },
   "devDependencies": {
     "vue": "3.5.47"

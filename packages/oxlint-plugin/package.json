@@ -1,5 +1,5 @@
 {
-  "name": "@liva/oxlint-plugin",
+  "name": "@liva-ui/oxlint-plugin",
   "version": "0.1.0",
   "private": true,
   "type": "module",

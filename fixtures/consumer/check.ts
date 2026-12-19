@@ -60,7 +60,7 @@ try {
   for (const id of ids) {
     assert.doesNotMatch(
       id,
-      /@liva\/(editor|vite)\/|@vue\/compiler-|\/features\/(drag|layout|spring|interaction|controller|preview|math|reactive|presence|timeout|link)[./]|\/(full-resolution|standard-features)\.js$|\.wasm$/,
+      /@liva-ui\/(editor|vite)\/|@vue\/compiler-|\/features\/(drag|layout|spring|interaction|controller|preview|math|reactive|presence|timeout|link)[./]|\/(full-resolution|standard-features)\.js$|\.wasm$/,
       id,
     )
   }

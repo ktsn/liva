@@ -11,7 +11,7 @@ import {
   type App,
   type DirectiveArguments,
 } from 'vue'
-import { PresenceOperation, type Definition } from '@liva/runtime'
+import { PresenceOperation, type Definition } from '@liva-ui/runtime'
 import { type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, type PresenceEntry } from './presence.ts'

@@ -12,8 +12,8 @@ Start with a Vue 3.5 application using Vite 7 or 8 and `@vitejs/plugin-vue`.
 Use Node.js 22.13+ on the 22.x line or Node.js 24+.
 
 ```sh
-npm install @liva/vue
-npm install -D @liva/vite
+npm install @liva-ui/vue
+npm install -D @liva-ui/vite
 ```
 
 ## Vue integration
@@ -23,7 +23,7 @@ Add the Liva plugin before the Vue plugin in `vite.config.ts`.
 ```ts
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import liva from '@liva/vite'
+import liva from '@liva-ui/vite'
 
 export default defineConfig({ plugins: [liva(), vue()] })
 ```
@@ -32,7 +32,7 @@ Install the Vue plugin in the application entry.
 
 ```ts
 import { createApp } from 'vue'
-import liva from '@liva/vue'
+import liva from '@liva-ui/vue'
 import App from './App.vue'
 
 createApp(App).use(liva).mount('#app')

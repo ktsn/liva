@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import { createCompiledLivaPlugin } from '@liva/vue/compiled'
+import { createCompiledLivaPlugin } from '@liva-ui/vue/compiled'
 
 const fixtures = {
   registry: () => import('./PresenceRegistry.vue'),

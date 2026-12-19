@@ -1,4 +1,4 @@
-import { isArrayOf, isDefinition, isRecord, type Definition } from '@liva/runtime'
+import { isArrayOf, isDefinition, isRecord, type Definition } from '@liva-ui/runtime'
 
 export type Edit =
   | { op: 'easing'; path: string; value?: string }

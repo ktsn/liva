@@ -11,7 +11,7 @@ import {
   renderFrame,
   type RenderedState,
   resolveLifecycleTracks,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 
 export type LifecyclePhase = 'enter' | 'leave'
 

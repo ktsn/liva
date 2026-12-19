@@ -14,7 +14,7 @@ assert.equal(archives.length, 4)
 const version = JSON.parse(readFileSync('packages/runtime/package.json', 'utf8')).version
 
 for (const name of ['runtime', 'vue', 'editor', 'vite']) {
-  const file = 'liva-' + name + '-' + version + '.tgz'
+  const file = 'liva-ui-' + name + '-' + version + '.tgz'
   const archive = join('artifacts', file)
   run('publint', archive, '--strict')
   // Browser entries are URLs loaded by Vite. Only the protocol is imported as TypeScript.
@@ -37,13 +37,13 @@ for (const name of ['runtime', 'vue', 'editor', 'vite']) {
       dependencies?: Record<string, string>
       exports: Record<string, string | Record<string, string>>
     } = JSON.parse(read('package.json'))
-    assert.equal(manifest.name, '@liva/' + name)
+    assert.equal(manifest.name, '@liva-ui/' + name)
     assert.equal(manifest.version, version)
     assert(!JSON.stringify(manifest).includes('workspace:'))
     assert(read('LICENSE').includes('MIT License'))
 
     for (const [id, range] of Object.entries(manifest.dependencies ?? {})) {
-      if (id.startsWith('@liva/')) {
+      if (id.startsWith('@liva-ui/')) {
         assert.equal(range, version)
       }
     }

@@ -1,10 +1,10 @@
-import type { InstanceBinding } from '@liva/vue'
+import type { InstanceBinding } from '@liva-ui/vue'
 import type {
   Composition,
   CompositionTransition,
   PreviewOperation,
   RuntimeInspection,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import type { EditorReply, EditorRequest, Edit, Inspection } from './communication/protocol.ts'
 
 type EditorInstanceDetails = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'>

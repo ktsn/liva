@@ -48,7 +48,7 @@ export async function output(
   const observer = object(array(input.plugins).at(-1))
   const resolve = observer.resolveId
   assert(typeof resolve === 'function')
-  const vueRuntime = text(resolve('@liva/vue/runtime'))
+  const vueRuntime = text(resolve('@liva-ui/vue/runtime'))
   assert.equal(resolve('vue'), null)
 
   const transform = observer.transform

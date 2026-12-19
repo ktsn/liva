@@ -20,7 +20,7 @@ export default defineConfig(
         cssFileName: 'workspace',
       },
       rolldownOptions: {
-        external: ['vue', /^@liva\/(runtime|vue)(\/|$)/],
+        external: ['vue', /^@liva-ui\/(runtime|vue)(\/|$)/],
       },
     },
   },

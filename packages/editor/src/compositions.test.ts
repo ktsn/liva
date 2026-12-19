@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import type { Definition } from '@liva/runtime'
+import type { Definition } from '@liva-ui/runtime'
 import {
   compatibleTransition,
   copyComposition,

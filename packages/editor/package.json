@@ -1,5 +1,5 @@
 {
-  "name": "@liva/editor",
+  "name": "@liva-ui/editor",
   "version": "0.1.0-alpha.0",
   "description": "Development editor for Liva motions",
   "homepage": "https://github.com/ktsn/liva#readme",
@@ -33,8 +33,8 @@
     "build": "vp pack && vp build"
   },
   "dependencies": {
-    "@liva/runtime": "workspace:*",
-    "@liva/vue": "workspace:*"
+    "@liva-ui/runtime": "workspace:*",
+    "@liva-ui/vue": "workspace:*"
   },
   "devDependencies": {
     "vue": "3.5.47"
