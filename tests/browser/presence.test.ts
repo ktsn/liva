@@ -5,7 +5,7 @@ declare global {
   interface Window {
     exiting: Element
     dismissals: number
-    probeUnmounted: boolean
+    exitChecks: Promise<boolean[]>
     retained: Element
     teardown(): void
     effects: Animation[]
@@ -110,12 +110,29 @@ test('ancestor boundaries aggregate targets and nested motions after disposal', 
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#content')).toBeVisible()
-  await page.waitForTimeout(150)
-  await page.evaluate(() => {
-    document.addEventListener('probe-unmounted', () =>
-      Object.assign(window, { probeUnmounted: true }),
+
+  const ancestor = page.locator('#ancestor')
+  await ancestor.evaluate(async (element) => {
+    await Promise.all(
+      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
     )
+
+    document.addEventListener('probe-unmounted', () => {
+      // Record retention in the browser before Playwright can miss the end of the leave.
+      window.exitChecks = Promise.all(
+        ['#content', '#secondary', '#nested'].map(async (selector) => {
+          const animations = element.querySelector(selector)?.getAnimations()
+          if (animations?.length !== 1) {
+            throw new Error(`Expected one exit animation on ${selector}`)
+          }
+
+          await animations[0].finished
+          return element.isConnected
+        }),
+      )
+    })
   })
+
   expect(
     await page.evaluate(() =>
       [...window.records].some((record) => record.label === 'nested Nested'),
@@ -123,19 +140,14 @@ test('ancestor boundaries aggregate targets and nested motions after disposal', 
   ).toBe(true)
   await page.locator('#toggle').click()
 
-  expect(await page.evaluate(() => window.probeUnmounted)).toBe(true)
   expect(
     await page.evaluate(() =>
       [...window.records].some((record) => record.label === 'nested Nested'),
     ),
   ).toBe(false)
-  expect(await page.locator('#ancestor').count()).toBe(1)
-  expect(
-    await page.locator('#secondary').evaluate((element) => element.getAnimations().length),
-  ).toBe(1)
-  await page.waitForTimeout(320)
-  expect(await page.locator('#ancestor').count()).toBe(1)
-  await expect(page.locator('#ancestor')).toHaveCount(0)
+
+  expect(await page.evaluate(() => window.exitChecks)).toEqual([true, true, true])
+  await expect(ancestor).toHaveCount(0)
 
   await page.locator('#toggle').click()
   await expect(page.locator('#content')).toBeVisible()

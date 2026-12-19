@@ -1,7 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:best-practices", "default:automergeDigest", "security:minimumReleaseAgeNpm"],
-  "labels": ["bot", "dependencies"],
+  "semanticCommits": "enabled",
+  "labels": ["automated", "dependencies"],
   "packageRules": [
     {
       "matchManagers": ["npm"],

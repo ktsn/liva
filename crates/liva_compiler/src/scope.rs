@@ -19,10 +19,7 @@ impl SymbolKind {
                 .iter()
                 .find(|(key, _)| *key == name)
                 .map(|(_, kind)| kind.clone()),
-            Self::Value(Type::Record(fields) | Type::Controller(fields)) => fields
-                .iter()
-                .find(|field| field.name == name)
-                .map(|field| Self::Value(field.value_type.clone())),
+            Self::Value(ty) => ty.member(name).cloned().map(Self::Value),
             _ => None,
         }
     }

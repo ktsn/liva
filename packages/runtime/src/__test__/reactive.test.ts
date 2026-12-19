@@ -90,6 +90,69 @@ describe('typed motion parameters', () => {
     { name: 'label', type: 'string' },
   ] as const
 
+  const objects: MotionParameter[] = [
+    {
+      name: 'config',
+      type: {
+        kind: 'objectType',
+        properties: [
+          {
+            name: 'offset',
+            type: { kind: 'objectType', properties: [{ name: 'x', type: 'number' }] },
+          },
+          { name: 'axis', type: { kind: 'stringUnion', values: ['x', 'y'] } },
+        ],
+      },
+    },
+  ]
+
+  it('snapshots only declared properties on each update, including reused nested objects', () => {
+    const config = { offset: { x: 10, extra: () => 0 }, axis: 'x', extra: null }
+    const initial = parameterValues(objects, {}, { config })
+
+    config.offset.x = 20
+    const next = parameterValues(objects, initial, { config })
+
+    expect(initial.config).toEqual({ offset: { x: 10 }, axis: 'x' })
+    expect(next.config).toEqual({ offset: { x: 20 }, axis: 'x' })
+  })
+
+  it('uses own properties even for names on Object.prototype', () => {
+    const descriptors = [
+      {
+        name: 'record',
+        type: { kind: 'objectType', properties: [{ name: '__proto__', type: 'string' }] },
+      },
+    ] as const
+
+    expect(() => parameterValues(descriptors, {}, { record: {} })).toThrow(
+      'Missing motion parameter: record.__proto__',
+    )
+
+    const result = parameterValues(descriptors, {}, { record: { ['__proto__']: 'ok' } })
+
+    expect(
+      evaluate({ kind: 'reference', path: ['record', '__proto__'] }, builtinValues(result)),
+    ).toBe('ok')
+  })
+
+  it('accepts empty object types without exposing caller-owned data', () => {
+    const empty = [{ name: 'config', type: { kind: 'objectType', properties: [] } }] as const
+
+    expect(parameterValues(empty, {}, { config: { extra: 2 } })).toEqual({ config: {} })
+  })
+
+  it.each([
+    [null, 'config requires object'],
+    [[], 'config requires object'],
+    [true, 'config requires object'],
+    [{ offset: {} }, 'Missing motion parameter: config.offset.x'],
+    [{ offset: { x: Infinity } }, 'config.offset.x requires number'],
+    [{ offset: { x: 1 }, axis: 'z' }, 'config.axis requires "x" | "y"'],
+  ] as const)('reports the failing property path in %j', (config, message) => {
+    expect(() => parameterValues(objects, {}, { config })).toThrow(message)
+  })
+
   it('accepts explicit zero, false and empty string and keeps drag values independent', () => {
     const movement = { active: true, offset: { x: 12, y: 4 } }
     const initial = parameterValues(

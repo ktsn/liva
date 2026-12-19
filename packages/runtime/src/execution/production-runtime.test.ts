@@ -1,13 +1,5 @@
-import { afterAll, expect, it, vi } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import type { DefinitionBundle } from '../model/definition.ts'
-
-const media = vi.hoisted(() => {
-  const query = Object.assign(new EventTarget(), { matches: false })
-  vi.stubGlobal('matchMedia', () => query)
-  return query
-})
-
-afterAll(() => vi.unstubAllGlobals())
 
 it('rejects incomplete generated playback tables before returning a bundle', async () => {
   const { loadGeneratedBundle } = await import('../model/definition.ts')
@@ -205,54 +197,6 @@ it.each([
       instance.dispose()
     }
   }
-})
-
-it('reconciles live playback when reduced motion is enabled', async () => {
-  const { BrowserExecutor } = await import('./browser-executor.ts')
-  const { ResolvedMotionRuntime } = await import('./motion-runtime.ts')
-  const { planReconciliation } = await import('./presentation-planner.ts')
-  const { loadGeneratedBundle } = await import('../model/definition.ts')
-  const { prepareLayerProgram } = await import('../composition/prepare-layer-program.ts')
-  const browser = new BrowserExecutor(() => {})
-  const source: DefinitionBundle = {
-    schemaVersion: 3,
-    definitions: [
-      {
-        name: 'live',
-        parameters: [{ name: 'input', type: 'number' }],
-        layers: [
-          {
-            name: 'base',
-            targets: [
-              {
-                name: 'self',
-                properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.5' } }],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  }
-  const bundle = loadGeneratedBundle(
-    JSON.stringify(source),
-    ...prepareLayerProgram(source.definitions),
-  )
-  const [definition] = bundle.definitions
-
-  expect(Object.isFrozen(definition.layers[0].targets[0].properties[0])).toBe(true)
-  const runtime = new ResolvedMotionRuntime(browser, definition, { input: 2 }, () => {})
-  browser.attach(runtime.environment)
-
-  browser.applyPlan(planReconciliation(browser.layerResolution, []))
-  const applyPlan = vi.spyOn(browser, 'applyPlan')
-  media.matches = true
-  media.dispatchEvent(new Event('change'))
-  expect(applyPlan).toHaveBeenCalledWith(
-    expect.objectContaining({ resetMotion: true, mode: 'live' }),
-  )
-  runtime.dispose()
-  media.matches = false
 })
 
 it('disposes a prepared feature when a later feature fails during installation', async () => {

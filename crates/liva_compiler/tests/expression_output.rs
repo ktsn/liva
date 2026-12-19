@@ -209,3 +209,27 @@ fn expression_strings_decode_escapes_without_interpreting_interpolation() {
         );
     }
 }
+
+#[test]
+fn objects_emit_properties_inside_call_arguments() {
+    let expression = parse("link(input: { x: dx, y: 0 })").unwrap();
+    let output = serde_json::to_value(expression).unwrap();
+
+    assert_eq!(
+        output,
+        json!({
+            "kind": "call",
+            "function": "link",
+            "arguments": [{
+                "name": "input",
+                "value": {
+                    "kind": "object",
+                    "properties": [
+                        {"name": "x", "value": {"kind": "reference", "path": ["dx"]}},
+                        {"name": "y", "value": {"kind": "number", "value": 0.0}}
+                    ]
+                }
+            }]
+        })
+    );
+}

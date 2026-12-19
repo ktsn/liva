@@ -12,6 +12,10 @@ function operator(expression: Expression, locals: ReadonlySet<string>): string {
       ? `(e)=>evaluateBuiltinReference(e,${name}Feature.scope().constants[${JSON.stringify(name)}])`
       : 'evaluateLocal'
   }
+  if (expression.kind === 'object') {
+    return 'evaluatedArguments'
+  }
+
   if (expression.kind === 'call') {
     const name = expression.function
     const feature = functionFeatures.get(name)

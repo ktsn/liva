@@ -66,40 +66,28 @@ function decodeBuildSize(result: Record<string, unknown>): BundleSize {
   }
 }
 
+// The Node pin comes from the specification and dependencies have dynamic keys.
+const metadataPatterns = {
+  rustc: /^rustc [A-Za-z0-9 .()+-]{1,150}$/,
+  wasmBindgen: safe,
+  packageManager: safe,
+  zlib: safe,
+  brotli: safe,
+  vite: safe,
+  rolldown: safe,
+  oxc: safe,
+  lockfile: hash,
+  cargoLockfile: hash,
+  wasm: hash,
+} satisfies Record<Exclude<keyof Metadata, 'node' | 'dependencies'>, RegExp>
+
 function decodeMeasurement(result: Record<string, unknown>, node: string): Measurement {
-  const metadata = keys(result.metadata, [
-    'node',
-    'rustc',
-    'wasmBindgen',
-    'packageManager',
-    'zlib',
-    'brotli',
-    'vite',
-    'rolldown',
-    'oxc',
-    'dependencies',
-    'lockfile',
-    'cargoLockfile',
-    'wasm',
-  ])
+  const metadata = keys(result.metadata, ['node', ...Object.keys(metadataPatterns), 'dependencies'])
 
   assert.equal(metadata.node, node)
-  assert(matchesString(metadata.rustc, /^rustc [A-Za-z0-9 .()+-]{1,150}$/))
 
-  for (const name of [
-    'wasmBindgen',
-    'packageManager',
-    'zlib',
-    'brotli',
-    'vite',
-    'rolldown',
-    'oxc',
-  ]) {
-    assert(matchesString(metadata[name], safe))
-  }
-
-  for (const name of ['lockfile', 'cargoLockfile', 'wasm']) {
-    assert(matchesString(metadata[name], hash))
+  for (const [name, pattern] of Object.entries(metadataPatterns)) {
+    assert(matchesString(metadata[name], pattern))
   }
 
   const dependencies = object(metadata.dependencies)
