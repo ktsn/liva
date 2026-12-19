@@ -10,7 +10,9 @@ import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva/run
 
 export { PresenceEntry }
 
-export const LivaPresenceBoundary = defineComponent({
+type BoundaryProps = { group?: boolean; persisted?: boolean }
+
+export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {

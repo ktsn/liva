@@ -1,5 +1,5 @@
 import { MagicString } from '@vue/compiler-sfc'
-import type { Plugin, Rollup } from 'vite-plus'
+import type { Plugin, Rollup } from 'vite'
 
 type Parse = Rollup.TransformPluginContext['parse']
 type Expression = Extract<
