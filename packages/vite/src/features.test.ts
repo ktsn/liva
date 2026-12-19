@@ -23,8 +23,10 @@ describe('compiled feature imports', () => {
 
     const generated = emitFeatures(motions, staticTiming(motions))
 
-    expect(generated.imports).toBe('import { mathFeature } from "liva:runtime/features/math";')
-    expect(generated.motions).toContain('["live"]: [mathFeature]')
+    expect(generated.imports).toBe(
+      'import { mathAbsFeature, mathFeature } from "liva:runtime/features/math";',
+    )
+    expect(generated.motions).toContain('["live"]: [mathAbsFeature]')
     expect(generated.motions).toContain('["constant"]: [mathFeature]')
     expect(generated.motions).toContain('["folded"]: []')
   })

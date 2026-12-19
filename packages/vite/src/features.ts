@@ -75,7 +75,7 @@ export function emitFeatures(
   definitions: readonly Definition[],
   folded?: ReadonlyMap<Expression, RuntimeValue>,
 ) {
-  const imports = new Map<string, string>()
+  const imports = new Map<string, Set<string>>()
   const featureById = new Map(standardFeatures.map((feature) => [feature.id, feature]))
 
   const motions = definitions.map((definition) => {
@@ -95,12 +95,15 @@ export function emitFeatures(
         }
       }
 
-      const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+      const file =
+        feature?.module ?? id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
       const name =
         id === 'spring' && folded && !facts.functions.has('spring')
           ? 'springPlaybackFeature'
           : `${id}Feature`
-      imports.set(name, `liva:runtime/features/${file}`)
+      const bindings = imports.get(file) ?? new Set<string>()
+      bindings.add(name)
+      imports.set(file, bindings)
       selected.set(id, name)
     }
 
@@ -115,7 +118,10 @@ export function emitFeatures(
 
   return {
     imports: [...imports]
-      .map(([name, path]) => `import { ${name} } from ${JSON.stringify(path)};`)
+      .map(
+        ([file, bindings]) =>
+          `import { ${[...bindings].join(', ')} } from "liva:runtime/features/${file}";`,
+      )
       .join('\n'),
     motions: `{ ${motions.join(', ')} }`,
   }
