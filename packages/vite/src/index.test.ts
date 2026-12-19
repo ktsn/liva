@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { standardFeatures } from '@liva/runtime/internal'
+import { sourceAliases } from '../../../scripts/source-aliases.ts'
 import liva from './index.ts'
 import * as compilation from './compiler.ts'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
@@ -101,6 +103,23 @@ describe('Vite compilation hooks', () => {
     expect(await call('resolveId', './other')).toBeNull()
     expect(call('load', './other')).toBeNull()
     expect(call('load', '\0liva:vue-plugin')).toContain('createGeneratedLivaPlugin()')
+  })
+
+  it('resolves generated math imports to the same source feature as editor previews', async () => {
+    const { call, resolve } = hooks()
+    resolve.mockImplementation(async (specifier) => {
+      const alias = sourceAliases.find(({ find }) => find.test(specifier))
+
+      return alias ? { id: alias.replacement } : null
+    })
+
+    const resolved = await call('resolveId', 'liva:runtime/features/math')
+
+    expect(resolved).not.toBeNull()
+
+    const { mathFeature } = await import(resolved.id)
+
+    expect(standardFeatures).toContain(mathFeature)
   })
 
   it('reports the missing Vue entry when its runtime features cannot be anchored', async () => {

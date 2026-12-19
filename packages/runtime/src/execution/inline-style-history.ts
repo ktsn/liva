@@ -12,36 +12,29 @@ function ordinary(name: string) {
 
 /** Native declarations that keep relative order need no movement in the source block. */
 function stableNames(before: readonly string[], after: readonly string[]): ReadonlySet<string> {
-  const lengths = Array.from({ length: before.length + 1 }, () =>
-    Array.from({ length: after.length + 1 }, () => 0),
-  )
+  // Keep one row of longest common subsequences. A match extends the diagonal
+  // in reverse order because only membership matters. The before list comes from Map
+  // keys, so each after position copies a sequence at most once. On ties,
+  // keep the earlier position in the new order to anchor hidden declarations.
+  const row = Array.from({ length: after.length + 1 }, (): string[] => [])
 
   for (let i = before.length - 1; i >= 0; i--) {
+    let diagonal = row[after.length]
+
     for (let j = after.length - 1; j >= 0; j--) {
-      lengths[i][j] =
-        before[i] === after[j]
-          ? lengths[i + 1][j + 1] + 1
-          : Math.max(lengths[i + 1][j], lengths[i][j + 1])
+      const below = row[j]
+
+      if (before[i] === after[j]) {
+        row[j] = [...diagonal, before[i]]
+      } else if (below.length < row[j + 1].length) {
+        row[j] = row[j + 1]
+      }
+
+      diagonal = below
     }
   }
 
-  const stable = new Set<string>()
-  let i = 0
-  let j = 0
-
-  while (i < before.length && j < after.length) {
-    if (before[i] === after[j]) {
-      stable.add(before[i])
-      i++
-      j++
-    } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
-      i++
-    } else {
-      j++
-    }
-  }
-
-  return stable
+  return new Set(row[0])
 }
 
 /** Restores authored declaration values, priorities and order after temporary CSS writes. */
