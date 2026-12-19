@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { mkdtemp, readFile, writeFile, rm, symlink, unlink, readdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, rm, symlink, unlink, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EditorService } from './server.ts'
@@ -554,4 +554,40 @@ it('previews and saves equal lifecycle timing edits from distinct authored block
   expect(text.match(/@spring\(\)/g)).toHaveLength(2)
   expect(text).toContain('scale: .5')
   expect(text).toContain('<template><div>日本😀</div></template>\r\n<liva>')
+})
+
+it.each(['unrelated', 'symlink'])('preserves the source with a %s backup', async (kind) => {
+  const commit = await request('commit')
+  const dir = join(root, '.liva-backups')
+  await mkdir(dir)
+  const file = join(root, 'Toggle.vue')
+  const backup = join(dir, commit.baseHash + '.vue')
+  if (kind === 'symlink') {
+    await symlink(file, backup)
+  } else {
+    await writeFile(backup, 'wrong source')
+  }
+
+  await expect(service.request(commit)).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(file, 'utf8')).toBe(source)
+})
+
+it('checks backup bytes even when invalid UTF-8 decodes to a source character', async () => {
+  const file = join(root, 'Toggle.vue')
+  const original = source.replace('😀', '�')
+  await writeFile(file, original)
+  const commit = await request('commit')
+  const dir = join(root, '.liva-backups')
+  await mkdir(dir)
+  const backup = Buffer.concat(
+    original
+      .split('�')
+      .flatMap((part, index) =>
+        index ? [Buffer.from([255]), Buffer.from(part)] : [Buffer.from(part)],
+      ),
+  )
+  await writeFile(join(dir, commit.baseHash + '.vue'), backup)
+
+  await expect(service.request(commit)).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(file, 'utf8')).toBe(original)
 })
