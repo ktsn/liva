@@ -4,63 +4,31 @@ Liva is a declarative animation language for interactive Web UI. Define conditio
 layers, local states, transitions and lifecycle animations in a Vue `<liva>` block.
 Vue retains component structure, application state and business logic.
 
-## Development
+**Alpha** · The language and APIs may change between releases.
 
-Install Vite+ (`vp`), Node.js, pnpm and Rust. Versions are pinned in `.node-version`,
-`package.json` and `rust-toolchain.toml`; rustup installs the required WASM target,
-rustfmt and Clippy. Run from the repository root:
+## Install
 
-```sh
-pnpm install --frozen-lockfile
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-sh scripts/build-wasm.sh
-pnpm --dir playground dev --host 127.0.0.1
-```
-
-Open the URL printed in the terminal. Rebuild WASM after Rust compiler changes and
-before dependent tests or builds. The `wasm-bindgen-cli` version must match
-`crates/liva_wasm/Cargo.toml`; the generated artifact targets Node.js.
-
-The Playground dev server loads the Liva packages from their TypeScript sources
-and watches the editor's Vue components and styles for HMR. Restart the dev
-server after changing the Vite plugin or the runtime code it uses to compile
-motions.
-
-For distribution, `pnpm build:packages` runs `vp pack` in dependency order to emit
-JavaScript and TypeScript declarations for each package.
-
-Open the **Liva editor** URL printed by the dev server (`/__liva/`). Enter a
-same-origin path in the address bar or bookmark a page such as
-`/__liva/?url=/toggle`. The application runs inside the editor's iframe.
-Select an instance to edit its timeline and preview changes. Reloading the
-application discards unsaved edits.
-
-**Save to source** updates the component's `<liva>` block and synchronizes shared
-instances through HMR, which may reload Vue state. Saves retain original files in
-`.liva-backups/`; avoid running source formatters concurrently. The editor requires
-a local loopback development server and is excluded from production builds.
-
-Build and preview the playground:
+Start with a Vue 3.5 application using Vite 7 or 8 and `@vitejs/plugin-vue`.
+Use Node.js 22.13+ on the 22.x line or Node.js 24+.
 
 ```sh
-pnpm build
-cd playground
-vp preview --host 127.0.0.1
+npm install @liva/vue
+npm install -D @liva/vite
 ```
 
 ## Vue integration
 
-Add the Liva plugin before the Vue plugin in `vite.config.ts`:
+Add the Liva plugin before the Vue plugin in `vite.config.ts`.
 
 ```ts
-import { defineConfig } from 'vite-plus'
+import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import liva from '@liva/vite'
 
 export default defineConfig({ plugins: [liva(), vue()] })
 ```
 
-Install the Vue plugin in the application entry:
+Install the Vue plugin in the application entry.
 
 ```ts
 import { createApp } from 'vue'
@@ -70,103 +38,48 @@ import App from './App.vue'
 createApp(App).use(liva).mount('#app')
 ```
 
-The Vite plugin compiles each `<liva>` block and supplies each Motion with the
-runtime features it uses.
+## Animate a button
 
-See complete component examples in
-[Toggle.vue](playground/src/components/Toggle.vue) and [drag.vue](playground/src/pages/drag.vue).
+Save this component as `App.vue`. Clicking the button toggles the `active`
+state. The `fade` motion animates the button between half and full opacity.
 
-## Verification
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
 
-```sh
-pnpm exec playwright install
-sh scripts/verify.sh
-```
+const active = ref(false)
+</script>
 
-On Linux, install browser system dependencies with
-`pnpm exec playwright install --with-deps`. Ports 4179–4181 must be available.
+<template>
+  <button
+    v-liva:fade="{ active }"
+    v-liva-target:button
+    :aria-pressed="active"
+    @click="active = !active"
+  >
+    Toggle opacity
+  </button>
+</template>
 
-To run `pnpm check`, Playwright, or the production verification on its own,
-build the compiler WASM and run `pnpm build:packages` first.
-
-| Check                             | Command                                                          |
-| --------------------------------- | ---------------------------------------------------------------- |
-| Rust formatting                   | `cargo fmt --all --check`                                        |
-| Rust lint                         | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| Rust tests                        | `cargo test --workspace --locked`                                |
-| WASM serialization contract       | `node scripts/test-wasm.ts`                                      |
-| Types, lint and formatting        | `pnpm check`                                                     |
-| Unit and component tests          | `pnpm test`                                                      |
-| Browser integration               | `pnpm exec playwright test`                                      |
-| Production isolation and playback | `node scripts/test-production.ts`                                |
-
-Run browser checks for interpolation, interruption and lifecycle changes; DOM mocks
-cannot verify Web Animations behavior. Update `fixtures/` with serialization changes.
-Use `pnpm typecheck`, `vp run lint` and `vp run fmt:check` for separate static checks,
-or `vp run fmt` to format. Preserve `<liva>` block contents when formatting Vue files.
-Keep the root Vize/Vite+ configuration wrapper for browser test initialization.
-
-Place browser compatibility tests alongside the implementation as
-`*.cross-browser.test.ts`. The root test configuration runs these files in Chromium,
-Firefox and WebKit; `*.browser.test.ts` runs in Chromium, and other `*.test.ts` files
-run in Node. `pnpm test` runs all three groups in two stages: `test:coverage`
-checks Node and Chromium with the required 100% V8 coverage, then
-`test:compatibility` runs Firefox and WebKit without coverage. V8 coverage requires
-Chromium, so a coverage-enabled run must select the Node/Chromium projects. Use
-`pnpm run test:coverage` for that selection. `scripts/verify.sh` uses the same
-complete `pnpm test` entry. CI runs the coverage stage in its checks job and the
-Firefox/WebKit compatibility projects in their browser matrix jobs.
-
-To run only the compatibility tests without whole-package coverage checks:
-
-```sh
-vp test --run --project 'cross-browser-*' --coverage.enabled=false
-```
-
-## Zed extension
-
-Install [wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases), then build the
-language server and bundled highlighting grammar from the repository root:
-
-```sh
-rustup target add wasm32-wasip2
-cargo install --path crates/liva_lsp --locked
-cargo install tree-sitter-cli --version 0.26.3 --locked --root target/tools
-export PATH="$PWD/target/tools/bin:$PATH"
-export WASI_SDK_PATH="/absolute/path/to/wasi-sdk"
-pnpm --dir editors/zed build
-```
-
-Keep `~/.cargo/bin` on Zed's PATH. Uninstall any existing Liva extension, then link
-the local build into Zed's extensions directory. On macOS:
-
-```sh
-mkdir -p "$HOME/Library/Application Support/Zed/extensions/installed"
-ln -s "$PWD/editors/zed" "$HOME/Library/Application Support/Zed/extensions/installed/liva"
-```
-
-On Linux, use `${XDG_DATA_HOME:-$HOME/.local/share}/zed/extensions/installed`.
-Use this link workflow because **Install Dev Extension** fetches grammar sources
-from Git rather than building the bundled grammar. Keep the checkout at the linked
-location and restart Zed after building. Reinstall the server after server changes.
-
-For Vue highlighting, install Zed's Vue extension and use `<liva lang="liva">`.
-Enable Liva alongside Vue's other language servers in Zed settings:
-
-```json
-{
-  "languages": {
-    "Vue.js": { "language_servers": ["liva", "..."] }
-  }
+<liva lang="liva">
+motion fade(active: boolean) {
+  @tween(duration: 100, easing: linear)
+  layer base { button { opacity: 0.5 } }
+  layer active when active { button { opacity: 1 } }
 }
+</liva>
 ```
 
-Check extension and grammar changes separately:
+See the [language reference](https://github.com/ktsn/liva/blob/main/docs/language/README.md)
+for layers, transitions and more examples.
 
-```sh
-cargo check --manifest-path editors/zed/Cargo.toml
-pnpm --dir editors/zed test:grammar
-```
+## Open the editor
 
-Rebuild after grammar changes; commit grammar sources and tests, excluding generated
-parser sources and WASM artifacts.
+Run your development server on `127.0.0.1` and open `/__liva/` on the same
+origin. Saving in the editor writes changes to your component.
+
+For local builds and tests, see [Contributing](https://github.com/ktsn/liva/blob/main/CONTRIBUTING.md).
+
+## License
+
+[MIT](https://github.com/ktsn/liva/blob/main/LICENSE)
