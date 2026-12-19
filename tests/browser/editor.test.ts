@@ -651,25 +651,36 @@ test('manual scrubbing survives reduced-motion changes and unmount releases effe
   expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(false)
 })
 
-test('enabling reduced motion during Play settles immediately but still allows scrubbing', async ({
-  page,
-}) => {
-  await open(page)
-  await track(page, 'thumb', 'scale')
-  await page.getByLabel('Track duration', { exact: true }).fill('3000')
-  await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-  await expectMessage(page, 'Previewing')
-  await page.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`preview plays, pauses and seeks with ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion })
+    await controlledPlayback(page)
 
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
-  await expect(page.getByLabel('Playhead')).toHaveValue('3000')
-  await seek(page, 0)
-  await expect(
-    application(page).getByRole('switch', { name: 'Notifications', exact: true }),
-  ).toHaveCSS('background-color', 'rgb(136, 136, 136)')
-})
+    const duration = await timelineDuration(page)
+    const play = page.getByRole('button', { name: 'Play', exact: true })
+
+    await play.click({ force: true })
+    await page.clock.runFor(100)
+
+    await expectPlayhead(page, 100)
+    await expectPreviewEffectsAtPlayhead(page)
+
+    await page.getByRole('button', { name: 'Pause', exact: true }).click({ force: true })
+    const paused = await playhead(page)
+    await page.clock.runFor(duration)
+
+    expect(await playhead(page)).toBe(paused)
+
+    await seek(page, 50)
+    await expectPreviewEffectsAtPlayhead(page)
+
+    await play.click({ force: true })
+    await page.clock.runFor(duration)
+
+    expect(await playhead(page)).toBe(duration)
+    await expect(play).toBeVisible()
+  })
+}
 
 test('an unsettled spring keeps its parameter controls available for correction', async ({
   page,
@@ -758,7 +769,7 @@ for (const phase of ['enter', 'leave']) {
   })
 }
 
-test('loop settles under reduced motion and permits manual scrubbing', async ({ page }) => {
+test('loop continues across a reduced-motion change until manual scrubbing', async ({ page }) => {
   await controlledPlayback(page)
   const duration = await timelineDuration(page)
   await page.getByRole('button', { name: 'Loop', exact: true }).click({ force: true })
@@ -766,9 +777,11 @@ test('loop settles under reduced motion and permits manual scrubbing', async ({ 
   await page.clock.runFor(100)
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.clock.runFor(100)
-  await expect(page.getByLabel('Playback time')).toHaveText(`${duration} / ${duration} ms`)
-  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+  await page.clock.runFor(duration + 100)
+
+  await expectPlayhead(page, 200)
+  await expectPreviewEffectsAtPlayhead(page)
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 
   await seek(page, 50)
   await page.clock.runFor(duration * 3)

@@ -1,7 +1,150 @@
-use crate::expression::{Expression, ExpressionKind, Name, Type};
+use crate::builtins::link::{HOLD, VECTOR};
+use crate::expression::{
+    ExprExt, Expression, ExpressionKind, Name, NamedEntry, Scope, SymbolKind, Type,
+};
 use crate::ir::LetBinding;
+use liva_syntax::ast::{AstNode, HasHeader, Property, expression::Expr};
 use liva_syntax::{Diagnostic, Range};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Numeric properties with a scalar or XYZ snapshot in the runtime CSS codec.
+/// Inset shorthands combine multiple sides and have neither snapshot shape.
+enum HoldShape {
+    Scalar,
+    Vector,
+}
+
+fn hold_shape(property: &str) -> Option<HoldShape> {
+    match property {
+        "translate" | "scale" => Some(HoldShape::Vector),
+        "rotate" | "opacity" | "width" | "height" | "inline-size" | "block-size" | "top"
+        | "right" | "bottom" | "left" | "inset-inline-start" | "inset-inline-end"
+        | "inset-block-start" | "inset-block-end" => Some(HoldShape::Scalar),
+        _ => None,
+    }
+}
+
+/// A hold has no input from which to infer its snapshot shape. Follow vector
+/// attachments through whole-value aliases before ordinary forward inference.
+/// Leave invalid calls and cycles to the normal expression diagnostics.
+pub(crate) fn infer_vector_holds(
+    node: &impl AstNode,
+    bindings: &BTreeMap<String, &Expr>,
+    scope: &mut Scope,
+) {
+    if bindings.is_empty() {
+        return;
+    }
+
+    let mut visited = BTreeSet::new();
+
+    // Resolve source aliases before output names are qualified.
+    let source = Scope::motion();
+    for property in node.syntax().descendants().filter_map(Property::cast) {
+        let Some(attachment) = property.attachment() else {
+            continue;
+        };
+
+        if !matches!(
+            property.header().as_deref().and_then(hold_shape),
+            Some(HoldShape::Vector)
+        ) {
+            continue;
+        }
+
+        let mut current = attachment;
+
+        while let Ok(Expression {
+            kind: ExpressionKind::Reference { path },
+        }) = current.to_output(&source)
+        {
+            let [name] = path.as_slice() else { break };
+            // Follow aliases from their declaration scope, including shadowing
+            // between the attachment and the hold being inferred.
+            let Some(declaration) = current.syntax().ancestors().find_map(|owner| {
+                owner
+                    .children()
+                    .filter_map(liva_syntax::ast::LetBinding::cast)
+                    .find(|binding| binding.header().as_deref() == Some(&name.text))
+            }) else {
+                break;
+            };
+            let Some(binding) = declaration.initializer() else {
+                break;
+            };
+
+            if !visited.insert(binding.range().start) {
+                break;
+            }
+
+            if let Ok(Expression {
+                kind: ExpressionKind::Call { function, .. },
+            }) = binding.to_output(&source)
+                && bindings
+                    .get(&name.text)
+                    .is_some_and(|local| local.syntax() == binding.syntax())
+                && function.text == HOLD.name
+                && matches!(
+                    scope.local(&name.text).map(|s| &s.kind),
+                    Some(SymbolKind::Pending)
+                )
+                && binding.check(scope).is_ok()
+            {
+                scope.resolve(&name.text, Type::Controller(VECTOR));
+            }
+            current = binding;
+        }
+    }
+}
+
+/// A relative controller with constant zero input keeps its entire captured
+/// origin, contributes zero velocity and reads the displayed pose while inactive.
+/// Reuse the existing binding, observation, release and cleanup path.
+fn lower_hold(
+    initializer: &mut Expression,
+    property: &str,
+    range: Range,
+) -> Result<(), Diagnostic> {
+    let ExpressionKind::Call {
+        function,
+        arguments,
+    } = &mut initializer.kind
+    else {
+        unreachable!()
+    };
+
+    if function.text != HOLD.name {
+        return Ok(());
+    }
+
+    let Some(shape) = hold_shape(property) else {
+        return Err(Diagnostic::error(
+            "semantic.controller",
+            format!("Unsupported property for hold(): {property}"),
+            range,
+        ));
+    };
+
+    let argument = |name: &str, kind| NamedEntry {
+        name: Name { text: name.into() },
+        value: Expression { kind },
+    };
+
+    // Keep the authored call name. A local named `link` must not become a
+    // dependency or shadow the relative-controller implementation.
+    arguments.push(argument("input", ExpressionKind::Number { value: 0.0 }));
+
+    // Selecting X gives the relative controller its XYZ snapshot. The zero
+    // delta preserves every axis, including Y and Z.
+    if matches!(shape, HoldShape::Vector) {
+        arguments.push(argument(
+            "component",
+            ExpressionKind::String { value: "x".into() },
+        ));
+    }
+
+    Ok(())
+}
 
 #[derive(PartialEq)]
 struct AttachmentAddress {
@@ -25,7 +168,7 @@ pub(crate) struct ControllerBindings {
     next_id: usize,
     origins: BTreeMap<String, Origin>,
     unmatched: BTreeMap<usize, Range>,
-    addresses: BTreeMap<usize, AttachmentAddress>,
+    addresses: BTreeMap<usize, (AttachmentAddress, Range)>,
 }
 
 impl ControllerBindings {
@@ -105,18 +248,42 @@ impl ControllerBindings {
     }
 
     /// Returns completed let IR and one diagnostic per unmatched originating call.
-    pub(crate) fn finish(self) -> (Vec<LetBinding>, Vec<Diagnostic>) {
-        let diagnostics = self
-            .unmatched
-            .into_values()
-            .map(|range| {
-                Diagnostic::error(
-                    "semantic.controller",
-                    "Controller is not bound to a property",
-                    range,
+    pub(crate) fn finish(
+        mut self,
+        layers: &mut [crate::ir::Layer],
+    ) -> (Vec<LetBinding>, Vec<Diagnostic>) {
+        let mut diagnostics = vec![];
+        // Controller IDs span multiple lexical binding lists. Lower each hold
+        // in its owning list once all descendant attachments are known.
+        for binding in self
+            .bindings
+            .iter_mut()
+            .chain(layers.iter_mut().flat_map(|layer| {
+                layer.let_bindings.iter_mut().chain(
+                    layer
+                        .states
+                        .iter_mut()
+                        .flat_map(|state| &mut state.let_bindings),
                 )
-            })
-            .collect();
+            }))
+        {
+            if let Some(Origin::Declaration(id)) = self.origins.get(&binding.name)
+                && let Some((address, range)) = self.addresses.get(id)
+                && matches!(binding.initializer.kind, ExpressionKind::Call { .. })
+                && let Err(error) =
+                    lower_hold(&mut binding.initializer, &address.property, range.clone())
+            {
+                diagnostics.push(error);
+            }
+        }
+
+        diagnostics.extend(self.unmatched.into_values().map(|range| {
+            Diagnostic::error(
+                "semantic.controller",
+                "Controller is not bound to a property",
+                range,
+            )
+        }));
 
         (self.bindings, diagnostics)
     }
@@ -153,6 +320,9 @@ impl ControllerScope<'_> {
                 );
                 let origin = self.bindings.next_id;
                 self.bindings.next_id += 1;
+                self.bindings
+                    .origins
+                    .insert(name.clone(), Origin::Declaration(origin));
                 // An inline link that reads locals must be evaluated with the style
                 // that owns it. Motion-only calls keep their existing lifetime.
                 let bindings = if reads_local(&expression) {
@@ -186,12 +356,12 @@ impl ControllerScope<'_> {
 
         // Keep validation state at the originating declaration, so aliases share
         // one address without adding compiler bookkeeping to expression IR.
-        if self
-            .bindings
-            .addresses
-            .get(&origin)
-            .is_some_and(|previous| previous != &address)
-        {
+        if let Some((previous, _)) = self.bindings.addresses.get(&origin) {
+            // Repeated declarations at this address share the lowered call.
+            if previous == &address {
+                return Ok(expression);
+            }
+
             return Err(Diagnostic::error(
                 "semantic.controller",
                 "A controller may attach to exactly one target/property address",
@@ -199,8 +369,8 @@ impl ControllerScope<'_> {
             ));
         }
 
-        self.bindings.addresses.insert(origin, address);
         self.bindings.unmatched.remove(&origin);
+        self.bindings.addresses.insert(origin, (address, range));
 
         Ok(expression)
     }
@@ -209,7 +379,10 @@ impl ControllerScope<'_> {
 fn reads_local(expression: &Expression) -> bool {
     match &expression.kind {
         ExpressionKind::Reference { path } => path[0].text.starts_with('#'),
-        ExpressionKind::Call { arguments, .. } => arguments
+        ExpressionKind::Object {
+            properties: arguments,
+        }
+        | ExpressionKind::Call { arguments, .. } => arguments
             .iter()
             .any(|argument| reads_local(&argument.value)),
         ExpressionKind::Binary { left, right, .. } => reads_local(left) || reads_local(right),

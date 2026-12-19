@@ -127,47 +127,57 @@ test('canonical previews seek both directions and restore overlapping declaratio
   expect(result.remaining).toBe(0)
 })
 
-test('interpolates three properties, coordinates time, and cleans completed effects', async ({
-  page,
-  browser,
-}) => {
-  console.log(`Browser baseline ${browser.browserType().name()} ${browser.version()}`)
-  const result = await page.evaluate(async () => {
-    const { instance, track, thumb } = window
-    instance.runtime.updateParameters({ mode: 'on' })
-    await Promise.all(window.nativeEffects(instance.executor).map((a) => a.ready))
-    const starts = window.nativeEffects(instance.executor).map((a) => a.startTime)
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`interpolates three properties, coordinates time, and cleans completed effects with ${reducedMotion}`, async ({
+    page,
+    browser,
+  }) => {
+    await page.emulateMedia({ reducedMotion })
+    console.log(`Browser baseline ${browser.browserType().name()} ${browser.version()}`)
+    const result = await page.evaluate(async () => {
+      const { instance, track, thumb } = window
+      instance.runtime.updateParameters({ mode: 'on' })
+      await Promise.all(window.nativeEffects(instance.executor).map((a) => a.ready))
+      const starts = window.nativeEffects(instance.executor).map((a) => a.startTime)
 
-    for (const animation of window.nativeEffects(instance.executor)) {
-      animation.pause()
-      animation.currentTime = 100
-    }
+      for (const animation of window.nativeEffects(instance.executor)) {
+        animation.pause()
+        animation.currentTime = 100
+      }
 
-    const sampled = {
-      color: getComputedStyle(track).backgroundColor,
-      translate: getComputedStyle(thumb).translate,
-      scale: getComputedStyle(thumb).scale,
-    }
-    const effects = [...window.nativeEffects(instance.executor)]
-    effects.forEach((a) => a.finish())
-    await Promise.all(effects.map((a) => a.finished))
-    await Promise.resolve()
-    return {
-      starts,
-      sampled,
-      final: getComputedStyle(thumb).translate,
-      remaining: track.getAnimations({ subtree: true }).length,
-    }
+      const sampled = {
+        color: getComputedStyle(track).backgroundColor,
+        translate: getComputedStyle(thumb).translate,
+        scale: getComputedStyle(thumb).scale,
+      }
+      const effects = [...window.nativeEffects(instance.executor)]
+      effects.forEach((a) => a.finish())
+      await Promise.all(effects.map((a) => a.finished))
+      await Promise.resolve()
+      return {
+        starts,
+        sampled,
+        finalColor: getComputedStyle(track).backgroundColor,
+        finalTranslate: getComputedStyle(thumb).translate,
+        remaining: track.getAnimations({ subtree: true }).length,
+      }
+    })
+
+    expect(result.starts).toHaveLength(3)
+    expect(result.starts[0]).toEqual(expect.any(Number))
+    expect(new Set(result.starts).size).toBe(1)
+
+    expect(result.sampled.color).not.toBe('rgb(136, 136, 136)')
+    expect(result.sampled.color).not.toBe(result.finalColor)
+    expect(parseFloat(result.sampled.translate)).toBeGreaterThan(0)
+    expect(parseFloat(result.sampled.translate)).toBeLessThan(24)
+    expect(parseFloat(result.sampled.scale)).toBeGreaterThan(1)
+
+    expect(result.finalColor).toBe('rgb(52, 178, 123)')
+    expect(parseFloat(result.finalTranslate)).toBe(24)
+    expect(result.remaining).toBe(0)
   })
-
-  expect(new Set(result.starts).size).toBe(1)
-  expect(result.sampled.color).not.toBe('rgb(136, 136, 136)')
-  expect(parseFloat(result.sampled.translate)).toBeGreaterThan(0)
-  expect(parseFloat(result.sampled.translate)).toBeLessThan(24)
-  expect(parseFloat(result.sampled.scale)).toBeGreaterThan(1)
-  expect(parseFloat(result.final)).toBe(24)
-  expect(result.remaining).toBe(0)
-})
+}
 
 test('spring overshoot is evaluated by the browser', async ({ page }) => {
   const result = await page.evaluate(async () => {
@@ -331,17 +341,6 @@ test('parameter updates preserve instance isolation, binding suspension, and sty
   })
   expect(parseFloat(result.rebound)).toBe(24)
   expect(result.errors).toEqual(['runtime.parameter', 'runtime.targets', 'runtime.targets'])
-})
-
-test('reduced motion changes settle immediately', async ({ page }) => {
-  await page.evaluate(() => window.instance.runtime.updateParameters({ mode: 'on' }))
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect
-    .poll(() => page.evaluate(() => window.nativeEffects(window.instance.executor).length))
-    .toBe(0)
-  expect(await page.evaluate(() => parseFloat(getComputedStyle(window.thumb).translate))).toBe(24)
-  await page.evaluate(() => window.instance.runtime.updateParameters({ mode: 'off' }))
-  expect(await page.evaluate(() => window.nativeEffects(window.instance.executor).length)).toBe(0)
 })
 
 test('zero duration settles synchronously', async ({ page }) => {

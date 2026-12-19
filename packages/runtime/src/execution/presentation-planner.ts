@@ -271,7 +271,6 @@ export interface ReceiverAddresses extends ReceiverDeclarationAddresses {
 
 export interface PresentationFacts {
   readonly suspended: boolean
-  readonly reduced: boolean
   readonly preserveLifecycle: boolean
   readonly receivers: readonly ReceiverFacts[]
   readonly active: readonly {
@@ -372,8 +371,6 @@ export interface PresentationPlan {
   readonly preserveLifecycle: boolean
   readonly writes: readonly StyleWrite[]
   readonly start: readonly TrackPlan[]
-  /** Clear motion/reference history and frozen controller state before applying planned writes. */
-  readonly resetMotion?: boolean
 }
 
 export interface ReceiverPresentationChange {
@@ -491,31 +488,6 @@ export function planReconciliation(
     preserveLifecycle: false,
     writes: presentationWrites(resolution, receivers),
     start: [],
-  }
-}
-
-/**
- * Settles live playback when reduced motion becomes active. Manual previews remain
- * seekable; live ordinary and grouped effects settle through their current membership.
- * No expression evaluation or guard advancement is part of this plan.
- */
-export function planMotionChange(
-  resolution: LayerResolution,
-  facts: PresentationFacts,
-): PresentationPlan | undefined {
-  if (!facts.reduced) {
-    return undefined
-  }
-
-  return {
-    resolution,
-    mode: 'live',
-    cancel: facts.active.map((effect) => effect.id),
-    restore: true,
-    preserveLifecycle: false,
-    writes: facts.suspended ? [] : presentationWrites(resolution, facts.receivers),
-    start: [],
-    resetMotion: true,
   }
 }
 

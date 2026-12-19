@@ -18,12 +18,86 @@ export class EditorError extends Error {
 
 const MAX_BODY = 64 * 1024
 
-export class EditorService {
-  readonly token = randomUUID()
-  private paths = new Map<string, string>()
+function checkSignature(previous: string, signature: string) {
+  if (previous !== signature) {
+    throw new EditorError(409, 'Request ID was already used for a different transaction')
+  }
+}
+
+/** Serialize writes per canonical file while reserving request IDs across all files in the session. */
+class CommitQueue {
   private locks = new Map<string, Promise<void>>()
   private inFlight = new Map<string, { signature: string; promise: Promise<EditorReply> }>()
   private saved = new Map<string, { signature: string; reply: EditorReply }>()
+
+  async enqueue(
+    file: string,
+    request: EditorRequest,
+    save: () => Promise<EditorReply>,
+  ): Promise<EditorReply> {
+    const { requestId } = request
+
+    if (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 100) {
+      throw new EditorError(400, 'Invalid commit request ID')
+    }
+
+    const signature = hash(JSON.stringify(request))
+    const pending = this.inFlight.get(requestId)
+
+    if (pending) {
+      checkSignature(pending.signature, signature)
+
+      return pending.promise
+    }
+
+    const previous = this.locks.get(file) ?? Promise.resolve()
+
+    const next = previous.then(async () => {
+      // Check history at the front of the queue, since earlier saves can evict old replies.
+      const saved = this.saved.get(requestId)
+
+      if (saved) {
+        checkSignature(saved.signature, signature)
+
+        return saved.reply
+      }
+
+      const reply = await save()
+
+      this.saved.set(requestId, { signature, reply })
+
+      if (this.saved.size > 512) {
+        this.saved.delete(this.saved.keys().next().value!)
+      }
+
+      return reply
+    })
+
+    this.inFlight.set(requestId, { signature, promise: next })
+
+    // Only the caller observes a failure. Later saves still get their turn.
+    const barrier = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.locks.set(file, barrier)
+
+    try {
+      return await next
+    } finally {
+      this.inFlight.delete(requestId)
+
+      if (this.locks.get(file) === barrier) {
+        this.locks.delete(file)
+      }
+    }
+  }
+}
+
+export class EditorService {
+  readonly token = randomUUID()
+  private paths = new Map<string, string>()
+  private commits = new CommitQueue()
   private root: Promise<string>
 
   constructor(root: string) {
@@ -151,67 +225,13 @@ export class EditorService {
     }
 
     if (request.action === 'commit') {
-      if (
-        typeof request.requestId !== 'string' ||
-        request.requestId.length < 8 ||
-        request.requestId.length > 100
-      ) {
-        throw new EditorError(400, 'Invalid commit request ID')
-      }
-
-      const signature = hash(JSON.stringify(request))
-      const inFlight = this.inFlight.get(request.requestId)
-      if (inFlight) {
-        if (inFlight.signature !== signature) {
-          throw new EditorError(409, 'Request ID was already used for a different transaction')
-        }
-
-        return inFlight.promise
-      }
-      const previous = this.locks.get(known) ?? Promise.resolve()
-      const next = previous.then(() => this.execute(request))
-      this.inFlight.set(request.requestId, { signature, promise: next })
-      const barrier = next.then(
-        () => undefined,
-        () => undefined,
-      )
-      this.locks.set(known, barrier)
-      try {
-        return await next
-      } finally {
-        this.inFlight.delete(request.requestId)
-
-        if (this.locks.get(known) === barrier) {
-          this.locks.delete(known)
-        }
-      }
+      return this.commits.enqueue(known, request, () => this.execute(request))
     }
 
     return this.execute(request)
   }
 
   private async execute(request: EditorRequest): Promise<EditorReply> {
-    const signature = hash(JSON.stringify(request))
-    if (request.action === 'commit') {
-      /* v8 ignore if -- @preserve: Repeated assertion of the commit identity validated by request before enqueueing. */
-      if (
-        typeof request.requestId !== 'string' ||
-        request.requestId.length < 8 ||
-        request.requestId.length > 100
-      ) {
-        throw new EditorError(400, 'Invalid commit request ID')
-      }
-
-      const saved = this.saved.get(request.requestId)
-      if (saved) {
-        if (saved.signature !== signature) {
-          throw new EditorError(409, 'Request ID was already used for a different transaction')
-        }
-
-        return saved.reply
-      }
-    }
-
     const { file, snapshot } = await this.snapshot(request.sourceId)
     const original = this.inspection(snapshot, request.definition)
 
@@ -275,12 +295,6 @@ export class EditorService {
           throw error
         }
       })
-    }
-
-    this.saved.set(request.requestId!, { signature, reply })
-
-    if (this.saved.size > 512) {
-      this.saved.delete(this.saved.keys().next().value!)
     }
 
     return reply

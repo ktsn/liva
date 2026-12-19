@@ -137,7 +137,7 @@ export type ProjectionMotionResult =
  * CSS easing semantics stay browser-owned. Missing samplers, invalid time/timing,
  * nonfinite tween samples and spring solver failures throw.
  *
- * Caller owns clock origin, cancellation and reduced-motion policy. Input snapshots
+ * Caller owns clock origin and cancellation. Input snapshots
  * are copied before retention. No effect, frame loop or external state is created.
  */
 export function projectionMotion(

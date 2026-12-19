@@ -69,12 +69,43 @@ impl Parser<'_, '_, '_> {
         self.end();
     }
 
+    fn named_entries(&mut self, closing: &str, missing_name: &str) {
+        while !self.at().is_empty() && self.at() != closing {
+            self.gap();
+            self.start(Kind::NamedEntry);
+            self.start(Kind::Header);
+            let valid = is_identifier(self.at());
+            self.name();
+            self.end();
+
+            if !valid || self.at() != ":" {
+                self.error(missing_name, self.last.clone());
+                self.end();
+                break;
+            }
+
+            self.gap();
+            self.bump(Kind::Text);
+            self.start(Kind::Value);
+            self.expression(0);
+            self.end();
+            self.end();
+
+            if self.at() != "," {
+                break;
+            }
+
+            self.gap();
+            self.bump(Kind::Text);
+        }
+    }
+
     fn expression(&mut self, minimum: u8) {
         self.gap();
         let checkpoint = self.builder.checkpoint();
         let token = self.at().to_owned();
         match token.as_str() {
-            "" | ")" | "," => {
+            "" | ")" | "}" | "," => {
                 self.error("Expected expression", self.last.clone());
                 return;
             }
@@ -89,6 +120,13 @@ impl Parser<'_, '_, '_> {
                 self.bump(Kind::Text);
                 self.expression(0);
                 self.expect(")", "Expected closing parenthesis");
+                self.end();
+            }
+            "{" => {
+                self.start(Kind::ObjectExpr);
+                self.bump(Kind::Text);
+                self.named_entries("}", "Expected property name and colon");
+                self.expect("}", "Expected closing object brace");
                 self.end();
             }
             "true" | "false" => {
@@ -124,30 +162,7 @@ impl Parser<'_, '_, '_> {
                     self.gap();
                     self.bump(Kind::Text);
 
-                    while !matches!(self.at(), "" | ")") {
-                        self.gap();
-                        self.start(Kind::Argument);
-                        self.start(Kind::Header);
-                        let valid = is_identifier(self.at());
-                        self.name();
-                        self.end();
-                        if !valid || self.at() != ":" {
-                            self.error("Expected named argument and colon", self.last.clone());
-                            self.end();
-                            break;
-                        }
-                        self.gap();
-                        self.bump(Kind::Text);
-                        self.start(Kind::Value);
-                        self.expression(0);
-                        self.end();
-                        self.end();
-                        if self.at() != "," {
-                            break;
-                        }
-                        self.gap();
-                        self.bump(Kind::Text);
-                    }
+                    self.named_entries(")", "Expected named argument and colon");
                     self.expect(")", "Expected closing call parenthesis");
                     self.end();
                 } else {

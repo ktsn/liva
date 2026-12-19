@@ -9,7 +9,7 @@ pub enum Kind {
     Declaration,
     Value,
     Call,
-    Argument,
+    NamedEntry,
     Text,
     Trivia,
     Error,
@@ -30,6 +30,7 @@ pub enum Kind {
     Interpolation,
     Event,
     Decorator,
+    ObjectExpr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -46,7 +47,7 @@ impl Language for Liva {
             3 => Kind::Declaration,
             4 => Kind::Value,
             5 => Kind::Call,
-            6 => Kind::Argument,
+            6 => Kind::NamedEntry,
             7 => Kind::Text,
             8 => Kind::Trivia,
             10 => Kind::Let,
@@ -66,6 +67,7 @@ impl Language for Liva {
             24 => Kind::Interpolation,
             25 => Kind::Event,
             26 => Kind::Decorator,
+            27 => Kind::ObjectExpr,
             _ => Kind::Error,
         }
     }

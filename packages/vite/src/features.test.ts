@@ -14,6 +14,20 @@ function definitions(source: string): Compilation['definitions'] {
 }
 
 describe('compiled feature imports', () => {
+  it('includes reactive functions used inside object properties', () => {
+    const motions = definitions(`
+      motion track {
+        let sources = { pointer: drag(target: self) }
+        layer base { opacity: 0 }
+        layer active when sources.pointer.active { opacity: 1 }
+      }
+    `)
+
+    const generated = emitFeatures(motions, staticTiming(motions))
+
+    expect(generated.motions).toContain('[reactiveFeature, dragFeature]')
+  })
+
   it('shares a reactive dependency across built-in calls in one production motion', () => {
     const motions = definitions(`
       motion track(active: boolean) {

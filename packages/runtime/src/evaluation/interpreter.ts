@@ -39,6 +39,8 @@ function interpretExpression(
 
       return evaluateBuiltinReference(expression, value)
     }
+    case 'object':
+      return evaluatedArguments(expression, values, invoke)
     case 'call': {
       const name = expression.function
 

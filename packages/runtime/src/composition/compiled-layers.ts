@@ -45,6 +45,7 @@ const expressionKinds = /* @__PURE__ */ new Set<unknown>([
   'boolean',
   'reference',
   'call',
+  'object',
   'unary',
   'binary',
 ])

@@ -158,8 +158,6 @@ type PresenceHost = Pick<
   | 'layerResolution'
   | 'disposed'
   | 'bindingInterrupted'
-  | 'motion'
-  | 'motionChanged'
   | 'receivers'
   | 'nextReceiverId'
   | 'environment'
@@ -470,10 +468,6 @@ export class PresenceExecution {
     // Every handle was stored in this WeakMap before publication and is never deleted.
     const work = captures.flatMap((capture) => this.#captures.get(capture)!.work)
 
-    if (this.#host.disposed) {
-      this.#host.motion.addEventListener('change', this.#host.motionChanged)
-    }
-
     const boundWork = work.map((item) => {
       const { element } = item
       let receiver = [...this.#host.receivers.values()].find(
@@ -622,7 +616,6 @@ export class PresenceExecution {
 
       if (this.#host.disposed && this.#operations.size === 0) {
         this.#host.clearReferenceFrame()
-        this.#host.motion.removeEventListener('change', this.#host.motionChanged)
         this.#host.targetReceivers.clear()
         this.#host.receivers.clear()
       }
