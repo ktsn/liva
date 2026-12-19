@@ -24,7 +24,7 @@ describe('serialized definition validation', () => {
     { ...occurrence, event: false },
     { ...occurrence, when: 1 },
     { ...occurrence, state: null },
-    { ...occurrence, eventBindings: [{}] },
+    { ...occurrence, letBindings: [{}] },
   ])('rejects malformed event notifications %j', (invalid) => {
     const layers = [{ name: 'base', targets: [], occurrences: [invalid] }]
 

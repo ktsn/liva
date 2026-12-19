@@ -114,7 +114,7 @@ describe('generated playback program', () => {
     const json = JSON.stringify({ schemaVersion: 3, definitions })
     const [layer] = loadProgram(json, tables).definitions[0].layers
     const occurrence = layer.occurrences?.[0]
-    const binding = occurrence?.eventBindings?.[0]
+    const binding = occurrence?.letBindings?.[0]
 
     if (!occurrence?.when || !binding) {
       throw new Error('Expected a guarded notification with a local binding')

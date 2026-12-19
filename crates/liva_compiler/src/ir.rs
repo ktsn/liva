@@ -67,7 +67,7 @@ pub struct Event {
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub event_bindings: Vec<LetBinding>,
+    pub let_bindings: Vec<LetBinding>,
     pub event: Expression,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,

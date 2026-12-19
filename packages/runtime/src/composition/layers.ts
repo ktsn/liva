@@ -450,7 +450,7 @@ export function resolveLayers(
           continue
         }
 
-        evaluateLocals(values, item.eventBindings, true)
+        evaluateLocals(values, item.letBindings, true)
 
         if (!item.when || evaluate(item.when, values) === true) {
           outgoing ??= []

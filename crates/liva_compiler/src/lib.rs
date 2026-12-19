@@ -1406,7 +1406,7 @@ impl Compiler {
                                     occurrences.push(Occurrence {
                                         event: event.clone(),
                                         state: block.enclosing_state().and_then(|state| state.name()),
-                                        event_bindings: bindings.clone(),
+                                        let_bindings: bindings.clone(),
                                         name: self.event_name(&notification),
                                         when: self.event_condition(&notification, &scope),
                                     });

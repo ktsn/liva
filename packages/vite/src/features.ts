@@ -290,7 +290,7 @@ export function motionFeatures(
     }
 
     for (const occurrence of layer.occurrences ?? []) {
-      bindings(occurrence.eventBindings)
+      bindings(occurrence.letBindings)
       expression(occurrence.event)
       expression(occurrence.when)
     }

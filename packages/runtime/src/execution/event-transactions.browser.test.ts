@@ -291,7 +291,7 @@ describe('event snapshot transactions', () => {
             {
               name: 'focused',
               event: reference('pointer', 'release'),
-              eventBindings: [
+              letBindings: [
                 {
                   name: 'ui',
                   initializer: {
@@ -338,7 +338,7 @@ describe('event snapshot transactions', () => {
       }
 
       const event = reference('pointer', 'release')
-      const eventBindings = [{ name: 'distanceReached', initializer: first.when }]
+      const letBindings = [{ name: 'distanceReached', initializer: first.when }]
       const when = reference('distanceReached')
 
       return {
@@ -347,8 +347,8 @@ describe('event snapshot transactions', () => {
         layers: [
           {
             ...position,
-            transitions: [{ ...first, eventBindings, when }],
-            occurrences: [{ name: 'opened', event, state: 'closed', eventBindings, when }],
+            transitions: [{ ...first, letBindings, when }],
+            occurrences: [{ name: 'opened', event, state: 'closed', letBindings, when }],
           },
           dragging,
         ],

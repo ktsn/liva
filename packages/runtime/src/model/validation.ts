@@ -276,7 +276,7 @@ function isLayer(value: unknown): value is Layer {
             isRecord(item) &&
             typeof item.name === 'string' &&
             isExpression(item.event) &&
-            (item.eventBindings === undefined || isArrayOf(item.eventBindings, isLetBinding)) &&
+            (item.letBindings === undefined || isArrayOf(item.letBindings, isLetBinding)) &&
             (item.state === undefined || typeof item.state === 'string') &&
             (item.when === undefined || isExpression(item.when)),
         ))) &&
