@@ -18,3 +18,14 @@ type: summary
 
 For example, `fix(runtime): preserve playback speed after a pause` and
 `docs: explain how to run browser tests` both follow the convention.
+
+Squash each pull request with its title as the commit subject and its description
+as the body. Release notes use these subjects. For a breaking change, add `!`
+before the colon and include a single line starting with `BREAKING CHANGE: ` in
+the description. Explain how to migrate on that line. Preserve it when merging.
+
+```text
+feat(vue)!: rename the motion directive
+
+BREAKING CHANGE: Replace v-motion with v-liva on each animated element.
+```
