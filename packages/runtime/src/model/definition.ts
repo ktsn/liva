@@ -131,8 +131,18 @@ export interface GuardedTransition {
   readonly transition: Transition
 }
 
+/** A single outward notification selected against the pre-transition event snapshot. */
+export interface Occurrence {
+  readonly letBindings?: readonly LetBinding[]
+  readonly event: Expression
+  readonly state?: string
+  readonly name: string
+  readonly when?: Expression
+}
+
 export interface Layer {
   readonly letBindings?: readonly LetBinding[]
+  readonly occurrences?: readonly Occurrence[]
   readonly timingExpression?: Expression
   readonly timing?: Timing
   readonly name: string

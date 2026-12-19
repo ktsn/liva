@@ -318,6 +318,12 @@ export function motionFeatures(
       declarations(state.targets)
     }
 
+    for (const occurrence of layer.occurrences ?? []) {
+      bindings(occurrence.letBindings)
+      expression(occurrence.event)
+      expression(occurrence.when)
+    }
+
     for (const guarded of layer.transitions ?? []) {
       bindings(guarded.letBindings)
       expression(guarded.event)

@@ -16,6 +16,7 @@ import { normalizeFrames, type TrackPlayback, type ResolvedTrack } from './resol
 import {
   isCssProperty,
   type Definition,
+  type Expression,
   type Declaration,
   type GuardedTransition,
   type Layer,
@@ -118,6 +119,8 @@ function resolvedTransition(
 }
 
 export interface LayerResolution extends LayerLayoutResolution {
+  /** Names selected by this occurrence, dispatched once after presentation succeeds. */
+  readonly outgoing?: readonly string[]
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
   readonly selection?: readonly LayerSelection[]
@@ -161,6 +164,10 @@ export function matchesTransitionSource(
   }
 
   return from.includes(state)
+}
+
+function matchesEvent(expression: Expression, values: VariableValues, event?: RuntimeValue) {
+  return event !== undefined && evaluate(expression, values) === event
 }
 
 /** Captured lexical parents stay fixed while live layer inputs continue to change. */
@@ -343,22 +350,20 @@ function resolveTransitions(
 /** Advances an accepted stateful layer under the same guard and event ordering. */
 function selectStatefulLayer(
   layer: Layer,
-  current: string | undefined,
+  source: State | undefined,
   advance: boolean,
   values: VariableValues,
   event: RuntimeValue | undefined,
   capturedInputs: Map<string, VariableValues>,
   live: boolean,
 ): readonly [State, GuardedTransition | undefined] {
-  current ??= layer.initialState
-  const source = layer.states?.find((candidate) => candidate.name === current)
-  evaluateLocals(values, source?.letBindings)
+  const current = source?.name
 
   const transition = advance
     ? layer.transitions?.findLast((item) => {
         if (
           !matchesTransitionSource(item, current) ||
-          (item.event && (event === undefined || evaluate(item.event, values) !== event))
+          (item.event && !matchesEvent(item.event, values, event))
         ) {
           return false
         }
@@ -417,6 +422,7 @@ export function resolveLayers(
   const states = new Map<string, string>()
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
+  let outgoing: string[] | undefined
   const capturedInputs = new Map<string, VariableValues>()
 
   for (const layer of definition.layers) {
@@ -434,6 +440,25 @@ export function resolveLayers(
 
     evaluateLocals(values, layer.letBindings)
 
+    const current = previous.get(layer.name) ?? layer.initialState
+    const source = layer.states?.find((candidate) => candidate.name === current)
+    evaluateLocals(values, source?.letBindings)
+
+    if (event !== undefined && layer.occurrences) {
+      for (const item of layer.occurrences) {
+        if ((item.state && item.state !== current) || !matchesEvent(item.event, values, event)) {
+          continue
+        }
+
+        evaluateLocals(values, item.letBindings, true)
+
+        if (!item.when || evaluate(item.when, values) === true) {
+          outgoing ??= []
+          outgoing.push(item.name)
+        }
+      }
+    }
+
     if (!stateful) {
       selection.push({ layer })
 
@@ -442,7 +467,7 @@ export function resolveLayers(
 
     const [state, selected] = selectStatefulLayer(
       layer,
-      previous.get(layer.name),
+      source,
       advance,
       values,
       event,
@@ -466,6 +491,7 @@ export function resolveLayers(
     values,
     derive,
     compiledDefinitionFacts(definition) !== undefined,
+    outgoing,
     (resolution) => {
       if (transitions.size || scopes?.size) {
         const scopedFallbacks = controllerFallbacks?.(resolution)
@@ -484,9 +510,11 @@ function resolveSelection(
   values: VariableValues,
   derive?: DeriveLayerResolution,
   prepared = false,
+  outgoing?: readonly string[],
   prepareTransitions?: (resolution: LayerResolution) => void,
 ): LayerResolution {
   const resolution = {
+    outgoing,
     layout: undefined,
     selection: selectedLayers,
     prepared,

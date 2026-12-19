@@ -16,6 +16,29 @@ function expectInvalidDefinition(definition: unknown) {
 
 describe('serialized definition validation', () => {
   const reference = { kind: 'reference', path: ['distance'] }
+  const occurrence = { name: 'done', event: reference }
+
+  it.each([
+    null,
+    {},
+    { ...occurrence, event: false },
+    { ...occurrence, when: 1 },
+    { ...occurrence, state: null },
+    { ...occurrence, letBindings: [{}] },
+  ])('rejects malformed event notifications %j', (invalid) => {
+    const layers = [{ name: 'base', targets: [], occurrences: [invalid] }]
+
+    expect(isDefinition({ ...valid, layers })).toBe(false)
+  })
+
+  it('accepts unconditional and state-specific guarded notifications', () => {
+    const occurrences = [occurrence, { ...occurrence, state: 'open', when: reference }]
+
+    expect(isDefinition({ ...valid, layers: [{ name: 'base', targets: [], occurrences }] })).toBe(
+      true,
+    )
+  })
+
   const endpoint = { offset: 1, value: { kind: 'literal', value: '1' } }
 
   const withPropertyValue = (value: unknown) => ({

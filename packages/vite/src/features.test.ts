@@ -14,6 +14,22 @@ function definitions(source: string): Compilation['definitions'] {
 }
 
 describe('compiled feature imports', () => {
+  it('includes dependencies of locals used only in an event handler', () => {
+    const [motion] = definitions(`
+      motion card {
+        let pointer = drag(target: self)
+        layer base {
+          on pointer.release {
+            let ui = interaction(target: self)
+            event released when ui.hover
+          }
+        }
+      }
+    `)
+
+    expect(motionFeatures(motion).reactive).toEqual(new Set(['drag', 'interaction']))
+  })
+
   it('imports math for live calls and constants but omits folded expressions', () => {
     const motions = definitions(`
       motion live(x: number) { layer base { scale: \${math.abs(value: x)} } }

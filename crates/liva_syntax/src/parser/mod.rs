@@ -64,7 +64,7 @@ impl Parser<'_> {
         ));
     }
 
-    fn items(&mut self, depth: usize, in_track: bool) {
+    fn items(&mut self, depth: usize, in_track: bool, in_handler: bool) {
         while self.index < self.tokens.len() {
             self.gap();
             if self.at().is_empty() || self.at() == "}" {
@@ -114,8 +114,8 @@ impl Parser<'_> {
             }
 
             if self.at() == "event" && !starts_target_list {
-                if depth != 1 {
-                    self.error("Events must be declared directly inside a Motion");
+                if depth != 1 && !in_handler {
+                    self.error("Events must be declared directly inside a Motion or an on block");
                 }
                 self.builder
                     .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Event));
@@ -141,7 +141,7 @@ impl Parser<'_> {
                     self.start(Kind::Condition);
                     self.expression_region(true);
                     self.end();
-                } else {
+                } else if !in_handler {
                     self.error("Expected event condition after when");
                 }
                 self.end();
@@ -181,6 +181,7 @@ impl Parser<'_> {
             let mut nesting_depth = 0usize;
             let mut header_words = 0;
             let mut transition_arrow = None;
+            let mut handler = false;
 
             while !self.at().is_empty()
                 && !matches!(self.at(), "{" | "}" | ";" | "~>" | ":=")
@@ -245,6 +246,7 @@ impl Parser<'_> {
                     && self.at() != ","
                     && !self.tokens[self.index].trivia
                 {
+                    handler = true;
                     self.start(Kind::Condition);
                     self.expression_region(true);
                     self.end();
@@ -337,7 +339,7 @@ impl Parser<'_> {
                 self.builder
                     .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
                 self.bump();
-                self.items(depth + 1, track);
+                self.items(depth + 1, track, handler);
 
                 if self.at() == "}" {
                     self.bump();
@@ -407,7 +409,8 @@ impl Parser<'_> {
                 true
             }
             (Some("transition"), Some(name), Some("->" | ",")) => is_name(name),
-            (Some("event"), Some(name), Some("when")) => is_name(name),
+            // Handler events may omit the guard.
+            (Some("event"), Some(name), _) => is_name(name),
             (Some("let"), Some(name), Some("=")) => is_name(name),
             _ => false,
         }
@@ -718,7 +721,7 @@ pub fn parse(source: &str) -> Parse {
         expression_diagnostics: vec![],
     };
     p.start(Kind::Document);
-    p.items(0, false);
+    p.items(0, false, false);
 
     while !p.at().is_empty() {
         p.error("Unexpected closing brace");
@@ -846,21 +849,22 @@ fn validate_event_structure(event: &OnBlock, diagnostics: &mut Vec<Diagnostic>) 
         .or_else(|| Layer::cast(event.enclosing_state()?.syntax().parent()?));
     let range = || significant_range(&event.header_node().expect("on block has a header"));
 
-    if layer.is_none_or(|layer| layer.states().next().is_none()) {
+    if layer.is_none() {
         diagnostics.push(Diagnostic::error(
             "syntax.event",
-            "on blocks belong inside a stateful layer or one of its states",
+            "on blocks belong inside a layer or one of its states",
             range(),
         ));
     }
 
     if event.syntax().children().any(|child| {
-        !matches!(child.kind(), Kind::Header | Kind::Let) && Transition::cast(child).is_none()
+        !matches!(child.kind(), Kind::Header | Kind::Let | Kind::Event)
+            && Transition::cast(child).is_none()
     }) || event.decorators().next().is_some()
     {
         diagnostics.push(Diagnostic::error(
             "syntax.event",
-            "on blocks contain only let declarations and layer transitions and accept no decorator",
+            "on blocks accept only let, transition, and event declarations without a block decorator",
             range(),
         ));
     }

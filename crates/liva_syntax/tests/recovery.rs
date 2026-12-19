@@ -263,3 +263,34 @@ fn wildcard_recovery_keeps_the_declaration_after_an_unclosed_guard() {
         "transition * /* wildcard */ -> idle when true"
     );
 }
+
+#[test]
+fn unclosed_handler_guards_recover_before_the_next_event() {
+    for next in ["event moved", "event moved;", "event moved when true"] {
+        let source = format!(
+            "motion demo {{ layer main {{ on pointer.release {{ event a when (\r\n /* 😀 */ {next}\r\n}} }} }}"
+        );
+        let boundary = source.find("event moved").unwrap();
+
+        let parsed = parse(&source);
+        let motion = parsed.root.motions().next().unwrap();
+        let layer = motion.layers().next().unwrap();
+        let handler = layer.event_blocks().next().unwrap();
+        let names = handler
+            .children::<liva_syntax::ast::Event>()
+            .map(|event| event.name().unwrap())
+            .collect::<Vec<_>>();
+
+        assert_eq!(parsed.root.text(), source);
+        assert_eq!(names, ["a", "moved"], "{next}");
+        assert!(!parsed.diagnostics.is_empty());
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .all(|error| error.range.end <= boundary),
+            "{:?}",
+            parsed.diagnostics
+        );
+    }
+}

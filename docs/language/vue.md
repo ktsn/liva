@@ -80,7 +80,8 @@ in Liva for that operation.
 Use `event name when condition` to notify Vue when a Boolean condition becomes
 true. Each instance emits once per false-to-true edge. A condition already true
 at initialization does not emit. Emission is independent of state transitions
-and animation completion.
+and animation completion. These condition listeners run before the updated
+composition is presented.
 
 ```liva
 event dismiss when pointer.released
@@ -90,3 +91,43 @@ event dismiss when pointer.released
 Vue dispatches a bubbling `CustomEvent` named `liva-dismiss` from the Motion root.
 Listen with `@liva-dismiss="removeItem(item.id)"` to update application state
 immediately.
+
+### Notify on each occurrence
+
+Inside an `on` block, `event name` sends a notification on every matching
+occurrence. With `event name when condition`, the condition only needs to be
+true at delivery. Consecutive releases can both notify even if the guard never
+became false. A transition is optional.
+
+```liva
+motion swipe {
+  let pointer = drag(target: self)
+  layer panel {
+    state closed initial {
+      on pointer.release {
+        let far = pointer.offset.x > 80
+        transition -> open when far
+        event released
+        event opened when far
+      }
+    }
+    state open {}
+  }
+}
+```
+
+While closed, a short release emits `liva-released`. A release beyond 80 px
+also opens the panel and emits `liva-opened`. Both guards use the same
+snapshot, and both listeners see the open state on that second release.
+
+Liva processes occurrences in arrival order. Each gets fresh handler bindings.
+State-local handlers match the state at the start of that occurrence. After
+committing transitions and starting playback, Liva dispatches matching
+notifications in declaration order. Input changes made by listeners run after
+that batch. Replacing the binding or disposing the instance discards remaining
+notifications.
+
+Each input starts a chain that includes events generated synchronously while
+handling it. After 100 occurrences in one chain, Liva drops further occurrences
+from that chain and reports `runtime.event-limit` once. The last committed
+state remains active, and later external input starts a fresh chain.

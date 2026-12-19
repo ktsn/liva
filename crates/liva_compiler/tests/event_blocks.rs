@@ -35,7 +35,6 @@ fn event_blocks_flatten_transitions_in_source_order_with_typed_aliases() {
 fn event_blocks_reject_invalid_input_scope_and_bodies() {
     for body in [
         "layer base { state idle initial {} on true { transition idle -> idle when true } }",
-        "layer base { on pointer.release {} }",
         "on pointer.release { transition idle -> idle when true } layer base {}",
         "layer base { state idle initial {} on pointer.release { on pointer.release {} } }",
         "layer base { state idle initial {} on pointer.release { opacity: 1 } }",
@@ -60,7 +59,6 @@ fn misplaced_event_blocks_are_rejected_in_compiled_and_skipped_scopes() {
         "transition idle -> idle when true { on pointer.release {} } layer base {}",
         "layer base {} enter { on pointer.release {} }",
         "layer base {} leave { self { on pointer.release {} } }",
-        "layer base { on pointer.release {} }",
         "layer base { self { on pointer.release {} } }",
         "layer base { self { unknown { on pointer.release {} } } }",
         "layer base { opacity ~> { on pointer.release {} } }",
@@ -103,7 +101,7 @@ fn event_blocks_reject_decorators_and_nontransition_bodies() {
             result.diagnostics.iter().any(|diagnostic| {
                 diagnostic.code == "semantic.event"
                     && diagnostic.message
-                        == "on blocks contain only let declarations and layer transitions and accept no decorator"
+                        == "on blocks accept only let, transition, and event declarations without a block decorator"
             }),
             "{event}: {:?}",
             result.diagnostics
@@ -189,4 +187,95 @@ fn shared_and_state_local_transitions_keep_source_order() {
     assert!(items[2]["event"].is_object());
     assert_ne!(items[2]["when"], items[3]["when"]);
     assert_eq!(items[4]["from"], serde_json::json!(["falling", "airborne"]));
+}
+
+#[test]
+fn release_notifications_support_guards_and_share_scope_with_transitions() {
+    let result = valid(
+        r#"motion example {
+          let pointer = drag(target: self)
+          layer position {
+            state closed initial {
+              on pointer.release {
+                let far = pointer.offset.x > 80
+                transition -> open when far
+                event released
+                event opened when far
+              }
+            }
+            state open {}
+            on pointer.release { event moved when pointer.offset.x != 0 }
+          }
+          layer logging {
+            on pointer.release { event recorded }
+          }
+        }"#,
+    );
+
+    let definition = serde_json::to_value(&result.definitions[0]).unwrap();
+    let position = &definition["layers"][0];
+    let events = position["occurrences"].as_array().unwrap();
+
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["name"], "released");
+    assert_eq!(events[0]["state"], "closed");
+    assert!(events[0].get("when").is_none());
+    assert_eq!(events[1]["name"], "opened");
+    assert_eq!(events[1]["event"], position["transitions"][0]["event"]);
+    assert_eq!(events[1]["when"], position["transitions"][0]["when"]);
+    assert_eq!(events[2]["name"], "moved");
+    assert!(events[2].get("state").is_none());
+    assert_eq!(
+        definition["layers"][1]["occurrences"][0]["name"],
+        "recorded"
+    );
+}
+
+#[test]
+fn release_notifications_reject_invalid_names_and_non_boolean_guards() {
+    for body in [
+        "event",
+        "event when true",
+        "event bad name",
+        "event done when 1",
+        "event done when missing",
+    ] {
+        let source = format!(
+            "motion example {{ let pointer = drag(target: self); layer base {{ state idle initial {{}} on pointer.release {{ {body} }} }} }}"
+        );
+        let result = compile(&source, true);
+
+        assert!(result.definitions.is_empty(), "{body}");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.code.as_str(), "semantic.event" | "semantic.expression")),
+            "{body}: {:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn release_notifications_can_fire_without_a_transition() {
+    let result = valid(
+        r#"motion example {
+          let pointer = drag(target: self)
+          layer logging {
+            on pointer.release {
+              event released
+              event moved when pointer.offset.x > 0
+            }
+          }
+        }"#,
+    );
+
+    let definition = serde_json::to_value(&result.definitions[0]).unwrap();
+    let events = definition["layers"][0]["occurrences"].as_array().unwrap();
+
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["name"], "released");
+    assert_eq!(events[1]["name"], "moved");
+    assert!(events[1]["when"].is_object());
 }

@@ -244,6 +244,43 @@ describe('generated playback program', () => {
     expect(evaluate(timing.initializer, { config: record })).toMatchObject({ durationMs: 6 })
   })
 
+  it('evaluates serialized event sources and optional guards from the release snapshot', () => {
+    const { definitions, diagnostics } = compile(
+      `motion card {
+        let pointer = drag(target: self)
+        layer base {
+          on pointer.release {
+            let dx = pointer.offset.x
+            event moved when dx > 0
+          }
+        }
+      }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const [layer] = loadProgram(json, tables).definitions[0].layers
+    const occurrence = layer.occurrences?.[0]
+    const binding = occurrence?.letBindings?.[0]
+
+    if (!occurrence?.when || !binding) {
+      throw new Error('Expected a guarded notification with a local binding')
+    }
+
+    const release = {}
+
+    expect(evaluate(occurrence.event, { pointer: { release } })).toBe(release)
+
+    for (const x of [0, 1]) {
+      const dx = evaluate(binding.initializer, { pointer: { offset: { x } } })
+
+      expect(evaluate(occurrence.when, { [binding.name]: dx })).toBe(x > 0)
+    }
+  })
+
   it('omits a program when there are no definitions', () => {
     expect(emitLayerProgram([], new Map())).toBeUndefined()
   })

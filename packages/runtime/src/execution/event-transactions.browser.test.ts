@@ -59,9 +59,13 @@ const withReleaseProjection: (definition: Definition) => Definition = (definitio
 const instances: RuntimeAssembly[] = []
 const elements: HTMLElement[] = []
 
-function setup(transform: (definition: Definition) => Definition = (definition) => definition) {
+function setup(
+  transform: (definition: Definition) => Definition = (definition) => definition,
+  inputs: Record<string, unknown> = {},
+) {
   const release = createEventValue()
-  let current: RuntimeValue = { active: false, offset: 0, release }
+  const other = createEventValue()
+  let current: RuntimeValue = { active: false, offset: 0, release, other }
   let notify: ((value: RuntimeValue, notification?: ReactiveNotification) => void) | undefined
   const source: ReactiveSubscription = {
     get value() {
@@ -190,12 +194,12 @@ function setup(transform: (definition: Definition) => Definition = (definition) 
   document.body.append(element)
   elements.push(element)
   const errors: RuntimeDiagnostic[] = []
-  const instance = assembleRuntime(transform(definition), {}, (error) => errors.push(error))
+  const instance = assembleRuntime(transform(definition), inputs, (error) => errors.push(error))
   instances.push(instance)
   instance.executor.bind([['self', element]])
 
   function update(active: boolean, offset: number, event = false) {
-    current = Object.freeze({ active, offset, release })
+    current = Object.freeze({ active, offset, release, other })
     notify?.(current, {
       time: performance.now(),
       snapshots: new Map([[source, current]]),
@@ -203,7 +207,36 @@ function setup(transform: (definition: Definition) => Definition = (definition) 
     })
   }
 
-  return { instance, element, errors, update }
+  return { instance, element, errors, update, release, other }
+}
+
+function setupOccurrences() {
+  const event = reference('pointer', 'release')
+
+  return setup((definition) => {
+    const [position, dragging] = definition.layers
+    const far = definition.events?.[0].when
+
+    if (!far) {
+      throw new Error('Expected a distance guard')
+    }
+
+    return {
+      ...definition,
+      events: [],
+      layers: [
+        {
+          ...position,
+          occurrences: [
+            { event, name: 'released' },
+            { event, name: 'started', state: 'closed' },
+            { event, name: 'far', when: far },
+          ],
+        },
+        dragging,
+      ],
+    }
+  })
 }
 
 afterEach(() => {
@@ -219,6 +252,308 @@ afterEach(() => {
 })
 
 describe('event snapshot transactions', () => {
+  it('dispatches each occurrence against its snapshot after committing state and starting playback', async () => {
+    const { instance, element, errors, update } = setupOccurrences()
+    const received: string[] = []
+    let runningAtDispatch = 0
+
+    instance.runtime.onEvent = (name) => {
+      received.push(`${name}:${instance.runtime.composition.states.position}`)
+
+      if (received.length === 1) {
+        runningAtDispatch = element.getAnimations().length
+        update(false, 0, true)
+        update(false, 90, true)
+      }
+    }
+
+    update(true, 0)
+    update(false, 100, true)
+
+    expect(runningAtDispatch).toBe(1)
+    expect(received).toEqual(['released:open', 'started:open', 'far:open'])
+
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(received.slice(3)).toEqual(['released:next', 'released:next', 'far:next'])
+    expect(errors).toEqual([])
+  })
+
+  it('reads focus from the receiver when creating each handler scope', () => {
+    const { instance, element, update, errors } = setup((definition) => ({
+      ...definition,
+      events: [],
+      layers: [
+        {
+          ...definition.layers[0],
+          occurrences: [
+            {
+              name: 'focused',
+              event: reference('pointer', 'release'),
+              letBindings: [
+                {
+                  name: 'ui',
+                  initializer: {
+                    kind: 'call',
+                    function: 'interaction',
+                    arguments: [{ name: 'target', value: reference('self') }],
+                  },
+                },
+              ],
+              when: reference('ui', 'focus'),
+            },
+          ],
+        },
+        definition.layers[1],
+      ],
+    }))
+    const received: string[] = []
+    instance.runtime.onEvent = (name) => received.push(name)
+    element.tabIndex = 0
+
+    update(false, 0, true)
+
+    expect(received).toEqual([])
+
+    element.focus()
+    update(false, 0, true)
+
+    expect(received).toEqual(['focused'])
+
+    element.blur()
+    update(false, 0, true)
+
+    expect(received).toEqual(['focused'])
+    expect(errors).toEqual([])
+  })
+
+  it('shares handler locals with transitions and evaluates them afresh on a later release', () => {
+    const { instance, errors, update } = setup((definition) => {
+      const [position, dragging] = definition.layers
+      const first = position.transitions?.[0]
+
+      if (!first) {
+        throw new Error('Expected a release transition')
+      }
+
+      const event = reference('pointer', 'release')
+      const letBindings = [{ name: 'distanceReached', initializer: first.when }]
+      const when = reference('distanceReached')
+
+      return {
+        ...definition,
+        events: [],
+        layers: [
+          {
+            ...position,
+            transitions: [{ ...first, letBindings, when }],
+            occurrences: [{ name: 'opened', event, state: 'closed', letBindings, when }],
+          },
+          dragging,
+        ],
+      }
+    })
+    const events: string[] = []
+    instance.runtime.onEvent = (name) => events.push(name)
+
+    update(true, 0)
+    update(false, 20, true)
+
+    expect(instance.runtime.composition.states.position).toBe('closed')
+    expect(events).toEqual([])
+
+    update(true, 0)
+    update(false, 100, true)
+
+    expect(instance.runtime.composition.states.position).toBe('open')
+    expect(events).toEqual(['opened'])
+    expect(errors).toEqual([])
+  })
+
+  it('keeps simultaneous occurrences distinct and skips handlers in inactive layers', async () => {
+    const { instance, update, errors, release, other } = setup((definition) => ({
+      ...definition,
+      events: [],
+      layers: [
+        ...definition.layers,
+        {
+          name: 'logging',
+          targets: [],
+          occurrences: [
+            { event: reference('pointer', 'release'), name: 'observed' },
+            { event: reference('pointer', 'other'), name: 'other' },
+          ],
+        },
+        {
+          name: 'inactive',
+          when: { kind: 'boolean', value: false },
+          targets: [],
+          occurrences: [{ event: reference('pointer', 'release'), name: 'hidden' }],
+        },
+      ],
+    }))
+    const events: string[] = []
+    const time = performance.now()
+    const notify = (event: RuntimeValue) =>
+      instance.runtime.environment.notify({
+        event,
+        time,
+        snapshots: new Map(),
+      })
+
+    instance.runtime.onEvent = (name) => {
+      events.push(name)
+
+      if (events.length === 1) {
+        notify(other)
+        notify(release)
+      }
+    }
+
+    update(false, 0, true)
+    await Promise.resolve()
+
+    expect(events).toEqual(['observed', 'other'])
+
+    await Promise.resolve()
+
+    expect(events).toEqual(['observed', 'other', 'observed'])
+    expect(errors).toEqual([])
+  })
+
+  it('defers listener parameter updates until all matching notifications have observed the same committed state', async () => {
+    const { instance, errors, update } = setup(
+      (definition) => {
+        const position = definition.layers[0]
+        const event = reference('pointer', 'release')
+
+        return {
+          ...definition,
+          events: [],
+          parameters: [{ name: 'reset', type: 'boolean' }],
+          layers: [
+            {
+              ...position,
+              occurrences: [
+                { event, name: 'first' },
+                { event, name: 'second' },
+              ],
+              transitions: [
+                ...(position.transitions ?? []),
+                {
+                  from: 'open',
+                  to: 'closed',
+                  when: reference('reset'),
+                  transition: { targets: [] },
+                },
+              ],
+            },
+            ...definition.layers.slice(1),
+          ],
+        }
+      },
+      { reset: false },
+    )
+    const states: string[] = []
+
+    instance.runtime.onEvent = (name) => {
+      if (name === 'first') {
+        instance.runtime.updateParameters({ reset: true })
+      }
+
+      states.push(instance.runtime.composition.states.position)
+    }
+
+    update(true, 0)
+    update(false, 100, true)
+
+    expect(states).toEqual(['open', 'open'])
+
+    await Promise.resolve()
+
+    expect(instance.runtime.composition.states.position).toBe('closed')
+    expect(errors).toEqual([])
+  })
+
+  it('drops canceled generations before selection and ignores stale playback after disposal', async () => {
+    const { instance, errors, update, release } = setupOccurrences()
+    const received: string[] = []
+    let current = true
+    const notify = () =>
+      instance.runtime.environment.notify({
+        event: release,
+        snapshots: new Map(),
+        time: performance.now(),
+        isCurrent: () => current,
+      })
+
+    instance.runtime.onEvent = (name) => {
+      received.push(name)
+
+      if (name === 'released') {
+        notify()
+        current = false
+      }
+    }
+
+    update(false, 0, true)
+    await Promise.resolve()
+
+    expect(received).toEqual(['released', 'started'])
+
+    instance.runtime.dispose()
+    current = true
+    notify()
+
+    expect(errors).toEqual([])
+    expect(received).toEqual(['released', 'started'])
+  })
+
+  it('discards remaining messages after a listener replaces the binding', () => {
+    const { instance, errors, update } = setupOccurrences()
+    const received: string[] = []
+
+    instance.runtime.onEvent = (name) => {
+      received.push(name)
+      instance.executor.bind([])
+    }
+
+    update(false, 0, true)
+
+    expect(received).toEqual(['released'])
+    expect(instance.runtime.composition.states.position).toBe('closed')
+    expect(errors).toEqual([])
+  })
+
+  it('bounds reentrant occurrence chains and accepts later external input', async () => {
+    const { instance, errors, update } = setupOccurrences()
+    let count = 0
+
+    instance.runtime.onEvent = (name) => {
+      if (name === 'released' && ++count < 110) {
+        update(false, 0, true)
+
+        if (count === 100) {
+          update(false, 0, true)
+        }
+      }
+    }
+
+    update(false, 0, true)
+    await new Promise<void>((resolve) => setTimeout(resolve))
+
+    expect(count).toBe(100)
+    expect(errors).toEqual([expect.objectContaining({ code: 'runtime.event-limit' })])
+    expect(instance.runtime.composition.states.position).toBe('closed')
+
+    instance.runtime.onEvent = undefined
+    update(true, 0)
+    update(false, 100, true)
+
+    expect(instance.runtime.composition.states.position).toBe('open')
+  })
+
   it('keeps the accepted composition visible to source events when preview ends', () => {
     const { instance, errors, update } = setup()
     const before = instance.runtime.composition

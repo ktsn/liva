@@ -276,6 +276,17 @@ function isLayer(value: unknown): value is Layer {
     (value.when === undefined || isExpression(value.when)) &&
     (value.states === undefined || isArrayOf(value.states, isStyleScope)) &&
     (value.initialState === undefined || typeof value.initialState === 'string') &&
+    (value.occurrences === undefined ||
+      (Array.isArray(value.occurrences) &&
+        value.occurrences.every(
+          (item: unknown) =>
+            isRecord(item) &&
+            typeof item.name === 'string' &&
+            isExpression(item.event) &&
+            (item.letBindings === undefined || isArrayOf(item.letBindings, isLetBinding)) &&
+            (item.state === undefined || typeof item.state === 'string') &&
+            (item.when === undefined || isExpression(item.when)),
+        ))) &&
     (value.transitions === undefined ||
       (Array.isArray(value.transitions) &&
         value.transitions.every(
