@@ -18,7 +18,9 @@ declare global {
 const base = 'http://127.0.0.1:4180'
 const playground = new URL('../../playground/', import.meta.url)
 
-const hmrTest = test.extend<{ hmr: { file: string; pageUrl: string; componentUrl: string } }>({
+type HmrFixture = { file: string; pageUrl: string; componentUrl: string }
+
+const hmrTest = test.extend<{ hmr: HmrFixture }>({
   async hmr({ browserName }, use) {
     // Prepare and remove each copy outside the lifetime of its Vite watcher and module graph.
     const directory = await mkdtemp(join(await realpath(tmpdir()), `liva-hmr-${browserName}-`))
@@ -72,6 +74,38 @@ const hmrTest = test.extend<{ hmr: { file: string; pageUrl: string; componentUrl
     }
   },
 })
+
+// The server can serve the new loader before Vue remounts the component in the browser.
+async function updateHmrComponent(page: Page, hmr: HmrFixture, source: string) {
+  const component = new URL(hmr.componentUrl)
+
+  const updated = await page.evaluateHandle(
+    async ({ origin, path: componentPath }) => {
+      const { createHotContext } = await import(`${origin}/@vite/client`)
+      const hot = createHotContext('/tests/hmr-observer')
+
+      return {
+        finished: new Promise<void>((resolve) => {
+          const complete = ({ updates }: { updates: { path: string }[] }) => {
+            if (!updates.some(({ path }) => path.split('?')[0] === componentPath)) {
+              return
+            }
+
+            hot.off('vite:afterUpdate', complete)
+            resolve()
+          }
+
+          hot.on('vite:afterUpdate', complete)
+        }),
+      }
+    },
+    { origin: component.origin, path: component.pathname },
+  )
+
+  await writeFile(hmr.file, source)
+  await updated.evaluate(({ finished }) => finished)
+  await updated.dispose()
+}
 
 async function hmrLoaderCode(page: Page, componentUrl: string) {
   const response = await page.request.get(`${componentUrl}?vue&type=liva&index=0&lang.liva`)
@@ -305,40 +339,11 @@ hmrTest(
     const button = page.getByRole('button')
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
 
-    const component = new URL(hmr.componentUrl)
-
-    const updated = await page.evaluateHandle(
-      async ({ origin, path: componentPath }) => {
-        const { createHotContext } = await import(`${origin}/@vite/client`)
-        const hot = createHotContext('/tests/hmr-observer')
-
-        return {
-          finished: new Promise<void>((resolve) => {
-            const complete = ({ updates }: { updates: { path: string }[] }) => {
-              if (!updates.some(({ path }) => path.split('?')[0] === componentPath)) {
-                return
-              }
-
-              hot.off('vite:afterUpdate', complete)
-              resolve()
-            }
-
-            hot.on('vite:afterUpdate', complete)
-          }),
-        }
-      },
-      { origin: component.origin, path: component.pathname },
-    )
-
-    await writeFile(hmr.file, original.replace('duration: 50', 'duration: invalid'))
+    await updateHmrComponent(page, hmr, original.replace('duration: 50', 'duration: invalid'))
 
     await expect
       .poll(async () => (await page.request.get(`${hmr.componentUrl}?raw`)).text())
       .toContain('invalid')
-
-    await updated.evaluate(({ finished }) => finished)
-
-    await updated.dispose()
 
     await button.click()
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
@@ -425,13 +430,13 @@ hmrTest(
     const duration = () =>
       button.evaluate((element) => element.getAnimations()[0]?.effect?.getComputedTiming().duration)
 
-    await writeFile(hmr.file, spring)
+    await updateHmrComponent(page, hmr, spring)
     await expect.poll(moduleCode).toContain('springFeature')
     await button.click()
     await expect.poll(duration).toBe(600)
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
-    await writeFile(hmr.file, invalid)
+    await updateHmrComponent(page, hmr, invalid)
     await expect
       .poll(async () => (await page.request.get(`${hmr.componentUrl}?raw`)).text())
       .toContain('duration: invalid')
@@ -441,12 +446,13 @@ hmrTest(
     const wasActive = (await button.textContent())?.includes('true')
     await button.click()
     await expect.poll(duration).toBe(600)
+    await expect(button).toHaveText(`HMR ${!wasActive}`)
     await expect(button).toHaveCSS(
       'background-color',
       wasActive ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 255)',
     )
 
-    await writeFile(hmr.file, tween)
+    await updateHmrComponent(page, hmr, tween)
     await expect.poll(moduleCode).not.toContain('springFeature')
     await expect(button).toHaveText('HMR false')
 
