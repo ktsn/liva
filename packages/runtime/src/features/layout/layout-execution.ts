@@ -34,7 +34,6 @@ type LayoutHost = Pick<
   | 'active'
   | 'suspended'
   | 'presentationMode'
-  | 'motion'
   | 'playback'
 >
 
@@ -219,11 +218,7 @@ export class LayoutExecution {
             configurations.find((configuration) => configuration.target === target) ??
             candidates.get(element)?.configuration,
           blocked:
-            this.#host.suspended ||
-            this.#host.presentationMode !== 'live' ||
-            this.#host.motion.matches ||
-            explicit ||
-            scoped,
+            this.#host.suspended || this.#host.presentationMode !== 'live' || explicit || scoped,
         })
       }
     }

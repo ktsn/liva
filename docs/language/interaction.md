@@ -138,6 +138,58 @@ multiple addresses, and input feedback cycles are compile errors. The compiler
 checks that `:=` receives a controller. Use the property and input combinations
 above to get a working runtime binding.
 
+### Holding the displayed value
+
+Use `hold()` in a lower layer to keep a property where an animation ends or is
+interrupted. The higher layer uses ordinary property timing. Turning off
+`moving` halfway through a linear step from (100, 20) CSS px holds (120, 30).
+Turning it off after landing holds (140, 40).
+
+```liva
+motion walk(moving: boolean, x: number, y: number) {
+  let position = hold()
+
+  layer standing {
+    body {
+      translate := position
+      --step-x: ${position.value.x}
+      --step-y: ${position.value.y}
+    }
+  }
+
+  layer step when moving {
+    body {
+      translate: ${x + 40}px ${y + 20}px @tween(duration: 400, easing: linear)
+    }
+  }
+}
+```
+
+While standing, read the latest `--step-x` and `--step-y` numbers once from the
+body's computed style. Pass them as `x` and `y` when starting the step and keep
+them fixed until it ends. Using `position.value.x + 40` directly as a destination
+would move that destination whenever another update samples the animation.
+
+Each time `hold()` takes control, it captures the displayed value before the old
+effect is canceled. It keeps that value until it yields control or loses the
+receiver. While another layer owns the property, the controller remains attached.
+Updates and explicit reads sample the displayed value without polling. Replacing
+the target starts a fresh session. Disposal restores the prior inline styles.
+
+| Property                                                                   | Type of `value` and `velocity` | Units of `value` |
+| -------------------------------------------------------------------------- | ------------------------------ | ---------------- |
+| `translate`                                                                | Numeric `x`, `y`, `z` fields   | CSS pixels       |
+| `scale`                                                                    | Numeric `x`, `y`, `z` fields   | Ratios           |
+| Scalar `rotate`                                                            | Number                         | Degrees          |
+| `opacity`                                                                  | Number                         | Unitless         |
+| Width, height, inline and block size, physical and logical inset longhands | Number                         | CSS pixels       |
+
+`hold()` has no changing input, so its velocity is always zero on every axis,
+including when it yields to a spring. For an absent, unrendered or unreadable
+receiver, `attached` is false and every value component is zero. Ordinary styles
+apply until the property can be read. A visible but undecodable value produces a
+controller diagnostic.
+
 ### Controller position and velocity
 
 If you grab a card while it is animating at `translate: 40px 0`, dragging

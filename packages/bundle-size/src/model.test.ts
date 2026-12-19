@@ -131,6 +131,26 @@ describe('measurement results', () => {
     expect(validateResult(result)).toStrictEqual(result)
   })
 
+  it.each([
+    ['rustc', '1.100.0'],
+    ['wasmBindgen', '0.2.130\n'],
+    ['packageManager', 'pnpm@12 21'],
+    ['zlib', '1.3`'],
+    ['brotli', ''],
+    ['vite', '<img>'],
+    ['rolldown', 'x'.repeat(201)],
+    ['oxc', '0.157.0#'],
+    ['lockfile', 'a'.repeat(63)],
+    ['cargoLockfile', 'A'.repeat(64)],
+    ['wasm', 'e'.repeat(65)],
+  ])('rejects malformed %s metadata even when it is a string', (name, value) => {
+    const result = example()
+
+    replaceField(result, ['head', 'metadata', name], value)
+
+    expect(() => validateResult(result)).toThrow(Error)
+  })
+
   it('all artifact string fields reject coercible arrays and other JSON types', () => {
     for (const field of stringFields(example())) {
       for (const invalid of [null, true, 123, {}, 'array']) {

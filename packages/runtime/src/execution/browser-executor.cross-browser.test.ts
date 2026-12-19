@@ -60,6 +60,28 @@ async function finish(animations: readonly Animation[]) {
 
 afterEach(() => harness.dispose())
 
+it.each([
+  ['inline-size: 20px; width: 10px', '10px', 'inline-size: 20px'],
+  ['width: 10px; inline-size: 20px', '20px'],
+  ['color: red; inline-size: 20px; --size: 1px; width: 10px', '10px'],
+])(
+  'restores the authored cascade after replacing inline styles with %s',
+  (css, width, initial = '') => {
+    const { assembly } = harness.setup(insetDefinition('10%'), { active: false })
+    const element = document.createElement('div')
+    harness.append(element)
+
+    element.style.cssText = `opacity: 0.5; width: 10px; height: 30px; ${initial}`
+    assembly.executor.write(element, 'opacity', '1')
+    element.style.cssText = `opacity: 1; ${css}`
+    assembly.executor.restore()
+
+    expect(getComputedStyle(element).width).toBe(width)
+    expect(element.style.opacity).toBe('0.5')
+    expect(element.style.height).toBe('')
+  },
+)
+
 describe('BrowserExecutor inset references', () => {
   it('keeps mixed-unit inset effects through frames and settles in a fixed container', async () => {
     const { element, animations } = startInsetTransition('10% 0px')

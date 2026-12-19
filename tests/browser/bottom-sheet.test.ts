@@ -489,7 +489,7 @@ test.describe('bottom sheet', () => {
     await expectSnap(page, 2)
   })
 
-  test('keeps direct manipulation responsive and settles releases immediately with reduced motion', async ({
+  test('keeps direct manipulation responsive and animates releases with reduced motion', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -502,21 +502,46 @@ test.describe('bottom sheet', () => {
 
     expect(Math.abs((await geometry(page)).sheetY - before + 250)).toBeLessThan(0.75)
 
-    await page.waitForTimeout(150)
-    await page.mouse.up()
+    async function expectAnimatedSnap(action: () => Promise<void>, snap: number) {
+      // The spring can finish before Playwright returns from the input command.
+      const observation = await page.getByTestId('bottom-sheet').evaluateHandle((sheet) => {
+        const existing = sheet.getAnimations()
+        const result = { animated: false, frame: requestAnimationFrame(sample) }
 
-    expect(
-      await page.getByTestId('bottom-sheet').evaluate((element) => element.getAnimations().length),
-    ).toBe(0)
+        function sample() {
+          result.animated = sheet
+            .getAnimations()
+            .some(
+              (animation) =>
+                !existing.includes(animation) &&
+                animation.playState === 'running' &&
+                animation.effect instanceof KeyframeEffect &&
+                animation.effect
+                  .getKeyframes()
+                  .some((frame) => 'top' in frame || 'insetBlockStart' in frame),
+            )
 
-    await expectSnap(page, 2)
-    await page.getByRole('slider').press('Home')
+          if (!result.animated) {
+            result.frame = requestAnimationFrame(sample)
+          }
+        }
 
-    expect(
-      await page.getByTestId('bottom-sheet').evaluate((element) => element.getAnimations().length),
-    ).toBe(0)
+        return result
+      })
 
-    await expectSnap(page, 0)
+      try {
+        await action()
+        await expectSnap(page, snap)
+
+        expect(await observation.evaluate((result) => result.animated)).toBe(true)
+      } finally {
+        await observation.evaluate((result) => cancelAnimationFrame(result.frame))
+        await observation.dispose()
+      }
+    }
+
+    await expectAnimatedSnap(() => page.mouse.up(), 2)
+    await expectAnimatedSnap(() => page.getByRole('slider').press('Home'), 0)
   })
 
   test('prevents header drag text selection while preserving native content selection', async ({

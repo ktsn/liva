@@ -3,10 +3,7 @@ import {
   planControllerPresentation,
 } from '../features/controller/controller-planning.ts'
 import { resolveControllerPresentation } from '../features/controller/controller-presentation.ts'
-import {
-  planPreviewMotionChange,
-  planPreviewPresentation,
-} from '../features/preview/preview-execution.ts'
+import { planPreviewPresentation } from '../features/preview/preview-execution.ts'
 import { springFeature } from '../features/spring/index.ts'
 import type { ResolvedTrack } from '../composition/resolve.ts'
 import { describe, expect, it } from 'vite-plus/test'
@@ -18,7 +15,6 @@ import {
   planTrackObservations,
   planPresentation,
   planEffectCompletion,
-  planMotionChange,
   type PresentationFacts,
   trackTiming,
   trackObservationNeeds,
@@ -801,7 +797,6 @@ function executionFacts(): PresentationFacts {
 
   return {
     suspended: false,
-    reduced: false,
     preserveLifecycle: true,
     receivers: [
       { id: 1, target: 'box' },
@@ -829,88 +824,6 @@ function executionFacts(): PresentationFacts {
 }
 
 describe('complete presentation planning', () => {
-  it('preserves live effects with ordinary motion preferences', () => {
-    const next = resolution([['opacity', '1']])
-
-    expect(planMotionChange(next, { ...executionFacts(), reduced: false })).toBeUndefined()
-  })
-
-  it('preserves preview effects when there are no live effects to settle', () => {
-    const next = resolution([['opacity', '1']])
-    const facts: PresentationFacts = {
-      ...executionFacts(),
-      reduced: true,
-      active: executionFacts().active.map((effect) => ({ ...effect, preview: true })),
-    }
-
-    expect(planPreviewMotionChange(next, facts)).toBeUndefined()
-  })
-
-  it('settles all live effects and restores ordinary ownership under reduced motion', () => {
-    const next = resolution([
-      ['opacity', '1'],
-      ['color', 'red'],
-    ])
-    const facts: PresentationFacts = {
-      ...executionFacts(),
-      reduced: true,
-      receivers: [
-        { id: 1, target: 'box' },
-        { id: 2, target: 'box' },
-      ],
-    }
-
-    const plan = planMotionChange(next, facts)
-
-    expect(plan?.cancel).toEqual(facts.active.map(({ id }) => id))
-    expect(plan?.restore).toBe(true)
-    expect(plan?.preserveLifecycle).toBe(false)
-    expect(plan?.resetMotion).toBe(true)
-    expect(plan?.writes).toEqual([
-      { receiver: 1, property: 'opacity', value: '1' },
-      { receiver: 2, property: 'opacity', value: '1' },
-      { receiver: 1, property: 'color', value: 'red' },
-      { receiver: 2, property: 'color', value: 'red' },
-    ])
-  })
-
-  it('settles live effects without changing frozen preview presentation', () => {
-    const next = resolution([['opacity', '1']])
-    const facts: PresentationFacts = {
-      ...executionFacts(),
-      reduced: true,
-      active: executionFacts().active.map((effect) => ({
-        ...effect,
-        preview: effect.sourceProperty === 'color',
-      })),
-    }
-
-    const plan = planPreviewMotionChange(next, facts)
-
-    expect(plan?.mode).toBe('maintenance')
-    expect(plan?.cancel).toEqual([facts.active[0].id])
-    expect(plan?.restore).toBe(false)
-    expect(plan?.preserveLifecycle).toBe(true)
-    expect(plan?.resetMotion).toBe(false)
-    expect(plan?.writes).toEqual([])
-    expect(plan?.start).toEqual([])
-  })
-
-  it('restores suspended playback without writing unavailable targets', () => {
-    const next = resolution([['opacity', '1']])
-    const facts: PresentationFacts = {
-      ...executionFacts(),
-      reduced: true,
-      suspended: true,
-    }
-
-    const plan = planMotionChange(next, facts)
-
-    expect(plan?.restore).toBe(true)
-    expect(plan?.preserveLifecycle).toBe(false)
-    expect(plan?.writes).toEqual([])
-  })
-
   it('restores removed declarations and reapplies each receiver’s cascade', () => {
     const next = resolution([
       ['opacity', '1'],

@@ -53,6 +53,9 @@ struct Compiler {
     sources: BTreeMap<String, liva_syntax::SyntaxNode>,
 }
 
+const EXPECTED_PARAMETER_TYPE: &str =
+    "Expected primitive type number, boolean or string, quoted string choices, or an object type";
+
 impl Compiler {
     fn parameters(&mut self, node: &syn::Motion) -> Vec<MotionParameter> {
         let mut parameters = vec![];
@@ -77,7 +80,7 @@ impl Compiler {
                     );
                     self.error_range(
                         "semantic.type",
-                        "Expected primitive type number, boolean, or string, or quoted string choices",
+                        EXPECTED_PARAMETER_TYPE,
                         Range { start: end, end },
                     );
 
@@ -91,39 +94,50 @@ impl Compiler {
                 Err(_) => continue,
             };
 
-            let value_type = match annotation {
-                syn::TypeAnnotation::Named(name) => {
-                    let primitive = match name.as_str() {
-                        "number" => PrimitiveType::Number,
-                        "boolean" => PrimitiveType::Boolean,
-                        "string" => PrimitiveType::String,
-                        _ => {
-                            self.error_range(
-                                "semantic.type",
-                                "Expected primitive type number, boolean, or string, or quoted string choices",
-                                significant_range(&reference),
-                            );
-                            continue;
-                        }
-                    };
-
-                    ParameterType::Primitive(primitive)
-                }
-                syn::TypeAnnotation::StringUnion(values) => {
-                    let values = values
-                        .into_iter()
-                        .collect::<BTreeSet<_>>()
-                        .into_iter()
-                        .collect();
-
-                    ParameterType::Constrained(StringConstraint::StringUnion { values })
-                }
-            };
-
-            parameters.push(MotionParameter { name, value_type });
+            if let Some(value_type) = self.parameter_type(annotation) {
+                parameters.push(MotionParameter { name, value_type });
+            }
         }
 
         parameters
+    }
+
+    fn parameter_type(&mut self, annotation: syn::TypeAnnotation) -> Option<ParameterType> {
+        match annotation {
+            syn::TypeAnnotation::Named(name, range) => {
+                let primitive = match name.as_str() {
+                    "number" => PrimitiveType::Number,
+                    "boolean" => PrimitiveType::Boolean,
+                    "string" => PrimitiveType::String,
+                    _ => {
+                        self.error_range("semantic.type", EXPECTED_PARAMETER_TYPE, range);
+
+                        return None;
+                    }
+                };
+
+                Some(ParameterType::Primitive(primitive))
+            }
+            syn::TypeAnnotation::StringUnion(values) => {
+                let values = values
+                    .into_iter()
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+
+                Some(ParameterType::StringUnion { values })
+            }
+            syn::TypeAnnotation::Object(entries) => {
+                let mut properties = Vec::with_capacity(entries.len());
+
+                for (name, annotation) in entries {
+                    let value_type = self.parameter_type(annotation)?;
+                    properties.push(MotionParameter { name, value_type });
+                }
+
+                Some(ParameterType::ObjectType { properties })
+            }
+        }
     }
 
     fn let_bindings(&mut self, node: &syn::Motion) -> Vec<BindingView> {
@@ -969,6 +983,8 @@ impl Compiler {
                 .entry(binding.name.clone())
                 .or_insert(&binding.initializer);
         }
+
+        controller_bindings::infer_vector_holds(node, &by_name, &mut scope);
 
         for binding in bindings {
             if !matches!(

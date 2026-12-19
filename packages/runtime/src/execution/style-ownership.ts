@@ -1,20 +1,12 @@
 import { propertyRule } from '../motion/property-rules.ts'
-import { InlineStyleHistory } from './inline-style-history.ts'
+import { InlineStyleHistory, inlineValue } from './inline-style-history.ts'
 
 export type PendingValue = { name: string; value: string; priority: string }
 export type InlineValue = { value: string; priority: string; pending?: PendingValue }
 export type InlineValues = ReadonlyMap<string, InlineValue>
 
 export function inlineDeclarations(style: CSSStyleDeclaration): Map<string, InlineValue> {
-  return new Map(
-    Array.from(style).map((property) => [
-      property,
-      {
-        value: style.getPropertyValue(property),
-        priority: style.getPropertyPriority(property),
-      },
-    ]),
-  )
+  return new Map(Array.from(style, (property) => [property, inlineValue(style, property)]))
 }
 
 export type OwnedElement = {
@@ -90,8 +82,7 @@ export function writeOwnedStyle(
         pending: pendingNames.has(name)
           ? {
               name: property,
-              value: element.style.getPropertyValue(property),
-              priority: element.style.getPropertyPriority(property),
+              ...inlineValue(element.style, property),
             }
           : undefined,
       })

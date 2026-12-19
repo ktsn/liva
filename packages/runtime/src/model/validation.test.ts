@@ -190,6 +190,80 @@ describe('serialized definition validation', () => {
     },
   )
 
+  it('decodes object properties and keeps named arguments on calls', () => {
+    const initializer = {
+      kind: 'object',
+      properties: [{ name: 'point', value: { kind: 'call', function: 'offset', arguments: [] } }],
+    }
+    const definition = { ...valid, letBindings: [{ name: 'config', initializer }] }
+
+    const decoded = decodeBundle(JSON.stringify({ schemaVersion: 3, definitions: [definition] }))
+
+    expect(decoded.definitions[0].letBindings).toEqual(definition.letBindings)
+  })
+
+  it.each([
+    { kind: 'object', arguments: [] },
+    { kind: 'object', properties: [], arguments: [] },
+    { kind: 'object', properties: [{ name: 'offset' }] },
+    { kind: 'object', properties: [{ value: reference }] },
+    { kind: 'call', function: 'offset', properties: [] },
+  ])('rejects malformed named entries in %j', (initializer) => {
+    expect.assertions(2)
+
+    expectInvalidDefinition({ ...valid, letBindings: [{ name: 'config', initializer }] })
+  })
+
+  it('decodes nested object input types and freezes the property descriptors', () => {
+    const properties = [
+      { name: 'point', type: { kind: 'objectType', properties: [{ name: 'x', type: 'number' }] } },
+      { name: 'axis', type: { kind: 'stringUnion', values: ['x', 'y'] } },
+    ]
+    const parameters = [{ name: 'config', type: { kind: 'objectType', properties } }]
+
+    const decoded = decodeBundle(
+      JSON.stringify({ schemaVersion: 3, definitions: [{ ...valid, parameters }] }),
+    ).definitions[0]
+
+    expect(decoded.parameters).toEqual(parameters)
+    expect(Object.isFrozen(decoded.parameters?.[0].type)).toBe(true)
+  })
+
+  it.each([
+    { kind: 'objectType' },
+    { kind: 'objectType', properties: {} },
+    { kind: 'objectType', properties: [], values: [] },
+    { kind: 'objectType', properties: [null] },
+    { kind: 'objectType', properties: [{ name: 1, type: 'number' }] },
+    { kind: 'objectType', properties: [{ name: 'x', type: 'number', extra: false }] },
+    { kind: 'objectType', properties: [{ name: 'x', type: 'unknown' }] },
+    {
+      kind: 'objectType',
+      properties: [
+        { name: 'x', type: 'number' },
+        { name: 'x', type: 'string' },
+      ],
+    },
+  ])('rejects malformed object parameter descriptors: %j', (type) => {
+    expect.assertions(2)
+
+    expectInvalidDefinition({ ...valid, parameters: [{ name: 'config', type }] })
+  })
+
+  it('applies the syntax nesting limit to object descriptors including empty objects', () => {
+    let type: unknown = { kind: 'objectType', properties: [] }
+
+    for (let depth = 1; depth < 64; depth++) {
+      type = { kind: 'objectType', properties: [{ name: 'x', type }] }
+    }
+
+    expect(isDefinition({ ...valid, parameters: [{ name: 'config', type }] })).toBe(true)
+
+    type = { kind: 'objectType', properties: [{ name: 'x', type }] }
+
+    expectInvalidDefinition({ ...valid, parameters: [{ name: 'config', type }] })
+  })
+
   it.each([['x'], ['', '日本語😀', 'a"b', 'a\\b', ',)|{}'], ['y', 'x', 'y']])(
     'accepts exact nonempty string-set descriptors: %j',
     (...values) => {

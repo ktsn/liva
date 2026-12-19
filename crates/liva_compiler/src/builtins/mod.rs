@@ -1,6 +1,6 @@
 mod drag;
 mod interaction;
-mod link;
+pub(crate) mod link;
 mod timeout;
 mod timing;
 
@@ -36,6 +36,7 @@ pub fn functions() -> impl Iterator<Item = &'static Function> {
         &timeout::TIMEOUT,
         &drag::DRAG,
         &link::LINK,
+        &link::HOLD,
         &interaction::INTERACTION,
         &timing::TWEEN,
         &timing::SPRING,

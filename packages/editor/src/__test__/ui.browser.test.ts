@@ -4,8 +4,7 @@ import {
   type RuntimeAssembly,
 } from '../../../runtime/src/__test__/helpers/assembly.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { cdp, userEvent } from 'vite-plus/test/browser'
-import type { CDPSession } from '@vitest/browser-playwright'
+import { userEvent } from 'vite-plus/test/browser'
 import { createApp, nextTick, type App } from 'vue'
 import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva/runtime'
 import fixture from '../../../../fixtures/toggle.json'
@@ -492,32 +491,6 @@ it('ignores a preview response superseded while its request was in flight', asyn
 
   expect(controller.previewActive).toBe(false)
   expect(button('Play').disabled).toBe(false)
-})
-
-it('respects reduced motion both during playback and when starting a preview', async () => {
-  const { controller } = await setupEditor()
-  const session: CDPSession = cdp()
-
-  await click('Play')
-
-  await new Promise(requestAnimationFrame)
-
-  try {
-    await session.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-    })
-
-    await expect.poll(() => button('Play').disabled).toBe(false)
-
-    await click('Play')
-
-    expect(controller.previewActive).toBe(true)
-    expect(button('Play')).toBeDefined()
-  } finally {
-    await session.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-    })
-  }
 })
 
 it('applies From edits to their source declaration', async () => {

@@ -8,7 +8,8 @@ import type {
   CallExpression,
 } from '../model/definition.ts'
 import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
-import { evaluate, evaluatedArguments } from './expression.ts'
+import { isRecord } from '../model/validation.ts'
+import { evaluate, evaluatedArguments, namedEntries } from './expression.ts'
 import { attachEvaluationScope, type EvaluationMode, type VariableValues } from './scope.ts'
 
 export function targetValues(definition: Definition): VariableValues {
@@ -168,48 +169,78 @@ function visitDependencies(
       walk(expression.left)
       walk(expression.right)
       break
+    case 'object':
     case 'call':
-      call(expression)
-      visit(expression.function)
+      if (expression.kind === 'call') {
+        call(expression)
+        visit(expression.function)
+      }
 
-      for (const argument of expression.arguments) {
-        walk(argument.value)
+      for (const entry of namedEntries(expression)) {
+        walk(entry.value)
       }
   }
 }
 
-function validateParameterValue(parameter: MotionParameter, value: unknown): void {
-  const type = parameter.type
+/**
+ * Read each declared key once. Copy nested values before publication so later
+ * mutations by the caller cannot change a committed or queued snapshot.
+ */
+function parameterValue(
+  { name, type }: MotionParameter,
+  inputs: Readonly<Record<string, unknown>>,
+  path: string,
+): RuntimeValue {
+  // A reactive proxy can track a missing key through its has trap.
+  if (!(name in inputs) || !Object.hasOwn(inputs, name)) {
+    throw new Error(`Missing motion parameter: ${path}`)
+  }
+
+  const value = inputs[name]
 
   if (typeof type === 'object') {
+    if (type.kind === 'objectType') {
+      if (!isRecord(value)) {
+        throw new Error(`Motion parameter ${path} requires object`)
+      }
+
+      return Object.fromEntries(
+        type.properties.map((property) => [
+          property.name,
+          parameterValue(property, value, `${path}.${property.name}`),
+        ]),
+      )
+    }
+
     if (typeof value !== 'string' || !type.values.includes(value)) {
       const expected = type.values.map((member) => JSON.stringify(member)).join(' | ')
 
-      throw new Error(`Motion parameter ${parameter.name} requires ${expected}`)
+      throw new Error(`Motion parameter ${path} requires ${expected}`)
     }
 
-    return
+    return value
   }
 
-  if (type === 'number') {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new Error(`Motion parameter ${parameter.name} requires ${type}`)
-    }
-
-    return
+  if (
+    (type === 'number' && typeof value === 'number' && Number.isFinite(value)) ||
+    (type === 'boolean' && typeof value === 'boolean') ||
+    (type === 'string' && typeof value === 'string')
+  ) {
+    return value
   }
 
-  if (typeof value !== type) {
-    throw new Error(`Motion parameter ${parameter.name} requires ${type}`)
-  }
+  throw new Error(`Motion parameter ${path} requires ${type}`)
 }
 
+/** Copy and validate declared inputs over an existing variable snapshot.
+ * Throws on missing, unknown or invalid parameters. Nested extras are ignored.
+ */
 export function parameterValues(
   parameters: readonly MotionParameter[],
   values: VariableValues,
   inputs: Readonly<Record<string, unknown>>,
 ): VariableValues {
-  if (typeof inputs !== 'object' || inputs === null || Array.isArray(inputs)) {
+  if (!isRecord(inputs)) {
     throw new Error('Motion inputs must be a parameter object')
   }
 
@@ -222,16 +253,8 @@ export function parameterValues(
   }
 
   for (const parameter of parameters) {
-    if (!Object.hasOwn(inputs, parameter.name)) {
-      throw new Error(`Missing motion parameter: ${parameter.name}`)
-    }
-
-    const value = inputs[parameter.name]
-
-    validateParameterValue(parameter, value)
-
     Object.defineProperty(next, parameter.name, {
-      value,
+      value: parameterValue(parameter, inputs, parameter.name),
       enumerable: true,
       writable: true,
       configurable: true,
