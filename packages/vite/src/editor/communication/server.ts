@@ -1,6 +1,7 @@
+import { isLocalRequest } from '../local.ts'
 import { isEditorRequest } from '@liva/editor/protocol'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { readFile, realpath, stat, writeFile, rename, unlink, mkdir } from 'node:fs/promises'
+import { readFile, realpath, lstat, stat, writeFile, rename, unlink, mkdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ViteDevServer } from 'vite'
@@ -269,13 +270,20 @@ export class EditorService {
       }
 
       const metadata = await stat(file)
-      await writeFile(resolve(backups, `${snapshot.hash}.vue`), snapshot.source, {
+      const backup = resolve(backups, `${snapshot.hash}.vue`)
+      await writeFile(backup, snapshot.source, {
         flag: 'wx',
         mode: 0o600,
-      }).catch((error: NodeJS.ErrnoException) => {
+      }).catch(async (error: NodeJS.ErrnoException) => {
         /* v8 ignore if -- @preserve: Non-EEXIST filesystem failures are propagated unchanged; testing them only asserts an injected OS error. */
         if (error.code !== 'EEXIST') {
           throw error
+        }
+        if (
+          !(await lstat(backup)).isFile() ||
+          !(await readFile(backup)).equals(Buffer.from(snapshot.source))
+        ) {
+          throw new EditorError(409, 'Existing backup does not match the source', { cause: error })
         }
       })
       await writeFile(temporary, candidate.source, { flag: 'wx', mode: metadata.mode })
@@ -324,20 +332,9 @@ export class EditorService {
       throw new EditorError(405, 'POST required')
     }
 
-    const address = server.httpServer?.address()
-    const port =
-      typeof address === 'object' && address
-        ? address.port
-        : /* v8 ignore next -- @preserve: The installed HTTP server listens on a TCP port; non-TCP servers cannot authorize an editor request. */ undefined
-    const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`])
-    const remote = request.socket.remoteAddress
     const token = request.headers['x-liva-session']
     if (
-      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
-        /* v8 ignore next -- @preserve: Active incoming TCP sockets have a remote address. */ remote ??
-          '',
-      ) ||
-      !hosts.has(request.headers.host ?? '') ||
+      !isLocalRequest(request, server) ||
       request.headers.origin !== `http://${request.headers.host}` ||
       typeof token !== 'string' ||
       Buffer.byteLength(token) !== Buffer.byteLength(this.token) ||

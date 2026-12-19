@@ -1,3 +1,4 @@
+import { isLocalRequest, localPort } from './local.ts'
 import type { ViteDevServer } from 'vite'
 
 /** Serve a dedicated document without running the application's entry scripts. */
@@ -8,7 +9,7 @@ export function installEditorPage(server: ViteDevServer) {
     print()
     const local = server.resolvedUrls?.local[0]
 
-    if (local) {
+    if (local && localPort(server) !== undefined) {
       server.config.logger.info(`  ➜  Liva editor:  ${new URL(path, local).href}`)
     }
   }
@@ -17,6 +18,12 @@ export function installEditorPage(server: ViteDevServer) {
     if (request.url!.split('?')[0] !== path) {
       next()
 
+      return
+    }
+
+    if (!isLocalRequest(request, server)) {
+      response.statusCode = 403
+      response.end()
       return
     }
 
