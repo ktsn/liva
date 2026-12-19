@@ -133,6 +133,29 @@ test.describe('interactive button', () => {
     await expect(button).toHaveAttribute('aria-pressed', 'false')
 
     await disabled.uncheck()
+    await expect(button).toBeEnabled()
+
+    // Hold the hover tween before a slow round trip to Playwright can let it finish.
+    await button.evaluate((element) => {
+      element.addEventListener(
+        'pointerover',
+        () => {
+          requestAnimationFrame(() => {
+            for (const animation of element.getAnimations()) {
+              const effect = animation.effect
+              if (
+                effect instanceof KeyframeEffect &&
+                effect.getKeyframes()[0].scale !== undefined
+              ) {
+                animation.pause()
+                animation.currentTime = Number(effect.getTiming().duration) / 2
+              }
+            }
+          })
+        },
+        { once: true },
+      )
+    })
     await button.hover()
 
     const entry = await button.evaluate(async (element) => {
@@ -140,12 +163,12 @@ test.describe('interactive button', () => {
 
       return {
         scale: parseFloat(getComputedStyle(element).scale),
-        active: element.getAnimations().length,
+        paused: element.getAnimations().some((animation) => animation.playState === 'paused'),
       }
     })
 
-    expect(entry.active).toBeGreaterThan(0)
-    expect(entry.scale).toBeGreaterThanOrEqual(1)
+    expect(entry.paused).toBe(true)
+    expect(entry.scale).toBeGreaterThan(1)
     expect(entry.scale).toBeLessThan(1.08)
 
     await page.mouse.move(0, 0)
