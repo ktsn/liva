@@ -21,7 +21,12 @@
     "build": "vp pack"
   },
   "dependencies": {
-    "@liva/runtime": "workspace:*",
-    "vue": "^3.5.44"
+    "@liva/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "vue": "3.5.47"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
   }
 }

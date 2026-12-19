@@ -20,7 +20,12 @@
   },
   "dependencies": {
     "@liva/runtime": "workspace:*",
-    "@liva/vue": "workspace:*",
-    "vue": "^3.5.44"
+    "@liva/vue": "workspace:*"
+  },
+  "devDependencies": {
+    "vue": "3.5.47"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
   }
 }
