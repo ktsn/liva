@@ -114,6 +114,7 @@ export interface Target<T> {
 }
 
 export interface State {
+  readonly letBindings?: readonly LetBinding[]
   readonly timingExpression?: Expression
   readonly timing?: Timing
   readonly name: string
@@ -121,6 +122,7 @@ export interface State {
 }
 
 export interface GuardedTransition {
+  readonly letBindings?: readonly LetBinding[]
   readonly event?: Expression
   /** One state, a list of states, or "*" for all states except the destination. */
   readonly from: string | readonly string[]
@@ -130,6 +132,7 @@ export interface GuardedTransition {
 }
 
 export interface Layer {
+  readonly letBindings?: readonly LetBinding[]
   readonly timingExpression?: Expression
   readonly timing?: Timing
   readonly name: string
@@ -148,6 +151,7 @@ export interface PropertyTransition {
 }
 
 export interface Transition {
+  readonly letBindings?: readonly LetBinding[]
   readonly timingExpression?: Expression
   readonly timing?: Timing
   readonly targets: readonly Target<PropertyTransition>[]

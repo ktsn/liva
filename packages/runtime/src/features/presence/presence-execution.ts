@@ -1,6 +1,13 @@
+import {
+  controllerFallbacks,
+  controllerTargets,
+  observeReceiverDeclarations,
+} from '../../execution/receiver-declarations.ts'
+import { activeEvaluation, LetBindingGraph } from '../../evaluation/let-bindings.ts'
+import { releaseResources } from '../../evaluation/resource-cleanup.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import { layerPropertyKey, layerPropertyMatchesTarget } from '../../model/presentation.ts'
-import { presentationWrites } from '../../execution/presentation-planner.ts'
+import { orderedResolution, presentationWrites } from '../../execution/presentation-planner.ts'
 import type { ReceiverAddresses } from '../../execution/presentation-planner.ts'
 import { propertyAddresses, canonicalTracks } from '../../motion/property-codec.ts'
 import {
@@ -33,8 +40,99 @@ import {
 import type { BrowserExecutor, Receiver } from '../../execution/browser-executor.ts'
 import type { EffectOwner, PresentationInput } from '../../execution/feature.ts'
 
+// Presence redraws the accepted cascade. Directional instructions belong only
+// to the Motion update that selected them, even if a local publishes later.
+function presentPresence(host: PresenceHost, inputs: VariableValues) {
+  const previous = host.layerResolution
+  const next = previous.transitions.size ? { ...previous, transitions: new Map() } : previous
+
+  host.present(previous, next, inputs)
+}
+
+/**
+ * A capture can outlive its Motion. Evaluate against its original receivers and
+ * connect sources only when playback takes ownership of the captured work.
+ */
+function playbackScope(
+  host: PresenceHost,
+  bindings: NonNullable<Definition['letBindings']>,
+  targets: ReadonlyMap<string, HTMLElement>,
+) {
+  const graph = LetBindingGraph.playback(host.values, bindings)
+  const evaluation = host.environment?.playbackEvaluation(graph, targets)
+  type Snapshot = { inputs: VariableValues; values: VariableValues }
+  let current: Snapshot | undefined
+  let candidate: Snapshot | undefined
+
+  function read(inputs: VariableValues) {
+    const cached = candidate ?? current
+
+    if (cached?.inputs === inputs) {
+      return cached.values
+    }
+
+    const values = evaluation
+      ? evaluation.evaluate(inputs, (snapshot) => snapshot)
+      : graph.evaluate(inputs, undefined, (snapshot) => snapshot)
+    const parent = activeEvaluation(inputs)
+
+    // Properties share one candidate, but a later track or event may still reject it.
+    if (parent?.defer) {
+      candidate = { inputs, values }
+      parent.defer(
+        () => {
+          current = candidate
+          candidate = undefined
+        },
+        () => {
+          candidate = undefined
+        },
+      )
+    } else {
+      current = { inputs, values }
+    }
+
+    return values
+  }
+
+  return {
+    read,
+    bind(operation: PresenceState) {
+      // Source connection can change the first snapshot (e.g. an already focused target).
+      current = undefined
+      evaluation?.bind((notification) => {
+        try {
+          const inputs = host.values
+
+          // A local source may publish independently of a Motion transaction.
+          // Validate all of its tracks before accepting the source and cache.
+          current = evaluation.evaluate(
+            inputs,
+            (values) => {
+              candidate = { inputs, values }
+
+              if (operation.playing && host.presentationMode === 'live') {
+                presentPresence(host, inputs)
+              }
+
+              return candidate
+            },
+            notification,
+          )
+        } catch (error) {
+          host.report({ code: 'runtime.expression', message: String(error), error })
+        } finally {
+          candidate = undefined
+        }
+      })
+    },
+    dispose: () => evaluation?.dispose(),
+  }
+}
+
 /** Browser-owned capture data; opaque handles never expose these fields. */
 export type CapturedPresenceWork = {
+  readonly locals?: ReturnType<typeof playbackScope>
   readonly element: HTMLElement
   readonly track: ResolvedTrack
   readonly rebased: boolean
@@ -124,6 +222,7 @@ export class PresenceExecution {
   readonly #captures = new WeakMap<
     PresenceCapture,
     {
+      readonly locals?: ReturnType<typeof playbackScope>
       readonly work: readonly CapturedPresenceWork[]
       readonly receivers: readonly { readonly target: string; readonly element: HTMLElement }[]
     }
@@ -134,9 +233,13 @@ export class PresenceExecution {
     initialize: (operation, phase, captures) =>
       this.#initializePresence(operation, phase, captures),
     play: (operation) => this.#playPresence(operation),
-    end: (operation) => {
+    end: (operation, _result, captures) => {
       try {
-        this.#endPresence(operation)
+        // Cancellation or a sibling failure can precede initialization.
+        releaseResources([
+          ...captures.map((capture) => () => this.#captures.get(capture)!.locals?.dispose()),
+          () => this.#endPresence(operation),
+        ])
       } catch (error) {
         this.#host.report({ code: 'runtime.animation', message: String(error), error })
 
@@ -193,18 +296,33 @@ export class PresenceExecution {
 
       return style.getPropertyValue(property)
     }
-    const tracks = captureLifecycleTracks(
-      phase,
-      definition[phase],
-      this.#host.layerResolution.presentation,
-      this.#host.values,
-      read,
-    )
+    const bindings = definition[phase]?.letBindings
+    const locals =
+      bindings &&
+      playbackScope(
+        this.#host,
+        bindings,
+        new Map([...this.#host.representativeTargets(), ...targets]),
+      )
+    let tracks: ResolvedTrack[]
+    try {
+      tracks = captureLifecycleTracks(
+        phase,
+        definition[phase],
+        this.#host.layerResolution.presentation,
+        locals?.read(this.#host.values) ?? this.#host.values,
+        read,
+      )
+    } catch (error) {
+      locals?.dispose()
+      throw error
+    }
 
     const work = tracks
       .filter((track) => !options.properties || options.properties.includes(track.property))
       .map((track): CapturedPresenceWork => ({
         // resolveLifecycleTracks only emits tracks whose receiver supplied a value.
+        locals,
         element: targets.get(track.target)!,
         track: options.interrupted
           ? {
@@ -216,11 +334,16 @@ export class PresenceExecution {
           : track,
         rebased: options.interrupted === true,
       }))
+    if (!work.length) {
+      locals?.dispose()
+    }
+
     const handle = createPresenceCapture(this.#presenceParticipant, phase)
 
     const elements = new Set(work.map((item) => item.element))
 
     this.#captures.set(handle, {
+      locals: work.length ? locals : undefined,
       work,
       receivers: [...targets]
         .filter(([, element]) => elements.has(element))
@@ -265,7 +388,7 @@ export class PresenceExecution {
   /** Observes/canonicalizes browser values around DOM-free presence evaluation and normalization. */
   presenceLayers(
     resolution: LayerResolution,
-    values: VariableValues,
+    values: VariableValues | undefined,
     exclusions: readonly {
       readonly operation: PresenceState
       readonly excluded: ReadonlySet<string>
@@ -276,17 +399,19 @@ export class PresenceExecution {
       operation.work.flatMap((item, index) => {
         const { track } = item
         const binding = item.receiver
-        const rendered = resolvePresenceTrack({
-          receiver: binding.id,
-          phase: operation.phase,
-          track,
-          rebased: item.rebased,
-          definition: this.#host.definition,
-          values,
-          presentation: resolution.presentation,
-          addresses: propertyAddresses(binding.element, track.property),
-          excluded,
-        })
+        const rendered = !values
+          ? track
+          : resolvePresenceTrack({
+              receiver: binding.id,
+              phase: operation.phase,
+              track,
+              rebased: item.rebased,
+              definition: this.#host.definition,
+              values: item.locals?.read(values) ?? values,
+              presentation: resolution.presentation,
+              addresses: propertyAddresses(binding.element, track.property),
+              excluded,
+            })
 
         if (!rendered) {
           return []
@@ -307,6 +432,26 @@ export class PresenceExecution {
         })
       }),
     )
+  }
+
+  /** Determine controller overlap from captured track addresses only. Reading
+   * candidate expressions must wait until directional ownership is final. */
+  controllerFallbacks(next: LayerResolution) {
+    if (!this.hasOperations) {
+      return []
+    }
+
+    const targets = controllerTargets(next)
+
+    if (!targets.size) {
+      return []
+    }
+
+    const ordered = orderedResolution(next, this.#host.definition)
+    const exclusions = this.enterExclusions(this.#host.layerResolution, ordered)
+    const overlays = this.presenceLayers(ordered, undefined, exclusions)
+
+    return controllerFallbacks(observeReceiverDeclarations(this.#host, ordered, targets, overlays))
   }
 
   validatePresence(previous: LayerResolution, next: LayerResolution, values: VariableValues) {
@@ -347,6 +492,11 @@ export class PresenceExecution {
 
     this.#operations.set(session, operation)
 
+    // Multiple properties from one capture must share one subscription.
+    for (const capture of captures) {
+      this.#captures.get(capture)!.locals?.bind(operation)
+    }
+
     if (!this.#host.disposed) {
       this.#host.environment?.refreshOwnership()
     }
@@ -361,7 +511,7 @@ export class PresenceExecution {
         phase,
         this.#host.definition[phase],
         this.#host.layerResolution.presentation,
-        this.#host.values,
+        item.locals?.read(this.#host.values) ?? this.#host.values,
         track,
         item.rebased,
       )
@@ -375,7 +525,7 @@ export class PresenceExecution {
     const operation = this.#operations.get(session)!
 
     operation.playing = true
-    this.#host.present(this.#host.layerResolution, this.#host.layerResolution, this.#host.values)
+    presentPresence(this.#host, this.#host.values)
   }
 
   effectOwnerFor(receiver: number, property: string): EffectOwner | undefined {
@@ -401,7 +551,6 @@ export class PresenceExecution {
 
     try {
       this.#operations.delete(session)
-
       const previous = this.#host.layerResolution
       const elements = new Set(operation.work.map(({ element }) => element))
 

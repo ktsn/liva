@@ -1,6 +1,8 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  BrowserExecutor,
+  MotionRuntime,
   decodeBundle,
   definitionRecords,
   evaluateBuiltinReference,
@@ -70,6 +72,54 @@ function renderScale(definition: Definition) {
 }
 
 describe('generated playback program', () => {
+  it('evaluates scoped declarations on generated state entry, dependency updates and rollback', () => {
+    const { definitions, diagnostics } = compile(
+      `motion walk(scale: number, jumping: boolean) {
+      let baseHeight = 10
+      layer step {
+        let height = baseHeight * factor
+        let factor = scale
+        state grounded initial { scale: \${height} }
+        state airborne {
+          let jumpHeight = height / scale
+          scale: \${jumpHeight}
+          transition -> grounded when !jumping
+        }
+        transition grounded -> airborne when jumping
+      }
+    }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const [definition] = loadProgram(json, tables).definitions
+    const errors: unknown[] = []
+    const report = (error: unknown) => errors.push(error)
+    const executor = new BrowserExecutor(report)
+    const runtime = new MotionRuntime(executor, definition, { scale: 2, jumping: false }, report)
+    executor.attach(runtime.environment)
+    const current = () => executor.layerResolution.presentation.targets[0].properties[0].value
+
+    expect(current()).toBe('20')
+
+    runtime.updateParameters({ scale: 0, jumping: true })
+
+    expect(runtime.composition.states.step).toBe('grounded')
+    expect(current()).toBe('20')
+    expect(errors).toMatchObject([{ code: 'runtime.expression' }])
+
+    runtime.updateParameters({ scale: 3, jumping: true })
+    expect(current()).toBe('10')
+
+    runtime.updateParameters({ scale: 4, jumping: false })
+    expect(current()).toBe('40')
+
+    runtime.dispose()
+  })
+
   describe('math in generated playback and editor previews', () => {
     it.each([
       ['math.abs(value: -x)', 3],

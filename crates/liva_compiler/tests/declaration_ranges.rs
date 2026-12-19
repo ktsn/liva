@@ -213,12 +213,12 @@ fn misplaced_declarations_have_local_ranges() {
             "Value must not be empty",
         ),
         (
-            "motion a { layer base { «let x = 1»; } }",
+            "motion a { layer base { target { «let x = 1»; } } }",
             "semantic.structure",
             "Let declarations",
         ),
         (
-            "motion a { layer base {} enter { «let x = 1»; } }",
+            "motion a { layer base {} enter { target { «let x = 1»; } } }",
             "semantic.structure",
             "Let declarations",
         ),

@@ -37,7 +37,7 @@ fn layer_conditions_accept_boolean_expressions_and_reject_invalid_types() {
 }
 
 #[test]
-fn bindings_belong_directly_to_a_motion() {
+fn bindings_reject_invalid_contexts_and_missing_targets() {
     for source in [
         "motion a { layer idle { let movement = drag(target: body); } }",
         "let movement = drag(target: body); motion a { layer idle {} }",

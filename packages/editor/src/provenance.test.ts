@@ -25,6 +25,7 @@ function inspection(source: string): Inspection {
     fields: Object.entries(result.mappings ?? {}).map(([path, field]) => ({
       path,
       kind: field.kind,
+      locals: field.locals,
       range: field.range,
       value: bytes.subarray(field.range.start, field.range.end).toString().trim(),
     })),
@@ -176,6 +177,64 @@ describe('composition source provenance', () => {
     expect(
       typedTimingText({ kind: 'tween', durationMs: 0, easing: 'linear' }, result.timingBindings),
     ).toBe('tween(duration: 0)')
+  })
+
+  it.each([
+    ['layer', 'let instant = tween(duration: 700); opacity: 1'],
+    ['state', 'state active initial { let instant = tween(duration: 700); opacity: 1 }'],
+  ])('keeps Instant edits at zero duration under %s shadows', (_, body) => {
+    const source = `motion sample { layer machine { ${body} } }`
+    const info = inspection(source)
+    const selection = { layers: { machine: true }, states: { machine: 'active' } }
+    const result = trackProvenance(info, selection, selection, undefined, 'self', 'opacity')
+
+    assert(result.timingDestination)
+
+    const value = typedTimingText(
+      { kind: 'tween', durationMs: 0, easing: 'linear' },
+      result.timingBindings,
+    )
+    const edited = applyEdits(source, [{ op: 'timing', path: result.timingDestination, value }])
+
+    expect(edited.source).toContain('opacity: 1 @tween(duration: 0)')
+  })
+
+  it.each([
+    [
+      'state idle initial { let instant = tween(duration: 700); transition -> active when true }',
+      true,
+    ],
+    [
+      'state idle initial { let instant = tween(duration: 700) } transition idle -> active when true',
+      false,
+    ],
+    [
+      'state idle initial {} transition idle -> active when true { let instant = tween(duration: 700) }',
+      true,
+    ],
+    [
+      'state idle initial {} on pointer.release { let instant = tween(duration: 700); transition idle -> active }',
+      true,
+    ],
+  ])('tracks the lexical owner of a selected transition in %s', (declaration, shadowed) => {
+    const info = inspection(`motion sample {
+      let pointer = drag(target: self)
+      layer machine {
+        state active { opacity: 1 }
+        ${declaration}
+      }
+    }`)
+
+    const result = trackProvenance(
+      info,
+      from,
+      to,
+      { layer: 'machine', index: 0 },
+      'self',
+      'opacity',
+    )
+
+    expect(result.timingBindings.includes('instant')).toBe(shadowed)
   })
 
   const timingScopes = [
@@ -389,10 +448,24 @@ describe('composition source provenance', () => {
 })
 
 describe('typed timing serialization', () => {
-  it.each([
+  const namedEasings = [
+    ['linear', 'linear'],
+    ['ease', 'ease'],
+    ['ease-in', 'easeIn'],
     ['ease-out', 'easeOut'],
+    ['ease-in-out', 'easeInOut'],
     ['step-start', 'stepStart'],
     ['step-end', 'stepEnd'],
+  ]
+
+  it.each(namedEasings)('rejects %s when %s is shadowed', (easing, name) => {
+    const timing = { kind: 'tween', durationMs: 350, easing } as const
+
+    expect(() => typedTimingText(timing, [name])).toThrow('shadowed')
+  })
+
+  it.each([
+    ...namedEasings,
     ['steps(4, jump-none)', 'steps(count: 4, position: "jump-none")'],
     ['cubic-bezier(0.2, 0, 0.4, 1)', 'cubicBezier(x1: 0.2, y1: 0, x2: 0.4, y2: 1)'],
   ])('preserves supported easing %s as a typed expression', (css, expected) => {
@@ -430,6 +503,19 @@ describe('typed timing serialization', () => {
 })
 
 describe('lifecycle source provenance', () => {
+  it('keeps a local instant shadow in its own lifecycle block', () => {
+    const info = inspection(
+      'motion sample { layer base { opacity: 1 } @tween() enter { let instant = tween(duration: 700); opacity: 0 } @tween() leave { opacity: 0 } }',
+    )
+    const selection = { layers: { base: true }, states: {} }
+
+    const enter = lifecycleProvenance(info, 'enter', selection, 'self', 'opacity')
+    const leave = lifecycleProvenance(info, 'leave', selection, 'self', 'opacity')
+
+    expect(enter.timingBindings).toContain('instant')
+    expect(leave.timingBindings).not.toContain('instant')
+  })
+
   it.each([
     ['@tween(duration: 100)', '', '', 'sample/enter/timing'],
     ['@tween(duration: 100)', '@tween(duration: 200)', '', 'sample/enter/target/body/timing'],

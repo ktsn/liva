@@ -65,6 +65,60 @@ fn symbol_label(name: &str, kind: &SymbolKind) -> Option<String> {
     })
 }
 
+/// Build lexical environments once in parent-first CST order. A guard or
+/// event header runs before its body exists and sees only enclosing names.
+fn nested_scopes(
+    compiler: &mut Compiler,
+    motion: &liva_syntax::ast::Motion,
+    scope: &expression::Scope,
+) -> Vec<(Range, expression::Scope)> {
+    let mut scopes = vec![(motion.range(), scope.clone())];
+    for block in motion
+        .syntax()
+        .descendants()
+        .skip(1)
+        .filter_map(liva_syntax::ast::Block::cast)
+    {
+        if block.bindings().next().is_none() {
+            continue;
+        }
+
+        let mut range = block.range();
+        // Adjacent siblings share a boundary. Only cursor lookups may use
+        // the end of a scope, for completions in unfinished blocks.
+        let (_, parent) = scopes
+            .iter()
+            .rev()
+            .find(|(outer, _)| (outer.start..outer.end).contains(&range.start))
+            .unwrap();
+        let bindings = compiler.let_bindings(&block);
+        let nested = compiler.resolve_scope(parent.child("analysis"), &block, &bindings, vec![]);
+
+        // A prefix decorator belongs to the body, unlike the activation guard.
+        for decorator in block.decorators() {
+            scopes.push((decorator.range(), nested.clone()));
+        }
+
+        if let Some(header) = block.header_node() {
+            // A block with bindings has an opening brace after its header.
+            // A cursor immediately before that brace still completes the header.
+            range.start = header.range().end + 1;
+        }
+
+        scopes.push((range, nested));
+    }
+    scopes
+}
+
+fn scope_at(scopes: &[(Range, expression::Scope)], offset: usize) -> &expression::Scope {
+    &scopes
+        .iter()
+        .rev()
+        .find(|(range, _)| range.start <= offset && offset <= range.end)
+        .unwrap()
+        .1
+}
+
 pub fn hovers(source: &str) -> Vec<Hover> {
     let parsed = parse(source);
     let mut compiler = Compiler {
@@ -98,13 +152,19 @@ pub fn hovers(source: &str) -> Vec<Hover> {
             }
         }
 
-        for binding in motion.bindings() {
+        let scopes = nested_scopes(&mut compiler, &motion, &scope);
+        for binding in motion
+            .syntax()
+            .descendants()
+            .filter_map(liva_syntax::ast::LetBinding::cast)
+        {
+            let scope = scope_at(&scopes, binding.range().start);
             if let Some(header) = binding.header_node() {
-                scan(&header.text(), header.range().start, &scope, &mut result);
+                scan(&header.text(), header.range().start, scope, &mut result);
             }
         }
 
-        expression_hovers(&motion, &scope, &mut result);
+        expression_hovers(&motion, &scopes, 0, &mut result);
 
         for declaration in motion
             .syntax()
@@ -143,7 +203,12 @@ pub fn hovers(source: &str) -> Vec<Hover> {
             let value = liva_syntax::parse_expression(&decorator.expression_text());
             let mut local = vec![];
 
-            expression_hovers(&value.root, &scope, &mut local);
+            expression_hovers(
+                &value.root,
+                &scopes,
+                decorator.range().start + 1,
+                &mut local,
+            );
 
             for mut hover in local {
                 hover.range.start += decorator.range().start + 1;
@@ -222,12 +287,18 @@ fn scan(text: &str, base: usize, scope: &expression::Scope, result: &mut Vec<Hov
     }
 }
 
-fn expression_hovers(node: &impl AstNode, scope: &expression::Scope, result: &mut Vec<Hover>) {
+fn expression_hovers(
+    node: &impl AstNode,
+    scopes: &[(Range, expression::Scope)],
+    base: usize,
+    result: &mut Vec<Hover>,
+) {
     for expr in node.syntax().descendants().filter_map(Expr::cast) {
         if !matches!(expr.view(), ExprView::Reference | ExprView::Call) {
             continue;
         }
 
+        let scope = scope_at(scopes, base + expr.range().start);
         let mut names = expr.names().chain(expr.function_path());
         let Some(first) = names.next() else {
             continue;

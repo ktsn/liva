@@ -1,4 +1,11 @@
-import type { CallExpression, Definition, Expression, Timing } from '../model/definition.ts'
+import type { LetBindingNode } from './let-bindings.ts'
+import type {
+  LetBinding,
+  CallExpression,
+  Definition,
+  Expression,
+  Timing,
+} from '../model/definition.ts'
 import type { EvaluationBuiltins, RuntimeValue } from './reactive-value.ts'
 
 const scopeKey = /* @__PURE__ */ Symbol('evaluation scope')
@@ -10,8 +17,15 @@ export type VariableValues = Readonly<Record<string, RuntimeValue>> & {
 
 export type InvokeCall = (call: CallExpression, values: VariableValues) => RuntimeValue
 
+export type PrepareBindings = (bindings: readonly LetBinding[]) => {
+  readonly nodes: readonly LetBindingNode[]
+  readonly calls: readonly CallExpression[]
+}
+
 /** Interprets and validates standalone sources using the current motion's builtins. */
 export interface StandaloneEvaluation {
+  readonly prepare: PrepareBindings
+  readonly createPrograms: () => PrepareBindings
   readonly evaluate: (
     expression: Expression,
     values: VariableValues,

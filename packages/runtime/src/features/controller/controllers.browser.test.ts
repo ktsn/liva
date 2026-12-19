@@ -240,6 +240,44 @@ function withLiveEnter(value: Definition, alias: boolean): Definition {
   }
 }
 
+function withDirectionalEnter(value: Definition, common: boolean): Definition {
+  const source = withLiveEnter(value, false)
+  const [base, control] = source.layers
+  const stateTargets = common ? control.targets : []
+  const timing = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const
+
+  return {
+    ...source,
+    layers: [
+      ...(common ? [] : [base]),
+      {
+        ...control,
+        targets: common ? base.targets : control.targets,
+        initialState: 'rest',
+        states: [
+          { name: 'rest', targets: stateTargets },
+          { name: 'moving', targets: stateTargets },
+        ],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: {
+              kind: 'binary',
+              operator: '==',
+              left: reference('phase'),
+              right: { kind: 'number', value: 0 },
+            },
+            transition: {
+              targets: [{ name: 'self', properties: [{ name: 'translate', timing }] }],
+            },
+          },
+        ],
+      },
+    ],
+  }
+}
+
 function setupSwitchingControllers() {
   const fixture = setup(
     'x',
@@ -325,7 +363,249 @@ afterEach(() => {
   }
 })
 
+function withLocalAlias(value: Definition, receiver = 'self'): Definition {
+  return {
+    ...value,
+    layers: [
+      value.layers[0],
+      {
+        ...value.layers[1],
+        letBindings: [{ name: 'alias', initializer: reference('movement') }],
+        targets: [
+          {
+            name: receiver,
+            properties: [
+              { name: 'translate', value: { kind: 'binding', expression: reference('alias') } },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+}
+
 describe('relative property controllers', () => {
+  it('keeps the previous input origin when replacement playback cannot be prepared', () => {
+    const { instance, element, inputs, errors } = setup()
+    instance.runtime.updateParameters({ ...inputs, enabled: true })
+    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 20 })
+
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(120)
+
+    const failure = new Error('Failed to prepare spring')
+    const prepare = vi.spyOn(window, 'KeyframeEffect').mockImplementationOnce(function () {
+      throw failure
+    })
+
+    try {
+      instance.runtime.updateParameters({ ...inputs, input: 40, destination: 240 })
+    } finally {
+      prepare.mockRestore()
+    }
+
+    expect(errors.at(-1)?.error).toBe(failure)
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(120)
+    expect(instance.runtime.composition.layers.active).toBe(true)
+
+    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 30 })
+
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(130)
+  })
+
+  it('attaches the outer controller before a layer-local alias becomes active', () => {
+    const { instance, element, inputs, errors } = setup('x', withLocalAlias)
+
+    expect(element.style.getPropertyValue('--observed')).toBe('100')
+
+    instance.runtime.updateParameters({ ...inputs, enabled: true })
+    instance.runtime.updateParameters({ ...inputs, enabled: true, input: 25 })
+
+    expect(decodeProperty(element, 'translate')?.values).toEqual([125, 20, 3])
+    expect(errors).toEqual([])
+  })
+
+  it('does not borrow a live controller when a local alias changes receiver in a preview', () => {
+    const { instance, errors } = setup('x', withLocalAlias, { enabled: true })
+    const selected = instance.runtime.composition
+    const candidate = withLocalAlias(definition(), 'knob')
+
+    const preview = instance.inspection.inspectComposition(selected, undefined, [], candidate)
+    const observed = preview.presentation.targets
+      .find((target) => target.name === 'self')
+      ?.properties.find((property) => property.name === '--observed')
+
+    expect(observed?.value).toBe('0')
+    expect(errors).toEqual([])
+  })
+
+  it('rechecks local drag guards when rebinding clears the active pointer', () => {
+    const { instance, element, errors } = setup('x', (value) => ({
+      ...value,
+      letBindings: [],
+      layers: [
+        {
+          name: 'drag',
+          letBindings: [
+            {
+              name: 'p',
+              initializer: {
+                kind: 'call',
+                function: 'drag',
+                arguments: [{ name: 'target', value: reference('self') }],
+              },
+            },
+          ],
+          targets: [{ name: 'self', properties: [] }],
+          initialState: 'idle',
+          states: [
+            { name: 'idle', targets: [] },
+            { name: 'moving', targets: [] },
+          ],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'moving',
+              when: reference('p', 'active'),
+              transition: { targets: [] },
+            },
+            {
+              from: 'moving',
+              to: 'idle',
+              when: { kind: 'unary', operator: '!', operand: reference('p', 'active') },
+              transition: { targets: [] },
+            },
+          ],
+        },
+      ],
+    }))
+    const capture = vi.spyOn(element, 'setPointerCapture').mockImplementation(() => {})
+
+    try {
+      element.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true }))
+
+      expect(instance.runtime.composition.states.drag).toBe('moving')
+
+      instance.runtime.environment.clearBindings()()
+
+      expect(instance.runtime.composition.states.drag).toBe('idle')
+      expect(errors).toEqual([])
+    } finally {
+      capture.mockRestore()
+    }
+  })
+
+  it('does not advance on rebind just because exited state locals left the snapshot', () => {
+    const { instance, inputs, errors } = setup('x', (value) => ({
+      ...value,
+      letBindings: [],
+      layers: [
+        {
+          name: 'phase',
+          targets: [],
+          initialState: 'idle',
+          states: [
+            {
+              name: 'idle',
+              targets: [],
+              letBindings: [{ name: 'previous', initializer: reference('input') }],
+            },
+            { name: 'moving', targets: [] },
+          ],
+          transitions: [
+            { from: 'idle', to: 'moving', when: reference('enabled'), transition: { targets: [] } },
+            { from: 'moving', to: 'idle', when: reference('enabled'), transition: { targets: [] } },
+          ],
+        },
+      ],
+    }))
+
+    instance.runtime.updateParameters({ ...inputs, enabled: true })
+
+    expect(instance.runtime.composition.states.phase).toBe('moving')
+
+    instance.runtime.environment.clearBindings()()
+
+    expect(instance.runtime.composition.states.phase).toBe('moving')
+    expect(errors).toEqual([])
+  })
+
+  it('reads the displayed receiver before evaluating a newly active local controller alias', () => {
+    const { element, instance, inputs, errors } = setup('x', (value) => {
+      const layer = withLocalAlias(value).layers[1]
+
+      return {
+        ...value,
+        letBindings: [],
+        layers: [
+          {
+            ...layer,
+            letBindings: [
+              ...value.letBindings!,
+              ...layer.letBindings!,
+              { name: 'position', initializer: reference('alias', 'value', 'x') },
+            ],
+            targets: [
+              {
+                name: 'self',
+                properties: [
+                  ...layer.targets[0].properties,
+                  {
+                    name: '--observed',
+                    value: { kind: 'template', parts: [reference('position')] },
+                  },
+                  {
+                    name: '--attached',
+                    value: { kind: 'template', parts: [reference('alias', 'attached')] },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+    })
+
+    for (const x of [100, 150]) {
+      element.style.translate = `${x}px 20px 3px`
+
+      instance.runtime.updateParameters({ ...inputs, enabled: true })
+
+      expect(element.style.getPropertyValue('--observed')).toBe(String(x))
+      expect(element.style.getPropertyValue('--attached')).toBe('true')
+      expect(errors).toEqual([])
+
+      instance.runtime.updateParameters(inputs)
+    }
+  })
+
+  it('creates a locally bound controller only for its owning layer', () => {
+    const { element, instance, inputs, errors } = setup(
+      'x',
+      ({ letBindings, layers, ...rest }) => ({
+        ...rest,
+        layers: [{ ...layers[1], letBindings }],
+      }),
+    )
+
+    const inactive = instance.runtime.composition
+    const preview = instance.inspection.previewComposition(inactive, inactive)
+    preview.end()
+
+    const activate = (input: number) =>
+      instance.runtime.updateParameters({ ...inputs, enabled: true, input })
+    activate(0)
+    activate(25)
+
+    expect(decodeProperty(element, 'translate')?.values).toEqual([125, 20, 3])
+
+    instance.runtime.updateParameters(inputs)
+    activate(30)
+    activate(40)
+
+    expect(decodeProperty(element, 'translate')?.values).toEqual([110, 20, 3])
+    expect(errors).toEqual([])
+  })
+
   it.each([
     ['width', 'inline-size', 'width'],
     ['inline-size', 'width', 'width'],
@@ -546,14 +826,19 @@ describe('relative property controllers', () => {
 
   it.each([
     { label: 'bound', hidden: false, alias: false },
+    { label: 'directional', hidden: false, alias: false, fallback: 'base' },
+    { label: 'directional with common fallback', hidden: false, alias: false, fallback: 'common' },
     { label: 'unreadable fallback', hidden: true, alias: false },
     { label: 'unreadable fallback with source-ordered aliases', hidden: true, alias: true },
   ])(
     'rejects invalid still-applicable enter expressions with an unchanged $label controller',
-    async ({ hidden, alias }) => {
+    async ({ hidden, alias, fallback }) => {
       const { instance, element, inputs, errors } = setup(
         'x',
-        (value) => withLiveEnter(value, alias),
+        (value) =>
+          fallback
+            ? withDirectionalEnter(value, fallback === 'common')
+            : withLiveEnter(value, alias),
         { enabled: true, phase: 1 },
       )
 
@@ -573,6 +858,7 @@ describe('relative property controllers', () => {
         session.initialize()
         session.play()
 
+        const before = instance.runtime.composition
         const original = nativeEffects(instance.executor)[0]
 
         original.pause()
@@ -600,6 +886,7 @@ describe('relative property controllers', () => {
           }),
         ])
         expect(events).toEqual([])
+        expect(instance.runtime.composition).toEqual(before)
         expect(session.isFinished).toBe(false)
         expect(nativeEffects(instance.executor)).toContain(original)
 

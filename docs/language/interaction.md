@@ -255,8 +255,8 @@ motion swipe {
 Here, the projection looks 200 ms ahead and uses 48 px as the decision threshold.
 Those two values are part of the example's snap behavior.
 
-An `on` block accepts an event expression, including an alias, and contains only
-transitions for its layer. Each transition can have an optional guard. Boolean
+An `on` block accepts an event expression, including an alias, and can contain
+local `let` declarations and transitions for its layer. Each transition can have an optional guard. Boolean
 expressions belong in guards. Nested event blocks and arbitrary callbacks are
 unsupported.
 

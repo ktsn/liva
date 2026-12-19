@@ -1,3 +1,4 @@
+import { evaluateLocals, retireLocals } from '../evaluation/let-bindings.ts'
 import { compiledDefinitionFacts, selectedLayerProgram } from './compiled-layers.ts'
 import { declarationTargets } from '../model/targets.ts'
 import type { ResolvedLayoutConfiguration } from '../model/layout.ts'
@@ -6,6 +7,8 @@ import {
   cascadeProperty,
   compositionLayerSelection,
   resolveLayerCascade,
+  resolveDeclarationCascade,
+  targetTiming,
   transitionPropertySources,
   type LayerSelection,
 } from './layer-cascade.ts'
@@ -19,12 +22,14 @@ import {
   type State,
   type Property,
   type Target,
+  type Transition,
 } from '../model/definition.ts'
 import {
   evaluate,
   renderProperty,
   renderTiming,
   renderTransitionTrack,
+  renderTransition,
   type VariableValues,
 } from '../evaluation/expression.ts'
 import { evaluationScope } from '../evaluation/scope.ts'
@@ -97,6 +102,21 @@ export interface LayerLayoutResolution {
   readonly layout?: readonly ResolvedLayoutConfiguration[]
 }
 
+/** Rendered instructions retain their authored identity for layout provenance.
+ * Only updates within the same playback scope have a previous frame snapshot. */
+export interface ResolvedTransition extends GuardedTransition {
+  readonly declaration?: GuardedTransition
+  readonly previous?: Transition
+}
+
+function resolvedTransition(
+  declaration: GuardedTransition,
+  transition: Transition,
+  previous?: Transition,
+): ResolvedTransition {
+  return { ...declaration, declaration, transition, previous }
+}
+
 export interface LayerResolution extends LayerLayoutResolution {
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
   readonly declarations?: LayerResolution['presentation']
@@ -105,7 +125,7 @@ export interface LayerResolution extends LayerLayoutResolution {
   readonly prepared?: boolean
   readonly composition: Composition
   readonly states: ReadonlyMap<string, string>
-  readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly transitions: ReadonlyMap<string, ResolvedTransition>
   readonly presentation: RenderedState<LayerProperty>
 }
 
@@ -119,7 +139,7 @@ export function layerTargets(definition: Definition): readonly Target<Property>[
 export interface LayerSelectionInput {
   readonly selection: readonly LayerSelection[]
   readonly values: VariableValues
-  readonly transitions: ReadonlyMap<string, GuardedTransition>
+  readonly transitions: ReadonlyMap<string, ResolvedTransition>
   readonly prepared: boolean
 }
 
@@ -143,22 +163,210 @@ export function matchesTransitionSource(
   return from.includes(state)
 }
 
+/** Captured lexical parents stay fixed while live layer inputs continue to change. */
+export interface TransitionScope {
+  readonly declaration: GuardedTransition
+  readonly captured: VariableValues
+  readonly rendered: Transition
+}
+
+type TransitionOwners = readonly Target<{ readonly name: string; readonly owner: string }>[]
+
+/** Only the winning owner can contribute a directional track. Preserve target
+ * timing even when the owned properties have no explicit frame instructions. */
+export function ownedTransition(
+  transition: Transition,
+  name: string,
+  owners: TransitionOwners,
+): Transition | undefined {
+  // An unrelated declaration can outlive the last directional track. Check
+  // the same property instructions and inherited timing as the playback planner.
+  const owned = owners.filter((target) =>
+    target.properties.some((property) => {
+      if (property.owner !== name) {
+        return false
+      }
+
+      const sources = transitionPropertySources(transition, target.name, property.name)
+
+      return sources.property || sources.timing
+    }),
+  )
+
+  if (!owned.length) {
+    return undefined
+  }
+
+  const targets = transition.targets.flatMap((target) => {
+    const winner = owned.find((item) => item.name === target.name)
+
+    if (!winner) {
+      return []
+    }
+
+    const properties = target.properties.filter((property) =>
+      winner.properties.some((item) => item.name === property.name && item.owner === name),
+    )
+
+    if (properties.length === target.properties.length) {
+      return [target]
+    }
+
+    // A shared transition timing can still animate an unrelated property.
+    // Do not retain a covered target block just because that timing applies.
+    if (
+      !properties.length &&
+      !winner.properties.some((item) => item.owner === name && targetTiming(target, item.name))
+    ) {
+      return []
+    }
+
+    return [{ ...target, properties }]
+  })
+
+  return targets.length === transition.targets.length &&
+    targets.every((target, index) => target === transition.targets[index])
+    ? transition
+    : { ...transition, targets }
+}
+
+// Include reserved declarations such as $layout as well as CSS, without
+// evaluating the declarations or their independent timing providers.
+function transitionOwners(
+  selection: readonly LayerSelection[],
+  values?: VariableValues,
+  scopedFallbacks?: readonly string[],
+): TransitionOwners {
+  return resolveDeclarationCascade(
+    (_declaration): _declaration is Declaration => true,
+    selection,
+    () => undefined,
+    () => undefined,
+  ).map(({ name: target, properties }) => ({
+    name: target,
+    properties: properties.flatMap(({ name, source, declarations }) => {
+      const { property } = source
+
+      if (!isCssProperty(property) || property.value.kind !== 'binding') {
+        return [{ name, owner: source.layer.name }]
+      }
+
+      // Controller attachments compile to references, including inline calls
+      // and aliases. Read the existing snapshot before live control is acquired.
+      const { expression } = property.value
+      const snapshot = expression.kind === 'reference' && values?.[expression.path[0]]
+
+      // A scoped owner on any receiver suspends control for the whole target,
+      // even when the controller can still read its representative receiver.
+      if (
+        !scopedFallbacks?.includes(layerPropertyKey(target, name)) &&
+        (typeof snapshot !== 'object' || snapshot.attached !== false)
+      ) {
+        return []
+      }
+
+      // An unreadable controller restores the last ordinary declaration,
+      // skipping every earlier controller just like the fallback CSS cascade.
+      const fallback = declarations.findLast(
+        ({ property: candidate }) => isCssProperty(candidate) && candidate.value.kind !== 'binding',
+      )
+
+      return fallback ? [{ name, owner: fallback.layer.name }] : []
+    }),
+  }))
+}
+
+/** Validate only the tracks selected by the full cascade, before accepting
+ * subscriptions. Unchanged instructions must not reset the playback clock. */
+function resolveTransitions(
+  selection: readonly LayerSelection[],
+  transitions: Map<string, GuardedTransition>,
+  capturedInputs: ReadonlyMap<string, VariableValues>,
+  values: VariableValues,
+  scopes?: Map<string, TransitionScope>,
+  scopedFallbacks?: readonly string[],
+) {
+  let owners: TransitionOwners | undefined
+
+  // Without a live store only captured transitions need eager resolution.
+  const names = scopes ? new Set([...transitions.keys(), ...scopes.keys()]) : capturedInputs.keys()
+
+  for (const name of names) {
+    const previous = scopes?.get(name)
+    const selected = transitions.get(name)
+    // Each entry is either a new selection or an existing playback scope.
+    const declaration = selected ?? previous!.declaration
+    // Initial guards run before binding. Only live playback can observe a
+    // controller fallback and start a track for the underlying declaration.
+    owners ??= transitionOwners(selection, scopes ? values : undefined, scopedFallbacks)
+    const transition = ownedTransition(declaration.transition, name, owners)
+
+    if (!transition) {
+      scopes?.delete(name)
+      transitions.delete(name)
+
+      continue
+    }
+
+    if (selected) {
+      scopes?.delete(name)
+
+      if (previous?.declaration === selected) {
+        retireLocals(values, transition.letBindings)
+      }
+    }
+
+    const captured = selected ? capturedInputs.get(name)! : previous!.captured
+    const inputs: VariableValues = Object.assign(
+      Object.defineProperties({}, Object.getOwnPropertyDescriptors(values)),
+      captured,
+    )
+
+    evaluateLocals(inputs, transition.letBindings, !scopes)
+    const rendered = renderTransition(transition, inputs)
+
+    if (scopes && transition.letBindings?.length) {
+      if (!selected && JSON.stringify(previous!.rendered) === JSON.stringify(rendered)) {
+        continue
+      }
+
+      scopes.set(name, { declaration, captured, rendered })
+    }
+
+    transitions.set(
+      name,
+      resolvedTransition(declaration, rendered, selected ? undefined : previous!.rendered),
+    )
+  }
+}
+
 /** Advances an accepted stateful layer under the same guard and event ordering. */
 function selectStatefulLayer(
   layer: Layer,
   current: string | undefined,
   advance: boolean,
   values: VariableValues,
-  event?: RuntimeValue,
+  event: RuntimeValue | undefined,
+  capturedInputs: Map<string, VariableValues>,
+  live: boolean,
 ): readonly [State, GuardedTransition | undefined] {
   current ??= layer.initialState
+  const source = layer.states?.find((candidate) => candidate.name === current)
+  evaluateLocals(values, source?.letBindings)
+
   const transition = advance
-    ? layer.transitions?.findLast(
-        (item) =>
-          matchesTransitionSource(item, current) &&
-          (!item.event || (event !== undefined && evaluate(item.event, values) === event)) &&
-          evaluate(item.when, values) === true,
-      )
+    ? layer.transitions?.findLast((item) => {
+        if (
+          !matchesTransitionSource(item, current) ||
+          (item.event && (event === undefined || evaluate(item.event, values) !== event))
+        ) {
+          return false
+        }
+
+        evaluateLocals(values, item.letBindings, true)
+
+        return evaluate(item.when, values) === true
+      })
     : undefined
   const next = transition?.to ?? current
   const state = layer.states?.find((candidate) => candidate.name === next)
@@ -166,6 +374,31 @@ function selectStatefulLayer(
   if (!state) {
     throw new Error(`Unknown current state in layer ${layer.name}: ${next}`)
   }
+
+  if (transition) {
+    if (
+      live ||
+      transition.transition.letBindings?.length ||
+      (source === state && state.letBindings?.length)
+    ) {
+      // Preserve outgoing lexical parents even if this state reenters immediately.
+      const parents = [...(source?.letBindings ?? []), ...(transition.letBindings ?? [])]
+      capturedInputs.set(
+        layer.name,
+        Object.fromEntries(parents.map(({ name }) => [name, values[name]])),
+      )
+    }
+
+    retireLocals(values, source?.letBindings)
+
+    if (source === state) {
+      for (const binding of state.letBindings ?? []) {
+        Reflect.deleteProperty(values, binding.name)
+      }
+    }
+  }
+
+  evaluateLocals(values, state.letBindings)
 
   return [state, transition]
 }
@@ -177,11 +410,14 @@ export function resolveLayers(
   advance = true,
   event?: RuntimeValue,
   derive?: DeriveLayerResolution,
+  scopes?: Map<string, TransitionScope>,
+  controllerFallbacks?: (resolution: LayerResolution) => readonly string[],
 ): LayerResolution {
   const activeLayers: Record<string, boolean> = Object.create(null)
   const states = new Map<string, string>()
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
+  const capturedInputs = new Map<string, VariableValues>()
 
   for (const layer of definition.layers) {
     const active = !layer.when || evaluate(layer.when, values) === true
@@ -196,6 +432,8 @@ export function resolveLayers(
       continue
     }
 
+    evaluateLocals(values, layer.letBindings)
+
     if (!stateful) {
       selection.push({ layer })
 
@@ -208,6 +446,8 @@ export function resolveLayers(
       advance,
       values,
       event,
+      capturedInputs,
+      !!scopes,
     )
     states.set(layer.name, state.name)
 
@@ -226,6 +466,13 @@ export function resolveLayers(
     values,
     derive,
     compiledDefinitionFacts(definition) !== undefined,
+    (resolution) => {
+      if (transitions.size || scopes?.size) {
+        const scopedFallbacks = controllerFallbacks?.(resolution)
+
+        resolveTransitions(selection, transitions, capturedInputs, values, scopes, scopedFallbacks)
+      }
+    },
   )
 }
 
@@ -237,12 +484,12 @@ function resolveSelection(
   values: VariableValues,
   derive?: DeriveLayerResolution,
   prepared = false,
+  prepareTransitions?: (resolution: LayerResolution) => void,
 ): LayerResolution {
-  return {
+  const resolution = {
     layout: undefined,
     selection: selectedLayers,
     prepared,
-    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
     composition: { layers: activeLayers, states: Object.fromEntries(states) },
     states,
     transitions,
@@ -250,6 +497,15 @@ function resolveSelection(
       name: '@layers',
       targets: renderLayerSelection(selectedLayers, values, undefined, prepared),
     },
+  }
+
+  // Controller fallback depends on the scoped presentation. Resolve its
+  // directional instructions before layout reads their timing providers.
+  prepareTransitions?.(resolution)
+
+  return {
+    ...resolution,
+    ...derive?.({ selection: selectedLayers, values, transitions, prepared }),
   }
 }
 
@@ -318,6 +574,40 @@ export function resolveComposition(
   const states = new Map(
     selection.flatMap(({ layer, state }) => (state ? [[layer.name, state.name]] : [])),
   )
+
+  for (const { layer, state } of selection) {
+    evaluateLocals(values, layer.letBindings)
+    const transition = transitions.get(layer.name)
+
+    if (transition) {
+      const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
+      evaluateLocals(values, source?.letBindings)
+      evaluateLocals(values, transition.letBindings, true)
+    }
+
+    evaluateLocals(values, state?.letBindings)
+  }
+
+  // Later layers and states may provide the winning controller alias.
+  let owners: TransitionOwners | undefined
+
+  for (const [name, transition] of transitions) {
+    owners ??= transitionOwners(selection, values)
+    const owned = ownedTransition(transition.transition, name, owners)
+
+    if (!owned) {
+      transitions.delete(name)
+
+      continue
+    }
+
+    evaluateLocals(values, owned.letBindings, true)
+
+    if (owned !== transition.transition) {
+      transitions.set(name, resolvedTransition(transition, owned))
+    }
+  }
+
   const layers = Object.assign(Object.create(null), composition.layers)
   return resolveSelection(selection, layers, states, transitions, values, derive)
 }
@@ -327,7 +617,7 @@ export function compositionTransitions(
   composition: Composition,
   from: Composition | undefined,
   selected: readonly CompositionTransition[],
-): ReadonlyMap<string, GuardedTransition> {
+): Map<string, GuardedTransition> {
   const transitions = new Map<string, GuardedTransition>()
 
   for (const identity of selected) {
@@ -384,6 +674,12 @@ function differs(before: LayerProperty | undefined, property: LayerProperty) {
   )
 }
 
+// Compare only the winning timing (including inherited defaults) and frames.
+// Other properties on the same target may have changed independently.
+function trackInstruction(sources: ReturnType<typeof transitionPropertySources>) {
+  return JSON.stringify([sources.timing?.timing, sources.property?.keyframes])
+}
+
 /**
  * One authored comparison feeds writes, playback selection and Presence takeovers.
  * @yields The declarations and transition sources in the next presentation.
@@ -392,18 +688,33 @@ export function* layerChanges(previous: LayerResolution, next: LayerResolution) 
   for (const { name: target, properties } of next.presentation.targets) {
     const before = previous.presentation.targets.find((entry) => entry.name === target)?.properties
     for (const property of properties) {
-      const transition = next.transitions.get(property.owner)?.transition
-      const sources = transitionPropertySources(transition, target, property.name)
+      // Controller declarations cannot play directional tracks. Counting one
+      // here would interrupt the scoped owner that determines its fallback.
+      // A restored ordinary declaration has no binding and can animate.
+      const selected = property.binding ? undefined : next.transitions.get(property.owner)
+      const changed = differs(
+        before?.find((candidate) => candidate.name === property.name),
+        property,
+      )
+      let transition = selected?.transition
+      let sources = transitionPropertySources(transition, target, property.name)
+
+      if (!changed && selected?.previous) {
+        const prior = transitionPropertySources(selected.previous, target, property.name)
+
+        if (trackInstruction(prior) === trackInstruction(sources)) {
+          transition = undefined
+          sources = transitionPropertySources(undefined, target, property.name)
+        }
+      }
+
       yield {
         target,
         property,
         transition,
         sources,
         key: layerPropertyKey(target, property.name),
-        changed: differs(
-          before?.find((candidate) => candidate.name === property.name),
-          property,
-        ),
+        changed,
       }
     }
   }

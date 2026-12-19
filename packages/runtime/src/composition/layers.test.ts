@@ -2,8 +2,18 @@ import selfFixture from '../../../../fixtures/self-target.json'
 import { decodeBundle } from '../model/definition.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import type { Definition, Expression, Layer, Property, Target } from '../model/definition.ts'
-import { layerTargets, type Composition } from './layers.ts'
-import { resolveLayers, resolveComposition, resolveLayerTracks } from '../full-resolution.ts'
+import {
+  layerTargets,
+  resolveLayers as resolveLiveLayers,
+  type Composition,
+  type TransitionScope,
+} from './layers.ts'
+import {
+  builtinValues,
+  resolveLayers,
+  resolveComposition,
+  resolveLayerTracks,
+} from '../full-resolution.ts'
 
 const ref = (name: string): Expression => ({ kind: 'reference', path: [name] })
 const targets = (properties: Record<string, string>): Target<Property>[] => [
@@ -157,6 +167,68 @@ describe('layer state machines', () => {
     expect(first.states.get('submission')).toBe('success')
     expect(second.transitions.size).toBe(0)
   })
+
+  it.each(['direct', 'alias'])(
+    'reads initial self-transition timing from the outgoing state (%s)',
+    (binding) => {
+      const source = definition([
+        {
+          ...machine,
+          states: [
+            {
+              name: 'idle',
+              letBindings: [{ name: 'sample', initializer: ref('next') }],
+              targets: [
+                {
+                  name: 'self',
+                  properties: [
+                    {
+                      kind: 'layout',
+                      name: '$layout',
+                      axes: { x: true, y: true, width: false, height: false },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'idle',
+              when: ref('go'),
+              transition: {
+                letBindings:
+                  binding === 'alias'
+                    ? [{ name: 'duration', initializer: ref('sample') }]
+                    : undefined,
+                timingExpression: {
+                  kind: 'call',
+                  function: 'tween',
+                  arguments: [
+                    { name: 'duration', value: ref(binding === 'alias' ? 'duration' : 'sample') },
+                  ],
+                },
+                targets: [],
+              },
+            },
+          ],
+        },
+      ])
+      let value = 0
+      const values = {
+        go: true,
+        get next() {
+          value += 100
+          return value
+        },
+      }
+
+      const initial = resolveLayers(source, values)
+
+      expect(initial.layout?.[0].timing).toMatchObject({ durationMs: 100 })
+    },
+  )
 
   it('does not match a wildcard when the machine has no initial state', () => {
     const source = definition([
@@ -623,6 +695,61 @@ describe('composition animation ownership', () => {
     { name: 'cover', targets: targets({ scale: '1' }) },
   ])
 
+  it('releases live transition locals when the only directional track becomes covered', () => {
+    const layers = definition([
+      {
+        ...machine,
+        transitions: [
+          {
+            from: 'idle',
+            to: 'loading',
+            when: ref('go'),
+            transition: {
+              letBindings: [{ name: 'duration', initializer: ref('delay') }],
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    {
+                      name: 'opacity',
+                      timingExpression: {
+                        kind: 'call',
+                        function: 'tween',
+                        arguments: [{ name: 'duration', value: ref('duration') }],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { name: 'cover', when: ref('covered'), targets: targets({ opacity: '0' }) },
+    ])
+    const scopes = new Map<string, TransitionScope>()
+
+    const update = (covered: boolean, previous?: ReadonlyMap<string, string>) =>
+      resolveLiveLayers(
+        layers,
+        builtinValues({ go: true, covered, delay: covered ? -1 : 200 }),
+        previous,
+        true,
+        undefined,
+        undefined,
+        scopes,
+      )
+
+    const visible = update(false)
+
+    expect(scopes.has('submission')).toBe(true)
+
+    const hidden = update(true, visible.states)
+
+    expect(styles(hidden)).toEqual({ opacity: '0', scale: '.8' })
+    expect(scopes.size).toBe(0)
+  })
+
   it.each([false, true])(
     'keeps intermediate motion only for the final owner (covered=%s)',
     (covered) => {
@@ -746,6 +873,71 @@ describe('hierarchical timing integration', () => {
     const [track] = hierarchicalTracks(hierarchicalDefinition([higher, lower]))
 
     expect(track.timing).toMatchObject({ kind: 'tween', durationMs: (higher + 1) * 100 })
+  })
+
+  it('updates the inherited duration without replaying a property with its own timing', () => {
+    const source = definition([
+      {
+        name: 'phase',
+        initialState: 'start',
+        targets: targets({ opacity: '1', scale: '2' }),
+        states: [
+          { name: 'start', targets: [] },
+          { name: 'end', targets: [] },
+        ],
+        transitions: [
+          {
+            from: 'start',
+            to: 'end',
+            when: { kind: 'boolean', value: true },
+            transition: {
+              letBindings: [{ name: 'duration', initializer: ref('delay') }],
+              timingExpression: {
+                kind: 'call',
+                function: 'tween',
+                arguments: [{ name: 'duration', value: ref('duration') }],
+              },
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    {
+                      name: 'opacity',
+                      timing: { kind: 'tween', durationMs: 500, easing: 'linear' },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ])
+    const scopes = new Map<string, TransitionScope>()
+
+    const update = (delay: number, previous?: ReadonlyMap<string, string>) =>
+      resolveLiveLayers(
+        source,
+        builtinValues({ delay }),
+        previous,
+        true,
+        undefined,
+        undefined,
+        scopes,
+      )
+
+    const before = update(100)
+    const after = update(200, before.states)
+
+    const tracks = resolveLayerTracks(
+      before,
+      after,
+      {},
+      () => '1',
+      () => {},
+    )
+
+    expect(tracks).toMatchObject([{ property: 'scale', timing: { durationMs: 200 } }])
   })
 
   it('applies shared timing from a transition without a body', () => {

@@ -3,7 +3,7 @@ use crate::expression::{
     ExprExt, Expression, ExpressionKind, Name, NamedEntry, Scope, SymbolKind, Type,
 };
 use crate::ir::LetBinding;
-use liva_syntax::ast::{AstNode, HasHeader, Motion, Property, expression::Expr};
+use liva_syntax::ast::{AstNode, HasHeader, Property, expression::Expr};
 use liva_syntax::{Diagnostic, Range};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,13 +28,19 @@ fn hold_shape(property: &str) -> Option<HoldShape> {
 /// attachments through whole-value aliases before ordinary forward inference.
 /// Leave invalid calls and cycles to the normal expression diagnostics.
 pub(crate) fn infer_vector_holds(
-    motion: &Motion,
+    node: &impl AstNode,
     bindings: &BTreeMap<String, &Expr>,
     scope: &mut Scope,
 ) {
+    if bindings.is_empty() {
+        return;
+    }
+
     let mut visited = BTreeSet::new();
 
-    for property in motion.syntax().descendants().filter_map(Property::cast) {
+    // Resolve source aliases before output names are qualified.
+    let source = Scope::motion();
+    for property in node.syntax().descendants().filter_map(Property::cast) {
         let Some(attachment) = property.attachment() else {
             continue;
         };
@@ -46,26 +52,37 @@ pub(crate) fn infer_vector_holds(
             continue;
         }
 
-        let mut current = attachment.to_output();
+        let mut current = attachment;
 
         while let Ok(Expression {
             kind: ExpressionKind::Reference { path },
-        }) = current
+        }) = current.to_output(&source)
         {
             let [name] = path.as_slice() else { break };
-            let Some(binding) = bindings.get(&name.text) else {
+            // Follow aliases from their declaration scope, including shadowing
+            // between the attachment and the hold being inferred.
+            let Some(declaration) = current.syntax().ancestors().find_map(|owner| {
+                owner
+                    .children()
+                    .filter_map(liva_syntax::ast::LetBinding::cast)
+                    .find(|binding| binding.header().as_deref() == Some(&name.text))
+            }) else {
+                break;
+            };
+            let Some(binding) = declaration.initializer() else {
                 break;
             };
 
-            if !visited.insert(name.text.clone()) {
+            if !visited.insert(binding.range().start) {
                 break;
             }
 
-            current = binding.to_output();
-
             if let Ok(Expression {
                 kind: ExpressionKind::Call { function, .. },
-            }) = &current
+            }) = binding.to_output(&source)
+                && bindings
+                    .get(&name.text)
+                    .is_some_and(|local| local.syntax() == binding.syntax())
                 && function.text == HOLD.name
                 && matches!(
                     scope.local(&name.text).map(|s| &s.kind),
@@ -75,6 +92,7 @@ pub(crate) fn infer_vector_holds(
             {
                 scope.resolve(&name.text, Type::Controller(VECTOR));
             }
+            current = binding;
         }
     }
 }
@@ -147,22 +165,35 @@ enum Origin {
 #[derive(Default)]
 pub(crate) struct ControllerBindings {
     bindings: Vec<LetBinding>,
+    next_id: usize,
     origins: BTreeMap<String, Origin>,
     unmatched: BTreeMap<usize, Range>,
-    addresses: BTreeMap<usize, AttachmentAddress>,
+    addresses: BTreeMap<usize, (AttachmentAddress, Range)>,
 }
 
 impl ControllerBindings {
     /// Keeps a lowered let and its inferred controller identity. The range identifies
     /// its initializer when an unmatched originating call must be diagnosed.
     pub(crate) fn declare(&mut self, binding: LetBinding, value_type: Option<&Type>, range: Range) {
+        self.register(&binding, value_type, range);
+        self.bindings.push(binding);
+    }
+
+    pub(crate) fn register(
+        &mut self,
+        binding: &LetBinding,
+        value_type: Option<&Type>,
+        range: Range,
+    ) {
         if matches!(value_type, Some(Type::Controller(_)))
             && !self.origins.contains_key(&binding.name)
         {
             let origin = match &binding.initializer.kind {
                 ExpressionKind::Call { .. } => {
-                    self.unmatched.insert(self.bindings.len(), range);
-                    Origin::Declaration(self.bindings.len())
+                    let id = self.next_id;
+                    self.next_id += 1;
+                    self.unmatched.insert(id, range);
+                    Origin::Declaration(id)
                 }
                 ExpressionKind::Reference { path } if path.len() == 1 => {
                     Origin::Alias(path[0].text.clone())
@@ -174,15 +205,19 @@ impl ControllerBindings {
 
             self.origins.insert(binding.name.clone(), origin);
         }
-
-        self.bindings.push(binding);
     }
 
     /// Layer indices start at zero. State zero means common layer styles; one and
     /// above identify the layer's states in declaration order.
-    pub(crate) fn scope(&mut self, layer: usize, state: usize) -> ControllerScope<'_> {
+    pub(crate) fn scope<'a>(
+        &'a mut self,
+        layer: usize,
+        state: usize,
+        locals: &'a mut Vec<LetBinding>,
+    ) -> ControllerScope<'a> {
         ControllerScope {
             bindings: self,
+            locals,
             layer,
             state,
         }
@@ -213,18 +248,42 @@ impl ControllerBindings {
     }
 
     /// Returns completed let IR and one diagnostic per unmatched originating call.
-    pub(crate) fn finish(self) -> (Vec<LetBinding>, Vec<Diagnostic>) {
-        let diagnostics = self
-            .unmatched
-            .into_values()
-            .map(|range| {
-                Diagnostic::error(
-                    "semantic.controller",
-                    "Controller is not bound to a property",
-                    range,
+    pub(crate) fn finish(
+        mut self,
+        layers: &mut [crate::ir::Layer],
+    ) -> (Vec<LetBinding>, Vec<Diagnostic>) {
+        let mut diagnostics = vec![];
+        // Controller IDs span multiple lexical binding lists. Lower each hold
+        // in its owning list once all descendant attachments are known.
+        for binding in self
+            .bindings
+            .iter_mut()
+            .chain(layers.iter_mut().flat_map(|layer| {
+                layer.let_bindings.iter_mut().chain(
+                    layer
+                        .states
+                        .iter_mut()
+                        .flat_map(|state| &mut state.let_bindings),
                 )
-            })
-            .collect();
+            }))
+        {
+            if let Some(Origin::Declaration(id)) = self.origins.get(&binding.name)
+                && let Some((address, range)) = self.addresses.get(id)
+                && matches!(binding.initializer.kind, ExpressionKind::Call { .. })
+                && let Err(error) =
+                    lower_hold(&mut binding.initializer, &address.property, range.clone())
+            {
+                diagnostics.push(error);
+            }
+        }
+
+        diagnostics.extend(self.unmatched.into_values().map(|range| {
+            Diagnostic::error(
+                "semantic.controller",
+                "Controller is not bound to a property",
+                range,
+            )
+        }));
 
         (self.bindings, diagnostics)
     }
@@ -234,6 +293,7 @@ impl ControllerBindings {
 /// preserve the stable synthetic names of independently owned inline controllers.
 pub(crate) struct ControllerScope<'a> {
     bindings: &'a mut ControllerBindings,
+    locals: &'a mut Vec<LetBinding>,
     layer: usize,
     state: usize,
 }
@@ -258,8 +318,20 @@ impl ControllerScope<'_> {
                     "$controller_{}_{}_{target}_{property}",
                     self.layer, self.state
                 );
-                let origin = self.bindings.bindings.len();
-                self.bindings.bindings.push(LetBinding {
+                let origin = self.bindings.next_id;
+                self.bindings.next_id += 1;
+                self.bindings
+                    .origins
+                    .insert(name.clone(), Origin::Declaration(origin));
+                // An inline link that reads locals must be evaluated with the style
+                // that owns it. Motion-only calls keep their existing lifetime.
+                let bindings = if reads_local(&expression) {
+                    &mut *self.locals
+                } else {
+                    &mut self.bindings.bindings
+                };
+
+                bindings.push(LetBinding {
                     name: name.clone(),
                     initializer: expression,
                 });
@@ -284,7 +356,7 @@ impl ControllerScope<'_> {
 
         // Keep validation state at the originating declaration, so aliases share
         // one address without adding compiler bookkeeping to expression IR.
-        if let Some(previous) = self.bindings.addresses.get(&origin) {
+        if let Some((previous, _)) = self.bindings.addresses.get(&origin) {
             // Repeated declarations at this address share the lowered call.
             if previous == &address {
                 return Ok(expression);
@@ -298,13 +370,25 @@ impl ControllerScope<'_> {
         }
 
         self.bindings.unmatched.remove(&origin);
-        lower_hold(
-            &mut self.bindings.bindings[origin].initializer,
-            property,
-            range,
-        )?;
-        self.bindings.addresses.insert(origin, address);
+        self.bindings.addresses.insert(origin, (address, range));
 
         Ok(expression)
+    }
+}
+
+fn reads_local(expression: &Expression) -> bool {
+    match &expression.kind {
+        ExpressionKind::Reference { path } => path[0].text.starts_with('#'),
+        ExpressionKind::Object {
+            properties: arguments,
+        }
+        | ExpressionKind::Call { arguments, .. } => arguments
+            .iter()
+            .any(|argument| reads_local(&argument.value)),
+        ExpressionKind::Binary { left, right, .. } => reads_local(left) || reads_local(right),
+        ExpressionKind::Unary { operand, .. } => reads_local(operand),
+        ExpressionKind::Number { .. }
+        | ExpressionKind::Boolean { .. }
+        | ExpressionKind::String { .. } => false,
     }
 }

@@ -39,7 +39,6 @@ fn event_blocks_reject_invalid_input_scope_and_bodies() {
         "on pointer.release { transition idle -> idle when true } layer base {}",
         "layer base { state idle initial {} on pointer.release { on pointer.release {} } }",
         "layer base { state idle initial {} on pointer.release { opacity: 1 } }",
-        "layer base { state idle initial {} on pointer.release { let invalid = 1 } }",
     ] {
         let result = compile(
             &format!("motion example {{ let pointer = drag(target: self); {body} }}"),
@@ -104,7 +103,7 @@ fn event_blocks_reject_decorators_and_nontransition_bodies() {
             result.diagnostics.iter().any(|diagnostic| {
                 diagnostic.code == "semantic.event"
                     && diagnostic.message
-                        == "on blocks contain only layer transitions and accept no decorator"
+                        == "on blocks contain only let declarations and layer transitions and accept no decorator"
             }),
             "{event}: {:?}",
             result.diagnostics

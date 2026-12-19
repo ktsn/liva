@@ -245,3 +245,113 @@ fn incomplete_local_declarations_hide_builtin_completions() {
 
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn prefix_decorators_see_block_bindings_but_guards_see_the_parent() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(duration: boolean) {
+        @tween(duration: duration) layer base when duration {
+            let duration = 100
+            opacity: 1
+        }
+    }";
+    let found = hovers(source);
+
+    for (suffix, expected) in [("duration)", "number"), ("duration {", "boolean")] {
+        let offset = source.find(suffix).unwrap();
+        let completion = completions(source, offset + "dur".len());
+
+        assert!(
+            found.iter().any(|hover| hover.range.start == offset
+                && hover.label == format!("duration: {expected}")),
+            "{found:?}"
+        );
+        assert!(
+            completion
+                .iter()
+                .any(|item| item.label == "duration" && item.detail == expected),
+            "{completion:?}"
+        );
+    }
+}
+
+#[test]
+fn adjacent_states_do_not_inherit_sibling_bindings() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(xval: boolean) { layer base {
+        state a initial { let xval = 1 }state b {
+            let y = true
+            transition -> a when xval && y
+        }
+    } }";
+    let offset = source.rfind("xval").unwrap();
+
+    let found = hovers(source);
+    let completion = completions(source, offset + "xv".len());
+
+    assert!(
+        found
+            .iter()
+            .any(|hover| hover.range.start == offset && hover.label == "xval: boolean"),
+        "{found:?}"
+    );
+    assert!(
+        completion
+            .iter()
+            .any(|item| item.label == "xval" && item.detail == "boolean"),
+        "{completion:?}"
+    );
+}
+
+#[test]
+fn unfinished_state_keeps_its_bindings_for_completions_at_eof() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(xval: boolean) { layer base {
+        state a initial { let xval = 1; transition -> a when xv";
+
+    let completion = completions(source, source.len());
+
+    assert!(
+        completion
+            .iter()
+            .any(|item| item.label == "xval" && item.detail == "number"),
+        "{completion:?}"
+    );
+}
+
+#[test]
+fn guard_completion_at_opening_brace_uses_the_enclosing_parameter() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test(ready: boolean) { layer base when re{ let ready = 1 } }";
+    let offset = source.find("{ let").unwrap();
+
+    let found = completions(source, offset);
+
+    assert!(
+        found
+            .iter()
+            .any(|item| item.label == "ready" && item.detail == "boolean"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn handler_completion_at_opening_brace_uses_the_enclosing_drag() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test { let pointer = drag(target: self)
+        layer base { on pointer.rel{ let pointer = 1 } }
+    }";
+    let offset = source.find("rel{").unwrap() + "rel".len();
+
+    let found = completions(source, offset);
+
+    assert!(
+        found.iter().any(|item| item.label == "release"),
+        "{found:?}"
+    );
+}

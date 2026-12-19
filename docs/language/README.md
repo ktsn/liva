@@ -101,6 +101,50 @@ declarations. Cycles are compile errors. When parameters or reactive sources
 change, Liva evaluates bindings in dependency order before conditions and CSS
 templates.
 
+A nested block can use enclosing names and shadow them with its own declarations.
+Each name can be declared once per scope. Siblings and parents cannot read a
+child's locals. Activation conditions, event headers and transition guards see
+the enclosing scope, since they run before the body starts.
+
+```liva
+motion walk(scale: number, jumping: boolean) {
+  let baseHeight = 10
+
+  layer step {
+    let height = baseHeight * scale
+    state grounded initial {}
+
+    state airborne {
+      let jumpHeight = height * 1.2
+      sprite { translate: 0 ${-jumpHeight}px }
+      transition -> grounded when !jumping
+    }
+
+    transition grounded -> airborne when jumping
+  }
+}
+```
+
+Each instance owns its bindings. For example, changing `scale` while airborne
+updates `jumpHeight`. Leaving and reentering a scope creates fresh bindings.
+An invalid update discards candidate resources and keeps the accepted input
+and presentation.
+
+| Scope             | Created                 | Released                   |
+| ----------------- | ----------------------- | -------------------------- |
+| Motion            | Instance initialization | Disposal                   |
+| Layer             | Activation              | Deactivation               |
+| State             | Entry                   | Exit                       |
+| Transition        | Start                   | Completion or interruption |
+| `on`              | Event delivery          | End of handling            |
+| `enter` / `leave` | Playback start          | Completion or interruption |
+
+A transition reads its source state and event handler as they were when it
+started. Even a transition back to the same state creates fresh state locals.
+During playback, transition locals can react to their own subscriptions and
+changes in motion or layer inputs. A change to the resulting timing or
+keyframes updates playback. Unrelated inputs leave the running track alone.
+
 ## Built-in types
 
 | Parameter type           | Example annotation                 |
@@ -192,7 +236,7 @@ let dragging = pointer.active
 let horizontal = pointer.offset.x
 ```
 
-Parameters, `let` bindings, and targets share a scope within each motion regardless
+Parameters, motion-level `let` bindings, and targets share a scope regardless
 of declaration order. Each name can declare one variable. Referencing the same
 target in several layers or states uses the same variable.
 

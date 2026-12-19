@@ -3,10 +3,10 @@ import type {
   EvaluatedLayer,
   LayerResolution,
 } from '../composition/layers.ts'
-import type { Definition } from '../model/definition.ts'
+import type { CallExpression, Definition } from '../model/definition.ts'
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { BrowserExecutor, ActiveTrack, Receiver } from './browser-executor.ts'
-import type { LetBindingGraph } from '../evaluation/let-bindings.ts'
+import type { EvaluationOwner, LetBindingGraph } from '../evaluation/let-bindings.ts'
 import type { EvaluationBuiltins, ReactiveBuiltins } from '../evaluation/reactive-value.ts'
 import type { RuntimeDiagnostic } from './execution-contracts.ts'
 import type { ResolvedMotionRuntime } from './motion-runtime.ts'
@@ -83,12 +83,19 @@ export interface EvaluationProgram {
 
 /** Owns evaluation resources for one mounted Motion. */
 export interface MotionEvaluation {
-  /** Accepts a complete evaluation after validate returns. A thrown validation rejects it. */
+  /** Validate synchronously. An owner can defer acceptance through effect preparation. */
   evaluate<T>(
     inputs: VariableValues,
     validate: (values: VariableValues) => T,
     notification?: ReactiveNotification,
+    owner?: EvaluationOwner,
   ): T
+  /** Creates an independent evaluation bound to the captured playback targets. */
+  playback(graph: LetBindingGraph, targets: ReadonlyMap<string, HTMLElement>): MotionEvaluation
+  /** Release completed transition calls without resampling other scopes. */
+  release(calls: Iterable<CallExpression>): void
+  /** Delay disposal of outgoing calls until their terminal writes have completed. */
+  deferDisposal(): Cleanup
   /** Connects to the current receivers after the previous binding has been released. */
   bind(notify: ReactiveListener): void
   /** Releases the current receiver binding while retaining accepted evaluation data. */
@@ -98,6 +105,8 @@ export interface MotionEvaluation {
 }
 
 export interface MotionFeature extends MotionHooks {
+  /** Receiver configuration by lexical name for sources created after initialization. */
+  readonly localSources?: LetBindingGraph['localSources']
   bindRoot?(root: FeatureRoot): Cleanup | void
   /**
    * Runs before Vue patches an existing Motion root. afterPatch queues work
@@ -106,6 +115,8 @@ export interface MotionFeature extends MotionHooks {
   beforeUpdateRoot?(root: FeatureRoot, afterPatch: (callback: () => void) => void): void
   beforeUnbindRoot?(root: FeatureRoot): void
   inspect?(runtime: ResolvedMotionRuntime): RuntimeInspection
+  /** Target/property keys forced to ordinary CSS by scoped owners, before evaluating directional locals. */
+  readonly controllerFallbacks?: (resolution: LayerResolution) => readonly string[]
   readonly resolvePresentation?: (input: LivePresentationInput) => LayerResolution
   createEvaluation?(program: EvaluationProgram): MotionEvaluation
 }

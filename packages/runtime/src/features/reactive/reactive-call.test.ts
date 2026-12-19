@@ -1,3 +1,5 @@
+import { resolveComposition, resolveLayers } from '../../composition/layers.ts'
+import type { Definition } from '../../model/definition.ts'
 import { createEventValue } from '../../evaluation/events.ts'
 import { ReactiveCallStore } from './reactive-call-store.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -79,6 +81,182 @@ function installCounter() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('stable reactive calls', () => {
+  it('recreates a retired site on reentry and retains terminal input until handoff', () => {
+    const { instances, disposed, publishers, commits } = installCounter()
+    const store = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
+    const first = callSite('counter')
+    const second = callSite('counter')
+    const notify = vi.fn<() => void>()
+    store.bind((source, publish) => source.bind(new Map(), publish), notify)
+
+    store.evaluate((calls) => {
+      calls.invokeAt(first, { input: 1 })
+      calls.invokeAt(second, { input: 2 })
+    })
+
+    const finish = store.deferDisposal()
+
+    store.evaluate((calls) => {
+      calls.invokeAt(first, { input: 3 })
+      calls.retire?.(first)
+      calls.invokeAt(first, { input: 4 })
+      calls.invokeAt(second, { input: 2 })
+    })
+
+    expect(instances).toHaveLength(3)
+    expect(commits).toEqual([3])
+    expect(disposed).toEqual([])
+
+    finish()
+    store.release([second])
+    publishers[0]()
+    publishers[1]()
+    publishers[2]()
+
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(disposed).toEqual([instances[0], instances[1]])
+
+    store.dispose()
+
+    expect(disposed).toEqual([instances[0], instances[1], instances[2]])
+  })
+
+  it('disposes a completed call even when its backend cleanup fails', () => {
+    const { instances, disposed } = installCounter()
+    const store = new ReactiveCallStore((name, args) => functions.callBuiltin(name, args))
+    const site = callSite('counter')
+
+    store.bind(
+      () => () => {
+        throw new Error('Failed unbind')
+      },
+      () => {},
+    )
+    store.evaluate((calls) => calls.invokeAt(site, { input: 1 }))
+
+    expect(() => store.release([site])).toThrow('Failed unbind')
+    expect(disposed).toEqual([instances[0]])
+
+    store.dispose()
+  })
+
+  it('unbinds transient sources after sampling and rolls back failed candidates', () => {
+    const active = new Set<ReactiveSubscription>()
+    const store = new ReactiveCallStore(() => ({
+      value: 1,
+      bind: () => () => {},
+    }))
+    const site = callSite('source')
+    const transient = callSite('transient')
+    store.bind(
+      (source) => {
+        active.add(source)
+        return () => active.delete(source)
+      },
+      () => {},
+    )
+
+    store.evaluate((calls) => calls.invokeAt(site, {}))
+    const [original] = active
+
+    expect(() =>
+      store.evaluate((calls) => {
+        calls.invokeAt(transient, {})
+        expect(active.size).toBe(2)
+        throw new Error('Invalid')
+      }),
+    ).toThrow('Invalid')
+
+    expect([...active]).toEqual([original])
+
+    store.evaluate((calls) => {
+      calls.invokeAt(site, {})
+      calls.invokeAt(transient, {})
+      calls.retire?.(transient)
+    })
+
+    expect([...active]).toEqual([original])
+
+    store.dispose()
+  })
+
+  it('retains active calls across updates and retires them on exit independently per instance', () => {
+    const { instances, commits, disposed, publishers } = installCounter()
+    const definition: Definition = {
+      name: 'step',
+      layers: [
+        {
+          name: 'active',
+          when: { kind: 'reference', path: ['active'] },
+          letBindings: bindings,
+          targets: [
+            {
+              name: 'self',
+              properties: [
+                {
+                  name: 'opacity',
+                  value: {
+                    kind: 'template',
+                    parts: [{ kind: 'reference', path: ['alias', 'input'] }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const first = new EvaluationFixture([], {})
+    const second = new EvaluationFixture([], {})
+    const notify = vi.fn<() => void>()
+
+    first.bind(new Map(), notify)
+
+    function sample(fixture: EvaluationFixture, input: number, active = true, fail = false) {
+      return fixture.evaluate({ active, input }, (values) => {
+        const result = resolveLayers(definition, values)
+
+        if (fail) {
+          throw new Error('Invalid presentation')
+        }
+
+        const preview = resolveComposition(definition, values, result.composition)
+        expect(preview.presentation).toEqual(result.presentation)
+        expect(result.presentation.targets[0]?.properties[0].value).toBe(
+          active ? String(input) : undefined,
+        )
+      })
+    }
+
+    sample(first, 1)
+    sample(second, 2)
+    sample(first, 1)
+
+    expect(instances).toHaveLength(2)
+    expect(commits).toEqual([])
+
+    sample(first, 3)
+    expect(commits).toEqual([3])
+
+    sample(first, 3, false)
+    notify.mockClear()
+    publishers[0]()
+
+    expect(notify).not.toHaveBeenCalled()
+    expect(disposed).toEqual([instances[0]])
+
+    expect(() => sample(first, 4, true, true)).toThrow('Invalid presentation')
+    expect(disposed).toEqual([instances[0], instances[2]])
+
+    sample(first, 4)
+    expect(instances).toHaveLength(4)
+
+    first.dispose()
+    second.dispose()
+
+    expect(disposed).toEqual([instances[0], instances[2], instances[3], instances[1]])
+  })
+
   it.each([false, true])(
     'preserves rejection/cleanup causes, releases every new call, suppresses failed publications and permits reuse when second cleanup fails=%s',
     async (secondFails) => {

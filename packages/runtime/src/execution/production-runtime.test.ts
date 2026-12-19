@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
-import type { DefinitionBundle } from '../model/definition.ts'
+import type { CallExpression, DefinitionBundle } from '../model/definition.ts'
 
 it('rejects incomplete generated playback tables before returning a bundle', async () => {
   const { loadGeneratedBundle } = await import('../model/definition.ts')
@@ -35,6 +35,61 @@ it('rejects incomplete generated playback tables before returning a bundle', asy
   expect(() => loadGeneratedBundle(json, layers, [[1, []]], facts)).toThrow(
     'Invalid compiled Liva let program',
   )
+})
+
+it('retires the exact nested calls evaluated by a generated transient scope', async () => {
+  const { loadGeneratedBundle } = await import('../model/definition.ts')
+  const { definitionRecordAddresses, prepareLayerProgram } =
+    await import('../composition/prepare-layer-program.ts')
+  const { LetBindingGraph, evaluateLocals } = await import('../evaluation/let-bindings.ts')
+  const { evaluateReactive } = await import('../evaluation/expression.ts')
+  const inner: CallExpression = { kind: 'call', function: 'source', arguments: [] }
+  const outer: CallExpression = {
+    kind: 'call',
+    function: 'observe',
+    arguments: [{ name: 'input', value: inner }],
+  }
+  const definitions = [
+    {
+      name: 'live',
+      layers: [],
+      enter: { letBindings: [{ name: 'value', initializer: outer }], targets: [] },
+    },
+  ]
+  const records = definitionRecordAddresses(definitions)
+  const [layers, bindings, facts] = prepareLayerProgram(definitions, records)
+  const json = JSON.stringify({ schemaVersion: 3, definitions })
+
+  expect(() => loadGeneratedBundle(json, layers, [], facts)).toThrow(
+    'Missing compiled Liva let program',
+  )
+
+  const bundle = loadGeneratedBundle(
+    json,
+    layers,
+    bindings,
+    facts,
+    [],
+    [[evaluateReactive, [records.get(inner)!, records.get(outer)!]]],
+  )
+  const invoked: CallExpression[] = []
+  const retired: CallExpression[] = []
+  const graph = new LetBindingGraph([])
+
+  graph.evaluate(
+    {},
+    {
+      invokeAt: (call) => invoked.push(call),
+      retire: (call) => retired.push(call),
+    },
+    (values) => evaluateLocals(values, bundle.definitions[0].enter!.letBindings, true),
+  )
+
+  expect(invoked.map((call) => call.function)).toEqual(['source', 'observe'])
+  expect(retired).toHaveLength(invoked.length)
+  for (const call of invoked) {
+    expect(retired).toContain(call)
+  }
 })
 
 it('keeps folded values and evaluator implementations with their own generated bundle', async () => {

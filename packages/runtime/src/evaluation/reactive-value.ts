@@ -18,6 +18,8 @@ export type SourceConnection = (
 
 export interface ReactiveSubscription {
   readonly value: RuntimeValue
+  /** Read a candidate-only receiver snapshot without installing live listeners. */
+  readPreview?(targets: ReadonlyMap<string, HTMLElement>): RuntimeValue
   bind(
     targets: ReadonlyMap<string, HTMLElement>,
     update: (value: RuntimeValue, notification?: ReactiveNotification) => void,
@@ -29,6 +31,8 @@ export type FunctionArguments = Readonly<Record<string, RuntimeValue>>
 /** Preparation is pure. Commit must not throw; notifications are delivered after the transaction. */
 export interface PreparedUpdate {
   readonly value: RuntimeValue
+  /** Expose terminal controller input for observation until commit or discard. */
+  stageControl?(): void
   commit(): void
   discard(): void
 }
@@ -61,6 +65,7 @@ export interface ReactiveCall extends ReactiveSubscription {
 export type FunctionResult = RuntimeValue | ReactiveSubscription | ReactiveCall
 
 export interface EvaluationBuiltins {
+  readonly reactive?: ReactiveBuiltins
   readonly constants?: Readonly<Record<string, RuntimeValue>>
   readonly functions?: Readonly<Record<string, (args: FunctionArguments) => RuntimeValue>>
 }

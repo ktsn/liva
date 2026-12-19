@@ -2,7 +2,16 @@ import { PreviewExecution } from './preview-execution.ts'
 import { createBrowserRuntimeHarness } from '../../__test__/helpers/browser-runtime.ts'
 import selfFixture from '../../../../../fixtures/self-target.json'
 import fixture from '../../../../../fixtures/toggle.json'
-import { decodeBundle, type Definition as PropertyIRDefinition } from '../../model/definition.ts'
+import {
+  definitionRecordAddresses,
+  prepareLayerProgram,
+} from '../../composition/prepare-layer-program.ts'
+import { evaluateLocal } from '../../evaluation/expression.ts'
+import {
+  loadGeneratedBundle,
+  decodeBundle,
+  type Definition as PropertyIRDefinition,
+} from '../../model/definition.ts'
 import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -11,7 +20,7 @@ import {
   testAppContext,
   type RuntimeAssembly,
 } from '../../__test__/helpers/assembly.ts'
-import type { Definition } from '../../model/definition.ts'
+import type { Declaration, Definition } from '../../model/definition.ts'
 import { PresenceOperation } from '../presence/presence-operation.ts'
 import { BrowserExecutor } from '../../execution/browser-executor.ts'
 import { MotionRuntime } from '../../execution/motion-runtime.ts'
@@ -64,10 +73,10 @@ const from = { layers: { base: true, active: false }, states: {} }
 const to = { layers: { base: true, active: true }, states: {} }
 const registrations: { assembly: RuntimeAssembly; element: HTMLElement }[] = []
 
-function setup(definition = source) {
+function setup(definition = source, inputs: Record<string, unknown> = {}) {
   const element = document.createElement('div')
   const errors: RuntimeDiagnostic[] = []
-  const assembly = assembleRuntime(definition, {}, (diagnostic) => errors.push(diagnostic))
+  const assembly = assembleRuntime(definition, inputs, (diagnostic) => errors.push(diagnostic))
 
   document.body.append(element)
   assembly.executor.bind([['body', element]])
@@ -83,7 +92,530 @@ afterEach(() => {
   }
 })
 
+const local = (name: string, value: number) => ({
+  name,
+  initializer: { kind: 'number' as const, value },
+})
+const variable = (name: string) => ({
+  kind: 'template' as const,
+  parts: [{ kind: 'reference' as const, path: [name] }],
+})
+const state = (name: string, value: number) => ({
+  name,
+  letBindings: [local(name, value)],
+  targets: [{ name: 'body', properties: [{ name: 'opacity', value: variable(name) }] }],
+})
+
+function coveredTransition(properties: readonly Declaration[], advance: boolean): Definition {
+  return {
+    name: 'covered',
+    layers: [
+      {
+        name: 'step',
+        initialState: 'rest',
+        targets: [{ name: 'body', properties }],
+        states: [state('rest', 0.2), state('moving', 0.8)],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: { kind: 'boolean', value: advance },
+            transition: {
+              timing: properties.length ? undefined : timing,
+              letBindings: [
+                {
+                  name: 'peak',
+                  initializer: {
+                    kind: 'binary',
+                    operator: '/',
+                    left: { kind: 'number', value: 1 },
+                    right: { kind: 'number', value: 0 },
+                  },
+                },
+              ],
+              targets: [
+                {
+                  name: 'body',
+                  timing,
+                  timingProperties: ['opacity'],
+                  properties: [
+                    { name: 'opacity', keyframes: [{ offset: 0.5, value: variable('peak') }] },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      source.layers[0],
+    ],
+  }
+}
+
+const reference = (name: string) => ({ kind: 'reference' as const, path: [name] })
+const rotate = (value: string) => ({ name: 'rotate', value: { kind: 'literal' as const, value } })
+
+function controlledRotation(
+  sibling: boolean,
+  mode: 'fallback' | 'attached' | 'missing' = 'fallback',
+): Definition {
+  const trigger = reference('active')
+  const opacity = (value: string) =>
+    sibling ? [{ name: 'opacity', value: { kind: 'literal' as const, value } }] : []
+  const rest = [rotate(mode === 'attached' ? '20deg' : 'x 20deg'), ...opacity('0.2')]
+  const moving = mode === 'missing' ? [] : [rotate('x 80deg'), ...opacity('0.8')]
+
+  // Negative duration makes evaluation of an obscured transition observable.
+  const tween = {
+    name: 'rotationTiming',
+    initializer: {
+      kind: 'call',
+      function: 'tween',
+      arguments: [
+        { name: 'duration', value: { kind: 'number', value: mode === 'fallback' ? 1000 : -1 } },
+        { name: 'easing', value: reference('linear') },
+      ],
+    },
+  } as const
+
+  const definition: Definition = {
+    name: 'rotation',
+    parameters: [{ name: 'active', type: 'boolean' }],
+    letBindings: [
+      {
+        name: 'rotation',
+        initializer: {
+          kind: 'call',
+          function: 'link',
+          arguments: [{ name: 'input', value: { kind: 'number', value: 0 } }],
+        },
+      },
+    ],
+    layers: [
+      {
+        name: 'step',
+        initialState: 'rest',
+        targets: [],
+        states: [
+          { name: 'rest', targets: [{ name: 'body', properties: rest }] },
+          { name: 'moving', targets: [{ name: 'body', properties: moving }] },
+        ],
+        transitions: [
+          {
+            from: 'rest',
+            to: 'moving',
+            when: trigger,
+            transition: {
+              letBindings: [tween],
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    { name: 'rotate', timingExpression: reference('rotationTiming') },
+                    ...(sibling ? [{ name: 'opacity', timing }] : []),
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        name: 'control',
+        when: trigger,
+        letBindings: [{ name: 'alias', initializer: reference('rotation') }],
+        targets: [
+          {
+            name: 'body',
+            properties: [
+              {
+                name: 'rotate',
+                value: { kind: 'binding', expression: reference('alias') },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+
+  return decodeBundle(JSON.stringify({ schemaVersion: 3, definitions: [definition] }))
+    .definitions[0]
+}
+
 describe('scoped preview operations', () => {
+  it('inspects an inactive generated state without replacing the live local values', () => {
+    const states = [state('rest', 0.2), state('moving', 0.8)]
+    const definitions = [
+      { name: 'walk', layers: [{ name: 'step', initialState: 'rest', targets: [], states }] },
+    ]
+    const records = definitionRecordAddresses(definitions)
+    const bundle = loadGeneratedBundle(
+      JSON.stringify({ schemaVersion: 3, definitions }),
+      ...prepareLayerProgram(definitions, records),
+      states.map(({ letBindings }) => [
+        records.get(letBindings[0].initializer)!,
+        letBindings[0].initializer.value,
+      ]),
+      [
+        [
+          evaluateLocal,
+          states.map(({ targets }) => records.get(targets[0].properties[0].value.parts[0])!),
+        ],
+      ],
+    )
+    const { inspection, element } = setup(bundle.definitions[0])
+
+    const selected = inspection.inspectComposition({
+      layers: {},
+      states: { step: 'moving' },
+    })
+
+    expect(selected.presentation.targets[0].properties[0].value).toBe('0.8')
+    expect(element.style.opacity).toBe('0.2')
+  })
+
+  it('samples new interaction locals from the preview receiver and leaves live subscriptions intact', () => {
+    const input = {
+      kind: 'call',
+      function: 'interaction',
+      arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
+    } as const
+    const layers: Definition['layers'] = ['base', 'active'].map((name) => ({
+      name,
+      when: { kind: 'boolean', value: name === 'base' },
+      letBindings: [{ name, initializer: { ...input } }],
+      targets: [
+        {
+          name: 'self',
+          properties: [
+            {
+              name: '--focus',
+              value: { kind: 'template', parts: [{ kind: 'reference', path: [name, 'focus'] }] },
+            },
+          ],
+        },
+      ],
+    }))
+    const element = document.createElement('button')
+    document.body.append(element)
+    const assembly = assembleRuntime({ name: 'focused', layers })
+    registrations.push({ assembly, element })
+    assembly.executor.bind([['self', element]])
+
+    element.focus()
+
+    expect(element.style.getPropertyValue('--focus')).toBe('true')
+
+    const selected = assembly.inspection.inspectComposition(to)
+
+    expect(selected.presentation.targets[0].properties[0].value).toBe('true')
+
+    const preview = assembly.inspection.previewComposition(from, to)
+    preview.end()
+    element.blur()
+
+    expect(element.style.getPropertyValue('--focus')).toBe('false')
+  })
+
+  const coveredCases = [
+    ['nothing', []],
+    ['scale', [{ name: 'scale', value: { kind: 'literal', value: '1' } }]],
+    [
+      'layout',
+      [
+        {
+          kind: 'layout',
+          name: '$layout',
+          axes: { x: true, y: true, width: false, height: false },
+        },
+      ],
+    ],
+  ] as const
+
+  it.each(coveredCases)(
+    'skips covered transition locals during initial selection and binding when the layer still owns %s',
+    (_, properties) => {
+      const { runtime, errors } = setup(coveredTransition(properties, true))
+
+      expect(runtime.composition.states.step).toBe('moving')
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each(coveredCases)(
+    'skips covered transition locals in preview when the layer still owns %s',
+    (_, properties) => {
+      const { inspection, element, errors } = setup(coveredTransition(properties, false))
+      const rest = { states: { step: 'rest' }, layers: { base: true } }
+      const moving = { states: { step: 'moving' }, layers: { base: true } }
+      const transition = [{ layer: 'step', index: 0 }]
+
+      const selected = inspection.inspectComposition(moving, rest, transition)
+      const preview = inspection.previewComposition(rest, moving, transition)
+      preview.seek(500)
+
+      expect(selected.transitions.size).toBe(0)
+      expect(getComputedStyle(element).opacity).toBe('0.2')
+      expect(errors).toEqual([])
+
+      preview.end()
+    },
+  )
+
+  it.each([true, false])(
+    'previews the directional tween restored by a controller fallback (sibling: %s)',
+    (sibling) => {
+      const { inspection, element } = setup(controlledRotation(sibling), { active: false })
+      const rest = { states: { step: 'rest' }, layers: { control: false } }
+      const moving = { states: { step: 'moving' }, layers: { control: true } }
+      const transition = [{ layer: 'step', index: 0 }]
+
+      const selected = inspection.inspectComposition(moving, rest, transition)
+      const preview = inspection.previewComposition(rest, moving, transition)
+      preview.seek(500)
+
+      expect(getComputedStyle(element).rotate).toBe('x 50deg')
+      expect(selected.transitions.get('step')?.transition.targets[0].properties).toContainEqual(
+        expect.objectContaining({ name: 'rotate', timing }),
+      )
+
+      preview.end()
+
+      expect(element.style.rotate).toBe('x 20deg')
+    },
+  )
+
+  it.each([true, false])(
+    'plays the directional tween restored by a controller fallback (sibling: %s)',
+    (sibling) => {
+      const { runtime, executor, element } = setup(controlledRotation(sibling), { active: false })
+
+      runtime.updateParameters({ active: true })
+
+      for (const animation of nativeEffects(executor)) {
+        animation.pause()
+        animation.currentTime = 500
+      }
+
+      expect(getComputedStyle(element).rotate).toBe('x 50deg')
+    },
+  )
+
+  it('plays a common rotation tween when scoped leave blocks control on another receiver', () => {
+    const definition = controlledRotation(false)
+    const [step, control] = definition.layers
+    const { executor, element, runtime, capturePresence, errors } = setup(
+      {
+        ...definition,
+        layers: [
+          {
+            ...step,
+            targets: [{ name: 'body', properties: [rotate('80deg')] }],
+            states: [
+              { name: 'rest', targets: [{ name: 'body', properties: [rotate('20deg')] }] },
+              { name: 'moving', targets: control.targets, letBindings: control.letBindings },
+            ],
+          },
+        ],
+        leave: {
+          timing,
+          targets: [
+            {
+              name: 'body',
+              properties: [
+                {
+                  name: 'rotate',
+                  keyframes: [{ offset: 1, value: { kind: 'literal', value: '200deg' } }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { active: false },
+    )
+    const other = document.createElement('div')
+    document.body.append(other)
+
+    executor.bind([
+      ['body', element],
+      ['body', other],
+    ])
+
+    const leave = new PresenceOperation([capturePresence('leave', ['body'], { element })], 'leave')
+
+    try {
+      leave.initialize()
+      leave.play()
+      runtime.updateParameters({ active: true })
+
+      for (const animation of nativeEffects(executor)) {
+        animation.pause()
+        animation.currentTime = 500
+      }
+
+      expect(getComputedStyle(other).rotate).toBe('50deg')
+      expect(getComputedStyle(element).rotate).toBe('110deg')
+      expect(errors).toEqual([])
+    } finally {
+      leave.cancel('owner-teardown')
+      other.remove()
+    }
+  })
+
+  it('keeps a covered transition inactive before the controller has a receiver', () => {
+    const { runtime, errors } = setup(controlledRotation(false, 'attached'), { active: true })
+
+    expect(runtime.composition.states.step).toBe('moving')
+    expect(errors).toEqual([])
+  })
+
+  it.each(['attached', 'missing'] as const)(
+    'skips invalid locals when no ordinary rotation can play (%s)',
+    (mode) => {
+      const { inspection, runtime, element, errors } = setup(controlledRotation(false, mode), {
+        active: false,
+      })
+      const rest = { states: { step: 'rest' }, layers: { control: false } }
+      const moving = { states: { step: 'moving' }, layers: { control: true } }
+
+      const selected = inspection.inspectComposition(moving, rest, [{ layer: 'step', index: 0 }])
+      runtime.updateParameters({ active: true })
+
+      expect(selected.transitions.size).toBe(0)
+      expect(runtime.composition).toEqual(moving)
+      expect(getComputedStyle(element).rotate).toBe(mode === 'attached' ? '20deg' : 'none')
+      expect(errors.map((error) => error.code)).toEqual(
+        mode === 'attached' ? [] : ['runtime.controller'],
+      )
+    },
+  )
+
+  it('inspects layout-only timing without exposing a CSS transition', () => {
+    const { inspection } = setup({
+      name: 'layout-only',
+      layers: [
+        {
+          name: 'step',
+          initialState: 'rest',
+          targets: [
+            {
+              name: 'body',
+              properties: [
+                {
+                  kind: 'layout',
+                  name: '$layout',
+                  axes: { x: true, y: true, width: false, height: false },
+                },
+              ],
+            },
+          ],
+          states: [
+            { name: 'rest', targets: [] },
+            { name: 'moving', targets: [] },
+          ],
+          transitions: [
+            {
+              from: 'rest',
+              to: 'moving',
+              when: { kind: 'boolean', value: false },
+              transition: { timing, targets: [] },
+            },
+          ],
+        },
+      ],
+    })
+
+    const selected = inspection.inspectComposition(
+      { states: { step: 'moving' }, layers: {} },
+      { states: { step: 'rest' }, layers: {} },
+      [{ layer: 'step', index: 0 }],
+    )
+
+    expect(selected.transitions.size).toBe(0)
+    expect(selected.layout?.[0]).toMatchObject({
+      timing,
+      timingSource: { layer: 'step', transition: 0 },
+    })
+  })
+
+  it('renders selected state, source, handler and track locals in inspection and preview', () => {
+    const candidate: Definition = {
+      name: 'scoped',
+      layers: [
+        {
+          name: 'step',
+          initialState: 'rest',
+          targets: [],
+          states: [state('rest', 0.2), state('moving', 0.8)],
+          transitions: [
+            {
+              from: 'rest',
+              to: 'moving',
+              when: { kind: 'boolean', value: false },
+              letBindings: [local('pulse', 0.4)],
+              transition: {
+                timing,
+                letBindings: [
+                  {
+                    name: 'peak',
+                    initializer: {
+                      kind: 'binary',
+                      operator: '+',
+                      left: { kind: 'reference', path: ['rest'] },
+                      right: { kind: 'reference', path: ['pulse'] },
+                    },
+                  },
+                ],
+                targets: [
+                  {
+                    name: 'body',
+                    properties: [
+                      { name: 'opacity', keyframes: [{ offset: 0.5, value: variable('peak') }] },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      enter: {
+        timing,
+        letBindings: [local('start', 0.1)],
+        targets: [
+          {
+            name: 'body',
+            properties: [{ name: 'opacity', keyframes: [{ offset: 0, value: variable('start') }] }],
+          },
+        ],
+      },
+    }
+    const { inspection, element, errors } = setup(candidate)
+    const rest = { states: { step: 'rest' }, layers: {} }
+    const moving = { states: { step: 'moving' }, layers: {} }
+    const transition = [{ layer: 'step', index: 0 }]
+
+    const selected = inspection.inspectComposition(moving, rest, transition)
+    const lifecycle = inspection.inspectLifecycle('enter', rest)
+
+    expect(selected.presentation.targets[0].properties[0].value).toBe('0.8')
+    expect(lifecycle.transition?.targets[0].properties[0].keyframes?.[0].value).toEqual({
+      kind: 'literal',
+      value: '0.1',
+    })
+
+    const preview = inspection.previewComposition(rest, moving, transition)
+    preview.seek(500)
+    expect(getComputedStyle(element).opacity).toBe('0.6')
+
+    preview.end()
+
+    expect(element.style.opacity).toBe('0.2')
+    expect(errors).toEqual([])
+  })
+
   it('resolves the fallback of a candidate controller without installing live bindings', () => {
     const browser = new BrowserExecutor(console.warn)
     const candidate: Definition = {
@@ -293,6 +825,20 @@ describe('scoped preview operations', () => {
   })
 })
 
+const partialTransitionTargets = (scale: string, opacity: string) => [
+  {
+    name: 'self',
+    properties: [
+      { name: 'scale', value: { kind: 'literal' as const, value: scale } },
+      { name: 'opacity', value: { kind: 'literal' as const, value: opacity } },
+    ],
+  },
+  {
+    name: 'body',
+    properties: [{ name: 'opacity', value: { kind: 'literal' as const, value: opacity } }],
+  },
+]
+
 describe('composition and lifecycle previews', () => {
   const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
   const harness = createBrowserRuntimeHarness()
@@ -307,6 +853,98 @@ describe('composition and lifecycle previews', () => {
   }
 
   afterEach(() => harness.dispose())
+
+  it.each(['body only', 'shared', 'property'])(
+    'keeps visible %s timing when another target’s timing is covered',
+    (provider) => {
+      const timingExpression = {
+        kind: 'call',
+        function: 'tween',
+        arguments: [{ name: 'duration', value: { kind: 'reference', path: ['wait'] } }],
+      } as const
+      const self =
+        provider === 'property'
+          ? {
+              name: 'self',
+              properties: [
+                { name: 'opacity', timingExpression },
+                { name: 'scale', timing },
+              ],
+            }
+          : {
+              name: 'self',
+              timingExpression,
+              timingProperties: ['opacity'],
+              properties: [{ name: 'opacity' }],
+            }
+      const { assembly, targets, errors } = setupBrowserRuntime(
+        {
+          name: 'partial',
+          parameters: [{ name: 'go', type: 'boolean' }],
+          layers: [
+            {
+              name: 'step',
+              initialState: 'rest',
+              targets: [],
+              states: [
+                { name: 'rest', targets: partialTransitionTargets('1', '0') },
+                { name: 'moving', targets: partialTransitionTargets('2', '1') },
+              ],
+              transitions: [
+                {
+                  from: 'rest',
+                  to: 'moving',
+                  when: { kind: 'reference', path: ['go'] },
+                  transition: {
+                    letBindings: [local('wait', -1)],
+                    timing: provider === 'shared' ? timing : undefined,
+                    targets: [self, { name: 'body', properties: [{ name: 'opacity', timing }] }],
+                  },
+                },
+              ],
+            },
+            {
+              name: 'cover',
+              targets: [
+                {
+                  name: 'self',
+                  properties: [{ name: 'opacity', value: { kind: 'literal', value: '0.3' } }],
+                },
+              ],
+            },
+          ],
+        },
+        { go: false },
+      )
+      const { runtime, inspection } = assembly
+      const before = runtime.composition
+
+      runtime.updateParameters({ go: true })
+
+      expect(errors).toEqual([])
+      expect(runtime.composition.states.step).toBe('moving')
+
+      const selected = [{ layer: 'step', index: 0 }]
+      const inspected = inspection.inspectComposition(runtime.composition, before, selected)
+      const tracks = inspected.transitions.get('step')!.transition.targets
+
+      expect(tracks.map((target) => target.name)).toEqual(
+        provider === 'property' ? ['self', 'body'] : ['body'],
+      )
+
+      const preview = inspection.previewComposition(before, runtime.composition, selected)
+      preview.seek(500)
+
+      const root = getComputedStyle(targets.get('self')!)
+
+      expect(root.opacity).toBe('0.3')
+      expect(root.scale).toBe(provider === 'body only' ? '2' : '1.5')
+      expect(getComputedStyle(targets.get('body')!).opacity).toBe('0.5')
+      expect(errors).toEqual([])
+
+      preview.end()
+    },
+  )
 
   it('previews distinct properties through self and an alias of the same element', async () => {
     const tween = { kind: 'tween', durationMs: 1000, easing: 'linear' } as const

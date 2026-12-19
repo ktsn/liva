@@ -1,19 +1,12 @@
+import { controllerDeclarations } from './controller-declarations.ts'
 import type { ControllerBinding } from './controller-planning.ts'
 import { layerPropertyKey } from '../../model/presentation.ts'
 import { propertyController, type PropertyController } from '../../motion/controllers.ts'
 import { definitionFacts } from '../../model/targets.ts'
 import { evaluate, type VariableValues } from '../../evaluation/expression.ts'
+import type { RuntimeValue } from '../../evaluation/reactive-value.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { BrowserExecutor } from '../../execution/browser-executor.ts'
-/** Configured instances remain registered while another controller/declaration owns their address. */
-export type ControllerState = {
-  /** Logical target/property identity used to compare selected owners. */
-  readonly key: string
-
-  /** Selected for live control, including controllers currently using an unreadable-value fallback. */
-  active: boolean
-}
-
 type ControllerHost = Pick<BrowserExecutor, 'write' | 'propertyMotion' | 'report'>
 
 export class ControllersExecution {
@@ -23,16 +16,17 @@ export class ControllersExecution {
     this.#host = host
   }
 
-  readonly #controllers = new Map<PropertyController, ControllerState>()
+  // Only selected controllers are strongly held. Scope retirement is owned
+  // by the call store, including calls discarded after validation.
+  #controllers = new Map<string, PropertyController>()
+  readonly localSources = new Map<string, (value: RuntimeValue) => void>()
 
   clear() {
     this.#controllers.clear()
   }
 
   terminalControls() {
-    const controlled = [...this.#controllers]
-      .filter(([, state]) => state.active)
-      .map(([controller]) => controller.control())
+    const controlled = [...this.#controllers.values()].map((controller) => controller.control())
 
     for (const value of controlled) {
       if (value) {
@@ -42,20 +36,25 @@ export class ControllersExecution {
   }
 
   configureControllers(definition: Definition, values: VariableValues) {
-    this.#controllers.clear()
+    for (const { target, property, expression } of controllerDeclarations(definition, values)) {
+      const configure = (value: RuntimeValue) =>
+        propertyController(value).configure({
+          target,
+          property,
+          motion: this.#host.propertyMotion,
+          report: (message) => this.#host.report({ code: 'runtime.controller', message }),
+        })
 
-    for (const { target, property } of definitionFacts(definition).controllers) {
-      const controller = propertyController(evaluate(property.value.expression, values))
-      this.#controllers.set(controller, {
-        key: layerPropertyKey(target, property.name),
-        active: false,
-      })
-      controller.configure({
-        target,
-        property: property.name,
-        motion: this.#host.propertyMotion,
-        report: (message) => this.#host.report({ code: 'runtime.controller', message }),
-      })
+      if (expression.kind === 'reference') {
+        const [name] = expression.path
+        this.localSources.set(name, configure)
+
+        if (!Object.hasOwn(values, name)) {
+          continue
+        }
+      }
+
+      configure(evaluate(expression, values))
     }
   }
 
@@ -64,14 +63,11 @@ export class ControllersExecution {
   }
 
   releaseControllers(time = performance.now()) {
-    for (const [controller, state] of this.#controllers) {
-      if (!state.active) {
-        continue
-      }
-
+    for (const controller of this.#controllers.values()) {
       controller.release(time)
-      state.active = false
     }
+
+    this.#controllers.clear()
   }
 
   /** Runtime passes only selected bindings; capability objects remain within existing controller APIs. */
@@ -94,15 +90,13 @@ export class ControllersExecution {
       outputs.set(key, controller.control()?.value)
     }
 
-    for (const [controller, state] of this.#controllers) {
-      const selected = nextOwners.get(state.key) === controller
-
-      if (state.active && !selected) {
+    for (const [key, controller] of this.#controllers) {
+      if (nextOwners.get(key) !== controller) {
         controller.release(time)
       }
-
-      state.active = selected
     }
+
+    this.#controllers = nextOwners
 
     return outputs
   }

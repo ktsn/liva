@@ -3,6 +3,7 @@ import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import type { DefinitionFacts } from '../model/targets.ts'
 import type { OrderedLetBinding } from '../evaluation/let-bindings.ts'
 import type {
+  CallExpression,
   Declaration,
   Definition,
   DefinitionBundle,
@@ -49,10 +50,20 @@ const expressionKinds = /* @__PURE__ */ new Set<unknown>([
   'binary',
 ])
 
-type PreparedLetProgram = readonly OrderedLetBinding[]
+export interface PreparedLetProgram {
+  readonly nodes: readonly OrderedLetBinding[]
+  readonly calls: readonly CallExpression[]
+}
+
 type ExpressionProgram = ExpressionEvaluator | RuntimeValue
 
-export type LetTable = readonly [definition: number, bindings: readonly number[]]
+/** Record addresses for a lexical owner, its dependency order and any calls
+ * to retire together when the scope ends. */
+export type LetTable = readonly [
+  scope: number,
+  bindings: readonly number[],
+  calls?: readonly number[],
+]
 
 export type DefinitionTable = readonly [
   definition: number,
@@ -161,18 +172,23 @@ export function attachPlaybackTables(
     Object.defineProperty(recordAt(selector), layerProgram, { value })
   }
 
-  for (const [definition, rows] of bindings) {
-    // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index addresses a definition in the validated IR.
-    const { letBindings } = recordAt(definition) as Definition
+  for (const [scope, rows, calls = []] of bindings) {
+    const letBindings = scopeBindings(recordAt(scope))
 
     if (!letBindings) {
       throw new Error('Invalid compiled Liva let program')
     }
 
-    const value: PreparedLetProgram = rows.map((binding) => ({
+    const nodes = rows.map((binding) => ({
       // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted index addresses a let binding in the validated IR.
       definition: recordAt(binding) as LetBinding,
     }))
+
+    const value: PreparedLetProgram = {
+      nodes,
+      // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The emitted indices address initializer calls in this scope.
+      calls: calls.map(recordAt) as CallExpression[],
+    }
 
     Object.defineProperty(letBindings, letProgram, { value })
   }
@@ -212,9 +228,19 @@ export function isExpressionRecord(record: object): record is Expression {
   return 'kind' in record && expressionKinds.has(record.kind)
 }
 
+export function scopeBindings(owner: object) {
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- Only lexical owners have these fields in validated IR.
+  return (owner as { readonly letBindings?: readonly LetBinding[] }).letBindings
+}
+
 function checkExpressions(value: unknown) {
   if (value === null || typeof value !== 'object') {
     return
+  }
+
+  const bindings = scopeBindings(value)
+  if (bindings?.length && compiledLetProgram(bindings)?.nodes.length !== bindings.length) {
+    throw new Error('Missing compiled Liva let program')
   }
 
   if (isExpressionRecord(value)) {
@@ -240,11 +266,6 @@ export function validatePlaybackTables(bundle: DefinitionBundle) {
   for (const definition of bundle.definitions) {
     if (!compiledDefinitionFacts(definition)) {
       throw new Error('Missing compiled Liva definition facts')
-    }
-
-    const { letBindings } = definition
-    if (letBindings?.length && compiledLetProgram(letBindings)?.length !== letBindings.length) {
-      throw new Error('Missing compiled Liva let program')
     }
 
     for (const layer of definition.layers) {

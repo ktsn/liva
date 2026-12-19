@@ -66,6 +66,8 @@ pub struct Event {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Layer {
+    #[serde(rename = "letBindings", default, skip_serializing_if = "Vec::is_empty")]
+    pub let_bindings: Vec<LetBinding>,
     #[serde(rename = "timingExpression", skip_serializing_if = "Option::is_none")]
     pub timing_expression: Option<Expression>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -89,6 +91,8 @@ pub enum TransitionSource {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GuardedTransition {
+    #[serde(rename = "letBindings", default, skip_serializing_if = "Vec::is_empty")]
+    pub let_bindings: Vec<LetBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<Expression>,
     pub from: TransitionSource,
@@ -99,6 +103,8 @@ pub struct GuardedTransition {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct State {
+    #[serde(rename = "letBindings", default, skip_serializing_if = "Vec::is_empty")]
+    pub let_bindings: Vec<LetBinding>,
     #[serde(rename = "timingExpression", skip_serializing_if = "Option::is_none")]
     pub timing_expression: Option<Expression>,
     pub name: String,
@@ -195,6 +201,8 @@ impl From<CssValue> for PropertyValue {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Transition {
+    #[serde(rename = "letBindings", default, skip_serializing_if = "Vec::is_empty")]
+    pub let_bindings: Vec<LetBinding>,
     #[serde(rename = "timingExpression", skip_serializing_if = "Option::is_none")]
     pub timing_expression: Option<Expression>,
     #[serde(skip_serializing_if = "Option::is_none")]

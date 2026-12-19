@@ -10,7 +10,13 @@ import type {
 import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
 import { isRecord } from '../model/validation.ts'
 import { evaluate, evaluatedArguments, namedEntries } from './expression.ts'
-import { attachEvaluationScope, type EvaluationMode, type VariableValues } from './scope.ts'
+import {
+  evaluationScope,
+  attachEvaluationScope,
+  type EvaluationMode,
+  type PrepareBindings,
+  type VariableValues,
+} from './scope.ts'
 
 export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
@@ -26,9 +32,19 @@ export interface LetBindingNode extends OrderedLetBinding {
   readonly callSites: ReadonlyMap<CallExpression, CallExpression>
 }
 
+/** The owner settles staged calls once its own preparation succeeds or fails. */
+export interface EvaluationOwner {
+  defer?(commit: () => void, discard: () => void): void
+}
+
 /** Reads calls within one synchronous evaluation. Each binding and site ID identifies one expression. */
-export interface CallEvaluation {
-  invokeAt(call: CallExpression, args: FunctionArguments): RuntimeValue
+export interface CallEvaluation extends EvaluationOwner {
+  invokeAt(
+    call: CallExpression,
+    args: FunctionArguments,
+    configure?: (value: RuntimeValue) => void,
+  ): RuntimeValue
+  retire?(call: CallExpression): void
 }
 
 /**
@@ -37,26 +53,38 @@ export interface CallEvaluation {
  * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  readonly #bindings: readonly LetBinding[]
+  /** Standalone graphs preserve call identities across evaluations and preview matching. */
+  readonly prepare?: PrepareBindings
   readonly #ordered: readonly (OrderedLetBinding & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
   readonly #mode: EvaluationMode
-  #nodes?: readonly LetBindingNode[]
+  readonly localSources?: ReadonlyMap<string, (value: RuntimeValue) => void>
 
   constructor(
     letBindings: readonly LetBinding[],
     builtins: EvaluationBuiltins = {},
     mode: EvaluationMode = 'generated',
+    localSources?: LetBindingGraph['localSources'],
   ) {
-    this.#bindings = letBindings
+    this.localSources = localSources
     this.#builtins = builtins
     this.#mode = mode
-    this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
+
+    if (mode === 'generated') {
+      this.#ordered = compiledLetProgram(letBindings)?.nodes ?? []
+    } else {
+      this.prepare = mode.createPrograms()
+      this.#ordered = this.prepare(letBindings).nodes
+    }
   }
 
-  /** Dependency-ordered bindings with call identities for candidate matching. */
-  get nodes(): readonly LetBindingNode[] {
-    return (this.#nodes ??= prepareLetBindingNodes(this.#bindings))
+  /** A Presence capture has a separate call store and evaluates against the
+   * motion snapshot for each update, including detached leave playback. */
+  static playback(values: LocalSnapshot, bindings: readonly LetBinding[]) {
+    // All live and retained Presence values come from graph evaluation.
+    const parent = values[locals]!.graph
+
+    return new LetBindingGraph(bindings, parent.#builtins, parent.#mode)
   }
 
   /**
@@ -81,32 +109,112 @@ export class LetBindingGraph {
     // environment. Dependency order makes each completed value available below.
     const values = attachEvaluationScope({ ...variables }, this.#mode, this.#builtins)
 
-    for (const node of this.#ordered) {
-      // The graph resolves argument expressions, including nested calls; the store
-      // decides whether to reuse a result, prepare an update, or create an instance.
-      const invoke = operations
-        ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
-            const args = evaluatedArguments(call, scope, invoke)
+    const context = { graph: this, operations }
+    Object.defineProperty(values, locals, { value: context })
+    evaluateNodes(values, this.#ordered, operations, true)
 
-            // Serialized expressions have unique identities. Typed input can reuse
-            // an expression, so its graph supplies the identity for this binding.
-            return operations.invokeAt(node.callSites ? node.callSites.get(call)! : call, args)
-          }
-        : undefined
-
-      const value = evaluate(node.definition.initializer, values, invoke)
-      Object.defineProperty(values, node.definition.name, {
-        value,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      })
+    try {
+      return afterEvaluate ? afterEvaluate(values) : values
+    } finally {
+      context.operations = undefined
     }
-
-    // Presentation and other consumers must accept the complete environment before
-    // returning control to the store, which then activates and commits call state.
-    return afterEvaluate ? afterEvaluate(values) : values
   }
+}
+
+// The transaction is accessible only while validating the candidate. A committed
+// snapshot may outlive its graph, but cannot schedule new operations in it.
+const locals = /* @__PURE__ */ Symbol('local bindings')
+type LocalSnapshot = VariableValues & {
+  readonly [locals]?: { graph: LetBindingGraph; operations?: CallEvaluation }
+}
+
+/** Only a candidate snapshot can enlist playback in its open transaction. */
+export function activeEvaluation(values: LocalSnapshot) {
+  return values[locals]?.operations
+}
+
+function evaluateNodes(
+  values: VariableValues,
+  nodes: readonly (OrderedLetBinding & Partial<LetBindingNode>)[],
+  operations: CallEvaluation | undefined,
+  enumerable: boolean,
+  sources?: LetBindingGraph['localSources'],
+) {
+  for (const node of nodes) {
+    // The graph resolves argument expressions, including nested calls; the store
+    // decides whether to reuse a result, prepare an update, or create an instance.
+    const invoke = operations
+      ? (call: CallExpression, scope: VariableValues): RuntimeValue => {
+          const args = evaluatedArguments(call, scope, invoke)
+
+          // Only the initializer itself can own a receiver, never its arguments.
+          const configure =
+            call === node.definition.initializer ? sources?.get(node.definition.name) : undefined
+
+          // Serialized expressions have unique identities. Typed input can reuse
+          // an expression, so its graph supplies the identity for this binding.
+          const site = node.callSites ? node.callSites.get(call)! : call
+
+          return configure
+            ? operations.invokeAt(site, args, configure)
+            : operations.invokeAt(site, args)
+        }
+      : undefined
+
+    const value = evaluate(node.definition.initializer, values, invoke)
+    Object.defineProperty(values, node.definition.name, {
+      value,
+      enumerable,
+      writable: true,
+      configurable: true,
+    })
+  }
+}
+
+/** The compiler qualifies local names so all declarations can share one snapshot.
+ * Non-enumerable locals never leak through input spreads into the next update.
+ */
+export function evaluateLocals(
+  values: LocalSnapshot,
+  bindings?: readonly LetBinding[],
+  transient = false,
+) {
+  if (!bindings?.length || Object.hasOwn(values, bindings[0].name)) {
+    return
+  }
+
+  const context = values[locals]
+  const program = localProgram(values, bindings)
+  evaluateNodes(values, program.nodes, context?.operations, false, context?.graph.localSources)
+
+  if (transient) {
+    retireLocals(values, bindings)
+  }
+}
+
+/** Source state and handler values remain readable for the selected track's
+ * capture, but their calls must not survive acceptance of this transaction.
+ */
+export function retireLocals(values: LocalSnapshot, bindings?: readonly LetBinding[]) {
+  const context = values[locals]
+  const operations = context?.operations
+
+  if (!bindings?.length || !operations) {
+    return
+  }
+
+  for (const call of localProgram(values, bindings).calls) {
+    operations.retire?.(call)
+  }
+}
+
+/** Returns the evaluation and retirement plan for a non-empty lexical scope. */
+export function localProgram(values: LocalSnapshot, bindings: readonly LetBinding[]) {
+  // Generated bundles validate all scope programs before playback.
+  return (
+    compiledLetProgram(bindings) ??
+    (values[locals]?.graph.prepare ?? evaluationScope(values)!.evaluation.prepare)(bindings)
+  )
 }
 
 export function prepareLetBindingNodes(

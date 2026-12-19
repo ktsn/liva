@@ -1,4 +1,5 @@
-import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
+import { isReactiveSubscription, type ReactiveBuiltins } from '../../evaluation/reactive-value.ts'
+import { LetBindingGraph, type LetBindingNode } from '../../evaluation/let-bindings.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
 import { standaloneEvaluation } from '../../evaluation/interpreter.ts'
 import { definitionEvaluation } from '../../evaluation/scope.ts'
@@ -11,12 +12,27 @@ import type { ResolvedMotionRuntime } from '../../execution/motion-runtime.ts'
 import type { CallExpression, Definition } from '../../model/definition.ts'
 import { ReactiveEvaluation } from '../reactive/index.ts'
 import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
-import { receivingAddresses } from './controller-preview.ts'
+import { controllerAddresses } from './controller-addresses.ts'
+import { layerTargets } from '../../composition/layers.ts'
+
+type MatchingGraph = { readonly nodes: readonly LetBindingNode[] }
+
+// Include conditionally active scopes for call matching without eagerly
+// evaluating them. Only calls the live store still owns can be borrowed.
+function matchingGraph(definition: Definition, graph: LetBindingGraph) {
+  const prepare = graph.prepare ?? standaloneEvaluation.prepare
+  const nodes = [
+    definition,
+    ...definition.layers.flatMap((layer) => [layer, ...(layer.states ?? [])]),
+  ].flatMap((scope) => (scope.letBindings ? prepare(scope.letBindings).nodes : []))
+
+  return { nodes, addresses: controllerAddresses(nodes, layerTargets(definition)) }
+}
 
 /** Matches calls only when their entire initializer and controller addresses agree. */
 export function matchingCalls(
-  candidate: LetBindingGraph,
-  previous: LetBindingGraph,
+  candidate: MatchingGraph,
+  previous: MatchingGraph,
   candidateAddresses: ReadonlyMap<string, string>,
   previousAddresses: ReadonlyMap<string, string>,
 ): ReadonlyMap<CallExpression, CallExpression> {
@@ -53,6 +69,7 @@ export function evaluateCandidate<T>(
   features: MotionFeatures,
   definition: Definition,
   read: (values: VariableValues) => T,
+  targets?: ReadonlyMap<string, HTMLElement>,
 ): T {
   const selected = resolveFeatures(features)
   const scope = featureScope(selected)
@@ -67,19 +84,36 @@ export function evaluateCandidate<T>(
     return graph.evaluate(values, undefined, read)
   }
 
+  // Only new calls consult these factories. Borrowed sources keep their live
+  // snapshot, subscriptions and ownership in the original store.
+  const builtins: ReactiveBuiltins = Object.fromEntries(
+    Object.entries(scope.reactive).map(([name, create]) => [
+      name,
+      (args) => {
+        const result = create(args)
+
+        return targets && isReactiveSubscription(result) && result.readPreview
+          ? result.readPreview(targets)
+          : result
+      },
+    ]),
+  )
+
   const evaluation = runtime.evaluation
   const live = evaluation instanceof ReactiveEvaluation ? evaluation : undefined
-  const calls = live
-    ? live.calls.fork(
-        scope.reactive,
-        matchingCalls(
-          graph,
-          live.program.graph,
-          receivingAddresses(definition, graph),
-          receivingAddresses(runtime.definition, live.program.graph),
-        ),
-      )
-    : new ReactiveCallStore(scope.reactive)
+  let calls: ReactiveCallStore
+
+  if (live) {
+    const candidate = matchingGraph(definition, graph)
+    const previous = matchingGraph(runtime.definition, live.program.graph)
+
+    calls = live.calls.fork(
+      builtins,
+      matchingCalls(candidate, previous, candidate.addresses, previous.addresses),
+    )
+  } else {
+    calls = new ReactiveCallStore(builtins)
+  }
 
   try {
     return calls.evaluate((invoke) => graph.evaluate(values, invoke, read))
