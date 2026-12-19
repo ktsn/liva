@@ -570,6 +570,8 @@ it.each([false, true])(
         ],
       },
     }
+
+    let entry: PresenceEntry
     const component = defineComponent({
       livaDefinitions: [motion],
       setup() {
@@ -583,7 +585,7 @@ it.each([false, true])(
             {},
             {
               default: ({ item }: { item: (key: unknown) => PresenceEntry }) => {
-                const entry = item('root')
+                entry = item('root')
 
                 return visible.value
                   ? withDirectives(
@@ -623,27 +625,53 @@ it.each([false, true])(
     )
     app.mount(host)
 
-    await nextTick()
-    await expect.poll(() => host!.querySelector('button')!.getAnimations().length).toBe(0)
+    async function finishTransition(phase: 'enter' | 'leave') {
+      await nextTick()
 
-    expect(host.querySelector<HTMLElement>('button')!.style.opacity).toBe('1')
-    expect(host.querySelector<HTMLElement>('button')!.style.scale).toBe(alias ? '1' : '')
+      const button = host!.querySelector('button')!
+      const session = entry.session!
+      const animations = button.getAnimations()
+
+      expect(button.isConnected).toBe(true)
+      expect(session).toBeDefined()
+
+      for (const animation of animations) {
+        expect(animation.playState).toBe('running')
+        animation.currentTime = Number(animation.effect!.getComputedTiming().endTime) / 4
+      }
+
+      const style = getComputedStyle(button)
+      expect(style.opacity).toBe(phase === 'enter' ? '0.25' : '0.75')
+      expect(style.scale).toBe(alias ? (phase === 'enter' ? '0.85' : '0.95') : 'none')
+
+      for (const animation of animations) {
+        animation.finish()
+      }
+
+      expect(await session.finished).toBe('completed')
+      expect(button.getAnimations()).toEqual([])
+
+      return button
+    }
+
+    async function finishEnter() {
+      const button = await finishTransition('enter')
+
+      expect(host!.querySelector('button')).toBe(button)
+      expect(button.style.opacity).toBe('1')
+      expect(button.style.scale).toBe(alias ? '1' : '')
+    }
+
+    await finishEnter()
 
     visible.value = false
+    await finishTransition('leave')
 
-    await nextTick()
-
-    expect(host.querySelector('button')).not.toBeNull()
-
-    await expect.poll(() => host!.querySelector('button')).toBeNull()
+    expect(host.querySelector('button')).toBeNull()
 
     visible.value = true
+    await finishEnter()
 
-    await nextTick()
-    await expect.poll(() => host!.querySelector('button')!.getAnimations().length).toBe(0)
-
-    expect(host.querySelector<HTMLElement>('button')!.style.opacity).toBe('1')
-    expect(host.querySelector<HTMLElement>('button')!.style.scale).toBe(alias ? '1' : '')
     expect(errors).toEqual([])
   },
 )
