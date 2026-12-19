@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // Workspace lint uses Vite+. The temporary app checks its installed Vite types.
+    "paths": { "vite": ["../packages/vite/node_modules/vite"] }
+  },
+  "include": ["consumer/check.ts"]
+}
