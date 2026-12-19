@@ -268,21 +268,38 @@ it('reuses an existing backup when saving the same source revision again', async
 })
 
 it('evicts the oldest commit identity after the bounded retry history fills', async () => {
-  const first = { ...(await request('commit')), edits: [] }
-
+  const first = await request('commit')
   await service.request(first)
 
-  for (let index = 0; index < 512; index++) {
-    await service.request({ ...first, requestId: crypto.randomUUID() })
+  const second = await request('commit', '550')
+  const saved = await service.request(second)
+  const replacement = { ...(await request('commit', '600')), requestId: first.requestId }
+
+  // Fill the real queue without compiling and rewriting the same file for every entry.
+  const fill = () =>
+    service['commits'].enqueue(
+      join(root, 'Toggle.vue'),
+      { ...second, requestId: crypto.randomUUID() },
+      async () => saved,
+    )
+
+  for (let size = 2; size < 512; size++) {
+    await fill()
   }
 
-  const changed = await service.request({
-    ...first,
-    edits: [{ op: 'set', path: 'toggle/layer/toggle/timing', value: 'tween(duration: 600)' }],
-  })
+  await expect(service.request(replacement)).rejects.toMatchObject({ status: 409 })
+
+  await fill()
+
+  expect(await service.request(second)).toEqual(saved)
+
+  const changed = await service.request(replacement)
 
   expect(changed.definition.layers[0].timingExpression).toMatchObject({
-    arguments: [{ name: 'duration', value: { kind: 'number', value: 600 } }],
+    arguments: [
+      { name: 'duration', value: { kind: 'number', value: 600 } },
+      { name: 'easing', value: { kind: 'reference', path: ['easeOut'] } },
+    ],
   })
 })
 
