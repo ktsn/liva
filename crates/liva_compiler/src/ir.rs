@@ -91,12 +91,8 @@ pub enum TransitionSource {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GuardedTransition {
-    #[serde(
-        rename = "eventBindings",
-        default,
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub event_bindings: Vec<LetBinding>,
+    #[serde(rename = "letBindings", default, skip_serializing_if = "Vec::is_empty")]
+    pub let_bindings: Vec<LetBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<Expression>,
     pub from: TransitionSource,

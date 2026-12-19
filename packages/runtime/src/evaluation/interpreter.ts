@@ -13,7 +13,9 @@ import {
 } from './scope.ts'
 import { easingCss, timingValue } from './timing-values.ts'
 import type { EvaluationBuiltins, RuntimeValue } from './reactive-value.ts'
-import type { Expression } from '../model/definition.ts'
+import { prepareLetBindingNodes } from './let-bindings.ts'
+import { getOrAdd } from './map.ts'
+import type { LetBinding, Expression } from '../model/definition.ts'
 
 function interpretExpression(
   expression: Expression,
@@ -107,7 +109,21 @@ function interpretExpression(
   }
 }
 
+function prepareProgram(bindings: readonly LetBinding[]) {
+  const nodes = prepareLetBindingNodes(bindings)
+  return { nodes, calls: nodes.flatMap((node) => [...node.callSites.values()]) }
+}
+
+function createPrograms() {
+  const programs = new WeakMap<readonly LetBinding[], ReturnType<typeof prepareProgram>>()
+
+  return (bindings: readonly LetBinding[]) =>
+    getOrAdd(programs, bindings, () => prepareProgram(bindings))
+}
+
 export const standaloneEvaluation: StandaloneEvaluation = /* @__PURE__ */ Object.freeze({
+  prepare: prepareProgram,
+  createPrograms,
   evaluate: interpretExpression,
   timing: timingValue,
   easing: easingCss,

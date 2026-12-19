@@ -9,7 +9,13 @@ import type {
 } from '../model/definition.ts'
 import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
 import { evaluate, evaluatedArguments } from './expression.ts'
-import { attachEvaluationScope, type EvaluationMode, type VariableValues } from './scope.ts'
+import {
+  evaluationScope,
+  attachEvaluationScope,
+  type EvaluationMode,
+  type PrepareBindings,
+  type VariableValues,
+} from './scope.ts'
 
 export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
@@ -46,13 +52,12 @@ export interface CallEvaluation extends EvaluationOwner {
  * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  readonly #bindings: readonly LetBinding[]
+  /** Standalone graphs preserve call identities across evaluations and preview matching. */
+  readonly prepare?: PrepareBindings
   readonly #ordered: readonly (OrderedLetBinding & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
   readonly #mode: EvaluationMode
-  #nodes?: readonly LetBindingNode[]
   readonly localSources?: ReadonlyMap<string, (value: RuntimeValue) => void>
-  readonly programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
 
   constructor(
     letBindings: readonly LetBinding[],
@@ -61,10 +66,15 @@ export class LetBindingGraph {
     localSources?: LetBindingGraph['localSources'],
   ) {
     this.localSources = localSources
-    this.#bindings = letBindings
     this.#builtins = builtins
     this.#mode = mode
-    this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
+
+    if (mode === 'generated') {
+      this.#ordered = compiledLetProgram(letBindings)?.nodes ?? []
+    } else {
+      this.prepare = mode.createPrograms()
+      this.#ordered = this.prepare(letBindings).nodes
+    }
   }
 
   /** A Presence capture has a separate call store and evaluates against the
@@ -74,11 +84,6 @@ export class LetBindingGraph {
     const parent = values[locals]!.graph
 
     return new LetBindingGraph(bindings, parent.#builtins, parent.#mode)
-  }
-
-  /** Dependency-ordered bindings with call identities for candidate matching. */
-  get nodes(): readonly LetBindingNode[] {
-    return (this.#nodes ??= prepareLetBindingNodes(this.#bindings))
   }
 
   /**
@@ -178,15 +183,8 @@ export function evaluateLocals(
   }
 
   const context = values[locals]
-  const programs = context?.graph.programs
-  let nodes = programs?.get(bindings)
-
-  if (!nodes) {
-    nodes = prepareLetBindingNodes(bindings)
-    programs?.set(bindings, nodes)
-  }
-
-  evaluateNodes(values, nodes, context?.operations, false, context?.graph.localSources)
+  const program = localProgram(values, bindings)
+  evaluateNodes(values, program.nodes, context?.operations, false, context?.graph.localSources)
 
   if (transient) {
     retireLocals(values, bindings)
@@ -204,12 +202,18 @@ export function retireLocals(values: LocalSnapshot, bindings?: readonly LetBindi
     return
   }
 
-  // Retirement follows evaluation of these bindings in the same transaction.
-  for (const node of context.graph.programs.get(bindings)!) {
-    for (const call of node.callSites.values()) {
-      operations.retire?.(call)
-    }
+  for (const call of localProgram(values, bindings).calls) {
+    operations.retire?.(call)
   }
+}
+
+/** Returns the evaluation and retirement plan for a non-empty lexical scope. */
+export function localProgram(values: LocalSnapshot, bindings: readonly LetBinding[]) {
+  // Generated bundles validate all scope programs before playback.
+  return (
+    compiledLetProgram(bindings) ??
+    (values[locals]?.graph.prepare ?? evaluationScope(values)!.evaluation.prepare)(bindings)
+  )
 }
 
 export function prepareLetBindingNodes(

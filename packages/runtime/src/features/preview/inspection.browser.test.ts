@@ -4,7 +4,16 @@ import { cdp } from 'vite-plus/test/browser'
 import type { CDPSession } from '@vitest/browser-playwright'
 import selfFixture from '../../../../../fixtures/self-target.json'
 import fixture from '../../../../../fixtures/toggle.json'
-import { decodeBundle, type Definition as PropertyIRDefinition } from '../../model/definition.ts'
+import {
+  definitionRecordAddresses,
+  prepareLayerProgram,
+} from '../../composition/prepare-layer-program.ts'
+import { evaluateLocal } from '../../evaluation/expression.ts'
+import {
+  loadGeneratedBundle,
+  decodeBundle,
+  type Definition as PropertyIRDefinition,
+} from '../../model/definition.ts'
 import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -237,6 +246,37 @@ function controlledRotation(
 }
 
 describe('scoped preview operations', () => {
+  it('inspects an inactive generated state without replacing the live local values', () => {
+    const states = [state('rest', 0.2), state('moving', 0.8)]
+    const definitions = [
+      { name: 'walk', layers: [{ name: 'step', initialState: 'rest', targets: [], states }] },
+    ]
+    const records = definitionRecordAddresses(definitions)
+    const bundle = loadGeneratedBundle(
+      JSON.stringify({ schemaVersion: 3, definitions }),
+      ...prepareLayerProgram(definitions, records),
+      states.map(({ letBindings }) => [
+        records.get(letBindings[0].initializer)!,
+        letBindings[0].initializer.value,
+      ]),
+      [
+        [
+          evaluateLocal,
+          states.map(({ targets }) => records.get(targets[0].properties[0].value.parts[0])!),
+        ],
+      ],
+    )
+    const { inspection, element } = setup(bundle.definitions[0])
+
+    const selected = inspection.inspectComposition({
+      layers: {},
+      states: { step: 'moving' },
+    })
+
+    expect(selected.presentation.targets[0].properties[0].value).toBe('0.8')
+    expect(element.style.opacity).toBe('0.2')
+  })
+
   it('samples new interaction locals from the preview receiver and leaves live subscriptions intact', () => {
     const input = {
       kind: 'call',
@@ -516,7 +556,7 @@ describe('scoped preview operations', () => {
               from: 'rest',
               to: 'moving',
               when: { kind: 'boolean', value: false },
-              eventBindings: [local('pulse', 0.4)],
+              letBindings: [local('pulse', 0.4)],
               transition: {
                 timing,
                 letBindings: [

@@ -49,7 +49,8 @@ describe('generated playback program', () => {
       `motion walk(scale: number, jumping: boolean) {
       let baseHeight = 10
       layer step {
-        let height = baseHeight * scale
+        let height = baseHeight * factor
+        let factor = scale
         state grounded initial { scale: \${height} }
         state airborne {
           let jumpHeight = height / scale

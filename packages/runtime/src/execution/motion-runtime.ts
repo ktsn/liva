@@ -3,6 +3,7 @@ import { resolveLayers, type LayerResolution, type TransitionScope } from '../co
 import {
   parameterValues,
   LetBindingGraph,
+  localProgram,
   targetValues,
   type EvaluationOwner,
 } from '../evaluation/let-bindings.ts'
@@ -372,8 +373,9 @@ export class ResolvedMotionRuntime {
       this.#transitions.delete(layer)
 
       // Only declarations with evaluated local bindings are retained.
-      const nodes = this.graph.programs.get(scope.declaration.transition.letBindings!)!
-      this.#evaluation?.release(nodes.flatMap((node) => [...node.callSites.values()]))
+      this.#evaluation?.release(
+        localProgram(this.values, scope.declaration.transition.letBindings!).calls,
+      )
     }
   }
 

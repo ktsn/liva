@@ -42,7 +42,7 @@ describe('serialized definition validation', () => {
     expectInvalidDefinition({ ...valid, enter: { targets: [], letBindings: invalid } })
     expectInvalidDefinition({
       ...valid,
-      layers: [{ ...layer, transitions: [{ ...transition, eventBindings: invalid }] }],
+      layers: [{ ...layer, transitions: [{ ...transition, letBindings: invalid }] }],
     })
   })
 

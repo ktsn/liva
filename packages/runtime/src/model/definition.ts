@@ -113,7 +113,7 @@ export interface State {
 }
 
 export interface GuardedTransition {
-  readonly eventBindings?: readonly LetBinding[]
+  readonly letBindings?: readonly LetBinding[]
   readonly event?: Expression
   /** One state, a list of states, or "*" for all states except the destination. */
   readonly from: string | readonly string[]

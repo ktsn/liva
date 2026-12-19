@@ -290,7 +290,7 @@ export function motionFeatures(
     }
 
     for (const guarded of layer.transitions ?? []) {
-      bindings(guarded.eventBindings)
+      bindings(guarded.letBindings)
       expression(guarded.event)
       expression(guarded.when)
       transition(guarded.transition)

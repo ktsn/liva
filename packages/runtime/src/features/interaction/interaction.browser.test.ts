@@ -265,7 +265,7 @@ it('samples hover for a transient handler before releasing its subscription', as
             from: 'idle',
             to: 'done',
             event: { kind: 'reference', path: ['pointer', 'release'] },
-            eventBindings: [localInteraction],
+            letBindings: [localInteraction],
             when: { kind: 'reference', path: ['ui', 'hover'] },
             transition: { targets: [] },
           },

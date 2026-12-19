@@ -1,5 +1,5 @@
 import { isReactiveSubscription, type ReactiveBuiltins } from '../../evaluation/reactive-value.ts'
-import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
+import { LetBindingGraph, type LetBindingNode } from '../../evaluation/let-bindings.ts'
 import type { VariableValues } from '../../evaluation/expression.ts'
 import { standaloneEvaluation } from '../../evaluation/interpreter.ts'
 import { definitionEvaluation } from '../../evaluation/scope.ts'
@@ -12,16 +12,19 @@ import type { ResolvedMotionRuntime } from '../../execution/motion-runtime.ts'
 import type { CallExpression, Definition } from '../../model/definition.ts'
 import { ReactiveEvaluation } from '../reactive/index.ts'
 import { ReactiveCallStore } from '../reactive/reactive-call-store.ts'
-import { controllerLocalNodes } from '../controller/controller-declarations.ts'
 import { controllerAddresses } from './controller-addresses.ts'
 import { layerTargets } from '../../composition/layers.ts'
 
-type MatchingGraph = Pick<LetBindingGraph, 'nodes'>
+type MatchingGraph = { readonly nodes: readonly LetBindingNode[] }
 
 // Include conditionally active scopes for call matching without eagerly
 // evaluating them. Only calls the live store still owns can be borrowed.
 function matchingGraph(definition: Definition, graph: LetBindingGraph) {
-  const nodes = [...graph.nodes, ...controllerLocalNodes(definition)]
+  const prepare = graph.prepare ?? standaloneEvaluation.prepare
+  const nodes = [
+    definition,
+    ...definition.layers.flatMap((layer) => [layer, ...(layer.states ?? [])]),
+  ].flatMap((scope) => (scope.letBindings ? prepare(scope.letBindings).nodes : []))
 
   return { nodes, addresses: controllerAddresses(nodes, layerTargets(definition)) }
 }

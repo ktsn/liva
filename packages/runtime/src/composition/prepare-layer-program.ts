@@ -1,5 +1,6 @@
 import {
   definitionRecords,
+  scopeBindings,
   type LayerTable,
   type LetTable,
   type TargetRows,
@@ -60,6 +61,26 @@ export function prepareLayerProgram(
   const lets: LetTable[] = []
   const facts: DefinitionTable[] = []
 
+  // Both the loader and planner use the same serialized owners, including
+  // event handlers and transitions that are absent from the layer cascade.
+  for (const [owner, address] of records) {
+    const bindings = scopeBindings(owner)
+    if (!bindings?.length) {
+      continue
+    }
+
+    const nodes = prepareLetBindingNodes(bindings)
+    const row = [address, nodes.map(({ definition }) => records.get(definition)!)] as const
+
+    // Motion calls live for the entire instance and never retire by scope.
+    const calls =
+      'layers' in owner
+        ? []
+        : nodes.flatMap((node) => [...node.callSites.values()].map((call) => records.get(call)!))
+
+    lets.push(calls.length ? [...row, calls] : row)
+  }
+
   for (const definition of definitions) {
     const { names, required, projected, controllers } = collectDefinitionFacts(definition)
     facts.push([
@@ -69,14 +90,7 @@ export function prepareLayerProgram(
       projected,
       controllers.map(({ target, property }) => [target, records.get(property)!]),
     ])
-    if (definition.letBindings?.length) {
-      lets.push([
-        records.get(definition)!,
-        prepareLetBindingNodes(definition.letBindings).map(({ definition: binding }) =>
-          records.get(binding)!,
-        ),
-      ])
-    }
+
     for (const layer of definition.layers) {
       for (const state of layer.states?.length ? layer.states : [undefined]) {
         const selected = { layer, state }

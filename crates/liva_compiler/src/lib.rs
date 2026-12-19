@@ -1401,7 +1401,7 @@ impl Compiler {
                         let handler = transition.event_block().and_then(|block| events.get(&block.range().start));
                         let event = handler.map(|(event, _, _)| event.clone());
                         let scope = handler.map_or_else(|| enclosing_scope(transition.enclosing_state()), |(_, scope, _)| scope);
-                        let event_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
+                        let let_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
 
                         let Some(syn::TransitionSelector::Directional { from, to }) =
                             transition.selector()
@@ -1488,7 +1488,7 @@ impl Compiler {
                         }
 
                         guarded.push(GuardedTransition {
-                            event_bindings,
+                            let_bindings,
                             event,
                             from: match from.as_slice() {
                                 [name] => TransitionSource::Single(name.clone()),

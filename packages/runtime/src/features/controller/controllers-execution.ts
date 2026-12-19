@@ -36,7 +36,7 @@ export class ControllersExecution {
   }
 
   configureControllers(definition: Definition, values: VariableValues) {
-    for (const { target, property, expression } of controllerDeclarations(definition)) {
+    for (const { target, property, expression } of controllerDeclarations(definition, values)) {
       const configure = (value: RuntimeValue) =>
         propertyController(value).configure({
           target,

@@ -280,7 +280,7 @@ function isLayer(value: unknown): value is Layer {
                 item.from.every((name: unknown) => typeof name === 'string' && name !== '*'))) &&
             typeof item.to === 'string' &&
             isExpression(item.when) &&
-            (item.eventBindings === undefined || isArrayOf(item.eventBindings, isLetBinding)) &&
+            (item.letBindings === undefined || isArrayOf(item.letBindings, isLetBinding)) &&
             (item.event === undefined || isExpression(item.event)) &&
             isTransition(item.transition),
         )))
