@@ -96,9 +96,6 @@ export interface ExecutionEnvironment {
   /** Requests planned application of the accepted cascade after browser-owned restoration. */
   readonly reconcile: () => void
 
-  /** Reports media-query changes; Runtime/planner decide preservation, cancellation, and restoration. */
-  readonly motionChanged: () => void
-
   /** Recomputes controller ownership from accepted inputs, without sampling calls or advancing events/states. */
   readonly refreshOwnership: () => void
 }
@@ -169,8 +166,8 @@ export interface ExecutionPort {
   endTransientPresentation(): void
 
   /**
-   * Releases subscriptions, controllers, effects, motion history, target references,
-   * and media-query observation, restoring owned styles. Cancels enter sessions;
+   * Releases subscriptions, controllers, effects, motion history and target
+   * references, restoring owned styles. Cancels enter sessions;
    * independent leave sessions continue. Runtime guards repeated disposal.
    */
   dispose(): void

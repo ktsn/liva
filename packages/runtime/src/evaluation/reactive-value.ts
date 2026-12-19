@@ -39,6 +39,12 @@ export interface PreparedUpdate {
 
 export interface ReactiveCall extends ReactiveSubscription {
   /**
+   * A preview may borrow this call if new argument objects represent the same inputs.
+   * Omit this check when argument identity matters. Must leave the live call untouched.
+   */
+  matchesArguments?(args: FunctionArguments): boolean
+
+  /**
    * Optionally reads a coherent observation at a performance.now()-compatible
    * millisecond timestamp without committing argument changes. Implementations may
    * return their frozen published snapshot during manual preview.

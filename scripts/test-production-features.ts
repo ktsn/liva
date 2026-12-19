@@ -78,6 +78,13 @@ const variants: Record<string, Variant> = {
       ...builtinModules('timeout'),
     ],
   },
+  'hold with a local named link': {
+    motion: `motion fade(active: boolean) {
+      let link = hold()
+      layer base { button { translate := link } }
+    }`,
+    includes: [...optional.reactive, ...optional.controllers, ...builtinModules('link')],
+  },
   'link without spring': {
     motion: `motion fade(active: boolean) {
       layer base { button { translate := link(input: 10, component: "x") } }

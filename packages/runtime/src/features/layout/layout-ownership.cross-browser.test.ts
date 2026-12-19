@@ -705,9 +705,6 @@ describe('Executor temporary layout ownership', () => {
     'notification',
     'combined',
   ] as const)('finishes independent final Runtime cleanup after a %s failure', (failure) => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)')
-    const factory = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-    const removed = vi.spyOn(media, 'removeEventListener')
     const cancelledFrame = vi.spyOn(window, 'cancelAnimationFrame')
     const definition = layoutDefinition()
     const source: PropertyIRDefinition = {
@@ -820,7 +817,6 @@ describe('Executor temporary layout ownership', () => {
       expect(assembly.executor.presentationFacts().receivers).toEqual([])
       expect(Reflect.get(assembly.executor, 'environment')).toBeUndefined()
       expect(cancelledFrame).toHaveBeenCalledWith(frame)
-      expect(removed).toHaveBeenCalledWith('change', expect.any(Function))
       expect(independent.playState).toBe('paused')
       expect(independent.currentTime).toBe(333)
 
@@ -838,9 +834,7 @@ describe('Executor temporary layout ownership', () => {
       restore.mockRestore()
       assembly.layout.layoutCleanup()
       independent.cancel()
-      removed.mockRestore()
       cancelledFrame.mockRestore()
-      factory.mockRestore()
     }
   })
 

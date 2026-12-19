@@ -653,19 +653,42 @@ describe('reactive layer instances', () => {
     expect(nativeEffects(instance.executor)).toEqual([])
   })
 
-  it('skips animation while reduced motion is enabled', async () => {
-    await setReducedMotion(true)
+  it.each([true, false])(
+    'keeps the authored tween through a preference change with reduced motion initially %s',
+    async (reduced) => {
+      await setReducedMotion(reduced)
 
-    try {
-      const { instance, element } = setup(timedDefinition())
-      instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
+      try {
+        const { instance, element } = setup(timedDefinition(10000))
 
-      expect(element.style.scale).toBe('1.4')
-      expect(nativeEffects(instance.executor)).toEqual([])
-    } finally {
-      await setReducedMotion(false)
-    }
-  })
+        instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
+
+        const effects = nativeEffects(instance.executor)
+        expect(effects).toHaveLength(1)
+
+        const [effect] = effects
+        expect(effect.effect?.getTiming().duration).toBe(10000)
+
+        await effect.ready
+        effect.currentTime = 5000
+        await setReducedMotion(!reduced)
+
+        expect(nativeEffects(instance.executor)[0]).toBe(effect)
+        expect(effect.playState).toBe('running')
+        expect(effect.currentTime).toBeGreaterThanOrEqual(5000)
+        const scale = Number(getComputedStyle(element).scale)
+        expect(scale).toBeGreaterThan(1)
+        expect(scale).toBeLessThan(1.4)
+
+        effect.finish()
+        await effect.finished
+
+        expect(element.style.scale).toBe('1.4')
+      } finally {
+        await setReducedMotion(false)
+      }
+    },
+  )
 
   it('keeps the resolved destination after external animation cancellation', async () => {
     const { instance, element, errors } = setup(timedDefinition())
@@ -1384,42 +1407,28 @@ describe('layer lifecycle composition', () => {
     expect(element.style.scale).toBe('1.7')
   })
 
-  it.each(['finished', 'reduced motion'] as const)(
-    'restores removed enter properties when the session ends through %s',
-    async (reason) => {
-      const source = {
-        ...definition,
-        layers: definition.layers.filter((layer) => layer.name === 'press'),
-        enter: lifecycle,
-      }
-      const { instance, element } = setup(source, { hover: false, press: true, size: 1 })
-      const session = start('enter', instance, element)
+  it('restores removed enter properties when the session finishes', async () => {
+    const source = {
+      ...definition,
+      layers: definition.layers.filter((layer) => layer.name === 'press'),
+      enter: lifecycle,
+    }
+    const { instance, element } = setup(source, { hover: false, press: true, size: 1 })
+    const session = start('enter', instance, element)
 
-      instance.runtime.updateParameters({ hover: false, press: false, size: 1 })
+    instance.runtime.updateParameters({ hover: false, press: false, size: 1 })
 
-      expect(element.style.scale).toBe('')
+    expect(element.style.scale).toBe('')
 
-      try {
-        if (reason === 'reduced motion') {
-          await setReducedMotion(true)
-        } else {
-          for (const animation of element.getAnimations()) {
-            animation.finish()
-          }
-        }
+    for (const animation of element.getAnimations()) {
+      animation.finish()
+    }
+    await session.finished
 
-        await session.finished
-
-        expect(element.style.scale).toBe('')
-        expect(element.style.opacity).toBe('')
-        expect(element.style.color).toBe('red')
-      } finally {
-        if (reason === 'reduced motion') {
-          await setReducedMotion(false)
-        }
-      }
-    },
-  )
+    expect(element.style.scale).toBe('')
+    expect(element.style.opacity).toBe('')
+    expect(element.style.color).toBe('red')
+  })
 
   it('preserves enter presentation across target rebinding', async () => {
     const { instance, element } = setup({ ...timedDefinition(), enter: lifecycle })
@@ -2388,10 +2397,8 @@ describe('layer lifecycle composition', () => {
     expect(registeredReceiverElements(instance)).toEqual([element])
   })
 
-  it('settles a live leave on reduced motion while preserving a seekable manual preview', async () => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)')
-    const factory = vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-    const reduced = vi.spyOn(media, 'matches', 'get').mockReturnValue(false)
+  it('keeps the preview seekable when a live leave finishes during reduced motion', async () => {
+    await setReducedMotion(true)
 
     try {
       const source: Definition = {
@@ -2433,8 +2440,7 @@ describe('layer lifecycle composition', () => {
 
       const displayed = getComputedStyle(element).scale
 
-      reduced.mockReturnValue(true)
-      media.dispatchEvent(new Event('change'))
+      leave.finish()
 
       await expect.poll(() => session.isFinished, { timeout: 300 }).toBe(true)
 
@@ -2464,8 +2470,7 @@ describe('layer lifecycle composition', () => {
       expect(element.style.scale).toBe('1')
       expect(errors).toEqual([])
     } finally {
-      reduced.mockRestore()
-      factory.mockRestore()
+      await setReducedMotion(false)
     }
   })
 
@@ -3370,6 +3375,16 @@ describe('composition preview sessions', () => {
       animation.currentTime = 0
 
       expect(Number(getComputedStyle(element).scale)).toBeCloseTo(1)
+
+      await setReducedMotion(true)
+      instance.executor.endTransientPresentation()
+
+      expect(nativeEffects(instance.executor)).toHaveLength(0)
+      expect(element.style.scale).toBe('1')
+
+      instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
+
+      expect(nativeEffects(instance.executor)).toHaveLength(1)
     } finally {
       instance.executor.endTransientPresentation()
       await setReducedMotion(false)

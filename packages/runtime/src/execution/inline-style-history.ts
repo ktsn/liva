@@ -1,24 +1,13 @@
 import { splitCss } from '../motion/css-parts.ts'
 import type { InlineValues } from './style-ownership.ts'
 
-function declarations(style: CSSStyleDeclaration, document: Document) {
-  return splitCss(style.cssText, ';')
-    .filter((value) => value.trim())
-    .map((css) => {
-      const parsed = document.createElement('div').style
-      parsed.cssText = css
-      const spelling = splitCss(css, ':')[0].trim()
-      // CSSOM serializes escaped custom identifiers; item() supplies their actual
-      // property name, while ordinary shorthand names must remain shorthands.
-      const name = spelling.startsWith('--') ? parsed.item(0) : spelling
-      return {
-        name,
-        value: parsed.getPropertyValue(name),
-        priority: parsed.getPropertyPriority(name),
-        css,
-        components: Array.from(parsed),
-      }
-    })
+/** Reads the CSSOM value and priority of one inline declaration. */
+export function inlineValue(style: CSSStyleDeclaration, name: string) {
+  return { value: style.getPropertyValue(name), priority: style.getPropertyPriority(name) }
+}
+
+function ordinary(name: string) {
+  return !name.startsWith('--')
 }
 
 /** Native declarations that keep relative order need no movement in the source block. */
@@ -78,8 +67,25 @@ export class InlineStyleHistory {
     return style
   }
 
-  #exposed(css: string, written: InlineValues | undefined) {
-    const style = this.#parse(css)
+  #declarations(style: CSSStyleDeclaration) {
+    return splitCss(style.cssText, ';')
+      .filter((value) => value.trim())
+      .map((css) => {
+        const parsed = this.#parse(css)
+        const spelling = splitCss(css, ':')[0].trim()
+        // CSSOM serializes escaped custom identifiers; item() supplies their actual
+        // property name, while ordinary shorthand names must remain shorthands.
+        const name = spelling.startsWith('--') ? parsed.item(0) : spelling
+        return {
+          name,
+          ...inlineValue(parsed, name),
+          css,
+          components: Array.from(parsed),
+        }
+      })
+  }
+
+  #exposed(style: CSSStyleDeclaration, written: InlineValues | undefined) {
     const matches: string[] = []
     for (const [name, entry] of written ?? []) {
       const writtenName = entry.pending?.name ?? name
@@ -97,7 +103,7 @@ export class InlineStyleHistory {
       style.removeProperty(name)
     }
 
-    return style
+    return this.#declarations(style)
   }
 
   private change(beforeCss: string, afterCss: string, written: InlineValues | undefined) {
@@ -107,7 +113,6 @@ export class InlineStyleHistory {
     const after = this.#parse(afterCss)
     const beforeNames = Array.from(before)
     const afterNames = Array.from(after)
-    const beforeSet = new Set(beforeNames)
     const afterSet = new Set(afterNames)
 
     // Deleting even an obscured declaration is an authored deletion, so inspect
@@ -118,13 +123,8 @@ export class InlineStyleHistory {
       }
     }
 
-    const previous = new Map(
-      declarations(this.#exposed(beforeCss, written), this.#element.ownerDocument).map((entry) => [
-        entry.name,
-        entry,
-      ]),
-    )
-    const next = declarations(this.#exposed(afterCss, written), this.#element.ownerDocument)
+    const previous = new Map(this.#exposed(before, written).map((entry) => [entry.name, entry]))
+    const next = this.#exposed(after, written)
 
     for (const entry of next) {
       const old = previous.get(entry.name)
@@ -137,22 +137,12 @@ export class InlineStyleHistory {
     // cssText/setAttribute can explicitly reorder existing declarations or insert
     // new ones before existing keys. Ordinary CSSOM setters retain existing slots;
     // newly authored formerly-generated slots above were appended to source order.
-    const oldCommon = beforeNames.filter((name) => !name.startsWith('--') && afterSet.has(name))
-    const newCommon = afterNames.filter((name) => !name.startsWith('--') && beforeSet.has(name))
-    let seenCommon = false
-    const inserted = afterNames
-      .filter((name) => !name.startsWith('--'))
-      .toReversed()
-      .some((name) => {
-        if (beforeSet.has(name)) {
-          seenCommon = true
-          return false
-        }
-        return seenCommon
-      })
+    // Without a reorder or insertion, surviving ordinary names form a prefix.
+    const surviving = beforeNames.filter((name) => ordinary(name) && afterSet.has(name))
+    const current = afterNames.filter(ordinary)
 
-    if (inserted || oldCommon.some((name, index) => name !== newCommon[index])) {
-      const parts = declarations(source, this.#element.ownerDocument)
+    if (surviving.some((name, index) => name !== current[index])) {
+      const parts = this.#declarations(source)
       const stable = stableNames(
         [...previous.keys()],
         next.map((entry) => entry.name),

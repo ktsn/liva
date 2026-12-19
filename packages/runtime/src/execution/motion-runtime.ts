@@ -1,3 +1,5 @@
+import { getOrAdd } from '../evaluation/map.ts'
+import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution, type TransitionScope } from '../composition/layers.ts'
 import {
@@ -26,12 +28,34 @@ import {
   type RuntimeDiagnostic,
 } from './execution-contracts.ts'
 
-import {
-  planReconciliation,
-  planMotionChange,
-  type PresentationFacts,
-  type PresentationPlan,
-} from './presentation-planner.ts'
+import { planReconciliation } from './presentation-planner.ts'
+
+/** Compare enumerable observations once per pair, even when many bindings share a record. */
+function sameSnapshot(before: VariableValues, after: VariableValues): boolean {
+  const compared = new Map<object, Set<object>>()
+
+  function equal(a: RuntimeValue, b: RuntimeValue): boolean {
+    if (typeof a !== 'object' || typeof b !== 'object') {
+      return a === b
+    }
+
+    const matches = getOrAdd(compared, a, () => new Set<object>())
+
+    if (matches.has(b)) {
+      return true
+    }
+
+    matches.add(b)
+    const keys = Object.keys(a)
+
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]))
+    )
+  }
+
+  return equal(before, after)
+}
 
 const maxImmediateEvents = 100
 
@@ -168,7 +192,6 @@ export class ResolvedMotionRuntime {
     },
     reconcileTransitions: () => this.#reconcileTransitions(),
     reconcile: () => this.#reconcilePresentation(),
-    motionChanged: () => this.#applyObservedPlan(planMotionChange),
     refreshOwnership: () => this.#refreshOwnership(),
   }
 
@@ -234,10 +257,11 @@ export class ResolvedMotionRuntime {
         }
       }
 
-      return JSON.stringify(inputs)
+      return inputs
     }
 
-    const previousInputs = snapshot()
+    const previousInputs = structuredClone(snapshot())
+
     this.#evaluation?.unbind()
 
     try {
@@ -248,7 +272,7 @@ export class ResolvedMotionRuntime {
       this.report({ code: 'runtime.expression', message: String(error), error })
     }
 
-    const changed = previousInputs !== snapshot()
+    const changed = !sameSnapshot(previousInputs, snapshot())
 
     // Presence can refresh the cascade while rebinding is pending. Only an
     // accepted state evaluation consumes the pending transition.
@@ -530,22 +554,6 @@ export class ResolvedMotionRuntime {
   #reconcilePresentation() {
     const facts = this.#execution.presentationFacts()
     this.#execution.applyPlan(planReconciliation(this.#resolution, facts.receivers))
-  }
-
-  /** Browser notifications do not advance expressions, guards, or application events. */
-  #applyObservedPlan(
-    planner: (
-      resolution: LayerResolution,
-      facts: PresentationFacts,
-    ) => PresentationPlan | undefined,
-  ) {
-    const facts = this.#execution.presentationFacts()
-    const plan = planner(this.#resolution, facts)
-
-    if (plan) {
-      this.#execution.applyPlan(plan)
-      this.#reconcileTransitions()
-    }
   }
 
   /**

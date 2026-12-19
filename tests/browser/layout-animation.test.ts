@@ -57,16 +57,45 @@ test.describe('layout transitions consumer', () => {
     await settled(page)
     const cards = await page.getByRole('listitem').elementHandles()
 
-    const sorting = page.waitForFunction(
-      () =>
-        [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
-          (element) => element.style.transform,
-        ).length > 1,
-      undefined,
-      { timeout: 1_000 },
-    )
-    await Promise.all([sorting, reverse.click()])
-    await settled(page)
+    async function reverseOrder() {
+      const sorting = await reverse.evaluateHandle((button, topics) => {
+        let observed = false
+        const observer = new MutationObserver(() => {
+          const moving = topics.filter(
+            (topic) => topic instanceof HTMLElement && topic.style.transform,
+          )
+
+          if (moving.length > 1) {
+            observed = true
+            observer.disconnect()
+          }
+        })
+
+        // Start at click dispatch so input delays cannot consume the animation window.
+        function start() {
+          for (const topic of topics) {
+            observer.observe(topic, { attributes: true, attributeFilter: ['style'] })
+          }
+        }
+
+        button.addEventListener('click', start, { capture: true, once: true })
+
+        return () => {
+          button.removeEventListener('click', start, true)
+          observer.disconnect()
+          return observed
+        }
+      }, cards)
+
+      await reverse.click()
+      await settled(page)
+
+      const observed = await sorting.evaluate((finish) => finish())
+      await sorting.dispose()
+      expect(observed).toBe(true)
+    }
+
+    await reverseOrder()
 
     expect(await order(page)).toEqual(['table', 'walk', 'garden'])
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -86,7 +115,7 @@ test.describe('layout transitions consumer', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await reverse.click()
+    await reverseOrder()
 
     expect(await order(page)).toEqual(['walk', 'table', 'garden'])
     expect(
@@ -110,37 +139,51 @@ test.describe('layout transitions consumer', () => {
     await settled(page)
     const open = await card.evaluate((node) => node.getBoundingClientRect().height)
 
-    const overlapping = page.waitForFunction(
-      ({ closedHeight, openHeight }) => {
-        const topic = document.querySelector('[data-topic="garden"] .topic-card')
+    const overlap = await card.evaluateHandle(
+      (topic, { closedHeight, openHeight }) => {
         const content = document.getElementById('topic-details-garden')
         const paragraph = content?.querySelector('p')
 
-        if (!topic || !content || !paragraph) {
-          return false
+        if (!content || !paragraph) {
+          throw new Error('Expected expanded topic details')
         }
 
-        const height = topic.getBoundingClientRect().height
-        const style = getComputedStyle(content)
-        const opacity = Number(style.opacity)
-        const { left, top, width } = paragraph.getBoundingClientRect()
+        // Capture overlap as the card moves, without starting a deadline before the click.
+        let observed = false
+        const observer = new MutationObserver(() => {
+          const height = topic.getBoundingClientRect().height
+          const style = getComputedStyle(content)
+          const opacity = Number(style.opacity)
+          const { left, top, width } = paragraph.getBoundingClientRect()
 
-        return (
-          height < openHeight &&
-          height > closedHeight &&
-          style.position === 'absolute' &&
-          opacity > 0 &&
-          opacity < 1 &&
-          document.elementFromPoint(left + width / 2, top + 2) === paragraph
-        )
+          if (
+            height < openHeight &&
+            height > closedHeight &&
+            style.position === 'absolute' &&
+            opacity > 0 &&
+            opacity < 1 &&
+            document.elementFromPoint(left + width / 2, top + 2) === paragraph
+          ) {
+            observed = true
+            observer.disconnect()
+          }
+        })
+        observer.observe(topic, { attributes: true, attributeFilter: ['style'] })
+
+        return () => {
+          observer.disconnect()
+          return observed
+        }
       },
       { closedHeight: closed, openHeight: open },
-      { timeout: 1_000 },
     )
-    await Promise.all([overlapping, toggle.click()])
 
+    await toggle.click()
     await expect(details).not.toBeAttached()
     await settled(page)
+
+    expect(await overlap.evaluate((finish) => finish())).toBe(true)
+    await overlap.dispose()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(await card.evaluate((node) => node.getBoundingClientRect().height)).toBe(closed)
     expect(errors).toEqual([])

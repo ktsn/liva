@@ -394,24 +394,33 @@ export class EditorController {
         edits: this.draft,
         requestId: this.pendingCommit.id,
       })
-      const deadline = Date.now() + 5000
 
-      while (Date.now() < deadline) {
-        const matching = [...this.entries.values()].filter(
-          (e) =>
-            e.sourceId === selected.sourceId &&
-            e.binding.definition.name === selected.binding.definition.name,
-        )
+      const savedDefinition = JSON.stringify(reply.definition)
+      // HMR can replace instances while we wait or inspect the saved source.
+      const isSynchronized = () => {
+        let found = false
 
-        if (
-          matching.length &&
-          matching.every(
-            (e) => JSON.stringify(e.binding.definition) === JSON.stringify(reply.definition),
-          )
-        ) {
-          break
+        for (const entry of this.entries.values()) {
+          if (
+            entry.sourceId !== selected.sourceId ||
+            entry.binding.definition.name !== selected.binding.definition.name
+          ) {
+            continue
+          }
+
+          if (JSON.stringify(entry.binding.definition) !== savedDefinition) {
+            return false
+          }
+
+          found = true
         }
 
+        return found
+      }
+
+      const deadline = Date.now() + 5000
+
+      while (Date.now() < deadline && !isSynchronized()) {
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
 
@@ -420,19 +429,8 @@ export class EditorController {
         sourceId: selected.sourceId,
         definition: selected.binding.definition.name,
       })
-      const matching = [...this.entries.values()].filter(
-        (e) =>
-          e.sourceId === selected.sourceId &&
-          e.binding.definition.name === selected.binding.definition.name,
-      )
 
-      if (
-        current.hash !== reply.hash ||
-        !matching.length ||
-        matching.some(
-          (e) => JSON.stringify(e.binding.definition) !== JSON.stringify(reply.definition),
-        )
-      ) {
+      if (current.hash !== reply.hash || !isSynchronized()) {
         throw new Error(
           'Source saved, but live synchronization is pending. Draft retained; retry to verify.',
         )

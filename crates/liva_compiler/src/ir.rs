@@ -372,22 +372,20 @@ pub enum PrimitiveType {
     String,
 }
 
-/// Motion input descriptors retain primitive string encodings and add an explicit
-/// finite-string descriptor, which older runtimes reject rather than silently widen.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(untagged)]
-pub enum ParameterType {
-    Primitive(PrimitiveType),
-    Constrained(StringConstraint),
-}
-
-/// Finite sets of decoded candidate strings. Compiler-emitted sets are nonempty
-/// and sorted with duplicates removed; individual strings may be empty.
-/// Runtime validation also accepts duplicate/reordered members as the same set.
+/// Primitives serialize as strings. Structured descriptors carry a kind so
+/// parameter metadata remains distinct from executable expression records.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum StringConstraint {
-    StringUnion { values: Vec<String> },
+pub enum ParameterType {
+    /// The compiler sorts and deduplicates the nonempty set of decoded strings.
+    StringUnion {
+        values: Vec<String>,
+    },
+    ObjectType {
+        properties: Vec<MotionParameter>,
+    },
+    #[serde(untagged)]
+    Primitive(PrimitiveType),
 }
 
 impl ParameterType {
@@ -402,7 +400,13 @@ impl ParameterType {
             Self::Primitive(PrimitiveType::Number) => Type::Number,
             Self::Primitive(PrimitiveType::Boolean) => Type::Boolean,
             Self::Primitive(PrimitiveType::String) => Type::String,
-            Self::Constrained(StringConstraint::StringUnion { values }) => {
+            Self::ObjectType { properties } => Type::Object(
+                properties
+                    .iter()
+                    .map(|property| (property.name.clone(), property.value_type.expression_type()))
+                    .collect(),
+            ),
+            Self::StringUnion { values } => {
                 if values.len() == 1 {
                     Type::StringLiteral(values[0].clone().into())
                 } else {
