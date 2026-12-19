@@ -1,7 +1,8 @@
+import { allFinite } from './finite.ts'
 import { springMotion } from '../spring/spring-motion.ts'
 import type { Timing } from '../../model/definition.ts'
 import type { LayoutAxes } from '../../model/layout.ts'
-import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { projectionDeterminant, type ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import {
   identityProjection,
   settleProjection,
@@ -80,7 +81,7 @@ export function vectorShape({ points, invalidSize }: ProjectionVector): Projecti
 }
 
 function usableShape(value: ProjectionVector): boolean {
-  if (value.invalidSize || !value.points.every(Number.isFinite)) {
+  if (value.invalidSize || !allFinite(value.points)) {
     return false
   }
 
@@ -106,7 +107,7 @@ export function projectVector(
   frame: ProjectionMatrix,
 ): ProjectionVector | undefined {
   if (
-    ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+    !allFinite([box.x, box.y, box.width, box.height]) ||
     box.width < 0 ||
     box.height < 0 ||
     !inverseProjection(frame)
@@ -239,11 +240,7 @@ export function planProjectionVector(
     return settleProjection('missing')
   }
 
-  if (
-    !usableShape(start.shape) ||
-    !start.velocity.every(Number.isFinite) ||
-    !usableShape(destination)
-  ) {
+  if (!usableShape(start.shape) || !allFinite(start.velocity) || !usableShape(destination)) {
     return settleProjection('geometry')
   }
 
@@ -354,15 +351,15 @@ export function projectionVectorTransform(
 ): ProjectionTransformResult {
   if (
     displayed.invalidSize ||
-    !displayed.points.every(Number.isFinite) ||
-    ![
+    !allFinite(displayed.points) ||
+    !allFinite([
       destination.x,
       destination.y,
       destination.width,
       destination.height,
       origin.x,
       origin.y,
-    ].every(Number.isFinite) ||
+    ]) ||
     destination.width < 0 ||
     destination.height < 0
   ) {
@@ -387,9 +384,8 @@ export function projectionVectorTransform(
     f: f,
   }
 
-  if (desired.a * desired.d - desired.b * desired.c === 0) {
-    const sign =
-      localToReference.a * localToReference.d - localToReference.b * localToReference.c < 0 ? -1 : 1
+  if (projectionDeterminant(desired) === 0) {
+    const sign = projectionDeterminant(localToReference) < 0 ? -1 : 1
 
     if (destination.width === 0 && destination.height > 0) {
       desired.a = desired.d * sign

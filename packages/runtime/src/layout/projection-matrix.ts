@@ -13,3 +13,8 @@ export interface ProjectionMatrix {
   readonly e: number
   readonly f: number
 }
+
+/** Signed area scale of the linear part, before any caller-specific singularity tolerance. */
+export function projectionDeterminant(matrix: ProjectionMatrix): number {
+  return matrix.a * matrix.d - matrix.b * matrix.c
+}
