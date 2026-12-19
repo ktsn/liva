@@ -136,6 +136,8 @@ it('emits one typed release with terminal pointer-up displacement independently 
       return
     }
 
+    source.dispatchEvent(new PointerEvent('pointerup', { pointerId: event.pointerId + 1 }))
+
     source.dispatchEvent(
       new PointerEvent('pointerup', { pointerId: event.pointerId, clientX: 177, clientY: 109 }),
     )

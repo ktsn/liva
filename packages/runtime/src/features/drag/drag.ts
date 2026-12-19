@@ -32,12 +32,8 @@ export function drag(args: Readonly<Record<string, RuntimeValue>>): ReactiveSubs
 
       const cleanup = bindDrag(element, (next) => {
         value = next
-        const snapshot = {
-          active: value.active,
-          released: value.released,
-          offset: value.offset,
-          release,
-        }
+        const snapshot = subscription.value
+
         update(
           snapshot,
           next.released
@@ -65,8 +61,8 @@ function bindDrag(element: HTMLElement, update: (value: DragValue) => void): () 
   let origin = { x: 0, y: 0 }
   let offset = { x: 0, y: 0 }
 
-  const finish = (event?: PointerEvent) => {
-    if (pointer === undefined || (event && event.pointerId !== pointer)) {
+  const finish = (event: PointerEvent) => {
+    if (pointer === undefined || event.pointerId !== pointer) {
       return
     }
 
@@ -77,11 +73,11 @@ function bindDrag(element: HTMLElement, update: (value: DragValue) => void): () 
       element.releasePointerCapture(captured)
     }
 
-    if (event?.type === 'pointerup') {
+    if (event.type === 'pointerup') {
       offset = { x: event.clientX - origin.x, y: event.clientY - origin.y }
     }
 
-    update({ active: false, released: event?.type === 'pointerup', offset })
+    update({ active: false, released: event.type === 'pointerup', offset })
   }
 
   const down = (event: PointerEvent) => {
@@ -105,26 +101,22 @@ function bindDrag(element: HTMLElement, update: (value: DragValue) => void): () 
     update({ active: true, released: false, offset })
   }
 
-  const up = (event: PointerEvent) => {
-    if (event.pointerId !== pointer) {
-      return
-    }
+  const listeners = [
+    ['pointerdown', down],
+    ['pointermove', move],
+    ['pointerup', finish],
+    ['pointercancel', finish],
+    ['lostpointercapture', finish],
+  ] as const
 
-    finish(event)
+  for (const [type, listener] of listeners) {
+    element.addEventListener(type, listener)
   }
 
-  element.addEventListener('pointerdown', down)
-  element.addEventListener('pointermove', move)
-  element.addEventListener('pointerup', up)
-  element.addEventListener('pointercancel', finish)
-  element.addEventListener('lostpointercapture', finish)
-
   return () => {
-    element.removeEventListener('pointerdown', down)
-    element.removeEventListener('pointermove', move)
-    element.removeEventListener('pointerup', up)
-    element.removeEventListener('pointercancel', finish)
-    element.removeEventListener('lostpointercapture', finish)
+    for (const [type, listener] of listeners) {
+      element.removeEventListener(type, listener)
+    }
 
     if (pointer !== undefined && element.hasPointerCapture(pointer)) {
       element.releasePointerCapture(pointer)
