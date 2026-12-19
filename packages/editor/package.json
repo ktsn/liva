@@ -1,11 +1,22 @@
 {
   "name": "@liva/editor",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.0-alpha.0",
+  "description": "Development editor for Liva motions",
+  "homepage": "https://github.com/ktsn/liva#readme",
+  "bugs": "https://github.com/ktsn/liva/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ktsn/liva.git",
+    "directory": "packages/editor"
+  },
   "files": [
     "dist"
   ],
   "type": "module",
+  "sideEffects": [
+    "./dist/browser/**"
+  ],
   "exports": {
     "./client": "./dist/browser/client.js",
     "./workspace": "./dist/browser/workspace.js",
@@ -14,6 +25,9 @@
       "types": "./dist/protocol.d.ts",
       "default": "./dist/protocol.js"
     }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "vp pack && vp build"
@@ -27,5 +41,8 @@
   },
   "peerDependencies": {
     "vue": "^3.5.0"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
   }
 }
