@@ -127,6 +127,7 @@ it('releases listeners and resets the snapshot on disposal', async () => {
     binding.element.blur()
     binding.element.focus()
     await userEvent.hover(binding.element)
+    await userEvent.click(binding.element)
     await nextFrame()
 
     expect(binding.updates).toHaveLength(previous)
