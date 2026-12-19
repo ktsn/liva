@@ -260,6 +260,12 @@ function contextCheck(candidate: ActiveTrack) {
     return fixed
   }
 
+  // A switch from content-box to border-box changes the reference even
+  // when the outer dimensions stay constant throughout playback.
+  if (!usesBorderBox(computed)) {
+    return () => true
+  }
+
   // A pixel height alone does not fix the reference box. A width change
   // can reflow content against an intrinsic limit or alter percentage padding.
   const sizes = axes.map((axis) => boxSize(computed, axis))
@@ -293,6 +299,14 @@ function percentageBasis(
   return boxSize(getComputedStyle(parent), axis, 'content-box')
 }
 
+type ProbeTrack = ActiveTrack & { readonly elapsed?: number }
+
+function seek(group: readonly ProbeTrack[], time: number) {
+  for (const { animation, elapsed = 0 } of group) {
+    animation.currentTime = time + elapsed
+  }
+}
+
 /**
  * A minimum size can hide a short excursion except near the instant a
  * preferred size crosses its maximum. Sample both unclamped values in
@@ -301,8 +315,8 @@ function percentageBasis(
 function addCrossings(
   times: Set<number>,
   axis: 'width' | 'height',
-  size: ActiveTrack,
-  prepared: readonly ActiveTrack[],
+  size: ProbeTrack,
+  prepared: readonly ProbeTrack[],
   boundaries: readonly number[],
   linear: boolean,
 ) {
@@ -315,13 +329,11 @@ function addCrossings(
   const style = getComputedStyle(element)
 
   const difference = (time: number) => {
-    probe.currentTime = time
+    probe.currentTime = time + (size.elapsed ?? 0)
 
     // Percentage limits can depend on another active effect, even when
     // the limit itself is static. Read both sides at the same instant.
-    for (const { animation } of prepared) {
-      animation.currentTime = time
-    }
+    seek(prepared, time)
 
     const preferred = style.getPropertyValue(minimum)
     const limit = style.getPropertyValue('max-' + axis)
@@ -377,42 +389,53 @@ function addCrossings(
   }
 }
 
+// A scalar spring's native easing is piecewise linear. Its extrema
+// occur at sample boundaries, even without authored waypoints.
+function springExtrema(progress: TrackPlan['progress']) {
+  const extrema: number[] = []
+
+  if (progress) {
+    for (let i = 1; i < progress.length - 1; i++) {
+      const { value, time } = progress[i]
+
+      if ((value - progress[i - 1].value) * (progress[i + 1].value - value) < 0) {
+        extrema.push(time)
+      }
+    }
+  }
+
+  return extrema
+}
+
 /** Milliseconds shared by all watched properties. Check each boundary
  * and interval once. Independent extrema and size crossings remain in the
  * schedule even when another track divides an interval. */
-function probeTimes(prepared: readonly ActiveTrack[]) {
+function probeTimes(prepared: readonly ProbeTrack[]) {
   const times = new Set<number>()
   const boundaries = new Set<number>()
 
   for (const entry of prepared) {
     const { durationMs, progress } = entry
     const frames = entry.track.keyframes
+    const delay = -(entry.elapsed ?? 0)
     let previous = 0
 
     for (let i = 1; i < frames.length; i++) {
       const start = frames[i - 1]
       const offset = frames[i].offset
-      const end = offset === 1 ? durationMs : waypointTime(entry, offset)
+      const end = Math.max(0, delay + (offset === 1 ? durationMs : waypointTime(entry, offset)))
 
       boundaries.add(end)
       times.add((previous + end) / 2)
       previous = end
 
       for (const fraction of turningPoints(start.easing)) {
-        times.add(durationMs * (start.offset + fraction * (offset - start.offset)))
+        times.add(delay + durationMs * (start.offset + fraction * (offset - start.offset)))
       }
     }
 
-    // A scalar spring's native easing is piecewise linear. Its extrema
-    // occur at sample boundaries, even without any authored waypoints.
-    if (progress) {
-      for (let i = 1; i < progress.length - 1; i++) {
-        const { value, time } = progress[i]
-
-        if ((value - progress[i - 1].value) * (progress[i + 1].value - value) < 0) {
-          times.add(time * durationMs)
-        }
-      }
+    for (const fraction of springExtrema(progress)) {
+      times.add(delay + fraction * durationMs)
     }
   }
 
@@ -425,14 +448,14 @@ function probeTimes(prepared: readonly ActiveTrack[]) {
     previous = end
   }
 
-  return [...times].toSorted((a, b) => a - b)
+  return [...times].filter((time) => time > 0).toSorted((a, b) => a - b)
 }
 
 /** A constant cap cannot introduce another extremum between two size
  * samples. For an unanimated cap, track its used value during the shared
  * layout reads so only a moving limit needs its own crossing search. */
-function sizeConstraints(prepared: readonly ActiveTrack[]) {
-  const limits = new Map<HTMLElement, Map<string, ActiveTrack>>()
+function sizeConstraints(prepared: readonly ProbeTrack[]) {
+  const limits = new Map<HTMLElement, Map<string, ProbeTrack>>()
 
   for (const entry of prepared) {
     const {
@@ -448,9 +471,9 @@ function sizeConstraints(prepared: readonly ActiveTrack[]) {
   }
 
   const moving: {
-    entry: ActiveTrack
+    entry: ProbeTrack
     axis: 'width' | 'height'
-    maximum?: ActiveTrack
+    maximum?: ProbeTrack
   }[] = []
   const observations = new Set<() => void>()
 
@@ -542,19 +565,19 @@ function fixedBasis(parent: HTMLElement, axis: 'width' | 'height') {
 }
 
 /**
- * Only split ordinary block siblings with their own width animations.
+ * Split block siblings and fixed-height flex items that neither grow nor shrink.
  * A local width may still change the element's height, so always run the
  * native comparison there. Keep intrinsic containers and shared layouts
  * together so that a change on one receiver can affect another.
  */
-function independentBlocks(prepared: readonly ActiveTrack[]) {
+function independentBlocks(prepared: readonly ProbeTrack[]) {
   const parent = prepared[0].element.parentElement
 
-  if (!parent || getComputedStyle(parent).display !== 'block' || !fixedBasis(parent, 'width')) {
+  if (!parent || !fixedBasis(parent, 'width')) {
     return undefined
   }
 
-  const groups = new Map<HTMLElement, ActiveTrack[]>()
+  const groups = new Map<HTMLElement, ProbeTrack[]>()
 
   for (const entry of prepared) {
     if (entry.element.parentElement !== parent) {
@@ -568,12 +591,25 @@ function independentBlocks(prepared: readonly ActiveTrack[]) {
     return undefined
   }
 
+  const flex = getComputedStyle(parent).display === 'flex'
+
   for (const [element, group] of groups) {
     const style = getComputedStyle(element)
 
     if (
       style.display !== 'block' ||
       style.cssFloat !== 'none' ||
+      style.position === 'absolute' ||
+      style.position === 'fixed' ||
+      (flex &&
+        // A zero flex factor can change indirectly through a CSS variable.
+        // Only split tracks that leave flex participation unchanged.
+        (group.some(
+          ({ track }) => !/^(width|max-width|translate|transform|opacity)$/.test(track.property),
+        ) ||
+          style.flexGrow !== '0' ||
+          style.flexShrink !== '0' ||
+          !specifiedSize(element, 'height').endsWith('px'))) ||
       !group.some(({ track }) => track.property === 'width')
     ) {
       return undefined
@@ -585,7 +621,7 @@ function independentBlocks(prepared: readonly ActiveTrack[]) {
 
 /** Find additional instants to check, in milliseconds of the watched playback. */
 function crossingTimes(
-  prepared: readonly ActiveTrack[],
+  prepared: readonly ProbeTrack[],
   intervals: readonly number[],
   constraints: ReturnType<typeof sizeConstraints>['moving'],
   until: number,
@@ -607,7 +643,8 @@ function crossingTimes(
     ) {
       const pair = [entry, maximum]
       const linear = pair.every(
-        ({ frames, easing, durationMs }) =>
+        ({ frames, easing, durationMs, elapsed }) =>
+          !elapsed &&
           easing === 'linear' &&
           frames.length === 2 &&
           frames[0].easing === 'linear' &&
@@ -718,35 +755,58 @@ export class PropertyCompletions {
       return stationaryTransform(element, first, last)
     }
 
+    function read() {
+      return propertyRule(property)
+        ? decodeProperty(element, property)?.values
+        : [getComputedStyle(element).getPropertyValue(property)]
+    }
+
     function endpoint(value: string) {
-      return probeDestination(element, property, value, () => {
-        return propertyRule(property)
-          ? decodeProperty(element, property)?.values
-          : [getComputedStyle(element).getPropertyValue(property)]
-      })
+      return probeDestination(element, property, value, read)
     }
 
     const origin = endpoint(first)
     const destination = endpoint(last)
 
-    return !!origin && origin.every((value, index) => value === destination?.[index])
+    const matches = (sample: ReturnType<typeof read>) =>
+      !!origin && origin.every((value, index) => value === sample?.[index])
+
+    if (!matches(destination)) {
+      return false
+    }
+
+    // A min/max constraint can conceal both endpoints while an overshoot
+    // still moves the property itself. Read its actual interpolation.
+    const extrema = [...turningPoints(plan.frames[0].easing), ...springExtrema(plan.progress)]
+
+    if (!extrema.length) {
+      return true
+    }
+
+    const probe = materializeEffect(plan, element)
+    try {
+      return extrema.every((fraction) => {
+        probe.currentTime = fraction * plan.durationMs
+        return matches(read())
+      })
+    } finally {
+      probe.cancel()
+    }
   }
 
   /** Recheck coincident endpoints with the prepared group paused at zero. */
-  checkIntermediateFrames(prepared: readonly ActiveTrack[], candidates: Set<ActiveTrack>) {
+  checkIntermediateFrames(
+    prepared: readonly ActiveTrack[],
+    candidates: Set<ActiveTrack>,
+    retained: readonly ActiveTrack[],
+  ) {
     const pending = new Map<ActiveTrack, () => boolean>()
 
     for (const candidate of candidates) {
       const check = contextCheck(candidate)
 
-      if (!check) {
-        continue
-      }
-
-      if (this.stationary(candidate.element, candidate)) {
+      if (check) {
         pending.set(candidate, check)
-      } else {
-        candidates.delete(candidate)
       }
     }
 
@@ -757,9 +817,7 @@ export class PropertyCompletions {
     // Intrinsic sizing, sibling constraints and inherited styles can couple
     // receivers anywhere in the presentation. Seek only once per time.
     const sample = (time: number, group: readonly ActiveTrack[]) => {
-      for (const { animation } of group) {
-        animation.currentTime = time
-      }
+      seek(group, time)
 
       for (const candidate of group) {
         if (
@@ -779,10 +837,18 @@ export class PropertyCompletions {
         0,
       )
 
+    // Probe copies from the live playheads. Seeking the original animations
+    // could settle their finished promises or change their playback clocks.
+    const timeline: ProbeTrack[] = [...prepared]
     try {
-      const groups = independentBlocks(prepared)
+      for (const entry of retained) {
+        const animation = materializeEffect(entry, entry.element)
+        timeline.push({ ...entry, animation, elapsed: Number(entry.animation.currentTime) })
+      }
 
-      for (const group of groups?.values() ?? [prepared]) {
+      const groups = independentBlocks(timeline)
+
+      for (const group of groups?.values() ?? [timeline]) {
         const intervals = probeTimes(group)
         const constraints = sizeConstraints(group)
 
@@ -804,6 +870,10 @@ export class PropertyCompletions {
         }
       }
     } finally {
+      for (const { animation } of timeline.slice(prepared.length)) {
+        animation.cancel()
+      }
+
       for (const { animation } of prepared) {
         animation.currentTime = 0
       }
@@ -875,9 +945,13 @@ export class PropertyCompletions {
       }
     }
 
+    // Presence can notify synchronously. Publish the entire generation
+    // before a handler can replace another property in this batch.
     for (const [key, effects] of requested) {
       this.#requests.set(key, effects)
+    }
 
+    for (const [key, effects] of requested) {
       if (!effects.size) {
         this.#notify(key, effects, environment)
       }

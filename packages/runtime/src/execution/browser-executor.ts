@@ -547,17 +547,11 @@ export class BrowserExecutor {
   ) {
     const moving: ActiveTrack[] = []
 
-    // All inline destinations are present now, including instant updates on
-    // other receivers. A concurrent effect can still change a percentage basis
-    // at time zero, even when the final styles make both endpoints coincide.
-    const candidates =
-      batch &&
-      new Set(prepared.filter((entry) => batch.completions.stationary(entry.element, entry)))
-    // Either endpoint can be relative, including a displayed translate of 100%
-    // moving to absolute pixels. Seek the prepared group before rechecking.
+    // Project the group before probing endpoints. In WebKit, probing first
+    // can leave dependent styles stale when a custom property animates.
     const projectStart =
       prepared.length > 1 &&
-      (candidates?.size || prepared.some((entry) => entry.reference !== undefined))
+      (batch !== undefined || prepared.some((entry) => entry.reference !== undefined))
 
     if (projectStart) {
       for (const entry of prepared) {
@@ -565,8 +559,12 @@ export class BrowserExecutor {
       }
     }
 
-    if (batch && candidates && projectStart) {
-      batch.completions.checkIntermediateFrames(prepared, candidates)
+    const candidates =
+      batch &&
+      new Set(prepared.filter((entry) => batch.completions.stationary(entry.element, entry)))
+
+    if (batch && candidates?.size && (projectStart || this.active.length)) {
+      batch.completions.checkIntermediateFrames(prepared, candidates, this.active)
     }
 
     for (const entry of prepared) {

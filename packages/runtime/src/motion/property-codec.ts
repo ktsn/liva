@@ -58,12 +58,19 @@ export function propertyEncoder(property: string) {
     : undefined
 }
 
+function translateReference(style: CSSStyleDeclaration) {
+  // For HTML layout boxes fill-box uses the content box and stroke-box
+  // and view-box use the border box. Ancestor transforms do not apply.
+  const box = /^(content|fill)-box$/.test(style.transformBox) ? 'content-box' : 'border-box'
+
+  return [boxSize(style, 'width', box), boxSize(style, 'height', box)]
+}
+
 /**
  * Reads the currently displayed value of a supported numeric property, including
  * active animation effects. Logical properties resolve to physical addresses in
  * the target's writing context. Transform identities expand to complete components.
- * Translate percentages assume a border-box reference; other transform reference
- * boxes are not accounted for.
+ * Translate percentages use the target's local CSS transform reference box.
  * Returns undefined for detached/unrendered targets, unsupported properties, or
  * computed values outside the numeric codec's supported space.
  */
@@ -89,11 +96,13 @@ export function decodeProperty(
   if (rule.kind === 'translate') {
     const parts = text === 'none' ? [] : components(text)
 
+    const [width, height] = translateReference(style)
+
     // Individual translate can retain percentages in computed CSS. X/Y use the
     // target's own box, rather than its parent's size; Z has no percentage basis.
     values = [
-      numeric(parts[0] ?? '0', boxSize(style, 'width')),
-      numeric(parts[1] ?? '0', boxSize(style, 'height')),
+      numeric(parts[0] ?? '0', width),
+      numeric(parts[1] ?? '0', height),
       numeric(parts[2] ?? '0', 0),
     ]
   } else if (rule.kind === 'scale') {
@@ -207,7 +216,7 @@ export function propertyReference(
   // on every frame merely because the displayed dimension changed.
   const percentage =
     rule.kind === 'translate'
-      ? [boxSize(style, 'width'), boxSize(style, 'height')]
+      ? translateReference(style)
       : parent
         ? [boxSize(parent, 'width'), boxSize(parent, 'height')]
         : [0, 0]

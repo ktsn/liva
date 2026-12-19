@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, it, vi } from 'vite-plus/test'
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { decodeProperty } from '../motion/property-codec.ts'
 import type { CssValue, PropertyValue, Timing } from '../model/definition.ts'
@@ -148,7 +148,7 @@ function resize(
 
   assembly.runtime.updateParameters({ x: 200, end: destination })
 
-  return { element, parent, positions, errors }
+  return { element, parent, positions, errors, runtime: assembly.runtime }
 }
 
 const transformState = (name: string, transform: PropertyValue) => ({
@@ -608,13 +608,15 @@ describe('property completion', () => {
 
   it.each([
     ['width', '100%'],
+    ['--box', '100%'],
     ['--distance', 'var(--distance)'],
   ])('keeps relative playback when %s changes in the same update', async (basis, destination) => {
+    const changesBox = basis === '--box'
     const { assembly, targets, errors } = harness.setup(
       {
         name: 'relative',
         parameters: [
-          { name: 'x', type: 'number' },
+          { name: 'x', type: changesBox ? 'string' : 'number' },
           { name: 'end', type: 'string' },
         ],
         layers: [
@@ -624,7 +626,13 @@ describe('property completion', () => {
               {
                 name: 'self',
                 properties: [
-                  { name: basis, value: pixels('x'), timing: instant },
+                  {
+                    name: basis,
+                    value: changesBox
+                      ? { kind: 'template', parts: [{ kind: 'reference', path: ['x'] }] }
+                      : pixels('x'),
+                    timing: changesBox ? tween : instant,
+                  },
                   { name: 'translate', timing: tween, value: endpoint },
                 ],
               },
@@ -638,26 +646,30 @@ describe('property completion', () => {
           },
         ],
       },
-      { x: 100, end: '100px' },
+      { x: changesBox ? 'content-box' : 100, end: '100px' },
     )
     const element = targets.get('self')!
+
+    if (changesBox) {
+      element.style.cssText +=
+        'width:200px;box-sizing:border-box;padding-inline:50px;transform-box:var(--box);'
+    }
+
     const events: string[] = []
     assembly.runtime.onEvent = (event) => events.push(event)
 
-    assembly.runtime.updateParameters({ x: 200, end: destination })
-    const [animation] = element.getAnimations()
+    assembly.runtime.updateParameters({ x: changesBox ? 'border-box' : 200, end: destination })
+    const animations = element.getAnimations()
 
-    expect(animation).toBeDefined()
+    await seekTogether(animations, changesBox ? 750 : 500)
 
-    animation.pause()
-    animation.currentTime = 500
-
-    await animation.ready
-
-    expect(decodeProperty(element, 'translate')?.values[0]).toBe(150)
+    expect(decodeProperty(element, 'translate')?.values[0]).toBe(changesBox ? 175 : 150)
     expect(events).toEqual([])
 
-    animation.finish()
+    for (const animation of animations) {
+      animation.finish()
+    }
+
     await expect.poll(() => events).toEqual(['landed'])
 
     expect(decodeProperty(element, 'translate')?.values[0]).toBe(200)
@@ -718,6 +730,7 @@ describe('property completion', () => {
     ['transform', 'translateY(100px)', 'translateY(100%)', 'block'],
     ['scale', '1', '100%', 'block'],
     ['translate', '0px 100px', '0px 100%', 'block'],
+    ['translate', '0px 100px', '0px 100%', 'flex'],
     ['translate', '0px', 'calc(0% + 0px)', 'block'],
     ['translate', '0px', '0%', 'block'],
     ['translate', '0px', '0%', 'flex'],
@@ -856,7 +869,53 @@ describe('property completion', () => {
     expect(errors).toEqual([])
   })
 
-  it('retains a percentage transform when padding changes only the content box', async () => {
+  it.each([
+    { start: 500, initial: '150px', expected: 175, final: 200 },
+    { start: 250, initial: '125px', expected: 131.25, final: 100 },
+  ])(
+    'checks a new translation $start ms into a retained resize',
+    async ({ start, initial, expected, final }) => {
+      const maximum: CssValue = {
+        kind: 'template',
+        parts: ['calc(300px - ', { kind: 'reference', path: ['x'] }, 'px)'],
+      }
+      const { element, positions, runtime, errors } = resize(
+        'translate',
+        tween,
+        tween,
+        initial,
+        'translate',
+        initial,
+        pixels('x'),
+        final === 100 ? maximum : undefined,
+      )
+      const sizing = element.getAnimations()
+      await seekTogether(sizing, start)
+
+      runtime.updateParameters({ x: 200, end: '100%' })
+
+      expect(sizing.every((animation) => animation.currentTime === start)).toBe(true)
+
+      const translation = element.getAnimations().find((animation) => !sizing.includes(animation))
+      assert.isDefined(translation)
+      await seekTogether([translation], start)
+      await seekTogether(sizing, start * 2)
+
+      expect(decodeProperty(element, 'translate')?.values[0]).toBe(expected)
+      expect(positions).toEqual([])
+
+      await seekTogether(sizing, 1000)
+      translation.finish()
+      await expect.poll(() => positions).toEqual([final])
+      expect(errors).toEqual([])
+    },
+  )
+
+  it.each([
+    ['transform', 'translateX(100px)', 'translateX(100%)'],
+    ['translate', '100px', '100%'],
+    ['translate', '0px', '100px'],
+  ])('retains %s from %s to %s with a content-box reference', async (name, from, to) => {
     const { assembly, targets, errors } = harness.setup(
       {
         name: 'content',
@@ -881,9 +940,9 @@ describe('property completion', () => {
                     ]),
                   },
                   {
-                    name: 'transform',
+                    name,
                     timing: tween,
-                    value: between('translateX(100px)', endpoint),
+                    value: between(from, endpoint),
                   },
                 ],
               },
@@ -891,27 +950,33 @@ describe('property completion', () => {
             occurrences: [
               {
                 name: 'done',
-                event: { kind: 'reference', path: ['item', 'transform', 'finished'] },
+                event: { kind: 'reference', path: ['item', name, 'finished'] },
               },
             ],
           },
         ],
       },
-      { x: 0, end: 'translateX(100px)' },
+      { x: 0, end: from },
     )
     const item = targets.get('item')!
     item.style.cssText += 'box-sizing:border-box;inline-size:100px;transform-box:content-box;'
+    const wrapper = document.createElement('div')
+    wrapper.style.scale = from === '0px' ? '0' : '1'
+    wrapper.append(item)
+    harness.append(wrapper)
+
     const events: string[] = []
     assembly.runtime.onEvent = (event) => events.push(event)
 
-    assembly.runtime.updateParameters({ x: 40, end: 'translateX(100%)' })
+    assembly.runtime.updateParameters({ x: 40, end: to })
+    wrapper.style.scale = '1'
     const animations = item.getAnimations()
 
     await seekTogether(animations, 500)
 
     // The box stays 100px wide, but its padding leaves only 60px of content.
     // Read the actual translation as Chromium's computed matrix uses 100px.
-    expect(item.getBoundingClientRect().left - item.offsetLeft).toBe(80)
+    expect(item.getBoundingClientRect().left - item.offsetLeft).toBe(from === '0px' ? 50 : 80)
     expect(events).toEqual([])
 
     await finishAndExpectDone(animations, events)
@@ -965,14 +1030,31 @@ describe('property completion', () => {
     },
   )
 
-  it.each(['flex', 'grid'])(
+  it.each(['flex', 'grid', 'animated flex-shrink', 'animated --shrink', 'anchored'])(
     'includes a resizing %s sibling in the percentage basis',
-    async (display) => {
+    async (layout) => {
+      const animated = layout.startsWith('animated')
+      const variable = layout === 'animated --shrink'
+      const anchored = layout === 'anchored'
+      const display = animated || anchored ? 'flex' : layout
+      const shrink: PropertyValue = {
+        kind: 'keyframes',
+        frames: [
+          { offset: 0, value: { kind: 'literal', value: '0' } },
+          {
+            offset: 0.5,
+            value: { kind: 'template', parts: [{ kind: 'reference', path: ['factor'] }] },
+          },
+          { offset: 1, value: { kind: 'literal', value: '0' } },
+        ],
+      }
+
       const { assembly, targets, errors } = harness.setup(
         {
           name: 'row',
           parameters: [
             { name: 'x', type: 'number' },
+            { name: 'factor', type: 'number' },
             { name: 'end', type: 'string' },
           ],
           layers: [
@@ -981,11 +1063,38 @@ describe('property completion', () => {
               targets: [
                 {
                   name: 'item',
-                  properties: [{ name: 'translate', timing: tween, value: endpoint }],
+                  properties: [
+                    { name: 'translate', timing: tween, value: endpoint },
+
+                    ...(animated
+                      ? [
+                          {
+                            name: variable ? '--shrink' : 'flex-shrink',
+                            timing: tween,
+                            value: shrink,
+                          },
+                        ]
+                      : []),
+                    ...(animated || anchored
+                      ? [{ name: 'width', timing: tween, value: pixels('x') }]
+                      : []),
+                  ],
                 },
                 {
                   name: 'sibling',
-                  properties: [{ name: 'width', timing: tween, value: sizeExcursion(0.5) }],
+                  properties: [
+                    {
+                      name: 'width',
+                      timing: tween,
+                      value: anchored
+                        ? sizeFrames([
+                            [0, 100],
+                            [0.5, 'factor'],
+                            [1, 100],
+                          ])
+                        : sizeExcursion(0.5),
+                    },
+                  ],
                 },
               ],
               occurrences: [
@@ -997,20 +1106,36 @@ describe('property completion', () => {
             },
           ],
         },
-        { x: 100, end: '100px' },
+        { x: anchored ? 110 : 100, factor: anchored ? 100 : 0, end: '100px' },
       )
       const item = targets.get('item')!
       const sibling = targets.get('sibling')!
       const row = document.createElement('div')
       row.style.cssText = `display:${display};inline-size:200px;grid-template-columns:1fr auto`
-      item.style.flex = '1'
+
+      if (variable) {
+        item.style.flexShrink = 'var(--shrink)'
+      }
+
+      if (anchored) {
+        row.style.position = 'relative'
+        sibling.style.setProperty('anchor-name', '--basis')
+        item.style.cssText += 'position:absolute;flex:none;max-width:anchor-size(--basis width);'
+        item.style.height = sibling.style.height = '20px'
+      } else if (animated) {
+        item.style.flexBasis = '100px'
+        item.style.height = sibling.style.height = '20px'
+      } else {
+        item.style.flex = '1'
+      }
+
       sibling.style.flex = 'none'
-      row.append(item, sibling)
+      row.append(...(anchored ? [sibling, item] : [item, sibling]))
       harness.append(row)
       const events: string[] = []
       assembly.runtime.onEvent = (name) => events.push(name)
 
-      assembly.runtime.updateParameters({ x: 150, end: '100%' })
+      assembly.runtime.updateParameters({ x: 150, factor: anchored ? 50 : 1, end: '100%' })
       const animations = row.getAnimations({ subtree: true })
 
       await seekTogether(animations, 500)
@@ -1028,6 +1153,13 @@ describe('property completion', () => {
   it.each([
     { name: 'intrinsic block height', dimension: 'height', axis: 'Y' },
     { name: 'intrinsic inline-block width', dimension: 'width', axis: 'X' },
+    {
+      name: 'watched width overshoot',
+      dimension: 'width',
+      axis: 'X',
+      easing: 'cubic-bezier(0,2,1,2)',
+      watchWidth: true,
+    },
     { name: 'overshooting width', dimension: 'width', axis: 'X', easing: 'cubic-bezier(0,2,1,2)' },
     {
       name: 'late width overshoot',
@@ -1045,7 +1177,7 @@ describe('property completion', () => {
     },
   ])(
     'follows $name during a relative transform',
-    async ({ dimension, axis, easing, time = 500 }) => {
+    async ({ dimension, axis, easing, time = 500, watchWidth }) => {
       const nested = !easing
       const size = {
         name: dimension,
@@ -1076,7 +1208,10 @@ describe('property completion', () => {
               occurrences: [
                 {
                   name: 'done',
-                  event: { kind: 'reference', path: ['item', 'transform', 'finished'] },
+                  event: {
+                    kind: 'reference',
+                    path: ['item', watchWidth ? dimension : 'transform', 'finished'],
+                  },
                 },
               ],
             },
