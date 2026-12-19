@@ -1,4 +1,4 @@
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { drag } from './drag.ts'
 import type { ReactiveNotification } from '../../evaluation/events.ts'
@@ -35,9 +35,14 @@ it('tracks real pointer movement, release and cleanup independently for each tar
 
   const subscription = drag({ target: { name: 'body' } })
   const updates: RuntimeValue[] = []
-  const cleanup = subscription.bind(new Map([['body', source]]), (value) => updates.push(value))
+  const added = vi.spyOn(source, 'addEventListener')
+  const removed = vi.spyOn(source, 'removeEventListener')
+  let cleanup: (() => void) | undefined
 
   try {
+    cleanup = subscription.bind(new Map([['body', source]]), (value) => updates.push(value))
+    const registrations = added.mock.calls.slice()
+
     source.dispatchEvent(new PointerEvent('pointermove', { pointerId: 99 }))
     source.dispatchEvent(new PointerEvent('pointerup', { pointerId: 99 }))
     source.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 99 }))
@@ -72,8 +77,22 @@ it('tracks real pointer movement, release and cleanup independently for each tar
     await userEvent.dragAndDrop(source, destination)
 
     expect(updates).toHaveLength(count)
+
+    // A cleared pointer ID can silence leaked move and finish listeners.
+    type Registration = Parameters<typeof source.removeEventListener>
+    const identity = ([type, listener, options]: Registration) => ({
+      type,
+      listener,
+      capture: typeof options === 'boolean' ? options : (options?.capture ?? false),
+    })
+
+    expect(removed.mock.calls.map(identity)).toEqual(
+      expect.arrayContaining(registrations.map(identity)),
+    )
   } finally {
-    cleanup()
+    added.mockRestore()
+    removed.mockRestore()
+    cleanup?.()
     source.remove()
     destination.remove()
   }
@@ -85,29 +104,59 @@ it.each(['cleanup', 'capture-lost'] as const)(
     const source = document.createElement('div')
     const destination = document.createElement('div')
 
+    // After capture ends, selection can turn the next drag into native dragstart and pointercancel.
     source.style.cssText =
-      'position:fixed;left:20px;top:20px;width:40px;height:40px;touch-action:none'
+      'position:fixed;left:20px;top:20px;width:40px;height:40px;touch-action:none;user-select:none'
     destination.style.cssText = 'position:fixed;left:120px;top:80px;width:40px;height:40px'
     document.body.append(source, destination)
 
     const subscription = drag({ target: { name: 'body' } })
-    let cleanup!: () => void
+    const targets = new Map([['body', source]])
+    const capture: boolean[] = []
+    let pointerId: number
+    source.addEventListener('pointerdown', (event) => {
+      pointerId = event.pointerId
+    })
 
-    cleanup = subscription.bind(new Map([['body', source]]), (value) => {
+    const cleanup = subscription.bind(targets, (value) => {
       if (mode === 'cleanup' && typeof value === 'object' && value.active) {
+        capture.push(source.hasPointerCapture(pointerId))
         cleanup()
+        capture.push(source.hasPointerCapture(pointerId))
       }
     })
-    source.addEventListener('pointermove', (event) => {
+    const loseCapture = (event: PointerEvent) => {
       if (mode === 'capture-lost' && source.hasPointerCapture(event.pointerId)) {
         source.releasePointerCapture(event.pointerId)
       }
-    })
+    }
+    source.addEventListener('pointermove', loseCapture)
 
     try {
       await userEvent.dragAndDrop(source, destination)
 
       expect(subscription.value).toMatchObject({ active: false, released: false })
+
+      if (mode === 'capture-lost') {
+        source.removeEventListener('pointermove', loseCapture)
+        cleanup()
+      }
+
+      let releases = 0
+      const unbind = subscription.bind(targets, (_, notification) => {
+        if (notification?.event) {
+          releases++
+        }
+      })
+
+      try {
+        await userEvent.dragAndDrop(source, destination)
+
+        expect(capture).toEqual(mode === 'cleanup' ? [true, false] : [])
+        expect(releases).toBe(1)
+      } finally {
+        unbind()
+      }
     } finally {
       cleanup()
       source.remove()
