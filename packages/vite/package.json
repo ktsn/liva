@@ -1,10 +1,22 @@
 {
   "name": "@liva/vite",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.0-alpha.0",
+  "description": "Compile Liva animations in Vue components with Vite",
+  "homepage": "https://github.com/ktsn/liva#readme",
+  "bugs": "https://github.com/ktsn/liva/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ktsn/liva.git",
+    "directory": "packages/vite"
+  },
   "files": [
-    "dist",
-    "wasm"
+    "dist/index.js",
+    "dist/index.js.map",
+    "dist/index.d.ts",
+    "wasm/package.json",
+    "wasm/liva_wasm.js",
+    "wasm/liva_wasm_bg.wasm"
   ],
   "type": "module",
   "exports": {
@@ -12,6 +24,9 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "vp pack"
@@ -31,5 +46,8 @@
   "peerDependencies": {
     "vite": "^7.0.0 || ^8.0.0",
     "vue": "^3.5.0"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
   }
 }
