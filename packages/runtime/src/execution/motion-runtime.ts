@@ -24,6 +24,7 @@ import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import {
   compositionSnapshot,
+  runtimeError,
   type ExecutionPort,
   type RuntimeDiagnostic,
 } from './execution-contracts.ts'
@@ -150,11 +151,7 @@ export class ResolvedMotionRuntime {
       try {
         this.#evaluation?.dispose()
       } catch (cleanupError) {
-        this.report({
-          code: 'runtime.initialization-cleanup',
-          message: String(cleanupError),
-          error: cleanupError,
-        })
+        this.report(runtimeError('initialization-cleanup', cleanupError))
       }
 
       throw error
@@ -269,7 +266,7 @@ export class ResolvedMotionRuntime {
         this.#resolveLayers(this.definition, values, this.#resolution.states, false)
       })
     } catch (error) {
-      this.report({ code: 'runtime.expression', message: String(error), error })
+      this.report(runtimeError('expression', error))
     }
 
     const changed = !sameSnapshot(previousInputs, snapshot())
@@ -332,7 +329,7 @@ export class ResolvedMotionRuntime {
     try {
       this.#applyValues(parameterValues(this.definition.parameters ?? [], this.values, inputs))
     } catch (error) {
-      this.report({ code: 'runtime.parameter', message: String(error), error })
+      this.report(runtimeError('parameter', error))
     }
   }
 
@@ -501,7 +498,7 @@ export class ResolvedMotionRuntime {
           this.#execution.preparePresentation(time)
         }
       } finally {
-        this.report({ code: 'runtime.expression', message: String(error), error })
+        this.report(runtimeError('expression', error))
       }
 
       return

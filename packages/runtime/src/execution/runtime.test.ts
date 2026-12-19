@@ -654,11 +654,19 @@ describe('Runtime presentation coordination', () => {
           createRuntime(execution, source, {}, (diagnostic) => errors.push(diagnostic)),
         ).toThrow(failure)
         expect(dispose).toHaveBeenCalledTimes(1)
+
         const expectedErrors = cleanupFails
-          ? [{ code: 'runtime.initialization-cleanup', error: cleanupFailure }]
+          ? [
+              {
+                code: 'runtime.initialization-cleanup',
+                message: String(cleanupFailure),
+                error: cleanupFailure,
+              },
+            ]
           : []
 
-        expect(errors.map(({ code, error }) => ({ code, error }))).toEqual(expectedErrors)
+        expect(errors).toEqual(expectedErrors)
+        expect(errors[0]?.error).toBe(cleanupFails ? cleanupFailure : undefined)
       } finally {
         factory.mockRestore()
       }
