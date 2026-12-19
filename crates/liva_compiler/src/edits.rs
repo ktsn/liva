@@ -45,11 +45,26 @@ fn mapping<'a>(compiled: &'a Compilation, path: &str, kind: &str) -> Result<&'a 
         .ok_or_else(|| format!("Unknown editable {kind}: {path}"))
 }
 
-fn check(compiled: &Compilation) -> Result<(), String> {
-    if let Some(error) = compiled.diagnostics.iter().find(|d| d.severity == "error") {
-        return Err(error.message.clone());
+impl EditResult {
+    fn checked(source: String) -> Result<Self, String> {
+        let compilation = compile(&source, true);
+        if let Some(error) = compilation
+            .diagnostics
+            .iter()
+            .find(|d| d.severity == "error")
+        {
+            return Err(error.message.clone());
+        }
+        Ok(Self {
+            source,
+            compilation,
+        })
     }
-    Ok(())
+
+    fn matches_value(&self, path: &str, value: &str) -> Result<bool, String> {
+        let field = mapping(&self.compilation, path, "value")?;
+        Ok(semantic_text(&self.source[field.range.start..field.range.end]) == semantic_text(value))
+    }
 }
 
 fn preserve_comments(text: &str) -> Result<(), String> {
@@ -98,7 +113,12 @@ fn insert(source: &str, parent: &Mapping, body: &str) -> Result<String, String> 
     Ok(result)
 }
 
-fn set(source: &str, compiled: &Compilation, path: &str, value: &str) -> Result<String, String> {
+fn set(
+    source: &str,
+    compiled: &Compilation,
+    path: &str,
+    value: &str,
+) -> Result<EditResult, String> {
     preserve_comments(value)?;
     let mut result = source.to_string();
 
@@ -119,16 +139,14 @@ fn set(source: &str, compiled: &Compilation, path: &str, value: &str) -> Result<
         result.insert_str(field.range.end, &format!(" @{}", value.trim()));
     }
 
-    let updated = compile(&result, true);
-    check(&updated)?;
+    let updated = EditResult::checked(result)?;
     let updated_path = address::after_set(path, value)?;
-    let actual = mapping(&updated, &updated_path, "value")?;
-    if semantic_text(&result[actual.range.start..actual.range.end]) != semantic_text(value) {
+    if !updated.matches_value(&updated_path, value)? {
         return Err(
             "A field edit must contain exactly one value, not additional declarations".into(),
         );
     }
-    Ok(result)
+    Ok(updated)
 }
 
 fn typed_destination(
@@ -274,7 +292,7 @@ fn edit_typed_timing(
     compiled: &Compilation,
     path: &str,
     value: Option<&str>,
-) -> Result<String, String> {
+) -> Result<EditResult, String> {
     if !address::is_track(path) {
         return Err("Timing overrides belong to a property".into());
     }
@@ -330,25 +348,26 @@ fn edit_typed_timing(
         (None, None) => return Err("This property has no local timing override".into()),
     }
 
-    let updated = compile(&result, true);
-    check(&updated)?;
+    let updated = EditResult::checked(result)?;
 
-    if let Some(value) = value {
-        let actual = mapping(&updated, &address::child(path, "timing"), "value")?;
-        if semantic_text(&result[actual.range.start..actual.range.end]) != semantic_text(value) {
-            return Err("A timing edit must contain one expression".into());
-        }
+    if let Some(value) = value
+        && !updated.matches_value(&address::child(path, "timing"), value)?
+    {
+        return Err("A timing edit must contain one expression".into());
     }
 
-    Ok(result)
+    Ok(updated)
 }
 
-fn prepare_typed_track(source: &str, compiled: &Compilation, path: &str) -> Result<String, String> {
-    let prepared = ensure_typed_property(source, compiled, path)?;
-    let current = compile(&prepared, true);
-    check(&current)?;
-    let field = mapping(&current, path, "block")?;
-    let node = property_syntax(&prepared, field)?;
+fn prepare_typed_track(mut current: EditResult, path: &str) -> Result<EditResult, String> {
+    if mapping(&current.compilation, path, "block").is_err() {
+        let source = ensure_typed_property(&current.source, &current.compilation, path)?;
+        current = EditResult::checked(source)?;
+    }
+
+    let prepared = &current.source;
+    let field = mapping(&current.compilation, path, "block")?;
+    let node = property_syntax(prepared, field)?;
 
     if liva_syntax::ast::Property::cast(node.clone())
         .is_some_and(|property| property.is_attachment())
@@ -357,7 +376,7 @@ fn prepare_typed_track(source: &str, compiled: &Compilation, path: &str) -> Resu
     }
 
     if node.kind() == liva_syntax::Kind::Block {
-        return Ok(prepared);
+        return Ok(current);
     }
 
     if address::in_state(path) {
@@ -376,14 +395,14 @@ fn prepare_typed_track(source: &str, compiled: &Compilation, path: &str) -> Resu
         .decorators()
         .next()
         .map(|decorator| {
-            structural_decorator(&prepared, field.range.start, &decorator.expression_text())
+            structural_decorator(prepared, field.range.start, &decorator.expression_text())
         })
         .unwrap_or_default();
     let endpoint = if address::in_enter(path) { 0 } else { 100 };
     let body = format!("{timing}{name} ~> {{ {endpoint}%: {value} }}");
-    let mut result = prepared;
+    let mut result = current.source;
     result.replace_range(field.range.start..field.range.end, &body);
-    Ok(result)
+    EditResult::checked(result)
 }
 
 fn edit_path(edit: &Edit) -> &str {
@@ -478,19 +497,21 @@ fn split_group(source: &str, target: &liva_syntax::ast::Target, selected: &str) 
     result
 }
 
+/// Apply edits in order against the mappings from each preceding change.
+/// Returns the final source and its development compilation only if every edit succeeds.
 pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
     if edits.len() > 100 {
         return Err("At most 100 edits per transaction".into());
     }
-    let mut current = source.to_string();
-    let mut compiled = compile(&current, true);
-    check(&compiled)?;
+    let mut result = EditResult::checked(source.to_owned())?;
 
     let mut skipped = std::collections::BTreeSet::new();
     for (index, edit) in edits.iter().enumerate() {
         if skipped.contains(&index) {
             continue;
         }
+        let current = &result.source;
+        let compiled = &result.compilation;
         let path = edit_path(edit);
         if address::is_layout(path) {
             return Err("Layout configuration is inspection-only; edit $layout in source".into());
@@ -506,25 +527,24 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
             _ => None,
         };
         if unchanged_field.is_some_and(|(field_path, value)| {
-            mapping(&compiled, &field_path, "value").is_ok_and(|field| {
-                !liva_syntax::contains_comments(value)
-                    && semantic_text(&current[field.range.start..field.range.end])
-                        == semantic_text(value)
-            })
+            !liva_syntax::contains_comments(value)
+                && result
+                    .matches_value(&field_path, value)
+                    .is_ok_and(|matches| matches)
         }) {
             continue;
         }
         if matches!(edit, Edit::Easing { value: None, .. })
             && address::has_frame(path)
-            && mapping(&compiled, path, "block").is_ok_and(|field| {
-                property_syntax(&current, field)
+            && mapping(compiled, path, "block").is_ok_and(|field| {
+                property_syntax(current, field)
                     .is_ok_and(|node| node.kind() == liva_syntax::Kind::Declaration)
             })
-            && mapping(&compiled, &address::decorator(path, "easing"), "block").is_err()
+            && mapping(compiled, &address::decorator(path, "easing"), "block").is_err()
         {
             continue;
         }
-        if let Some(group) = grouped_source(&current, &compiled, path) {
+        if let Some(group) = grouped_source(current, compiled, path) {
             let address::Member {
                 scope,
                 name: selected,
@@ -572,28 +592,28 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                             && !matches!((edit, between),
                                 (Edit::Set { value, .. }, Edit::Set { path: other_path, value: other_value })
                                 if value == other_value && address::member(other_path).and_then(|member| member.suffix) == Some(suffix))
-                            && mapping(&compiled, path, "value").is_ok_and(|field| {
-                                mapping(&compiled, edit_path(between), "value").is_ok_and(|other| {
+                            && mapping(compiled, path, "value").is_ok_and(|field| {
+                                mapping(compiled, edit_path(between), "value").is_ok_and(|other| {
                                     field.range.start < other.range.end
                                         && other.range.start < field.range.end
                                 })
                             })
                     })
-                    && grouped_source(&current, &compiled, edit_path(candidate))
+                    && grouped_source(current, compiled, edit_path(candidate))
                         .is_some_and(|sibling| sibling.range() == group.range())
                     && match edit {
                         // Lowered block defaults may have different mapping paths
                         // when only one member also has another authored block.
                         Edit::Set { .. } => {
-                            mapping(&compiled, path, "value")
+                            mapping(compiled, path, "value")
                                 .ok()
                                 .map(|field| &field.range)
-                                == mapping(&compiled, edit_path(candidate), "value")
+                                == mapping(compiled, edit_path(candidate), "value")
                                     .ok()
                                     .map(|field| &field.range)
                         }
                         Edit::AddFrame { .. } | Edit::Timing { value: Some(_), .. } => {
-                            ensure_typed_property(&current, &compiled, edit_path(candidate)).is_ok()
+                            ensure_typed_property(current, compiled, edit_path(candidate)).is_ok()
                         }
                         _ => true,
                     }
@@ -607,9 +627,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
             if all {
                 skipped.extend(matching);
             } else {
-                current = split_group(&current, &group, selected);
-                compiled = compile(&current, true);
-                check(&compiled)?;
+                result = EditResult::checked(split_group(current, &group, selected))?;
             }
         }
 
@@ -621,46 +639,46 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
         };
 
         if let Some(path) = frame_path {
-            current = prepare_typed_track(&current, &compiled, path)?;
-            compiled = compile(&current, true);
-            check(&compiled)?;
+            result = prepare_typed_track(result, path)?;
         }
 
-        current = match edit {
+        let current = &result.source;
+        let compiled = &result.compilation;
+        result = match edit {
             Edit::Easing { path, value } => {
-                let frame = mapping(&compiled, path, "block")?;
+                let frame = mapping(compiled, path, "block")?;
                 if !address::has_frame(path)
-                    || property_syntax(&current, frame)?.kind() != liva_syntax::Kind::Declaration
+                    || property_syntax(current, frame)?.kind() != liva_syntax::Kind::Declaration
                 {
                     return Err("Segment easing belongs to a keyframe".into());
                 }
 
                 if let Some(value) = value {
-                    set(&current, &compiled, &address::child(path, "easing"), value)?
+                    set(current, compiled, &address::child(path, "easing"), value)?
                 } else if let Ok(decorator) =
-                    mapping(&compiled, &address::decorator(path, "easing"), "block")
+                    mapping(compiled, &address::decorator(path, "easing"), "block")
                 {
                     preserve_comments(&current[decorator.range.start..decorator.range.end])?;
-                    let mut result = current.clone();
-                    result.replace_range(decorator.range.start..decorator.range.end, "");
-                    result
+                    let mut source = result.source;
+                    source.replace_range(decorator.range.start..decorator.range.end, "");
+                    EditResult::checked(source)?
                 } else {
-                    current.clone()
+                    continue;
                 }
             }
             Edit::Timing { path, value } => {
-                edit_typed_timing(&current, &compiled, path, value.as_deref())?
+                edit_typed_timing(current, compiled, path, value.as_deref())?
             }
-            Edit::Set { path, value } => set(&current, &compiled, path, value)?,
+            Edit::Set { path, value } => set(current, compiled, path, value)?,
             Edit::RemoveFrame { path } => {
                 if !address::whole_frame(path) {
                     return Err("Only whole keyframes can be removed".into());
                 }
-                let frame = mapping(&compiled, path, "block")?;
+                let frame = mapping(compiled, path, "block")?;
                 preserve_comments(&current[frame.range.start..frame.range.end])?;
-                let mut result = current.clone();
-                result.replace_range(frame.range.start..frame.range.end, "");
-                result
+                let mut source = result.source;
+                source.replace_range(frame.range.start..frame.range.end, "");
+                EditResult::checked(source)?
             }
             Edit::AddFrame {
                 path,
@@ -684,41 +702,27 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                     value,
                     easing.as_ref().map_or(String::new(), |e| format!(" @{e}"))
                 );
-                let prepared = prepare_typed_track(&current, &compiled, path)?;
-                let prepared_compilation = compile(&prepared, true);
-                check(&prepared_compilation)?;
-                let result = insert(
-                    &prepared,
-                    mapping(&prepared_compilation, path, "block")?,
+                let prepared = prepare_typed_track(result, path)?;
+                let source = insert(
+                    &prepared.source,
+                    mapping(&prepared.compilation, path, "block")?,
                     &body,
                 )?;
-                let updated = compile(&result, true);
-                check(&updated)?;
+                let updated = EditResult::checked(source)?;
                 let normalized = (offset * 100.0) / 100.0;
                 let frame_path = address::frame(path, normalized);
-                let field = mapping(&updated, &address::child(&frame_path, "value"), "value")?;
-                if semantic_text(&result[field.range.start..field.range.end])
-                    != semantic_text(value)
-                {
+                if !updated.matches_value(&address::child(&frame_path, "value"), value)? {
                     return Err("Frame value contains extra declarations".into());
                 }
-                if let Some(easing) = easing {
-                    let field = mapping(&updated, &address::child(&frame_path, "easing"), "value")?;
-                    if semantic_text(&result[field.range.start..field.range.end])
-                        != semantic_text(easing)
-                    {
-                        return Err("Frame easing contains extra declarations".into());
-                    }
+                if let Some(easing) = easing
+                    && !updated.matches_value(&address::child(&frame_path, "easing"), easing)?
+                {
+                    return Err("Frame easing contains extra declarations".into());
                 }
-                result
+                updated
             }
         };
-        compiled = compile(&current, true);
-        check(&compiled)?;
     }
 
-    Ok(EditResult {
-        source: current,
-        compilation: compiled,
-    })
+    Ok(result)
 }

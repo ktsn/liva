@@ -149,6 +149,32 @@ describe('composition lifecycle timeline', () => {
     },
   )
 
+  it('keeps baseline order and appends lifecycle-only rows when targets share a property', () => {
+    const baseline = resolveComposition(source, {}, { layers: { base: true }, states: {} })
+    const rows = compositionLifecycleTracks(
+      source.name,
+      'leave',
+      baseline.presentation,
+      renderTransition(source.leave!, {}),
+    )
+
+    expect(rows.map(({ target, property }) => [target, property])).toEqual([
+      ['body', 'opacity'],
+      ['extra', 'opacity'],
+      ['body', 'translate'],
+    ])
+    expect(rows.map((row) => row.explicit.map((frame) => frame.value))).toEqual([
+      [],
+      ['0'],
+      ['10px 0'],
+    ])
+    expect(rows.map((row) => [row.fromValue, row.toValue])).toEqual([
+      ['1', '1'],
+      ['1', '0'],
+      ['', '10px 0'],
+    ])
+  })
+
   it('displays lifecycle-only targets without inventing a composition endpoint', () => {
     const baseline = resolveComposition(
       source,
