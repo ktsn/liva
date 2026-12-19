@@ -10,7 +10,7 @@ import {
   withDirectives,
   type App,
 } from 'vue'
-import type { Definition, RuntimeDiagnostic } from '@liva/runtime'
+import type { Definition, RuntimeDiagnostic } from '@liva-ui/runtime'
 import { type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, livaEntry, PresenceEntry } from './presence.ts'

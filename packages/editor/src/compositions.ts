@@ -5,7 +5,7 @@ import {
   type Definition,
   type GuardedTransition,
   type Layer,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 
 export type TransitionEndpoints = Pick<GuardedTransition, 'from' | 'to'>
 

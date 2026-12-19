@@ -34,7 +34,7 @@ beforeEach(() => {
       join(target, 'package.json'),
       JSON.stringify({ devDependencies: { typescript: '7.1.0' }, packageManager: 'pnpm@12.21.0' }),
     ],
-    [join(target, 'packages/runtime/package.json'), '{"exports":{}}'],
+    [join(target, 'packages/runtime/package.json'), '{"name":"@liva-ui/runtime","exports":{}}'],
     [join(target, 'node_modules/typescript/package.json'), '{"version":"7.1.0"}'],
     [join(target, 'vue/package.json'), '{"version":"3.5.45"}'],
     [join(target, 'crates/liva_wasm/Cargo.toml'), 'wasm-bindgen = "=0.2.130"'],
@@ -50,19 +50,19 @@ beforeEach(() => {
       vi.fn((id: string) => {
         const extension = entryDirectory === 'src' ? 'ts' : 'js'
 
-        if (id === '@liva/runtime') {
+        if (id === '@liva-ui/runtime') {
           return join(target, 'packages/runtime', entryDirectory, `index.${extension}`)
         }
 
-        if (id === '@liva/vue') {
+        if (id === '@liva-ui/vue') {
           return join(target, 'packages/vue', entryDirectory, `index.${extension}`)
         }
 
-        if (id === '@liva/vue/runtime') {
+        if (id === '@liva-ui/vue/runtime') {
           return join(target, 'packages/vue', entryDirectory, `runtime.${extension}`)
         }
 
-        if (id === '@liva/vite') {
+        if (id === '@liva-ui/vite') {
           return join(target, 'packages/vite/src/index.ts')
         }
 

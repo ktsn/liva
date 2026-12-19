@@ -6,7 +6,7 @@ import {
   Transition,
   TransitionGroup,
 } from 'vue'
-import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva/runtime'
+import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva-ui/runtime'
 
 export { PresenceEntry }
 

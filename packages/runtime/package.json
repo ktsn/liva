@@ -1,5 +1,5 @@
 {
-  "name": "@liva/runtime",
+  "name": "@liva-ui/runtime",
   "version": "0.1.0-alpha.0",
   "description": "Motion runtime for Liva",
   "homepage": "https://github.com/ktsn/liva#readme",

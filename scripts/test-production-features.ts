@@ -222,8 +222,8 @@ export async function assertProductionFeatures() {
         entry
           ? originalEntry
               .replace(
-                "import liva from '@liva/vue'",
-                "import { createCompiledLivaPlugin as factory } from '@liva/vue/compiled'",
+                "import liva from '@liva-ui/vue'",
+                "import { createCompiledLivaPlugin as factory } from '@liva-ui/vue/compiled'",
               )
               .replace('.use(liva)', '.use(factory())')
           : originalEntry,

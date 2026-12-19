@@ -23,7 +23,7 @@ await write(
     storage: './storage',
     web: { enable: false },
     uplinks: {},
-    packages: { '@liva/*': { access: '$all', publish: '$all' } },
+    packages: { '@liva-ui/*': { access: '$all', publish: '$all' } },
     log: { type: 'stdout', format: 'pretty', level: 'error' },
   }),
 )
@@ -44,7 +44,13 @@ try {
   const { token } = await account.json()
   await write(
     '.npmrc',
-    '@liva:registry=' + url + '\n//' + host + '/:_authToken=' + token + '\nignore-scripts=true\n',
+    '@liva-ui:registry=' +
+      url +
+      '\n//' +
+      host +
+      '/:_authToken=' +
+      token +
+      '\nignore-scripts=true\n',
   )
   for (const archive of await readdir('artifacts')) {
     if (archive.endsWith('.tgz')) {
@@ -65,12 +71,12 @@ try {
     JSON.stringify({
       private: true,
       type: 'module',
-      dependencies: { vue: process.env.CONSUMER_VUE ?? '3', '@liva/vue': 'latest' },
+      dependencies: { vue: process.env.CONSUMER_VUE ?? '3', '@liva-ui/vue': 'latest' },
       devDependencies: {
         vite: plus ? 'npm:@voidzero-dev/vite-plus-core@8.4.4000' : vite,
         ...(plus ? { 'vite-plus': root.devDependencies['vite-plus'] } : {}),
         '@vitejs/plugin-vue': '6',
-        '@liva/vite': 'latest',
+        '@liva-ui/vite': 'latest',
         typescript: '5.9.3',
         '@types/node': '22',
         '@playwright/test': root.devDependencies['@playwright/test'],
@@ -79,18 +85,18 @@ try {
   )
   await write(
     'types.ts',
-    "import {createApp} from 'vue'\nimport liva from '@liva/vue'\ncreateApp({}).use(liva)\n",
+    "import {createApp} from 'vue'\nimport liva from '@liva-ui/vue'\ncreateApp({}).use(liva)\n",
   )
   if (manager === 'yarn') {
     await write(
       '.yarnrc.yml',
       JSON.stringify({
         nodeLinker: 'node-modules',
-        npmPreapprovedPackages: ['@liva/*'],
+        npmPreapprovedPackages: ['@liva-ui/*'],
         enableScripts: false,
         enableImmutableInstalls: false,
         unsafeHttpWhitelist: ['127.0.0.1'],
-        npmScopes: { liva: { npmRegistryServer: url } },
+        npmScopes: { 'liva-ui': { npmRegistryServer: url } },
         enableGlobalCache: false,
       }),
     )

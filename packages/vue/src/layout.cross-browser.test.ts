@@ -30,7 +30,7 @@ import {
   type Layer,
   type LayoutAxes,
   type RuntimeDiagnostic,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import { type LivaOptions, type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { LivaPresenceBoundary, PresenceEntry } from './presence.ts'

@@ -1,5 +1,5 @@
 {
-  "name": "@liva/vite",
+  "name": "@liva-ui/vite",
   "version": "0.1.0-alpha.0",
   "description": "Compile Liva animations in Vue components with Vite",
   "homepage": "https://github.com/ktsn/liva#readme",
@@ -32,9 +32,9 @@
     "build": "vp pack"
   },
   "dependencies": {
-    "@liva/editor": "workspace:*",
-    "@liva/runtime": "workspace:*",
-    "@liva/vue": "workspace:*",
+    "@liva-ui/editor": "workspace:*",
+    "@liva-ui/runtime": "workspace:*",
+    "@liva-ui/vue": "workspace:*",
     "@vue/compiler-core": "^3.5.44",
     "@vue/compiler-sfc": "^3.5.44"
   },

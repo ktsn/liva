@@ -10,12 +10,12 @@ import { sourceAliases } from '../scripts/source-aliases.ts'
 
 const { paths } = sourceConfig.compilerOptions
 const workspace = new URL('../', import.meta.url)
-const viteEntry = new URL(paths['@liva/vite'][0], workspace)
+const viteEntry = new URL(paths['@liva-ui/vite'][0], workspace)
 const viteSource = new URL('./', viteEntry)
 const editorRoot = new URL('../../editor/src/', viteEntry)
 
 async function loadLivaPlugin(source: boolean) {
-  const entry = source ? viteEntry.href : '@liva/vite'
+  const entry = source ? viteEntry.href : '@liva-ui/vite'
 
   // Vite's browser aliases only apply after Node has loaded the compiler plugin.
   const hooks = source
@@ -89,7 +89,7 @@ export function configurePlayground(editorSource = editorRoot) {
         plugins: [...plugins, watchEditor(fileURLToPath(editorSource))],
         resolve: {
           alias: [
-            ...sourceAliases.filter(({ find }) => !find.test('@liva/vue')),
+            ...sourceAliases.filter(({ find }) => !find.test('@liva-ui/vue')),
             {
               find: 'virtual:liva-workspace',
               replacement: fileURLToPath(new URL('workspace.ts', editorSource)),

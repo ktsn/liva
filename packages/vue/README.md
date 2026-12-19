@@ -1,19 +1,19 @@
-# @liva/vue
+# @liva-ui/vue
 
 Vue plugin and directives for declarative Liva animations.
 
-**Alpha** · Use `@liva/vue` and `@liva/vite` together in your Vue application.
+**Alpha** · Use `@liva-ui/vue` and `@liva-ui/vite` together in your Vue application.
 
 ```sh
-npm install @liva/vue
-npm install -D @liva/vite
+npm install @liva-ui/vue
+npm install -D @liva-ui/vite
 ```
 
 Install the Vue plugin in the application entry.
 
 ```ts
 import { createApp } from 'vue'
-import liva from '@liva/vue'
+import liva from '@liva-ui/vue'
 import App from './App.vue'
 
 createApp(App).use(liva).mount('#app')

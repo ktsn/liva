@@ -13,7 +13,7 @@ import {
   triggerRef,
   useTemplateRef,
 } from 'vue'
-import type { Composition, CompositionTransition, Definition } from '@liva/runtime'
+import type { Composition, CompositionTransition, Definition } from '@liva-ui/runtime'
 import CompositionInspector from './CompositionInspector.vue'
 import { trackProvenance, lifecycleProvenance } from '../provenance.ts'
 import type { EditorController } from '../controller.ts'

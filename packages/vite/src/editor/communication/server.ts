@@ -1,12 +1,12 @@
 import { isLocalRequest } from '../local.ts'
-import { isEditorRequest } from '@liva/editor/protocol'
+import { isEditorRequest } from '@liva-ui/editor/protocol'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile, realpath, lstat, stat, writeFile, rename, unlink, mkdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ViteDevServer } from 'vite'
 import { applyEdits, compileSfc, hash, hasErrors, type SourceSnapshot } from '../../compiler.ts'
-import type { EditorRequest, EditorReply, Inspection } from '@liva/editor/protocol'
+import type { EditorRequest, EditorReply, Inspection } from '@liva-ui/editor/protocol'
 
 export class EditorError extends Error {
   readonly status: number

@@ -15,13 +15,13 @@ import {
   resolveComposition,
   type Definition,
   type Expression,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import {
   evaluate,
   standardFeatures,
   standardFeatureScope,
   withBuiltins,
-} from '@liva/runtime/internal'
+} from '@liva-ui/runtime/internal'
 import { compile } from './compiler.ts'
 import { emitLayerProgram } from './layer-program.ts'
 import { staticTiming } from './static-timing.ts'

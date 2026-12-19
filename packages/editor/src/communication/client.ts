@@ -1,5 +1,5 @@
 import { isEditorReply, type EditorReply, type EditorRequest } from './protocol.ts'
-import { isRecord } from '@liva/runtime'
+import { isRecord } from '@liva-ui/runtime'
 
 export function createEditorTransport(token: string) {
   return async (request: EditorRequest): Promise<EditorReply> => {

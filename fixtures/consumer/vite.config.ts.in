@@ -1,4 +1,4 @@
-import liva from '@liva/vite'
+import liva from '@liva-ui/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 

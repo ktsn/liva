@@ -11,7 +11,7 @@ interface Published {
 }
 
 async function lookup(name: string, version: string): Promise<Published | undefined> {
-  const response = await fetch('https://registry.npmjs.org/@liva%2f' + name, {
+  const response = await fetch('https://registry.npmjs.org/@liva-ui%2f' + name, {
     cache: 'no-store',
   })
   if (response.status === 404) {
@@ -56,7 +56,7 @@ export async function publishAll(
       }
     }
     if (current?.integrity !== integrity || current.latest !== version) {
-      throw new Error('Registry integrity or latest mismatch for @liva/' + name)
+      throw new Error('Registry integrity or latest mismatch for @liva-ui/' + name)
     }
   }
 }
@@ -69,7 +69,7 @@ if (process.argv[2] === 'publish') {
   execFileSync('sha512sum', ['--check', 'SHA512SUMS'], { cwd: 'artifacts', stdio: 'inherit' })
   const archives = Object.fromEntries(
     order.map((name) => {
-      const file = 'artifacts/liva-' + name + '-' + version + '.tgz'
+      const file = 'artifacts/liva-ui-' + name + '-' + version + '.tgz'
       const integrity = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64')
       return [name, { file, integrity }]
     }),

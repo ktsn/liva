@@ -1,5 +1,5 @@
-import { isExpressionRecord, type Definition, type Expression } from '@liva/runtime'
-import { definitionTargetNames, standardFeatureScope } from '@liva/runtime/internal'
+import { isExpressionRecord, type Definition, type Expression } from '@liva-ui/runtime'
+import { definitionTargetNames, standardFeatureScope } from '@liva-ui/runtime/internal'
 
 import { functionFeatures } from './features.ts'
 

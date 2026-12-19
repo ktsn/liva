@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { createApp } from 'vue'
-import liva from '@liva/vue'
+import liva from '@liva-ui/vue'
 
 it('exports a usable package plugin for compiled directives', () => {
   const app = createApp({})

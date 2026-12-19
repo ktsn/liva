@@ -1,4 +1,4 @@
-import type { Definition, MotionFeature, MotionRuntime } from '@liva/runtime'
+import type { Definition, MotionFeature, MotionRuntime } from '@liva-ui/runtime'
 import type { ComponentCustomOptions } from 'vue'
 import type { InstanceBinding, LivaOptions } from './compiled.ts'
 

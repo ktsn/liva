@@ -19,7 +19,7 @@ const config = defineViteConfig({
   },
 
   lint: {
-    jsPlugins: ['@liva/oxlint-plugin'],
+    jsPlugins: ['@liva-ui/oxlint-plugin'],
 
     overrides: [
       {

@@ -6,11 +6,11 @@ import {
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { createApp, nextTick, type App } from 'vue'
-import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva/runtime'
+import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva-ui/runtime'
 import fixture from '../../../../fixtures/toggle.json'
 import EditorPanel from '../components/EditorPanel.vue'
 import TimingControls from '../components/TimingControls.vue'
-import type { Definition, Timing } from '@liva/runtime'
+import type { Definition, Timing } from '@liva-ui/runtime'
 import { EditorController } from '../controller.ts'
 import type { EditorRequest, EditorReply } from '../communication/protocol.ts'
 

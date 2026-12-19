@@ -30,7 +30,7 @@ import {
   type PresenceBindingEntry,
   type RuntimeDiagnostic,
   type RuntimeInspection,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 
 import { prepareObservation, type PrepareObservation, type RootObservation } from './observation.ts'
 

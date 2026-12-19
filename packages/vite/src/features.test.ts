@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { readFileSync } from 'node:fs'
-import type { Definition, Timing } from '@liva/runtime'
+import type { Definition, Timing } from '@liva-ui/runtime'
 import { compile, type Compilation } from './compiler.ts'
 import { emitFeatures, motionFeatures } from './features.ts'
 import { staticTiming } from './static-timing.ts'

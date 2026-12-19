@@ -87,9 +87,14 @@ export async function measure(
 
   const require = createRequire(join(target, 'package.json'))
   const playgroundRequire = createRequire(join(target, 'playground/package.json'))
-  const runtime = playgroundRequire.resolve('@liva/runtime')
-  const vueEntry = playgroundRequire.resolve('@liva/vue')
-  const plugin = playgroundRequire.resolve('@liva/vite')
+  // The fixture comes from HEAD, but each revision supplies its own npm scope.
+  const runtimeName = text(
+    object(JSON.parse(await readFile(join(target, 'packages/runtime/package.json'), 'utf8'))).name,
+  )
+  const scope = runtimeName.split('/')[0]
+  const runtime = playgroundRequire.resolve(runtimeName)
+  const vueEntry = playgroundRequire.resolve(scope + '/vue')
+  const plugin = playgroundRequire.resolve(scope + '/vite')
   const viteManifest = require.resolve('vite-plus/package.json')
   const builder: unknown = await import(
     pathToFileURL(join(dirname(viteManifest), 'dist/index.js')).href
@@ -111,6 +116,9 @@ export async function measure(
   try {
     await cp(fixture, root, { recursive: true })
 
+    const entry = join(root, 'main.ts')
+    await writeFile(entry, (await readFile(entry, 'utf8')).replace('@liva-ui/vue', scope + '/vue'))
+
     if (variant) {
       const component = join(root, 'Button.vue')
       const source = await readFile(component, 'utf8')
@@ -126,7 +134,7 @@ export async function measure(
       enforce: 'post',
       resolveId(id) {
         // Older comparison targets import this entry from their virtual Vue module.
-        return id === '@liva/vue/runtime' ? playgroundRequire.resolve(id) : null
+        return id === scope + '/vue/runtime' ? playgroundRequire.resolve(id) : null
       },
       transform(code, id) {
         if (id.includes('type=liva')) {
@@ -156,7 +164,7 @@ export async function measure(
       logLevel: 'warn',
       plugins: [livaPlugin.default(), vuePlugin.default(), observe],
       resolve: {
-        alias: [{ find: /^@liva\/runtime$/, replacement: runtime }],
+        alias: [{ find: new RegExp('^' + runtimeName + '$'), replacement: runtime }],
       },
       define: { 'process.env.NODE_ENV': '"production"' },
       build: {

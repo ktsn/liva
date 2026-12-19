@@ -8,14 +8,14 @@ import type {
   Target,
   Timing,
   Transition,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import {
   definitionTargetNames,
   hasLifecycle,
   standardFeatures,
   standardFeatureScope,
   type RuntimeValue,
-} from '@liva/runtime/internal'
+} from '@liva-ui/runtime/internal'
 
 const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
 

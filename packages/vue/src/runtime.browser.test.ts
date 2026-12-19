@@ -20,7 +20,7 @@ import {
   decodeBundle,
   type Definition,
   type RuntimeDiagnostic,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import * as functions from '../../runtime/src/__test__/helpers/builtins.ts'
 import { type InstanceBinding, type LivaOptions } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
@@ -911,7 +911,7 @@ describe('compiled and full Vue integration', () => {
     async (location) => {
       const { createCompiledLivaPlugin } = await import('./compiled.ts')
       const { PresenceEntry } = await import('./presence.ts')
-      const { presenceFeature } = await import('@liva/runtime/features/presence')
+      const { presenceFeature } = await import('@liva-ui/runtime/features/presence')
       const entry = new PresenceEntry()
       const failure = new Error('Target registration failed')
       const errors: unknown[] = []
@@ -1002,7 +1002,7 @@ describe('compiled and full Vue integration', () => {
   it('rebinds a named alias without retiring the root or keeping a rejected name', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
     const { PresenceEntry } = await import('./presence.ts')
-    const { presenceFeature } = await import('@liva/runtime/features/presence')
+    const { presenceFeature } = await import('@liva-ui/runtime/features/presence')
     const { PresenceExecution } =
       await import('../../runtime/src/features/presence/presence-execution.ts')
     const capture = vi.spyOn(PresenceExecution.prototype, 'capturePresence')
@@ -1141,7 +1141,7 @@ describe('compiled and full Vue integration', () => {
 
   it('leaves Layout inactive when only an unmounted Motion uses it', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { layoutFeature } = await import('@liva/runtime/features/layout')
+    const { layoutFeature } = await import('@liva-ui/runtime/features/layout')
     const ticks = ref(0)
     const component = defineComponent({
       livaDefinitions: [
@@ -1182,7 +1182,7 @@ describe('compiled and full Vue integration', () => {
 
   it('enables preview through an app feature on a compiled Motion without controller bindings', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { createPreviewFeature } = await import('@liva/runtime/features/preview')
+    const { createPreviewFeature } = await import('@liva-ui/runtime/features/preview')
     const source: Definition = {
       name: 'fade',
       layers: [
@@ -1257,7 +1257,7 @@ describe('compiled and full Vue integration', () => {
 
   it('registers compiled child Presence targets and releases them through the thin plugin', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { presenceFeature } = await import('@liva/runtime/features/presence')
+    const { presenceFeature } = await import('@liva-ui/runtime/features/presence')
     const { PresenceEntry } = await import('./presence.ts')
     const shown = ref(true)
     const entry = new PresenceEntry()
