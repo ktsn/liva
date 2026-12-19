@@ -239,6 +239,8 @@ function measureProbes(
     | 'blockSize'
     | 'legacy'
     | 'legacyParent'
+    | 'stretch'
+    | 'autoFlex'
     | 'relativeFlex'
     | 'legacyFlex'
     | 'static'
@@ -247,7 +249,9 @@ function measureProbes(
     | 'relative'
     | 'short',
 ) {
-  const relative = limits === 'relative' || limits === 'relativeFlex' || limits === 'legacyFlex'
+  const stretch = limits === 'stretch' || limits === 'autoFlex'
+  const relative =
+    stretch || limits === 'relative' || limits === 'relativeFlex' || limits === 'legacyFlex'
   const staticLimit = limits === 'static' || limits === 'percent' || limits === 'distinct'
 
   function sizing(index: number) {
@@ -326,7 +330,15 @@ function measureProbes(
     container.style.width = '100px'
   }
 
-  harness.append(container)
+  if (stretch) {
+    const outer = document.createElement('div')
+    outer.style.width = '320px'
+    container.style.width = limits === 'stretch' ? '100%' : 'auto'
+    outer.append(container)
+    harness.append(outer)
+  } else {
+    harness.append(container)
+  }
 
   for (const element of targets.values()) {
     element.style.flex = 'none'
@@ -713,14 +725,16 @@ describe('property completion', () => {
   ])(
     'keeps endpoint probes proportional for %s from %s to %s in %s',
     async (name, from, to, display) => {
-      const small = measureProbes(5, name, from, to, display)
+      // Even counts avoid a peak at 50% coinciding with the tween midpoint.
+      const small = measureProbes(6, name, from, to, display)
       const large = measureProbes(30, name, from, to, display)
 
       await new Promise(requestAnimationFrame)
 
-      expect(small.events).toHaveLength(5)
+      expect(small.events).toHaveLength(6)
       expect(large.events).toHaveLength(30)
-      expect(large.probes).toBeLessThanOrEqual(6 * small.probes)
+      expect(large.probes).toBeLessThanOrEqual(5 * small.probes)
+      expect(large.seeks).toBeLessThanOrEqual(5 * small.seeks)
     },
   )
 
@@ -757,6 +771,8 @@ describe('property completion', () => {
     ['translate', '100px', '100%', 'static'],
     ['transform', 'translateX(100px)', 'translateX(100%)', 'percent'],
     ['translate', '100px', '6.25em', 'distinct'],
+    ['translate', '100px', '6.25em', 'stretch'],
+    ['translate', '100px', '6.25em', 'autoFlex'],
     ['translate', '100px', '6.25em', 'relative'],
     ['translate', '100px', '6.25em', 'relativeFlex'],
     ['translate', '100px', '6.25em', 'legacyFlex'],
@@ -765,7 +781,10 @@ describe('property completion', () => {
   ] as const)(
     'keeps work proportional when independent width limits cross during %s from %s to %s (%s)',
     async (name, from, to, limits) => {
-      const display = limits === 'relativeFlex' || limits === 'legacyFlex' ? 'flex' : 'block'
+      const display =
+        limits === 'autoFlex' || limits === 'relativeFlex' || limits === 'legacyFlex'
+          ? 'flex'
+          : 'block'
       const small = measureProbes(5, name, from, to, display, limits)
       const large = measureProbes(30, name, from, to, display, limits)
 
@@ -1357,6 +1376,26 @@ describe('property completion', () => {
       basis: 100.75,
       position: 100.625,
     },
+    {
+      ...crossing,
+      name: 'transform',
+      label: 'clamped negative maximum',
+      durationMs: 1000,
+      width: [
+        [0, 40],
+        [1, 'x'],
+      ],
+      maximum: [
+        [0, 200],
+        [1, { kind: 'template', parts: ['calc(', { kind: 'reference', path: ['max'] }, 'px)'] }],
+      ],
+      initial: { ...crossing.initial, end: 'translateX(100px)' },
+      next: { ...crossing.next, max: -100, end: 'translateX(100%)' },
+      time: 320,
+      basis: 104,
+      // Firefox and WebKit serialize the matrix within 0.000002 px of 101.28.
+      position: expect.closeTo(101.28, 5),
+    },
     { ...percentageCrossing, label: 'percentage maximum' },
     {
       ...crossing,
@@ -1594,14 +1633,16 @@ describe('property completion', () => {
   )
 
   it.each([
+    ['100px', 'block', true, 'min-width:min-content'],
+    ['300px', 'block', true, 'max-width:max-content'],
     ['fit-content', 'block', true],
     ['auto', 'block', true],
     ['auto', 'inline-block', true],
     ['300px', 'block', false],
     ['300px', 'inline-block', false],
   ] as const)(
-    'checks sibling crossings with %s width and a %s child',
-    async (width, display, moves) => {
+    'checks sibling crossings with %s width and a %s child (moves %s, limit %s)',
+    async (width, display, moves, constraint?: string) => {
       const { assembly, targets, errors } = harness.setup(
         {
           name: 'siblings',
@@ -1648,7 +1689,7 @@ describe('property completion', () => {
       const item = targets.get('item')!
       const sibling = targets.get('sibling')!
       const container = document.createElement('div')
-      container.style.width = width
+      container.style.cssText = `width:${width};${constraint ?? ''}`
       item.style.cssText +=
         'min-width:100px;max-width:100px;height:100px;padding-top:min(100%, 100px);'
       sibling.style.minWidth = '100px'

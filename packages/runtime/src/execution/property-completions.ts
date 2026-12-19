@@ -333,6 +333,31 @@ function addCrossings(
     return (numeric(preferred, reference) ?? NaN) - (numeric(limit, reference) ?? NaN)
   }
 
+  function crossing(lo: number, hi: number, left: number, right: number) {
+    if (linear) {
+      // CSS may clamp a negative endpoint before we read it. Verify the
+      // linear estimate against native interpolation before trusting it.
+      const estimate = lo + ((hi - lo) * left) / (left - right)
+
+      if (difference(estimate) === 0) {
+        return estimate
+      }
+    }
+
+    // Sixteen halvings narrow a one-second interval to under 0.016 ms.
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2
+
+      if (difference(mid) * left > 0) {
+        lo = mid
+      } else {
+        hi = mid
+      }
+    }
+
+    return (lo + hi) / 2
+  }
+
   try {
     let start = 0
     let left = difference(start)
@@ -340,26 +365,8 @@ function addCrossings(
     for (const end of boundaries) {
       const right = difference(end)
 
-      if (left * right < 0 && linear) {
-        // Two linear pixel tracks have a linear difference between boundaries.
-        times.add(start + ((end - start) * left) / (left - right))
-      } else if (left * right < 0) {
-        // Locate the change of sign using actual browser interpolation.
-        // Sixteen halvings narrow a one-second interval to under 0.016 ms.
-        let lo = start
-        let hi = end
-
-        for (let i = 0; i < 16; i++) {
-          const mid = (lo + hi) / 2
-
-          if (difference(mid) * left > 0) {
-            lo = mid
-          } else {
-            hi = mid
-          }
-        }
-
-        times.add((lo + hi) / 2)
+      if (left * right < 0) {
+        times.add(crossing(start, end, left, right))
       }
 
       start = end
@@ -503,6 +510,37 @@ function specifiedSize(element: HTMLElement, axis: 'width' | 'height') {
   return element.computedStyleMap?.().get(axis)?.toString() ?? element.style[axis]
 }
 
+function fixedBasis(parent: HTMLElement, axis: 'width' | 'height') {
+  // Intrinsic limits can override even an explicit pixel size. Stretching
+  // blocks also inherit any dependence on content from their ancestors.
+  for (let block: HTMLElement | null = parent; block; block = block.parentElement) {
+    const style = getComputedStyle(block)
+    const size = specifiedSize(block, axis)
+
+    if (
+      (style.display !== 'block' && !(block === parent && style.display === 'flex')) ||
+      style.cssFloat !== 'none' ||
+      style.position === 'absolute' ||
+      style.position === 'fixed' ||
+      /content|stretch|anchor/.test(
+        style.getPropertyValue('min-' + axis) + style.getPropertyValue('max-' + axis),
+      )
+    ) {
+      return false
+    }
+
+    if (size.endsWith('px')) {
+      return true
+    }
+
+    if (axis !== 'width' || (size !== 'auto' && !size.endsWith('%'))) {
+      return false
+    }
+  }
+
+  return true
+}
+
 /**
  * Only split ordinary block siblings with their own width animations.
  * A local width may still change the element's height, so always run the
@@ -512,7 +550,7 @@ function specifiedSize(element: HTMLElement, axis: 'width' | 'height') {
 function independentBlocks(prepared: readonly ActiveTrack[]) {
   const parent = prepared[0].element.parentElement
 
-  if (!parent || getComputedStyle(parent).display !== 'block') {
+  if (!parent || getComputedStyle(parent).display !== 'block' || !fixedBasis(parent, 'width')) {
     return undefined
   }
 
@@ -528,30 +566,6 @@ function independentBlocks(prepared: readonly ActiveTrack[]) {
 
   if (groups.size < 2) {
     return undefined
-  }
-
-  // An auto-width block stretches to its container. Follow that chain
-  // because a shrink-to-fit ancestor can still couple ordinary siblings.
-  for (let block: HTMLElement | null = parent; block; block = block.parentElement) {
-    const width = specifiedSize(block, 'width')
-    const style = getComputedStyle(block)
-
-    if (
-      style.display !== 'block' ||
-      style.cssFloat !== 'none' ||
-      style.position === 'absolute' ||
-      style.position === 'fixed'
-    ) {
-      return undefined
-    }
-
-    if (width.endsWith('px')) {
-      break
-    }
-
-    if (width !== 'auto') {
-      return undefined
-    }
   }
 
   for (const [element, group] of groups) {
@@ -584,8 +598,8 @@ function crossingTimes(
     // With a fixed parent size the two percentage expressions share a
     // constant basis even if sibling layout (e.g. flex) couples their used
     // sizes. Only the final verification needs to seek the entire group.
-    const fixedBasis = siblings && parent && specifiedSize(parent, axis).endsWith('px')
-    const length = fixedBasis ? /^(?:px|calc|[-+.\de%\s()*/])+$/i : /^(?:px|calc|[-+.\de\s()*/])+$/i
+    const fixed = siblings && parent && fixedBasis(parent, axis)
+    const length = fixed ? /^(?:px|calc|[-+.\de%\s()*/])+$/i : /^(?:px|calc|[-+.\de\s()*/])+$/i
 
     if (
       maximum &&
@@ -766,44 +780,27 @@ export class PropertyCompletions {
       )
 
     try {
-      const intervals = probeTimes(prepared)
-      const constraints = sizeConstraints(prepared)
-
-      for (const time of intervals) {
-        if (time > deadline(prepared)) {
-          break
-        }
-
-        sample(time, prepared)
-        constraints.observe()
-      }
-
-      if (!pending.size || !constraints.moving.length) {
-        return
-      }
-
       const groups = independentBlocks(prepared)
 
-      if (groups) {
-        for (const constraint of constraints.moving) {
-          // The map contains every receiver in the prepared presentation.
-          const group = groups.get(constraint.entry.element)!
-          const until = deadline(group)
+      for (const group of groups?.values() ?? [prepared]) {
+        const intervals = probeTimes(group)
+        const constraints = sizeConstraints(group)
 
-          if (until) {
-            for (const time of crossingTimes(group, probeTimes(group), [constraint], until)) {
-              sample(time, group)
-            }
+        for (const time of intervals) {
+          if (time > deadline(group)) {
+            break
           }
+
+          sample(time, group)
+          constraints.observe()
         }
-      } else {
-        for (const time of crossingTimes(
-          prepared,
-          intervals,
-          constraints.moving,
-          deadline(prepared),
-        )) {
-          sample(time, prepared)
+
+        const until = deadline(group)
+
+        if (until && constraints.moving.length) {
+          for (const time of crossingTimes(group, intervals, constraints.moving, until)) {
+            sample(time, group)
+          }
         }
       }
     } finally {
