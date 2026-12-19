@@ -101,6 +101,35 @@ describe('guarded source transactions', () => {
     })
   })
 
+  it('runs the next queued save after a rejected commit', async () => {
+    const invalid = await request('commit', "'invalid'")
+    const valid = await request('commit')
+
+    const failed = service.request(invalid)
+    const queued = service.request(valid)
+
+    await expect(failed).rejects.toMatchObject({ status: 422 })
+    await queued
+
+    expect(await readFile(join(root, 'Toggle.vue'), 'utf8')).toBe(
+      source.replace('duration: 350,', 'duration: 500,'),
+    )
+  })
+
+  it('allows the same commit to retry after a transient source conflict', async () => {
+    const commit = await request('commit')
+    const file = join(root, 'Toggle.vue')
+
+    await writeFile(file, source.replace('const label', 'const otherLabel'))
+
+    await expect(service.request(commit)).rejects.toMatchObject({ status: 409 })
+
+    await writeFile(file, source)
+    const saved = await service.request(commit)
+
+    expect(saved.hash).not.toBe(commit.baseHash)
+  })
+
   it('rejects unknown paths, outside-root sources, and symlink replacements', async () => {
     await writeFile(join(outside, 'Outside.vue'), source)
     await expect(service.register(join(outside, 'Outside.vue'))).rejects.toMatchObject({
