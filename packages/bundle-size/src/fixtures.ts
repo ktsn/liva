@@ -22,25 +22,59 @@ const presence = `
   leave { button { opacity: 0 } }
 `
 
+// Let bindings keep the timing implementations live through static timing folding.
 const sources = `
+  let bounce = spring(duration: 300)
+  let immediate = instant
+  let start = stepStart
+  let end = stepEnd
+  let smooth = easeInOut
+  let duration = 100
+  @bounce
+  layer springPlayback when active { button { rotate: 10deg } }
   let pointer = drag(target: button)
   let ui = interaction(target: button)
   let expired = timeout(when: active, duration: 200)
-  layer dragging when pointer.active { button { --drag-x: \${pointer.offset.x}px @instant } }
-  layer hovered when ui.hover { button { opacity: 0.8 @tween(easing: ease) } }
-  layer ready when expired { button { opacity: 1 @tween(easing: easeIn) } }
+  layer held when !active { button { translate := hold() } }
+  layer dragging when pointer.active { button { --drag-x: \${pointer.offset.x}px @immediate } }
+  layer hovered when ui.hover { button { opacity: 0.8 @tween(duration: duration, easing: ease) } }
+  layer ready when expired { button { opacity: 1 @tween(duration: duration, easing: easeIn) } }
 `
 
 const easings = `
+  @tween(duration: duration, easing: linear)
   layer timing when active {
     button {
-      opacity ~> { 0%: 0.5 @stepStart; 50%: 0.8 @stepEnd; 100%: 1 @easeInOut }
-      scale: 1.1 @tween(easing: easeOut)
-      box-shadow: 0 0 2px black @tween(easing: steps(count: 3))
-      color: red @tween(easing: cubicBezier(x1: 0.3, y1: 0, x2: 0.7, y2: 1))
+      opacity ~> { 0%: 0.5 @start; 50%: 0.8 @end; 100%: 1 @smooth }
+      scale: 1.1 @tween(duration: duration, easing: easeOut)
+      box-shadow: 0 0 2px black @tween(duration: duration, easing: steps(count: 3))
+      color: red @tween(duration: duration, easing: cubicBezier(x1: 0.3, y1: 0, x2: 0.7, y2: 1))
     }
   }
 `
+
+const math = `
+  let x = pointer.offset.x
+  let y = pointer.offset.y
+  let angle = math.atan2(y: y, x: x)
+  layer computed when active {
+    button {
+      --distance: \${math.hypot(x: x, y: y)}
+      --bounded: \${math.clamp(value: math.abs(value: x), min: math.min(a: x, b: y), max: math.max(a: x, b: y))}
+      --rounded: \${math.round(value: math.sqrt(value: x * x))} \${math.floor(value: y)} \${math.ceil(value: x)}
+      --angles: \${math.sin(angle: angle)} \${math.cos(angle: angle)} \${math.tan(angle: math.pi / 4)}
+    }
+  }
+`
+
+/** Pre-math comparison targets cannot parse qualified calls. */
+export function fullFixture(hasMath: boolean) {
+  return {
+    label: 'Full',
+    motion: link + layout + presence + sources + easings + (hasMath ? math : ''),
+    presence: true,
+  }
+}
 
 /** Additional production fixtures, in the order used by the PR report. */
 export const featureFixtures = {
@@ -48,11 +82,7 @@ export const featureFixtures = {
   controller: { label: 'Controller', motion: link },
   layout: { label: 'Layout', motion: layout },
   presence: { label: 'Presence', motion: presence, presence: true },
-  full: {
-    label: 'Full',
-    motion: spring + link + layout + presence + sources + easings,
-    presence: true,
-  },
+  full: fullFixture(true),
 } satisfies Record<string, FeatureFixture & { label: string }>
 
 export function fixtureSource(source: string, variant: FeatureFixture): string {

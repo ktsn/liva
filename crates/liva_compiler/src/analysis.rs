@@ -23,40 +23,43 @@ pub fn type_name(value: &expression::Type) -> String {
     value.to_string()
 }
 
-fn symbol_detail(symbol: &Symbol) -> Option<String> {
-    match &symbol.kind {
+fn symbol_detail(name: &str, kind: &SymbolKind) -> Option<String> {
+    match kind {
         SymbolKind::Value(value_type) => Some(type_name(value_type)),
         SymbolKind::Pending => None,
-        SymbolKind::Function(function) => Some(
-            function
-                .signatures
-                .iter()
-                .map(|signature| {
-                    format!(
-                        "{}({}): {}",
-                        function.name,
-                        signature
-                            .parameters
-                            .iter()
-                            .map(|parameter| format!(
-                                "{}{}: {}",
-                                parameter.name,
-                                if parameter.optional { "?" } else { "" },
-                                type_name(&parameter.value_type),
-                            ))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                        type_name(&signature.return_type),
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
+        SymbolKind::Namespace(_) => Some("namespace".into()),
+        SymbolKind::Function(function) => Some(function_detail(name, function)),
     }
 }
 
-fn symbol_label(name: &str, symbol: &Symbol) -> Option<String> {
-    symbol_detail(symbol).map(|detail| match &symbol.kind {
+fn function_detail(name: &str, function: &crate::builtins::Function) -> String {
+    function
+        .signatures
+        .iter()
+        .map(|signature| {
+            format!(
+                "{}({}): {}",
+                name,
+                signature
+                    .parameters
+                    .iter()
+                    .map(|parameter| format!(
+                        "{}{}: {}",
+                        parameter.name,
+                        if parameter.optional { "?" } else { "" },
+                        type_name(&parameter.value_type),
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                type_name(&signature.return_type),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn symbol_label(name: &str, kind: &SymbolKind) -> Option<String> {
+    symbol_detail(name, kind).map(|detail| match kind {
         SymbolKind::Function(_) => detail,
         _ => format!("{name}: {detail}"),
     })
@@ -204,7 +207,7 @@ fn scan(text: &str, base: usize, scope: &expression::Scope, result: &mut Vec<Hov
         let previous_end = start + word.len();
         let label = scope
             .get(word)
-            .and_then(|symbol| symbol_label(word, symbol));
+            .and_then(|symbol| symbol_label(word, &symbol.kind));
 
         if let Some(label) = label {
             result.push(Hover {
@@ -221,54 +224,44 @@ fn scan(text: &str, base: usize, scope: &expression::Scope, result: &mut Vec<Hov
 
 fn expression_hovers(node: &impl AstNode, scope: &expression::Scope, result: &mut Vec<Hover>) {
     for expr in node.syntax().descendants().filter_map(Expr::cast) {
-        match expr.view() {
-            ExprView::Reference => {
-                let mut names = expr.names();
-                let Some(first) = names.next() else {
-                    continue;
-                };
-                let mut path = first.text();
-                let Some(mut value_type) = scope.get(&path).and_then(Symbol::value_type) else {
-                    continue;
-                };
-                result.push(Hover {
-                    builtin_target: scope.get(&path).is_some_and(Symbol::is_builtin_target),
-                    range: first.range(),
-                    label: format!("{path}: {}", type_name(value_type)),
-                });
+        if !matches!(expr.view(), ExprView::Reference | ExprView::Call) {
+            continue;
+        }
 
-                for name in names {
-                    let Some(member) = value_type.member(&name.text()) else {
-                        break;
-                    };
+        let mut names = expr.names().chain(expr.function_path());
+        let Some(first) = names.next() else {
+            continue;
+        };
+        let mut path = first.text();
+        let Some(symbol) = scope.get(&path) else {
+            continue;
+        };
+        let mut kind = symbol.kind.clone();
+        let Some(label) = symbol_label(&path, &kind) else {
+            continue;
+        };
 
-                    value_type = member;
-                    path.push('.');
-                    path.push_str(&name.text());
-                    result.push(Hover {
-                        builtin_target: false,
-                        range: name.range(),
-                        label: format!("{path}: {}", type_name(value_type)),
-                    });
-                }
-            }
-            ExprView::Call => {
-                let Some(name) = expr.function() else {
-                    continue;
-                };
-                let Some(label) = scope
-                    .get(&name.text())
-                    .and_then(|symbol| symbol_label(&name.text(), symbol))
-                else {
-                    continue;
-                };
+        result.push(Hover {
+            builtin_target: symbol.is_builtin_target(),
+            range: first.range(),
+            label,
+        });
+
+        for name in names {
+            let Some(member) = kind.member(&name.text()) else {
+                break;
+            };
+            kind = member;
+
+            path.push('.');
+            path.push_str(&name.text());
+            if let Some(label) = symbol_label(&path, &kind) {
                 result.push(Hover {
                     builtin_target: false,
                     range: name.range(),
                     label,
                 });
             }
-            _ => {}
         }
     }
 }

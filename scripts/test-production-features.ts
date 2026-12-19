@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build, type Plugin } from 'vite-plus'
 import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
+import { featureFixtures, fixtureSource } from '../packages/bundle-size/src/fixtures.ts'
+import { standardFeatures } from '../packages/runtime/dist/internal.js'
 import liva from '../packages/vite/dist/index.js'
 
 const fixture = new URL('../packages/bundle-size/fixture/', import.meta.url)
@@ -13,6 +15,7 @@ const builtinModules = (name: string) => featureModules(name, name)
 const layoutWritePhase = '/runtime/dist/features/layout/layout-write-phase.js'
 
 const optional = {
+  math: ['/runtime/dist/features/math.js'],
   reactive: featureModules('reactive', 'reactive-call-store', 'sources-execution'),
   builtins: ['drag', 'interaction', 'link', 'timeout'].flatMap(builtinModules),
   presence: [
@@ -51,6 +54,7 @@ const optional = {
 }
 
 interface Variant {
+  readonly mathExports?: string[]
   readonly motion?: string
   readonly includes: readonly string[]
   readonly preserveSymlinks?: boolean
@@ -58,6 +62,35 @@ interface Variant {
 }
 
 const variants: Record<string, Variant> = {
+  full: {
+    includes: [
+      ...optional.math,
+      ...optional.reactive,
+      ...optional.builtins,
+      ...optional.presence,
+      ...optional.layout,
+      ...optional.controllers,
+      ...optional.spring,
+    ],
+  },
+  'math constant': {
+    motion: 'motion fade(active: boolean) { layer base { button { scale: ${math.pi} } } }',
+    includes: optional.math,
+    mathExports: ['mathFeature'],
+  },
+  'math function': {
+    motion:
+      'motion fade(active: boolean) { layer base { button { scale: ${math.abs(value: -1)} } } }',
+    includes: optional.math,
+    mathExports: ['mathAbsFeature'],
+  },
+  'math expressions': {
+    mathExports: ['mathAbsFeature', 'mathFeature'],
+    motion: `motion fade(active: boolean) {
+      layer base { button { scale: \${math.abs(value: math.pi)} } }
+    }`,
+    includes: optional.math,
+  },
   'tween only': { includes: [] },
   'direct compiled tween with preserved symlinks': {
     includes: [],
@@ -161,10 +194,16 @@ export async function assertProductionFeatures() {
     const entryFile = join(root, 'main.ts')
     const originalEntry = await readFile(entryFile, 'utf8')
 
-    for (const [name, { motion, includes, preserveSymlinks, entry }] of Object.entries(variants)) {
+    for (const [name, { motion, includes, preserveSymlinks, entry, mathExports }] of Object.entries(
+      variants,
+    )) {
       await writeFile(
         file,
-        motion ? original.replace(/motion fade[\s\S]*?(?=<\/liva>)/, motion + '\n') : original,
+        name === 'full'
+          ? fixtureSource(original, featureFixtures.full)
+          : motion
+            ? original.replace(/motion fade[\s\S]*?(?=<\/liva>)/, motion + '\n')
+            : original,
       )
 
       await writeFile(
@@ -182,13 +221,31 @@ export async function assertProductionFeatures() {
       const observe: Plugin = {
         name: 'liva-feature-assertions',
         generateBundle(_options, bundle) {
-          const modules = Object.values(bundle).flatMap((chunk) =>
-            chunk.type === 'chunk'
-              ? Object.entries(chunk.modules)
-                  .filter(([, info]) => info.renderedLength > 0)
-                  .map(([id]) => id)
-              : [],
+          const rendered = Object.values(bundle).flatMap((chunk) =>
+            chunk.type === 'chunk' ? Object.entries(chunk.modules) : [],
           )
+          if (mathExports) {
+            assert.deepEqual(
+              rendered
+                .filter(([id]) => optional.math.some((path) => id.endsWith(path)))
+                .flatMap(([, info]) => info.renderedExports)
+                .toSorted(),
+              mathExports,
+            )
+          }
+          if (name === 'full') {
+            const exports = new Set(rendered.flatMap(([, info]) => info.renderedExports))
+            const missing = standardFeatures
+              .map((feature) => `${feature.id}Feature`)
+              .filter((binding) => !exports.has(binding))
+            assert.deepEqual(
+              missing,
+              [],
+              'Update the Full bundle-size fixture to exercise every standard feature',
+            )
+          }
+
+          const modules = rendered.filter(([, info]) => info.renderedLength > 0).map(([id]) => id)
 
           assert(
             modules.some((id) => id.endsWith('/browser-executor.js')),

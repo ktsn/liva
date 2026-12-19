@@ -17,12 +17,26 @@ import {
 } from '@liva/runtime/internal'
 
 const knownConstants = new Set(Object.keys(standardFeatureScope.constants))
-const knownTimings = new Set(Object.keys(standardFeatureScope.functions))
-const knownReactive = new Set(Object.keys(standardFeatureScope.reactive))
+
+/** A feature can own multiple qualified names such as math.abs and math.sqrt. */
+function callOwners(kind: 'functions' | 'reactive') {
+  const owners = new Map<string, string>()
+
+  for (const feature of standardFeatures) {
+    for (const name of Object.keys(feature.scope?.()[kind] ?? {})) {
+      owners.set(name, feature.id)
+    }
+  }
+
+  return owners
+}
+
+export const functionFeatures = callOwners('functions')
+const reactiveFeatures = callOwners('reactive')
 
 export interface Features {
   readonly constants: Set<string>
-  readonly timings: Set<string>
+  readonly functions: Set<string>
   readonly reactive: Set<string>
   spring: boolean
   layout: boolean
@@ -33,7 +47,7 @@ export interface Features {
 function selectedFeatureIds(facts: Features) {
   const ids = [
     ...facts.constants,
-    ...[...facts.timings].filter((id) => id !== 'spring'),
+    ...[...facts.functions].filter((id) => id !== 'spring'),
     ...facts.reactive,
   ]
 
@@ -61,7 +75,7 @@ export function emitFeatures(
   definitions: readonly Definition[],
   folded?: ReadonlyMap<Expression, RuntimeValue>,
 ) {
-  const imports = new Map<string, string>()
+  const imports = new Map<string, Set<string>>()
   const featureById = new Map(standardFeatures.map((feature) => [feature.id, feature]))
 
   const motions = definitions.map((definition) => {
@@ -81,12 +95,15 @@ export function emitFeatures(
         }
       }
 
-      const file = id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+      const file =
+        feature?.module ?? id.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
       const name =
-        id === 'spring' && folded && !facts.timings.has('spring')
+        id === 'spring' && folded && !facts.functions.has('spring')
           ? 'springPlaybackFeature'
           : `${id}Feature`
-      imports.set(name, `liva:runtime/features/${file}`)
+      const bindings = imports.get(file) ?? new Set<string>()
+      bindings.add(name)
+      imports.set(file, bindings)
       selected.set(id, name)
     }
 
@@ -101,7 +118,10 @@ export function emitFeatures(
 
   return {
     imports: [...imports]
-      .map(([name, path]) => `import { ${name} } from ${JSON.stringify(path)};`)
+      .map(
+        ([file, bindings]) =>
+          `import { ${[...bindings].join(', ')} } from "liva:runtime/features/${file}";`,
+      )
       .join('\n'),
     motions: `{ ${motions.join(', ')} }`,
   }
@@ -114,7 +134,7 @@ export function motionFeatures(
 ): Features {
   const features: Features = {
     constants: new Set(),
-    timings: new Set(),
+    functions: new Set(),
     reactive: new Set(),
     spring: false,
     layout: false,
@@ -162,12 +182,15 @@ export function motionFeatures(
         const name = node.function
 
         // The compiler rejects calls to parameters, targets and let values.
-        if (knownTimings.has(name)) {
-          features.timings.add(name)
+        const pure = functionFeatures.get(name)
+        const reactive = reactiveFeatures.get(name)
+
+        if (pure) {
+          features.functions.add(pure)
         }
 
-        if (knownReactive.has(name)) {
-          features.reactive.add(name)
+        if (reactive) {
+          features.reactive.add(reactive)
         }
 
         if (name === 'spring') {
