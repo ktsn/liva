@@ -1,3 +1,4 @@
+import { defineMetadata } from '../model/metadata.ts'
 import { compiledLetProgram } from '../composition/compiled-layers.ts'
 import { definitionTargetNames } from '../model/targets.ts'
 import type {
@@ -110,7 +111,7 @@ export class LetBindingGraph {
     const values = attachEvaluationScope({ ...variables }, this.#mode, this.#builtins)
 
     const context = { graph: this, operations }
-    Object.defineProperty(values, locals, { value: context })
+    defineMetadata(values, locals, context)
     evaluateNodes(values, this.#ordered, operations, true)
 
     try {

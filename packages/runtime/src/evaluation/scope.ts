@@ -1,3 +1,4 @@
+import { defineMetadata } from '../model/metadata.ts'
 import type { LetBindingNode } from './let-bindings.ts'
 import type {
   LetBinding,
@@ -51,7 +52,7 @@ export function attachEvaluationScope(
 ): VariableValues {
   if (mode !== 'generated') {
     const scope: EvaluationScope = { evaluation: mode, builtins }
-    Object.defineProperty(values, scopeKey, { value: scope })
+    defineMetadata(values, scopeKey, scope)
   }
 
   return values
@@ -75,7 +76,7 @@ export function evaluationScope(values: VariableValues) {
 
 /** Selects the mode of a newly loaded definition before the IR is frozen. */
 export function setDefinitionEvaluation(definition: Definition, mode: EvaluationMode) {
-  Object.defineProperty(definition, definitionMode, { value: mode })
+  defineMetadata(definition, definitionMode, mode)
 }
 
 export function definitionEvaluation(

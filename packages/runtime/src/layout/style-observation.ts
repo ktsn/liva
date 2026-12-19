@@ -1,3 +1,4 @@
+import { defineMetadata } from '../model/metadata.ts'
 import { documentLayout, existingDocumentLayout } from './document-layout.ts'
 import type { ProjectionMatrix } from './projection-matrix.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
@@ -42,7 +43,7 @@ function paintSource(element: HTMLElement): PaintSource {
   }
 
   const source: PaintSource = {}
-  Object.defineProperty(element, paintSourceKey, { value: source })
+  defineMetadata(element, paintSourceKey, source)
 
   return source
 }
