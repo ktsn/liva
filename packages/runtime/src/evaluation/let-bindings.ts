@@ -7,7 +7,12 @@ import type {
   LetBinding,
   CallExpression,
 } from '../model/definition.ts'
-import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
+import type {
+  EvaluationBuiltins,
+  FunctionArguments,
+  RuntimeValue,
+  Scalar,
+} from './reactive-value.ts'
 import { isRecord } from '../model/validation.ts'
 import { evaluate, evaluatedArguments, namedEntries } from './expression.ts'
 import {
@@ -290,6 +295,10 @@ function visitDependencies(
   }
 }
 
+function isScalar(value: unknown): value is Scalar {
+  return typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)
+}
+
 /**
  * Read each declared key once. Copy nested values before publication so later
  * mutations by the caller cannot change a committed or queued snapshot.
@@ -306,12 +315,16 @@ function parameterValue(
 
   const value = inputs[name]
 
-  if (typeof type === 'object') {
-    if (type.kind === 'objectType') {
-      if (!isRecord(value)) {
-        throw new Error(`Motion parameter ${path} requires object`)
-      }
+  let expected: string
 
+  if (typeof type !== 'object') {
+    if (typeof value === type && isScalar(value)) {
+      return value
+    }
+
+    expected = type
+  } else if (type.kind === 'objectType') {
+    if (isRecord(value)) {
       return Object.fromEntries(
         type.properties.map((property) => [
           property.name,
@@ -320,24 +333,16 @@ function parameterValue(
       )
     }
 
-    if (typeof value !== 'string' || !type.values.includes(value)) {
-      const expected = type.values.map((member) => JSON.stringify(member)).join(' | ')
-
-      throw new Error(`Motion parameter ${path} requires ${expected}`)
+    expected = 'object'
+  } else {
+    if (typeof value === 'string' && type.values.includes(value)) {
+      return value
     }
 
-    return value
+    expected = type.values.map((member) => JSON.stringify(member)).join(' | ')
   }
 
-  if (
-    (type === 'number' && typeof value === 'number' && Number.isFinite(value)) ||
-    (type === 'boolean' && typeof value === 'boolean') ||
-    (type === 'string' && typeof value === 'string')
-  ) {
-    return value
-  }
-
-  throw new Error(`Motion parameter ${path} requires ${type}`)
+  throw new Error(`Motion parameter ${path} requires ${expected}`)
 }
 
 /** Copy and validate declared inputs over an existing variable snapshot.
