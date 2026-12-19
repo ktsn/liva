@@ -427,13 +427,42 @@ hmrTest(
     const button = page.getByRole('button')
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     const moduleCode = () => hmrLoaderCode(page, hmr.componentUrl)
-    const duration = () =>
-      button.evaluate((element) => element.getAnimations()[0]?.effect?.getComputedTiming().duration)
+
+    async function clickAndCheckDuration(expected: number) {
+      // Playwright can return from click after the effect has already been removed.
+      const observation = await button.evaluateHandle((element) => {
+        const duration = new Promise<Animation[]>((resolve) => {
+          element.addEventListener('click', () => resolve(element.getAnimations()), {
+            capture: true,
+            once: true,
+          })
+        }).then(async (previous) => {
+          await new Promise(requestAnimationFrame)
+
+          const animation = element
+            .getAnimations()
+            .find(
+              (candidate) =>
+                !previous.includes(candidate) &&
+                candidate.effect instanceof KeyframeEffect &&
+                candidate.effect.getKeyframes().some((frame) => 'backgroundColor' in frame),
+            )
+          return animation?.effect?.getComputedTiming().duration
+        })
+
+        return { duration }
+      })
+
+      await button.click()
+      const duration = await observation.evaluate((result) => result.duration)
+      await observation.dispose()
+
+      expect(duration).toBe(expected)
+    }
 
     await updateHmrComponent(page, hmr, spring)
     await expect.poll(moduleCode).toContain('springFeature')
-    await button.click()
-    await expect.poll(duration).toBe(600)
+    await clickAndCheckDuration(600)
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
     await updateHmrComponent(page, hmr, invalid)
@@ -444,8 +473,7 @@ hmrTest(
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
 
     const wasActive = (await button.textContent())?.includes('true')
-    await button.click()
-    await expect.poll(duration).toBe(600)
+    await clickAndCheckDuration(600)
     await expect(button).toHaveText(`HMR ${!wasActive}`)
     await expect(button).toHaveCSS(
       'background-color',
@@ -456,8 +484,7 @@ hmrTest(
     await expect.poll(moduleCode).not.toContain('springFeature')
     await expect(button).toHaveText('HMR false')
 
-    await button.click()
-    await expect.poll(duration).toBe(250)
+    await clickAndCheckDuration(250)
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
   },
 )

@@ -34,6 +34,7 @@ beforeEach(() => {
       join(target, 'package.json'),
       JSON.stringify({ devDependencies: { typescript: '7.1.0' }, packageManager: 'pnpm@12.21.0' }),
     ],
+    [join(target, 'packages/runtime/package.json'), '{"exports":{}}'],
     [join(target, 'node_modules/typescript/package.json'), '{"version":"7.1.0"}'],
     [join(target, 'vue/package.json'), '{"version":"3.5.45"}'],
     [join(target, 'crates/liva_wasm/Cargo.toml'), 'wasm-bindgen = "=0.2.130"'],

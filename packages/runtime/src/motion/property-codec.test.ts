@@ -5,6 +5,8 @@ describe('canonical property encoding', () => {
   it.each([
     ['width', [-10.5], false, '-10.5px'],
     ['width', [-10.5], true, '0px'],
+    ['block-size', [-1], true, '0px'],
+    ['block-size', [-1], false, '-1px'],
     ['inline-size', [20.5], true, '20.5px'],
     ['inset-inline-start', [-10.5], true, '-10.5px'],
     ['inset', [1, -2, 3, -4], false, '1px -2px 3px -4px'],
@@ -13,6 +15,7 @@ describe('canonical property encoding', () => {
     ['scale', [0.5, -2, 1], true, '0.5 -2 1'],
     ['opacity', [-0.1], false, '0'],
     ['opacity', [0.5], false, '0.5'],
+    ['opacity', [1.2], false, '1'],
     ['opacity', [1.2], true, '1'],
   ] as const)(
     'encodes %s components %j with bounded=%s as %s',

@@ -40,17 +40,13 @@ export interface PropertyRule {
   readonly components: readonly Component[]
   readonly unit: 'px' | 'deg' | ''
   readonly longhands?: readonly string[]
-  readonly clamp?: {
-    readonly minimum: number
-    readonly maximum: number
-    readonly boundedOnly: boolean
-  }
+  readonly clamp?: (value: number, bounded: boolean) => number
 }
 
 const length = { kind: 'length', unit: 'px' } as const
 const dimension = {
   ...length,
-  clamp: { minimum: 0, maximum: Infinity, boundedOnly: true },
+  clamp: (value: number, bounded: boolean) => (bounded ? Math.max(0, value) : value),
 }
 const physicalSides = ['top', 'right', 'bottom', 'left'] as const
 
@@ -69,7 +65,7 @@ const rules = new Map<string, PropertyRule>([
       kind: 'opacity',
       components: ['opacity'],
       unit: '',
-      clamp: { minimum: 0, maximum: 1, boundedOnly: false },
+      clamp: (value) => Math.max(0, Math.min(1, value)),
     },
   ],
   ['inset', { ...length, components: physicalSides, longhands: physicalSides }],

@@ -187,6 +187,8 @@ export interface MotionHooks {
 /** One statically selected capability. Hooks have per-Motion state and run in host phase order. */
 export interface Feature {
   readonly id: string
+  /** Shared feature entry point. Defaults to the kebab-case feature id. */
+  readonly module?: string
   /** Resolved before this feature. Dependencies with the same id share one installation. */
   readonly requires?: readonly Feature[]
   /** Install app hooks on the first target as well as on Motion mount. */

@@ -1,7 +1,7 @@
 import { wasmBindgenVersion } from './wasm-bindgen.ts'
 import type { Plugin } from 'vite-plus'
 import { array, object, text } from './data.ts'
-import { featureFixtures, fixtureSource, type FeatureFixture } from './fixtures.ts'
+import { featureFixtures, fixtureSource, fullFixture, type FeatureFixture } from './fixtures.ts'
 import { validateMeasurement } from './model.ts'
 import type { BundleSize, Bytes, Measurement, Metadata, Specification } from './types.ts'
 import assert from 'node:assert/strict'
@@ -302,7 +302,12 @@ if (process.argv[1] === import.meta.filename) {
   const core = await measure(target, sha, output)
   const features: Record<string, BundleSize> = {}
 
-  for (const [name, variant] of Object.entries(featureFixtures)) {
+  const runtime = object(
+    JSON.parse(await readFile(join(target, 'packages/runtime/package.json'), 'utf8')),
+  )
+  const full = fullFixture(Object.hasOwn(object(runtime.exports), './features/math'))
+
+  for (const [name, variant] of Object.entries({ ...featureFixtures, full })) {
     try {
       const { bytes, bundle } = await measure(target, sha, output && join(output, name), variant)
 

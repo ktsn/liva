@@ -20,18 +20,9 @@ export type NumericProperty = {
 
 /** Serializes canonical components using the rule's output unit and clamping policy. */
 function serialize(rule: PropertyRule, values: readonly number[], bounded: boolean): string {
-  const clamp = rule.clamp
+  const { clamp, unit } = rule
 
-  return values
-    .map((value) => {
-      const result =
-        clamp && (!clamp.boundedOnly || bounded)
-          ? Math.max(clamp.minimum, Math.min(clamp.maximum, value))
-          : value
-
-      return `${result}${rule.unit}`
-    })
-    .join(' ')
+  return values.map((value) => `${clamp ? clamp(value, bounded) : value}${unit}`).join(' ')
 }
 
 /**
