@@ -1,3 +1,4 @@
+import { defineMetadata } from '../model/metadata.ts'
 import type { ExpressionEvaluator } from '../evaluation/expression.ts'
 import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import type { DefinitionFacts } from '../model/targets.ts'
@@ -126,14 +127,16 @@ export function attachPlaybackTables(
 
   for (const [operation, sites] of expressions) {
     for (const site of sites) {
-      Object.defineProperty(recordAt(site), expressionProgram, { value: operation })
+      defineMetadata(recordAt(site), expressionProgram, operation)
     }
   }
 
   for (const [index, value] of constants) {
-    Object.defineProperty(recordAt(index), expressionProgram, {
-      value: typeof value === 'object' ? Object.freeze(value) : value,
-    })
+    defineMetadata(
+      recordAt(index),
+      expressionProgram,
+      typeof value === 'object' ? Object.freeze(value) : value,
+    )
   }
 
   for (const [id, names, required, projected, controllers] of definitions) {
@@ -148,7 +151,7 @@ export function attachPlaybackTables(
       })),
     }
 
-    Object.defineProperty(recordAt(id), definitionFacts, { value })
+    defineMetadata(recordAt(id), definitionFacts, value)
   }
 
   const targets = (groups: readonly TargetRows[]): readonly PreparedTarget[] =>
@@ -169,7 +172,7 @@ export function attachPlaybackTables(
       layout: targets(layout),
     }
 
-    Object.defineProperty(recordAt(selector), layerProgram, { value })
+    defineMetadata(recordAt(selector), layerProgram, value)
   }
 
   for (const [scope, rows, calls = []] of bindings) {
@@ -190,7 +193,7 @@ export function attachPlaybackTables(
       calls: calls.map(recordAt) as CallExpression[],
     }
 
-    Object.defineProperty(letBindings, letProgram, { value })
+    defineMetadata(letBindings, letProgram, value)
   }
 }
 

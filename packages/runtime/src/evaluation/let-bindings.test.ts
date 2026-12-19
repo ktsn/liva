@@ -2,7 +2,7 @@ import { createEventValue, type ReactiveNotification } from './events.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { evaluate } from './expression.ts'
 import { standaloneEvaluation } from './interpreter.ts'
-import { LetBindingGraph, targetValues } from './let-bindings.ts'
+import { activeEvaluation, LetBindingGraph, targetValues } from './let-bindings.ts'
 import { EvaluationFixture } from '../features/reactive/__test__/evaluation.ts'
 import { propertyController } from '../motion/controllers.ts'
 import * as functions from '../__test__/helpers/builtins.ts'
@@ -15,6 +15,17 @@ import {
   type Property,
 } from '../model/definition.ts'
 import cardFixture from '../../../../fixtures/card.json'
+
+it('keeps the active transaction out of copied snapshots', () => {
+  const fixture = new EvaluationFixture([], {})
+
+  const committed = fixture.evaluate({ progress: 1 }, (values) => {
+    expect(activeEvaluation(values)).toBeDefined()
+    expect(activeEvaluation({ ...values })).toBeUndefined()
+  })
+
+  expect(activeEvaluation(committed)).toBeUndefined()
+})
 
 it('evaluates forward dependencies and keeps failed evaluations out of committed snapshots', () => {
   const definitions: LetBinding[] = [

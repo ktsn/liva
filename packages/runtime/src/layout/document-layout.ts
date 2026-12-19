@@ -1,3 +1,4 @@
+import { defineMetadata } from '../model/metadata.ts'
 import type { LayoutScheduler } from './layout-scheduler.ts'
 
 const layoutKey = /* @__PURE__ */ Symbol('document layout')
@@ -24,7 +25,7 @@ export function documentLayout(document: Document): DocumentLayout {
   }
 
   const layout: DocumentLayout = { geometryAnimations: new Set(), paintRevision: 0 }
-  Object.defineProperty(document, layoutKey, { value: layout })
+  defineMetadata(document, layoutKey, layout)
 
   return layout
 }
