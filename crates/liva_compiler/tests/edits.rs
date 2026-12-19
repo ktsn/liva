@@ -114,6 +114,28 @@ fn frame_offsets_move_by_semantic_identity() {
 }
 
 #[test]
+fn later_edits_follow_the_updated_frame_address() {
+    let result = apply_edits(
+        SOURCE,
+        &[
+            frame(0.6, "1.2", None),
+            set(&format!("{TRACK}/frame/0.6/offset"), "55%"),
+            Edit::Easing {
+                path: format!("{TRACK}/frame/0.55"),
+                value: Some("easeOut".into()),
+            },
+        ],
+    )
+    .unwrap();
+
+    let mappings = result.compilation.mappings.unwrap();
+    let easing = &mappings[&format!("{TRACK}/frame/0.55/easing")].range;
+
+    assert_eq!(&result.source[easing.start..easing.end], "easeOut");
+    assert!(!mappings.contains_key(&format!("{TRACK}/frame/0.6/value")));
+}
+
+#[test]
 fn moving_a_frame_rejects_offset_collisions() {
     let result = apply_edits(
         SOURCE,
