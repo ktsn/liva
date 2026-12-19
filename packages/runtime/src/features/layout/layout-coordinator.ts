@@ -229,9 +229,9 @@ export class LayoutCoordinator {
   #cleanup?: () => void
   #frame?: number
 
-  private readonly report: (error: unknown) => void
+  readonly #report: (error: unknown) => void
   constructor(report: (error: unknown) => void) {
-    this.report = report
+    this.#report = report
   }
 
   register(participant: LayoutParticipant): () => void {
@@ -293,7 +293,7 @@ export class LayoutCoordinator {
     )
   }
 
-  private read(candidates: readonly Candidate[], shared?: LayoutReadBatch) {
+  #read(candidates: readonly Candidate[], shared?: LayoutReadBatch) {
     const result = new Map<HTMLElement, LayoutProjectionSnapshot | undefined>()
     const first = candidates[0]
 
@@ -373,7 +373,7 @@ export class LayoutCoordinator {
       const time = performance.now()
       const affected = this.#relatedMotions(candidates)
       this.#render(time, new Map(inAncestorOrder(affected, ([element]) => element)))
-      const displayed = this.read(candidates)
+      const displayed = this.#read(candidates)
       const states = new Map<HTMLElement, ProjectionVectorState>()
 
       for (const candidate of candidates) {
@@ -447,7 +447,7 @@ export class LayoutCoordinator {
     // Natural layout includes each ancestor's authored containing block. A
     // retained projection can change it even when its matrix is replayed out.
     const plan = this.#withoutMotionOutput(retained, () => {
-      const natural = this.read(candidates)
+      const natural = this.#read(candidates)
       const measured = this.#plan(candidates, natural, captures, previousMotions, excluded)
       const stable = this.#readOwnedDestinations(measured.motions, candidates, natural)
 
@@ -594,7 +594,7 @@ export class LayoutCoordinator {
   /** Reads the actual renderer basis with its containing blocks and constraints installed. */
   #changedFrames(motions: MotionEntries): MotionEntries {
     const projected = new Set(this.#motions.keys())
-    const frames = this.read([...motions.values()].map((motion) => motion.candidate))
+    const frames = this.#read([...motions.values()].map((motion) => motion.candidate))
 
     return new Map(
       [...motions].filter(([element, { frame }]) => {
@@ -628,7 +628,7 @@ export class LayoutCoordinator {
 
     const candidates = [...motions.values()].map((motion) => motion.candidate)
     const natural = this.#withoutMotionOutput(this.#relatedMotions(candidates), () =>
-      this.read(candidates),
+      this.#read(candidates),
     )
     const settled = new Map<HTMLElement, Motion>()
 
@@ -689,7 +689,7 @@ export class LayoutCoordinator {
           remember(() => participant.layoutTransform(element, undefined))
           participant.layoutTransform(element, identityTransform)
         },
-        () => this.read(candidates),
+        () => this.#read(candidates),
       )
     } finally {
       shared?.invalidate()
@@ -808,7 +808,7 @@ export class LayoutCoordinator {
       }
     })
 
-    let frames = this.read(candidates)
+    let frames = this.#read(candidates)
 
     // Decide for the whole tree from one installed layout, then write in ancestor
     // order. Padding can change inline size, and inline reflow can restore auto block size.
@@ -841,7 +841,7 @@ export class LayoutCoordinator {
         }
       })
 
-      frames = this.read(candidates)
+      frames = this.#read(candidates)
     }
 
     batchLayoutWrites(() => {
@@ -1043,7 +1043,7 @@ export class LayoutCoordinator {
         const snapshots = this.#readOwnedDestinations(
           this.#motions,
           candidates,
-          this.read(candidates, batch),
+          this.#read(candidates, batch),
           batch,
         )
         const projected = new Set(this.#motions.keys())
@@ -1116,7 +1116,7 @@ export class LayoutCoordinator {
     )
   }
 
-  private settle(participants: Iterable<LayoutParticipant> = []) {
+  #settle(participants: Iterable<LayoutParticipant> = []) {
     const motions = [...this.#motions]
     this.#motions.clear()
     this.#stopIfIdle()
@@ -1130,9 +1130,9 @@ export class LayoutCoordinator {
     this.#observed.clear()
 
     try {
-      releaseResources([() => this.settle(this.#participants), () => cleanup?.()])
+      releaseResources([() => this.#settle(this.#participants), () => cleanup?.()])
     } catch (cleanupError) {
-      this.report(
+      this.#report(
         new AggregateError([error, cleanupError], 'Layout recovery failed', { cause: error }),
       )
     }
@@ -1140,7 +1140,7 @@ export class LayoutCoordinator {
 
   #observationFailed = (error: unknown) => {
     this.#recover(error)
-    this.report(error)
+    this.#report(error)
   }
 
   dispose() {
@@ -1156,6 +1156,6 @@ export class LayoutCoordinator {
 
     this.#participants.clear()
 
-    releaseResources([() => this.settle(participants), () => cleanup?.()])
+    releaseResources([() => this.#settle(participants), () => cleanup?.()])
   }
 }

@@ -3,7 +3,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile, realpath, stat, writeFile, rename, unlink, mkdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { ViteDevServer } from 'vite-plus'
+import type { ViteDevServer } from 'vite'
 import { applyEdits, compileSfc, hash, hasErrors, type SourceSnapshot } from '../../compiler.ts'
 import type { EditorRequest, EditorReply, Inspection } from '@liva/editor/protocol'
 

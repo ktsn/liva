@@ -1,4 +1,4 @@
-import type { ViteDevServer } from 'vite-plus'
+import type { ViteDevServer } from 'vite'
 
 /** Serve a dedicated document without running the application's entry scripts. */
 export function installEditorPage(server: ViteDevServer) {

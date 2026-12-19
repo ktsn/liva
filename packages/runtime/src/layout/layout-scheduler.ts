@@ -27,10 +27,10 @@ export interface LayoutReadOptions {
 export class LayoutScheduler {
   readonly #registrations = new Set<Registration>()
   readonly #observed = new Map<HTMLElement, number>()
-  private readonly resize: ResizeObserver
+  readonly #resize: ResizeObserver
   #frame: number | undefined
   readonly #view: Window
-  private disposed = false
+  #disposed = false
 
   readonly #document: Document
   readonly #layout: ReturnType<typeof documentLayout>
@@ -45,7 +45,7 @@ export class LayoutScheduler {
     }
 
     this.#view = view
-    this.resize = new ResizeObserver(this.invalidate)
+    this.#resize = new ResizeObserver(this.invalidate)
     view.addEventListener('resize', this.invalidate)
     document.addEventListener('load', this.invalidate, true)
     document.fonts.addEventListener('loadingdone', this.invalidate)
@@ -53,7 +53,7 @@ export class LayoutScheduler {
   }
 
   invalidate = () => {
-    if (this.disposed || this.#registrations.size === 0 || this.#frame !== undefined) {
+    if (this.#disposed || this.#registrations.size === 0 || this.#frame !== undefined) {
       return
     }
 
@@ -63,11 +63,11 @@ export class LayoutScheduler {
   #flush = () => {
     this.#frame = undefined
 
-    if (this.disposed) {
+    if (this.#disposed) {
       return
     }
 
-    this.batch([...this.#registrations])
+    this.#batch([...this.#registrations])
 
     if (
       [...this.#layout.geometryAnimations].some((animation) => animation.playState === 'running')
@@ -77,7 +77,7 @@ export class LayoutScheduler {
   }
 
   /** Every owner restores even when another reader/publication failed. */
-  private batch(readers: readonly Registration[], initializing?: Registration) {
+  #batch(readers: readonly Registration[], initializing?: Registration) {
     const failed = new Set<Registration>()
     const errors: unknown[] = []
     const restorations: { registration: Registration; restore: () => void }[] = []
@@ -160,13 +160,13 @@ export class LayoutScheduler {
     // Initial binding is synchronous so the owning Motion settles before first paint.
     try {
       if (options.initial !== false) {
-        this.batch([registration], registration)
+        this.#batch([registration], registration)
       }
     } catch (error) {
       this.#registrations.delete(registration)
 
       if (this.#registrations.size === 0) {
-        this.dispose()
+        this.#dispose()
       }
 
       throw new Error('Initial layout measurement failed', { cause: error })
@@ -174,7 +174,7 @@ export class LayoutScheduler {
 
     for (const element of elements) {
       this.#observed.set(element, (this.#observed.get(element) ?? 0) + 1)
-      this.resize.observe(element)
+      this.#resize.observe(element)
     }
 
     return () => {
@@ -191,26 +191,26 @@ export class LayoutScheduler {
 
         if (count === 0) {
           this.#observed.delete(element)
-          this.resize.unobserve(element)
+          this.#resize.unobserve(element)
         } else {
           this.#observed.set(element, count)
         }
       }
 
       if (this.#registrations.size === 0) {
-        this.dispose()
+        this.#dispose()
       }
     }
   }
 
-  private dispose() {
-    this.disposed = true
+  #dispose() {
+    this.#disposed = true
 
     if (this.#frame !== undefined) {
       this.#view.cancelAnimationFrame(this.#frame)
     }
 
-    this.resize.disconnect()
+    this.#resize.disconnect()
     this.#view.removeEventListener('resize', this.invalidate)
     this.#document.removeEventListener('load', this.invalidate, true)
     this.#document.fonts.removeEventListener('loadingdone', this.invalidate)

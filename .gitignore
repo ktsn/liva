@@ -10,3 +10,4 @@ packages/vite/wasm/
 **/*.liva.tmp
 
 bundle-size-results/
+/artifacts/

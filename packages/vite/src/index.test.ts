@@ -14,6 +14,25 @@ import {
   presenceEntryReference,
 } from './features/presence/presence-reference.ts'
 
+const rootLookups: Promise<string>[] = []
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+
+  return {
+    ...fs,
+    realpath(path: string) {
+      const lookup = fs.realpath(path)
+
+      if (path === root) {
+        rootLookups.push(lookup)
+      }
+
+      return lookup
+    },
+  }
+})
+
 let root: string
 let file: string
 let source: string
@@ -28,7 +47,12 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true })
+  // configureServer starts resolving the editor root even when no source is registered.
+  try {
+    await Promise.all(rootLookups.splice(0))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 function hooks(plugin = liva()[0]) {

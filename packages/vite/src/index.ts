@@ -7,8 +7,8 @@ import { emitFeatures } from './features.ts'
 import { staticTiming } from './static-timing.ts'
 import { installEditorPage } from './editor/page.ts'
 import { EditorService } from './editor/communication/server.ts'
-import type { HmrContext, Plugin, Rollup, ViteDevServer } from 'vite-plus'
-import { normalizePath } from 'vite-plus'
+import type { HmrContext, Plugin, Rollup, ViteDevServer } from 'vite'
+import { normalizePath } from 'vite'
 import {
   compile,
   compileSfc,

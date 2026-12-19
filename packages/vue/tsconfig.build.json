@@ -2,9 +2,7 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
-    "paths": {
-      "@liva/runtime": ["../runtime/dist/index.d.ts"]
-    }
+    "paths": {}
   },
   "include": ["src/index.ts"]
 }

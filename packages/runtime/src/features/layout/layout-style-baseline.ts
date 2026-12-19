@@ -46,8 +46,8 @@ export function correctLayoutStyles(
 export class LayoutStyleBaseline {
   #times: readonly LayoutStyleSourceTime[] = []
   #revision: number | undefined
-  private width: number | undefined
-  private height: number | undefined
+  #width: number | undefined
+  #height: number | undefined
   #radii: CornerRadii | undefined
   #shadows: readonly BoxShadow[] | undefined
 
@@ -58,8 +58,8 @@ export class LayoutStyleBaseline {
     times: readonly LayoutStyleSourceTime[],
   ): boolean {
     return (
-      this.width === width &&
-      this.height === height &&
+      this.#width === width &&
+      this.#height === height &&
       this.#revision === revision &&
       this.#times.length === times.length &&
       times.every(
@@ -89,8 +89,8 @@ export class LayoutStyleBaseline {
     this.#revision = revision
     this.#radii = radii
     this.#shadows = shadows
-    this.width = width
-    this.height = height
+    this.#width = width
+    this.#height = height
   }
 
   /** Unsupported source syntax/correction drops that visual group, retaining valid box projection. */

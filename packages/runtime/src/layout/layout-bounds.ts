@@ -189,7 +189,7 @@ export class LayoutReadBatch {
     this.#offsets.clear()
   }
 
-  private offset(child: Box, parent: Box) {
+  #offset(child: Box, parent: Box) {
     const offset = getOrAdd(this.#offsets, child.element, () => relativeOffset(child, parent))
 
     return offset
@@ -250,7 +250,7 @@ export class LayoutReadBatch {
     for (let index = boxes.length - 1; index > referenceIndex; index--) {
       const child = boxes[index]
       const parent = boxes[index - 1]
-      const offset = this.offset(child, parent)
+      const offset = this.#offset(child, parent)
 
       if (child.position === 'absolute') {
         containing = child.offsetParent
