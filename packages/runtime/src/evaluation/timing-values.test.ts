@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { easeInFeature } from '../features/ease-in.ts'
 import { evaluate as evaluateScoped, type VariableValues } from './expression.ts'
 import { sampleSpring } from '../features/spring/spring.ts'
 import { builtinValues } from '../full-resolution.ts'
@@ -233,10 +234,26 @@ describe('typed timing values', () => {
   })
 
   it.each([
+    ['linear', 'linear'],
+    ['ease', 'ease'],
+    ['easeIn', 'ease-in'],
+    ['easeOut', 'ease-out'],
+    ['easeInOut', 'ease-in-out'],
     ['stepStart', 'step-start'],
     ['stepEnd', 'step-end'],
   ])('resolves the %s easing constant', (name, css) => {
-    expect(easingCss(evaluate(reference(name), {}))).toBe(css)
+    const value = evaluate(reference(name), {})
+
+    expect(easingCss(value)).toBe(css)
+    expect(Object.isFrozen(value)).toBe(true)
+  })
+
+  it('isolates easing scopes while sharing their frozen value', () => {
+    const first = easeInFeature.scope()
+    const second = easeInFeature.scope()
+
+    expect(second.constants).not.toBe(first.constants)
+    expect(second.constants.easeIn).toBe(first.constants.easeIn)
   })
 
   it.each<FunctionArguments>([
