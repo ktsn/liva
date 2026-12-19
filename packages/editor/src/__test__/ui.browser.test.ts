@@ -385,15 +385,37 @@ it('offers typed easing constants instead of a raw CSS input', async () => {
 it('plays to completion, restarts at the end and saves synchronized edits', async () => {
   const { controller } = await setupEditor(undefined, undefined, undefined, toggleFields)
 
+  const timer = host!.querySelector('[role="timer"][aria-label="Playback time"]')!
+  // Keep native frame delivery and cancellation, but advance both playback clocks together.
+  const frame = window.requestAnimationFrame.bind(window)
+  let now = performance.now()
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const frames = vi
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((callback) => frame(() => callback(now)))
+
+  try {
+    await click('Play')
+    now += 100
+    await new Promise(frame)
+
+    expect(timer.textContent).toMatch(/^100 /)
+    expect(button('Pause')).toBeDefined()
+
+    now += 2000
+    await new Promise(frame)
+
+    expect(timer.textContent).toMatch(/^(\d+) \/ \1 ms$/)
+    expect(button('Play').disabled).toBe(false)
+  } finally {
+    frames.mockRestore()
+    clock.mockRestore()
+  }
+
   await click('Play')
 
-  await expect
-    .poll(() => host!.querySelector('[role="timer"][aria-label="Playback time"]')!.textContent)
-    .not.toMatch(/^0 /)
-  await expect.poll(() => button('Play').disabled, { timeout: 5000 }).toBe(false)
-
-  await click('Play')
-
+  expect(timer.textContent).toMatch(/^0 /)
+  expect(button('Pause')).toBeDefined()
   expect(controller.previewActive).toBe(true)
 
   controller.endPreview()
