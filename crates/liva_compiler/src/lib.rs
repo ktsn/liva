@@ -1355,12 +1355,12 @@ impl Compiler {
                             continue;
                         };
 
-                        for state_name in [&from, &to] {
-                            if !state_names.contains_key(state_name) {
-                                self.error(
+                        for (state_name, range) in transition.state_references() {
+                            if !state_names.contains_key(&state_name) {
+                                self.error_range(
                                     "semantic.reference",
                                     format!("Unknown layer state: {state_name}"),
-                                    &transition,
+                                    range,
                                 );
                             }
                         }
@@ -1430,7 +1430,10 @@ impl Compiler {
 
                         guarded.push(GuardedTransition {
                             event,
-                            from,
+                            from: match from.as_slice() {
+                                [name] => TransitionSource::Single(name.clone()),
+                                _ => TransitionSource::Shared(from),
+                            },
                             to,
                             when,
                             transition: animation,

@@ -33,7 +33,10 @@ fn keyword(node: &SyntaxNode, word: &str) -> bool {
                 // A list is a target header even when its first member spells a keyword.
                 !header
                     .children_with_tokens()
-                    .any(|item| item.as_token().is_some_and(|token| token.text() == ","))
+                    .filter_map(|item| item.into_token())
+                    .filter(|token| token.kind() != Kind::Trivia)
+                    .nth(1)
+                    .is_some_and(|token| token.text() == ",")
                     && header.semantic_text().split_whitespace().next() == Some(word)
             })
 }
@@ -54,15 +57,19 @@ node!(OnBlock, |n: &SyntaxNode| keyword(n, "on")
     && n.child::<Header>().is_some_and(|header| header
         .child::<Condition>()
         .is_some()));
-node!(Transition, |n: &SyntaxNode| (block_depth(n) == 1
-    || n.parent().is_some_and(|parent| Layer::cast(
-        parent.clone()
-    )
-    .is_some()
-        || OnBlock::cast(parent).is_some()))
-    && (keyword(n, "transition")
-        || keyword(n, "enter")
-        || keyword(n, "leave")));
+node!(Transition, |n: &SyntaxNode| {
+    if !(keyword(n, "transition") || keyword(n, "enter") || keyword(n, "leave")) {
+        return false;
+    }
+
+    block_depth(n) == 1
+        || n.parent().is_some_and(|parent| {
+            Layer::cast(parent.clone()).is_some() || OnBlock::cast(parent.clone()).is_some()
+            // Keep bare transition, enter and leave blocks available as state targets.
+            || (State::cast(parent).is_some() && keyword(n, "transition") &&
+                n.child::<Header>().is_some_and(|header| header.semantic_text().contains("->")))
+        })
+});
 node!(Target, |n: &SyntaxNode| n.kind() == Kind::Block
     && PropertyBlock::cast(n.clone()).is_none()
     && State::cast(n.clone()).is_none()
@@ -205,20 +212,29 @@ impl Event {
 }
 
 impl Layer {
-    pub fn transitions(&self) -> impl Iterator<Item = Transition> {
+    /// Enumerate declarations in source order, including those inside states.
+    fn declarations(&self) -> impl Iterator<Item = SyntaxNode> {
         self.syntax().children().flat_map(|node| {
-            if let Some(transition) = Transition::cast(node.clone()) {
-                vec![transition]
-            } else if let Some(event) = OnBlock::cast(node) {
-                event.transitions().collect()
+            if State::cast(node.clone()).is_some() {
+                node.children().collect()
             } else {
-                vec![]
+                vec![node]
+            }
+        })
+    }
+
+    pub fn transitions(&self) -> impl Iterator<Item = Transition> {
+        self.declarations().flat_map(|node| {
+            if let Some(event) = OnBlock::cast(node.clone()) {
+                event.transitions().collect::<Vec<_>>()
+            } else {
+                Transition::cast(node).into_iter().collect()
             }
         })
     }
 
     pub fn event_blocks(&self) -> impl Iterator<Item = OnBlock> {
-        self.children()
+        self.declarations().filter_map(OnBlock::cast)
     }
 
     pub fn states(&self) -> impl Iterator<Item = State> {
@@ -258,6 +274,10 @@ impl State {
 }
 
 impl OnBlock {
+    pub fn enclosing_state(&self) -> Option<State> {
+        State::cast(self.syntax().parent()?)
+    }
+
     pub fn event_expression(&self) -> Option<expression::Expr> {
         self.header_node()?.child::<Condition>()?.expression()
     }
@@ -282,6 +302,10 @@ impl Property {
 }
 
 impl Transition {
+    pub fn enclosing_state(&self) -> Option<State> {
+        State::cast(self.syntax().parent()?).or_else(|| self.event_block()?.enclosing_state())
+    }
+
     pub fn event_block(&self) -> Option<OnBlock> {
         OnBlock::cast(self.syntax().parent()?)
     }
@@ -412,7 +436,7 @@ pub enum TransitionSelector {
     General,
     Enter,
     Leave,
-    Directional { from: String, to: String },
+    Directional { from: Vec<String>, to: String },
 }
 
 impl Motion {
@@ -436,15 +460,81 @@ impl Motion {
 }
 
 impl Transition {
+    /// Header tokens exclude the nested guard expression.
+    fn selector_tokens(&self) -> Vec<rowan::SyntaxToken<crate::Liva>> {
+        self.header_node()
+            .into_iter()
+            .flat_map(|header| {
+                header
+                    .syntax()
+                    .children_with_tokens()
+                    .filter_map(|item| item.into_token())
+                    .filter(|token| token.kind() != Kind::Trivia)
+            })
+            .collect()
+    }
+
+    /// Explicit state references and their UTF-8 byte ranges, excluding the wildcard.
+    pub fn state_references(&self) -> impl Iterator<Item = (String, crate::Range)> {
+        let mut tokens = self.selector_tokens();
+        if self.condition().is_some() {
+            tokens.pop();
+        }
+
+        tokens
+            .into_iter()
+            .skip(1)
+            .filter(|token| crate::is_name(token.text()))
+            .map(|token| {
+                let range = token.text_range();
+
+                (
+                    token.text().into(),
+                    crate::Range {
+                        start: u32::from(range.start()) as usize,
+                        end: u32::from(range.end()) as usize,
+                    },
+                )
+            })
+    }
+
     pub fn selector(&self) -> Option<TransitionSelector> {
-        let header = self.header()?;
-        match header.split_whitespace().collect::<Vec<_>>().as_slice() {
+        let tokens = self.selector_tokens();
+        let mut words: Vec<_> = tokens.iter().map(|token| token.text()).collect();
+
+        if let Some(condition) = self.condition()
+            && (words.pop() != Some("when") || condition.semantic_text().is_empty())
+        {
+            return None;
+        }
+
+        match words.as_slice() {
             ["transition"] => Some(TransitionSelector::General),
             ["enter"] => Some(TransitionSelector::Enter),
             ["leave"] => Some(TransitionSelector::Leave),
-            ["transition", from, "->", to] | ["transition", from, "->", to, "when", ..] => {
+            ["transition", sources @ .., "->", to] if crate::is_name(to) => {
+                let from = match (self.enclosing_state(), sources) {
+                    (Some(state), []) => vec![state.name()?],
+                    (None, ["*"]) => vec!["*".into()],
+                    (None, [first, rest @ ..]) if crate::is_name(first) => {
+                        let mut names = vec![(*first).into()];
+
+                        for pair in rest.chunks(2) {
+                            let [",", name] = pair else { return None };
+                            if !crate::is_name(name) {
+                                return None;
+                            }
+
+                            names.push((*name).into());
+                        }
+
+                        names
+                    }
+                    _ => return None,
+                };
+
                 Some(TransitionSelector::Directional {
-                    from: (*from).into(),
+                    from,
                     to: (*to).into(),
                 })
             }

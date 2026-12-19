@@ -225,7 +225,10 @@ fn guarded_transitions_keep_declaration_order_and_layer_local_references() {
     let transitions = &result.definitions[0].layers[0].transitions;
 
     assert_eq!(transitions.len(), 2);
-    assert_eq!(transitions[0].from, "idle");
+    assert_eq!(
+        transitions[0].from,
+        liva_compiler::ir::TransitionSource::Single("idle".into())
+    );
     assert_eq!(transitions[1].to, "success");
 }
 
@@ -279,4 +282,56 @@ fn directional_tracks_support_decorators_interpolation_and_implicit_destinations
             .timing_expression
             .is_some()
     );
+}
+
+#[test]
+fn shared_transitions_reject_invalid_sources() {
+    for invalid in [
+        "transition -> idle when true",
+        "transition idle, -> idle when true",
+        "transition idle, * -> idle when true",
+        "transition * -> missing when true",
+        "state other { transition idle -> other when true }",
+    ] {
+        let source =
+            format!("motion test {{ layer main {{ state idle initial {{}} {invalid} }} }}");
+
+        assert!(compile(&source, true).definitions.is_empty(), "{invalid}");
+    }
+}
+
+#[test]
+fn shared_transitions_diagnose_each_unknown_state_at_its_reference() {
+    let source = "motion test { layer main { state idle initial {} transition idle, missing -> absent when true } }";
+
+    let result = compile(source, true);
+
+    let references: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "semantic.reference")
+        .map(|diagnostic| &source[diagnostic.range.start..diagnostic.range.end])
+        .collect();
+
+    assert_eq!(references, ["missing", "absent"]);
+}
+
+#[test]
+fn wildcard_recovery_preserves_multiplication_in_multiline_guards() {
+    let result = valid(
+        "motion test(transition: number) {
+            layer main {
+                state idle initial {}
+                state active {}
+                transition idle -> active when (
+                    transition * 2 > 3
+                )
+            }
+        }",
+    );
+
+    let transitions = &result.definitions[0].layers[0].transitions;
+
+    assert_eq!(transitions.len(), 1);
+    assert_eq!(transitions[0].to, "active");
 }

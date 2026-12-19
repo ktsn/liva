@@ -5,11 +5,11 @@ fn event_structure_diagnostics_preserve_source_and_point_to_the_header() {
     for (body, message) in [
         (
             "on /* event */ pointer.release {} layer base {}",
-            "on blocks belong directly inside a stateful layer",
+            "on blocks belong inside a stateful layer or one of its states",
         ),
         (
             "layer base { on /* event */ pointer.release {} }",
-            "on blocks belong directly inside a stateful layer",
+            "on blocks belong inside a stateful layer or one of its states",
         ),
         (
             "layer base { state idle initial {} @tween() on /* event */ pointer.release {} }",

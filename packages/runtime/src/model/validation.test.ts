@@ -471,6 +471,21 @@ describe('serialized definition validation', () => {
     },
   ])('rejects malformed state and transition references: %j', expectInvalidDefinition)
 
+  it.each([
+    { from: ['off', 'on'], validSource: true },
+    { from: [], validSource: false },
+    { from: ['off', '*'], validSource: false },
+    { from: [1], validSource: false },
+  ])('validates transition source lists $from', ({ from, validSource }) => {
+    const layer = valid.layers[0]
+    const definition = {
+      ...valid,
+      layers: [{ ...layer, transitions: [{ ...layer.transitions[0], from }] }],
+    }
+
+    expect(isDefinition(definition)).toBe(validSource)
+  })
+
   it.each([undefined, null, {}])('rejects missing or malformed layers: %j', (layers) => {
     expect(isDefinition({ ...valid, layers })).toBe(false)
   })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { transitionLabel } from '../compositions.ts'
 import * as address from '../source-address.ts'
 import AppButton from './common/AppButton.vue'
 import AppInput from './common/AppInput.vue'
@@ -92,7 +93,7 @@ function locationLabel(path?: string) {
     // Transition paths are produced only for the effective transition in provenance.
     const transition = props.provenance.transition!
 
-    return `${label} · ${transition.from} → ${transition.to}`
+    return `${label} · ${transitionLabel(transition)}`
   }
 
   return label

@@ -11,6 +11,7 @@ import {
   type PropertySource,
   type TimingSource,
 } from '@liva/runtime'
+import type { TransitionEndpoints } from './compositions.ts'
 import type { Inspection } from './communication/protocol.ts'
 
 export interface DeclarationSource {
@@ -24,7 +25,7 @@ export interface TrackProvenance {
   fromDeclarationPath?: string
   toDeclarationPath?: string
   frameDeclarationPath?: string
-  transition?: { from: string; to: string }
+  transition?: TransitionEndpoints
   from?: DeclarationSource
   to?: DeclarationSource
   fromDescription?: string

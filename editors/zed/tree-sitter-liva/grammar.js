@@ -67,7 +67,7 @@ module.exports = grammar({
         seq(
           optional($.decorator),
           'transition',
-          $.identifier,
+          optional(choice('*', seq($.identifier, repeat(seq(',', $.identifier))))),
           '->',
           $.identifier,
           optional(seq('when', repeat1($._header_item))),

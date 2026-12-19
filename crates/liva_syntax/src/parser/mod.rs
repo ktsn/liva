@@ -180,7 +180,7 @@ impl Parser<'_> {
             // for a property declaration separator, with the preceding header as its name.
             let mut nesting_depth = 0usize;
             let mut header_words = 0;
-            let mut guarded_transition = false;
+            let mut transition_arrow = None;
 
             while !self.at().is_empty()
                 && !matches!(self.at(), "{" | "}" | ";" | "~>" | ":=")
@@ -223,16 +223,20 @@ impl Parser<'_> {
                 }
 
                 if !starts_target_list
-                    && depth >= 2
                     && self.tokens[begin].text == "transition"
-                    && header_words == 4
+                    && self.at() == "->"
+                {
+                    transition_arrow = Some(header_words);
+                }
+
+                if depth >= 2
+                    && transition_arrow.is_some_and(|arrow| header_words == arrow + 2)
                     && self.at() == "when"
                 {
                     self.bump();
                     self.start(Kind::Condition);
                     self.expression_region(true);
                     self.end();
-                    guarded_transition = true;
                     break;
                 }
 
@@ -284,15 +288,7 @@ impl Parser<'_> {
                 self.gap();
             }
 
-            if !starts_target_list
-                && (guarded_transition
-                    || (self
-                        .tokens
-                        .get(begin)
-                        .is_some_and(|token| token.text == "transition")
-                        && header_words == 4))
-                && self.at() != "{"
-            {
+            if transition_arrow.is_some() && self.at() != "{" {
                 self.builder
                     .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
                 self.end();
@@ -406,7 +402,11 @@ impl Parser<'_> {
         match (next.next(), next.next(), next.next()) {
             (Some("state" | "layer"), Some(name), Some("{" | "when")) => is_name(name),
             (Some("enter" | "leave" | "transition"), Some("{"), _) => true,
-            (Some("transition"), Some(name), Some("->")) => is_name(name),
+            // `transition * value` can multiply a parameter inside this expression.
+            (Some("transition"), Some("->"), _) | (Some("transition"), Some("*"), Some("->")) => {
+                true
+            }
+            (Some("transition"), Some(name), Some("->" | ",")) => is_name(name),
             (Some("event"), Some(name), Some("when")) => is_name(name),
             (Some("let"), Some(name), Some("=")) => is_name(name),
             _ => false,
@@ -781,15 +781,8 @@ fn validate_blocks(node: &impl AstNode, depth: usize, diagnostics: &mut Vec<Diag
                 ["state", name, "when", ..] => is_name(name) && words.len() > 3,
                 _ => false,
             }
-        } else if Transition::cast(block.syntax().clone()).is_some() {
-            match words.as_slice() {
-                ["transition"] | ["enter"] | ["leave"] => true,
-                ["transition", from, "->", to] => is_name(from) && is_name(to),
-                ["transition", from, "->", to, "when", ..] => {
-                    (depth == 2 || depth == 3) && is_name(from) && is_name(to) && words.len() > 5
-                }
-                _ => false,
-            }
+        } else if let Some(transition) = Transition::cast(block.syntax().clone()) {
+            transition.selector().is_some()
         } else if PropertyBlock::cast(block.syntax().clone()).is_some() {
             (header == "$layout" || is_property(&header))
                 && block.syntax().parent().is_some_and(|parent| {
@@ -846,13 +839,17 @@ fn validate_blocks(node: &impl AstNode, depth: usize, diagnostics: &mut Vec<Diag
 }
 
 fn validate_event_structure(event: &OnBlock, diagnostics: &mut Vec<Diagnostic>) {
-    let layer = event.syntax().parent().and_then(Layer::cast);
+    let layer = event
+        .syntax()
+        .parent()
+        .and_then(Layer::cast)
+        .or_else(|| Layer::cast(event.enclosing_state()?.syntax().parent()?));
     let range = || significant_range(&event.header_node().expect("on block has a header"));
 
     if layer.is_none_or(|layer| layer.states().next().is_none()) {
         diagnostics.push(Diagnostic::error(
             "syntax.event",
-            "on blocks belong directly inside a stateful layer",
+            "on blocks belong inside a stateful layer or one of its states",
             range(),
         ));
     }

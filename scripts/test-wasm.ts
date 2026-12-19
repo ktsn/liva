@@ -1,3 +1,5 @@
+import { resolveLayers } from '../packages/runtime/src/full-resolution.ts'
+import { createEventValue } from '../packages/runtime/src/evaluation/events.ts'
 import { isCssProperty } from '../packages/runtime/src/model/definition.ts'
 import { EvaluationFixture } from '../packages/runtime/src/features/reactive/__test__/evaluation.ts'
 import assert from 'node:assert/strict'
@@ -35,6 +37,37 @@ for (const name of [
   assert.equal('mappings' in bundle, false)
 }
 assert.throws(() => decodeBundle('{"schemaVersion":1,"definitions":[]}'), /Unsupported/)
+
+// A release competes with ordinary transitions in the same source order.
+const release = createEventValue()
+const pointer = { release }
+const local = `state idle initial {
+  on pointer.release { transition -> moving when ready }
+}`
+const shared = 'transition idle, moving -> resting when true'
+
+for (const [declarations, expected] of [
+  [[shared, local], 'moving'],
+  [[local, shared], 'resting'],
+] as const) {
+  const source = `motion walk(ready: boolean) {
+    let pointer = drag(target: self)
+    layer step {
+      ${declarations.join('\n')}
+      state moving {}
+      state resting {}
+    }
+  }`
+  const definition = decodeBundle(compile(source, false)).definitions[0]
+
+  const matched = resolveLayers(definition, { pointer, ready: true }, undefined, true, release)
+  const blocked = resolveLayers(definition, { pointer, ready: false }, undefined, true, release)
+  const ordinary = resolveLayers(definition, { pointer, ready: true })
+
+  assert.equal(matched.states.get('step'), expected)
+  assert.equal(blocked.states.get('step'), 'resting')
+  assert.equal(ordinary.states.get('step'), 'resting')
+}
 
 const constrained = decodeBundle(
   compile(readFileSync(new URL('../fixtures/constrained.liv', import.meta.url), 'utf8'), false),

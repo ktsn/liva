@@ -236,3 +236,30 @@ fn unclosed_event_conditions_recover_at_every_motion_declaration() {
         assert_eq!(recovered, ["event missing when (", declaration], "{source}");
     }
 }
+
+#[test]
+fn wildcard_recovery_keeps_the_declaration_after_an_unclosed_guard() {
+    let source = "motion test {
+        layer main {
+            state idle initial {}
+            state active {}
+            transition idle -> active when (
+            transition * /* wildcard */ -> idle when true
+        }
+    }";
+
+    let parsed = parse(source);
+
+    assert!(!parsed.diagnostics.is_empty());
+    assert_eq!(parsed.root.text(), source);
+
+    let motion = parsed.root.motions().next().unwrap();
+    let layer = motion.layers().next().unwrap();
+    let transitions: Vec<_> = layer.transitions().collect();
+
+    assert_eq!(transitions.len(), 2);
+    assert_eq!(
+        transitions[1].text().trim(),
+        "transition * /* wildcard */ -> idle when true"
+    );
+}

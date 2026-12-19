@@ -125,6 +125,24 @@ export interface LayerSelectionInput {
 
 export type DeriveLayerResolution = (input: LayerSelectionInput) => LayerLayoutResolution
 
+/** Match a resolved layer state against the declaration shared by playback and preview. */
+export function matchesTransitionSource(
+  transition: GuardedTransition,
+  state: string | undefined,
+): boolean {
+  const { from, to } = transition
+
+  if (state === undefined) {
+    return false
+  }
+
+  if (typeof from === 'string') {
+    return from === '*' ? state !== to : state === from
+  }
+
+  return from.includes(state)
+}
+
 /** Advances an accepted stateful layer under the same guard and event ordering. */
 function selectStatefulLayer(
   layer: Layer,
@@ -137,7 +155,7 @@ function selectStatefulLayer(
   const transition = advance
     ? layer.transitions?.findLast(
         (item) =>
-          item.from === current &&
+          matchesTransitionSource(item, current) &&
           (!item.event || (event !== undefined && evaluate(item.event, values) === event)) &&
           evaluate(item.when, values) === true,
       )
@@ -321,7 +339,7 @@ export function compositionTransitions(
     if (
       !transition ||
       !from ||
-      transition.from !== from.states[identity.layer] ||
+      !matchesTransitionSource(transition, from.states[identity.layer]) ||
       transition.to !== composition.states[identity.layer] ||
       transitions.has(identity.layer)
     ) {

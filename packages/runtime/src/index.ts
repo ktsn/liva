@@ -34,6 +34,7 @@ export type {
   Target,
   Layer,
   Transition,
+  GuardedTransition,
   Definition,
 } from './model/definition.ts'
 export { isRecord, isArrayOf, isDefinition } from './model/validation.ts'
@@ -46,7 +47,11 @@ export {
   lifecycleTransitions,
   resolveLifecycleTracks,
 } from './execution/lifecycle.ts'
-export { layerTargets, compositionTransitions } from './composition/layers.ts'
+export {
+  layerTargets,
+  compositionTransitions,
+  matchesTransitionSource,
+} from './composition/layers.ts'
 export type { Composition, CompositionTransition, LayerResolution } from './composition/layers.ts'
 export {
   compositionLayerSelection,

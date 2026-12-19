@@ -122,7 +122,8 @@ export interface State {
 
 export interface GuardedTransition {
   readonly event?: Expression
-  readonly from: string
+  /** One state, a list of states, or "*" for all states except the destination. */
+  readonly from: string | readonly string[]
   readonly to: string
   readonly when: Expression
   readonly transition: Transition
