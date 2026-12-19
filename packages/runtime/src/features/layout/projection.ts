@@ -112,6 +112,11 @@ function dimensionComponents(
   return scale > 0 && Number.isFinite(scale) && Number.isFinite(rate) ? [scale, rate] : undefined
 }
 
+/** Return a fresh result for each projection that settles without motion or a transform. */
+export function settleProjection<Reason extends string>(reason: Reason) {
+  return { kind: 'settle', reason } as const
+}
+
 /**
  * Missing correspondence is supplied as undefined. Unusable geometry cannot define
  * a scale ratio. Inactive includes absent timing, removed axes, instant timing, and rest.
@@ -148,7 +153,7 @@ export function projectionMotion(
   tween?: ProjectionTweenSampler,
 ): ProjectionMotionResult {
   if (!start || !destination) {
-    return { kind: 'settle', reason: 'missing' }
+    return settleProjection('missing')
   }
 
   if (
@@ -156,11 +161,11 @@ export function projectionMotion(
     !measurableBox(destination) ||
     !vector(start.velocity).every(Number.isFinite)
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   if (!timing || !axes.some((axis) => selection[axis])) {
-    return { kind: 'settle', reason: 'inactive' }
+    return settleProjection('inactive')
   }
 
   const end = vector(destination)
@@ -171,13 +176,13 @@ export function projectionMotion(
     !dimensionComponents(initial[2], end[2], velocity[2]) ||
     !dimensionComponents(initial[3], end[3], velocity[3])
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const trajectory = projectionTrajectory(initial, end, velocity, timing, tween, springMotion)
 
   if (!trajectory) {
-    return { kind: 'settle', reason: 'inactive' }
+    return settleProjection('inactive')
   }
 
   return {
@@ -343,14 +348,14 @@ export function projectionTransform(
     !measurableBox(destination) ||
     ![origin.x, origin.y].every(Number.isFinite)
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const horizontal = dimensionComponents(displayed.width, destination.width, 0)
   const vertical = dimensionComponents(displayed.height, destination.height, 0)
 
   if (!horizontal || !vertical) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const sx = horizontal[0]
@@ -383,7 +388,7 @@ export function projectionFrameTransform(
   const inverseAncestor = inverseProjection(ancestorCorrection)
 
   if (!inverseFrame || !inverseAncestor) {
-    return { kind: 'settle', reason: 'singular' }
+    return settleProjection('singular')
   }
 
   const cumulative = multiplyProjection(desiredFrame, inverseFrame)
@@ -404,11 +409,11 @@ export function projectionFrameTransform(
       Number.isFinite,
     )
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   if (scale.x === 0 || scale.y === 0) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   return {
