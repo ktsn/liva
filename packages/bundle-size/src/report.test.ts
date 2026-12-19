@@ -244,6 +244,20 @@ describe('PR reporting', () => {
     }
   })
 
+  it('rejects a success artifact from a failed run only while the run is current', async () => {
+    const current = github({ conclusion: 'failure' })
+
+    await expect(report(current.api, current.event, 'ktsn/liva')).rejects.toMatchObject({
+      cause: { message: expect.stringContaining('Run/result status mismatch') },
+    })
+    expect(posted(current.calls).body.body).toMatch(/Measurement failed/)
+
+    const stale = github({ conclusion: 'failure', newer: true })
+
+    expect(await report(stale.api, stale.event, 'ktsn/liva')).toBe('stale result')
+    expect(writes(stale.calls)).toHaveLength(0)
+  })
+
   it('coercible string arrays are rejected at the comment publication boundary', async () => {
     for (const path of [
       ['specification', 'fixture'],
