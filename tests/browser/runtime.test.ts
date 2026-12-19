@@ -157,17 +157,24 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       return {
         starts,
         sampled,
-        final: getComputedStyle(thumb).translate,
+        finalColor: getComputedStyle(track).backgroundColor,
+        finalTranslate: getComputedStyle(thumb).translate,
         remaining: track.getAnimations({ subtree: true }).length,
       }
     })
 
+    expect(result.starts).toHaveLength(3)
+    expect(result.starts[0]).toEqual(expect.any(Number))
     expect(new Set(result.starts).size).toBe(1)
+
     expect(result.sampled.color).not.toBe('rgb(136, 136, 136)')
+    expect(result.sampled.color).not.toBe(result.finalColor)
     expect(parseFloat(result.sampled.translate)).toBeGreaterThan(0)
     expect(parseFloat(result.sampled.translate)).toBeLessThan(24)
     expect(parseFloat(result.sampled.scale)).toBeGreaterThan(1)
-    expect(parseFloat(result.final)).toBe(24)
+
+    expect(result.finalColor).toBe('rgb(52, 178, 123)')
+    expect(parseFloat(result.finalTranslate)).toBe(24)
     expect(result.remaining).toBe(0)
   })
 }
