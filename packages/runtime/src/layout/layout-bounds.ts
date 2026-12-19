@@ -1,3 +1,4 @@
+import { projectionDeterminant } from './projection-matrix.ts'
 import { getOrAdd } from '../evaluation/map.ts'
 import { boxSize } from '../motion/box-size.ts'
 
@@ -212,7 +213,7 @@ export class LayoutReadBatch {
         return { model }
       }
 
-      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) {
+      if (Math.abs(projectionDeterminant(linear)) < 1e-10) {
         return { model }
       }
 
