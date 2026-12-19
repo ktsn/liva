@@ -104,8 +104,9 @@ it.each(['cleanup', 'capture-lost'] as const)(
     const source = document.createElement('div')
     const destination = document.createElement('div')
 
+    // After capture ends, selection can turn the next drag into native dragstart and pointercancel.
     source.style.cssText =
-      'position:fixed;left:20px;top:20px;width:40px;height:40px;touch-action:none'
+      'position:fixed;left:20px;top:20px;width:40px;height:40px;touch-action:none;user-select:none'
     destination.style.cssText = 'position:fixed;left:120px;top:80px;width:40px;height:40px'
     document.body.append(source, destination)
 
