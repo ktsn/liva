@@ -35,6 +35,7 @@ const sources = `
   let pointer = drag(target: button)
   let ui = interaction(target: button)
   let expired = timeout(when: active, duration: 200)
+  layer held when !active { button { translate := hold() } }
   layer dragging when pointer.active { button { --drag-x: \${pointer.offset.x}px @immediate } }
   layer hovered when ui.hover { button { opacity: 0.8 @tween(duration: duration, easing: ease) } }
   layer ready when expired { button { opacity: 1 @tween(duration: duration, easing: easeIn) } }
