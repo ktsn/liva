@@ -738,9 +738,7 @@ export class BrowserExecutor {
 
       writeOwnedStyle(this.owned, element, property, value, priority)
 
-      const dirty = this.dirtyProperties.get(element) ?? new Set<string>()
-      dirty.add(property)
-      this.dirtyProperties.set(element, dirty)
+      getOrAdd(this.dirtyProperties, element, () => new Set<string>()).add(property)
     }
 
     const around = this.#hooks.aroundStyleWrite
@@ -794,16 +792,15 @@ export class BrowserExecutor {
       : []
 
     for (const [element, entry] of owned) {
-      const { written } = entry
-      const dirty = this.dirtyProperties.get(element) ?? new Set<string>()
+      const dirty = getOrAdd(this.dirtyProperties, element, () => new Set<string>())
+      let layout = false
 
-      for (const property of written.keys()) {
+      for (const property of entry.written.keys()) {
         dirty.add(property)
+        layout ||= isLayoutStyleProperty(property)
       }
 
-      this.dirtyProperties.set(element, dirty)
-
-      if ([...written.keys()].some(isLayoutStyleProperty)) {
+      if (layout) {
         changeLayoutStyleSource(element)
       }
 
