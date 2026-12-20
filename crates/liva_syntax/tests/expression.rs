@@ -57,6 +57,24 @@ fn expressions_are_views_of_the_document_tree_with_absolute_ranges() {
 }
 
 #[test]
+fn shorthand_shares_one_name_between_the_key_and_reference() {
+    let source = "motion demo { let value = { /* 😀 */ x /* key */, top: y, }; }";
+    let parsed = parse(source);
+
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(parsed.root.text(), source);
+
+    let motion = parsed.root.motions().next().unwrap();
+    let object = motion.bindings().next().unwrap().initializer().unwrap();
+    let entry = object.named_entries().next().unwrap();
+    let reference = entry.value().unwrap();
+
+    assert!(matches!(reference.view(), ExprView::Reference));
+    assert_eq!(reference.text(), "x");
+    assert_eq!(reference.range(), entry.name().unwrap().range());
+}
+
+#[test]
 fn call_names_arguments_and_members_keep_individual_ranges() {
     let source =
         "motion demo { let value = custom(\r\n target: /* 😀 */ movement.offset.x,\r\n); }";

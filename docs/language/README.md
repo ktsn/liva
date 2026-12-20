@@ -223,6 +223,15 @@ dot notation on a binding. To include a controller's current reading, store
 `controller.value`. Keep the controller itself in its own binding so Liva can
 track its property attachment.
 
+When a property has the same name as a variable in scope, you can write the
+name once. Here, `x` is shorthand for `x: x`.
+
+```liva
+let x = 10
+let y = 20
+let point = { x, top: y }
+```
+
 ### References and member access
 
 Refer to a parameter, target, or binding by name. Use `.` to read a member of a

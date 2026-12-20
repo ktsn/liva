@@ -274,7 +274,7 @@ describe('generated playback program', () => {
   it('evaluates nested object literals in generated and standalone expressions', () => {
     const { definitions, diagnostics } = compile(
       `motion card(input: number) {
-        let config = { property: "value", nested: { amount: input * 2 }, __proto__: true }
+        let config = { property: "value", nested: { input, amount: input * 2 }, __proto__: true }
         let selected = config.property
         layer base { opacity: \${config.nested.amount} }
       }`,
@@ -293,7 +293,11 @@ describe('generated playback program', () => {
       const record = evaluate(config.initializer, generated ? inputs : withBuiltins(inputs, {}))
       const values = { config: record }
 
-      expect(record).toEqual({ property: 'value', nested: { amount: 6 }, ['__proto__']: true })
+      expect(record).toEqual({
+        property: 'value',
+        nested: { input: 3, amount: 6 },
+        ['__proto__']: true,
+      })
       expect(evaluate(selected.initializer, generated ? values : withBuiltins(values, {}))).toBe(
         'value',
       )
