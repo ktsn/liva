@@ -22,8 +22,8 @@ pub enum SkipReason {
 
 /// Format a standalone, comment-free motion document with layers and plain CSS
 /// declarations. Separate items with newlines instead of semicolons, preserving
-/// header and value interiors and final newline presence. Use LF when the input
-/// has no line breaks. No semantic checks are run.
+/// header and value interiors. Preserve final newline presence for nonempty output.
+/// Use LF when the input has no line breaks. No semantic checks are run.
 pub fn format(source: &str) -> Outcome<'_> {
     match render(source) {
         Ok(text) => Outcome::Formatted(text),

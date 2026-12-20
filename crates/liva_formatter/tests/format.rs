@@ -57,6 +57,11 @@ fn check(source: &str, expected: &str) {
 }
 
 #[test]
+fn leaves_no_blank_lines_in_an_empty_document() {
+    check(" \t\r\n\r\n", "");
+}
+
+#[test]
 fn expands_adjacent_blocks_without_outer_blank_lines() {
     check(
         "\n\nmotion a{} motion b{layer first { }\n\n\nlayer second{opacity:1; scale :  2  }}\n\n",
