@@ -147,21 +147,50 @@ test.describe('toggle demo', () => {
 
     const first = page.getByRole('switch', { name: 'Notifications' })
     const thumb = first.locator('.thumb')
+
+    // Hold each spring before the click round trip can outlast it.
+    async function holdSpring(sampleTime: number) {
+      await thumb.evaluate((element, time) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect()
+          const [spring] = element.getAnimations()
+          if (spring) {
+            spring.pause()
+            spring.currentTime = time
+          }
+        })
+
+        observer.observe(element.parentElement!, { attributeFilter: ['aria-checked'] })
+      }, sampleTime)
+    }
+
+    const position = () =>
+      thumb.evaluate((element) => parseFloat(getComputedStyle(element).translate))
+
+    // Interrupt before the first overshoot, while the thumb is between endpoints.
+    await holdSpring(80)
     await first.click()
 
-    const intermediate = await thumb.evaluate(async (element) => {
-      await new Promise(requestAnimationFrame)
-      await new Promise(requestAnimationFrame)
+    const intermediate = await position()
+    expect(intermediate).toBeGreaterThan(0)
+    expect(intermediate).toBeLessThan(24)
 
-      return {
-        value: parseFloat(getComputedStyle(element).translate),
-        animations: element.getAnimations().length,
-      }
-    })
-    expect(intermediate.animations).toBeGreaterThan(0)
-    expect(intermediate.value).toBeGreaterThan(0)
+    const opening = await thumb.evaluateHandle((element) => ({
+      outcome: element.getAnimations()[0].finished.then(
+        () => 'finished',
+        (error) => error.name,
+      ),
+    }))
 
+    // Allow the inherited velocity to turn around before sampling the return.
+    await holdSpring(120)
     await first.click()
+
+    expect(await opening.evaluate(({ outcome }) => outcome)).toBe('AbortError')
+    const returning = await position()
+    expect(returning).toBeGreaterThan(0)
+    expect(returning).toBeLessThan(intermediate)
+    await thumb.evaluate((element) => element.getAnimations()[0].play())
 
     await expect
       .poll(() => first.evaluate((element) => element.getAnimations({ subtree: true }).length))
