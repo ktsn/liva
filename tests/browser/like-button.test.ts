@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
 
@@ -25,6 +25,76 @@ async function pressAndExpectLiked(page: Page, key: string, liked: boolean) {
   )
 }
 
+// Capture the effects before the input round trip can outlast the celebration.
+async function expectCelebration(
+  button: Locator,
+  activate: () => Promise<void>,
+  interrupt = false,
+) {
+  const celebration = await button.evaluateHandle((element) => {
+    const started = new Promise<Animation[]>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect()
+        const animations = element.getAnimations({ subtree: true })
+
+        // Hold the spark peak so even a delayed Enter interrupts visible motion.
+        for (const animation of animations) {
+          animation.pause()
+          animation.currentTime = 550 * 0.15
+        }
+
+        resolve(animations)
+      })
+
+      observer.observe(element, { attributeFilter: ['aria-pressed'] })
+    })
+
+    return { started }
+  })
+
+  await activate()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+
+  const animations = await celebration.evaluateHandle(({ started }) => started)
+  const completion = await animations.evaluateHandle((effects) => ({
+    outcomes: Promise.allSettled(effects.map((effect) => effect.finished)),
+  }))
+
+  expect(
+    await button
+      .locator('.spark')
+      .first()
+      .evaluate((spark) => Number(getComputedStyle(spark).opacity)),
+  ).toBeGreaterThan(0)
+  expect(
+    await button.locator('.heart').evaluate((heart) => Number(getComputedStyle(heart).scale)),
+  ).toBeGreaterThan(1)
+
+  if (interrupt) {
+    await pressAndExpectLiked(button.page(), 'Enter', false)
+  } else {
+    await animations.evaluate((effects) => {
+      for (const effect of effects) {
+        effect.play()
+      }
+    })
+  }
+
+  const results = await completion.evaluate(async ({ outcomes }) =>
+    (await outcomes).map((result) =>
+      result.status === 'fulfilled' ? 'finished' : result.reason.name,
+    ),
+  )
+  expect(results.length).toBeGreaterThan(0)
+  for (const outcome of results) {
+    expect(outcome).toBe(interrupt ? 'AbortError' : 'finished')
+  }
+
+  await expect
+    .poll(() => button.evaluate((element) => element.getAnimations({ subtree: true }).length))
+    .toBe(0)
+}
+
 test.describe('like button', () => {
   test('keeps liked presentation after its entry celebration ends', async ({ page }) => {
     const errors = await openLikeDemo(page)
@@ -35,19 +105,7 @@ test.describe('like button', () => {
 
     await expect(button).toHaveAttribute('aria-pressed', 'false')
 
-    await button.click()
-
-    await expect(button).toHaveAttribute('aria-pressed', 'true')
-    await expect
-      .poll(() =>
-        particles.first().evaluate((element) => Number(getComputedStyle(element).opacity)),
-      )
-      .toBeGreaterThan(0)
-    expect(await heart.evaluate((element) => element.getAnimations().length)).toBeGreaterThan(0)
-
-    await expect
-      .poll(() => button.evaluate((element) => element.getAnimations({ subtree: true }).length))
-      .toBe(0)
+    await expectCelebration(button, () => button.click())
 
     await expect(heart).toHaveCSS('scale', '1')
     await expect(heart).toHaveCSS('color', 'rgb(213, 75, 112)')
@@ -69,25 +127,9 @@ test.describe('like button', () => {
 
     await button.focus()
 
-    for (const [key, liked] of [
-      ['Space', true],
-      ['Enter', false],
-      ['Space', true],
-    ] as const) {
-      await pressAndExpectLiked(page, key, liked)
-    }
-
-    await expect
-      .poll(() =>
-        button
-          .locator('.spark')
-          .first()
-          .evaluate((element) => Number(getComputedStyle(element).opacity)),
-      )
-      .toBeGreaterThan(0)
-    await expect
-      .poll(() => button.evaluate((element) => element.getAnimations({ subtree: true }).length))
-      .toBe(0)
+    const pressSpace = () => page.keyboard.press('Space')
+    await expectCelebration(button, pressSpace, true)
+    await expectCelebration(button, pressSpace)
 
     await expect(button.locator('.heart')).toHaveCSS('color', 'rgb(213, 75, 112)')
 
