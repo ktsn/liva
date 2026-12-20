@@ -1,0 +1,65 @@
+{
+  "scopeName": "source.liva",
+  "patterns": [
+    { "name": "comment.line.double-slash.liva", "match": "//.*$" },
+    { "name": "comment.block.liva", "begin": "/\\*", "end": "\\*/" },
+    {
+      "name": "string.quoted.liva",
+      "begin": "([\"'])",
+      "end": "\\1|$",
+      "patterns": [
+        { "name": "constant.character.escape.liva", "match": "\\\\(?!\\$\\{)." },
+        { "include": "#interpolation" }
+      ]
+    },
+    { "include": "#interpolation" },
+    {
+      "match": "\\b(motion|layer|state|let|event)\\s+([A-Za-z_][\\w-]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.liva" },
+        "2": { "name": "entity.name.type.liva" }
+      }
+    },
+    { "name": "entity.name.function.decorator.liva", "match": "@[A-Za-z_-][\\w-]*" },
+    {
+      "name": "support.type.property-name.liva",
+      "match": "(?:\\$layout|(?:--)?[A-Za-z_][\\w-]*)(?=\\s*(?::|~>))"
+    },
+    { "name": "variable.other.custom-property.liva", "match": "--[\\w-]+" },
+    { "name": "constant.other.color.rgb-value.liva", "match": "#[a-fA-F0-9]+" },
+    {
+      "match": "(\\d*\\.\\d+|\\d+)([a-zA-Z]+|%)?",
+      "captures": {
+        "1": { "name": "constant.numeric.liva" },
+        "2": { "name": "keyword.other.unit.liva" }
+      }
+    },
+    { "name": "variable.language.liva", "match": "\\bself\\b" },
+    {
+      "name": "keyword.control.liva",
+      "match": "\\b(?:motion|layer|state|let|event|initial|when|transition|on|enter|leave)\\b(?!-)"
+    },
+    { "name": "constant.language.boolean.liva", "match": "\\b(?:true|false)\\b" },
+    { "name": "storage.type.liva", "match": "\\b(?:number|boolean|string|timing|easing)\\b" },
+    { "name": "entity.name.function.liva", "match": "[A-Za-z_][\\w-]*(?=\\s*\\()" },
+    { "name": "keyword.operator.liva", "match": "->|~>|:=|==|!=|<=|>=|&&|\\|\\||[|+*/%!<>=-]" },
+    { "name": "variable.other.liva", "match": "[A-Za-z_][\\w-]*" }
+  ],
+  "repository": {
+    "interpolation": {
+      "name": "meta.interpolation.liva",
+      "begin": "\\$\\{",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.liva" } },
+      "end": "(\\})([a-zA-Z]+|%)?|$",
+      "endCaptures": {
+        "1": { "name": "punctuation.section.embedded.end.liva" },
+        "2": { "name": "keyword.other.unit.liva" }
+      },
+      "patterns": [
+        { "name": "comment.line.double-slash.liva", "match": "//[^}\\n]*" },
+        { "name": "comment.block.liva", "begin": "/\\*", "end": "\\*/|(?=\\})|$" },
+        { "include": "$self" }
+      ]
+    }
+  }
+}

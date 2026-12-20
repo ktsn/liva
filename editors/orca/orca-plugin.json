@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 2,
+  "id": "liva-syntax",
+  "name": "Liva",
+  "version": "0.1.0",
+  "description": "Syntax highlighting for .liv and .liva files.",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "data",
+  "contributes": {
+    "syntaxes": [
+      {
+        "id": "liva",
+        "title": "Liva",
+        "scopeName": "source.liva",
+        "path": "syntaxes/grammar.tmLanguage.json",
+        "extensions": [".liv", ".liva"]
+      }
+    ]
+  }
+}
