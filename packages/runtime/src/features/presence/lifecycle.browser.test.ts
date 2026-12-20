@@ -1,5 +1,6 @@
 import { timeout } from '../timeout/timeout.ts'
 import { presenceFeature } from './index.ts'
+import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
 import { MotionHistory } from '../../motion/motion-history.ts'
 import { createBrowserRuntimeHarness } from '../../__test__/helpers/browser-runtime.ts'
 import * as functions from '../../__test__/helpers/builtins.ts'
@@ -41,6 +42,7 @@ function setup(
     parameters?: Definition['parameters']
     events?: Definition['events']
     inputs?: Record<string, unknown>
+    report?: (diagnostic: RuntimeDiagnostic) => void
   } = {},
 ) {
   const element = document.createElement('div')
@@ -85,7 +87,7 @@ function setup(
       ],
     },
   }
-  const instance = assembleRuntime(definition, options.inputs)
+  const instance = assembleRuntime(definition, options.inputs, options.report)
 
   instances.push(instance)
   instance.executor.bind([['box', element]])
@@ -889,7 +891,10 @@ describe('lifecycle effects', () => {
   })
 
   it('reports restoration failures while releasing effects and the boundary result', async () => {
-    const { element, session, errors } = setup('leave')
+    const diagnostics: RuntimeDiagnostic[] = []
+    const { element, session, errors } = setup('leave', undefined, {
+      report: (diagnostic) => diagnostics.push(diagnostic),
+    })
 
     session.initialize()
     session.play()
@@ -905,6 +910,12 @@ describe('lifecycle effects', () => {
       expect(await session.finished).toBe('owner-teardown')
       expect(element.getAnimations()).toEqual([])
       expect(errors).toEqual([failure])
+      expect(errors[0]).toBe(failure)
+
+      expect(diagnostics).toEqual([
+        { code: 'runtime.animation', message: String(failure), error: failure },
+      ])
+      expect(diagnostics[0].error).toBe(failure)
     } finally {
       write.mockRestore()
     }
@@ -954,6 +965,7 @@ describe('lifecycle effects', () => {
   })
 
   it('fails detached relative playback if reference retarget observation fails', async () => {
+    const diagnostics: RuntimeDiagnostic[] = []
     const { session, element, errors, instance } = setup(
       'leave',
       {
@@ -962,6 +974,7 @@ describe('lifecycle effects', () => {
         bounce: 0.1,
       },
       {
+        report: (diagnostic) => diagnostics.push(diagnostic),
         property: 'translate',
         start: '0px',
         end: '100%',
@@ -985,6 +998,12 @@ describe('lifecycle effects', () => {
       expect(await session.finished).toBe('failed')
       expect(element.getAnimations()).toEqual([])
       expect(errors).toEqual([failure])
+      expect(errors[0]).toBe(failure)
+
+      expect(diagnostics).toEqual([
+        { code: 'runtime.animation', message: String(failure), error: failure },
+      ])
+      expect(diagnostics[0].error).toBe(failure)
     } finally {
       observe.mockRestore()
     }
