@@ -55,7 +55,9 @@ test('composition lifecycle previews isolate the selected instance', async ({ pa
   const second = application(page).getByRole('button', { name: 'Second lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('enter-default')
-  await page.getByLabel('Baseline active enabled', { exact: true }).check()
+  await page.getByRole('button', { name: 'Set end state' }).click()
+  await page.getByRole('button', { name: 'active On', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await seek(page, 100)
 
   await expect(first).toHaveCSS('opacity', '0.5')
@@ -70,7 +72,9 @@ test('leave scrubs bidirectionally without removing the DOM and restores the app
   const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('leave-default')
-  await page.getByLabel('Baseline active enabled', { exact: true }).check()
+  await page.getByRole('button', { name: 'Set end state' }).click()
+  await page.getByRole('button', { name: 'active On', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await seek(page, 200)
 
   await expect(first).toHaveCSS('opacity', '0')

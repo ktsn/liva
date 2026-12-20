@@ -216,6 +216,8 @@ test('recaptures the bottom sheet after the application measures its new frame',
   await page.getByLabel('Viewport mode').selectOption({ label: '390 × 844' })
   await expect(sheet).toBeVisible()
   await expect.poll(() => size(page)).toEqual([390, 844])
+  // Recapture the current half snap without applying a destination snap to the demo's observer.
+  await page.getByRole('button', { name: 'Remove position' }).click()
   await page.getByRole('button', { name: 'To start' }).click()
   await expect.poll(() => frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(true)
 

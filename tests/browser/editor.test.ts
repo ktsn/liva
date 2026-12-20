@@ -722,7 +722,9 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   const second = application(page).getByRole('button', { name: 'Second lifecycle', exact: true })
 
   await page.getByLabel('Existing transition').selectOption('enter-default')
-  await page.getByLabel('Baseline active enabled').uncheck()
+  await page.getByRole('button', { name: 'Set end state' }).click()
+  await page.getByRole('button', { name: 'active Off', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await track(page, 'body', 'opacity')
   await seek(page, 100)
 
@@ -731,7 +733,9 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   await expect(first).toHaveAttribute('aria-pressed', 'false')
 
   await page.getByLabel('Existing transition').selectOption('leave-default')
-  await page.getByLabel('Baseline active enabled').uncheck()
+  await page.getByRole('button', { name: 'Set end state' }).click()
+  await page.getByRole('button', { name: 'active Off', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await seek(page, 200)
   await expect(first).toHaveCSS('opacity', '0')
   await expect(first).toHaveCount(1)
@@ -799,7 +803,9 @@ test(
     try {
       await openLifecycle(page)
       await page.getByLabel('Existing transition').selectOption('enter-default')
-      await page.getByLabel('Baseline active enabled').check()
+      await page.getByRole('button', { name: 'Set end state' }).click()
+      await page.getByRole('button', { name: 'active On', exact: true }).click()
+      await page.getByRole('button', { name: 'Confirm' }).click()
       await track(page, 'body', 'opacity')
       await page.getByRole('button', { name: 'body.opacity 0%', exact: true }).click()
       await page.getByLabel('Keyframe source value', { exact: true }).fill('${start * 2}')
@@ -809,7 +815,9 @@ test(
       expect(await readFile(lifecycleFile, 'utf8')).toContain('0%: ${start * 2}')
 
       await page.getByLabel('Existing transition').selectOption('leave-default')
-      await page.getByLabel('Baseline active enabled').uncheck()
+      await page.getByRole('button', { name: 'Set end state' }).click()
+      await page.getByRole('button', { name: 'active Off', exact: true }).click()
+      await page.getByRole('button', { name: 'Confirm' }).click()
       await track(page, 'body', 'opacity')
       await page.getByLabel('Track duration', { exact: true }).fill('500')
       await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
@@ -881,7 +889,7 @@ editorHmrTest.describe('editor source HMR', () => {
       file: 'EditorPanel.vue',
       from: 'Preview instance',
       to: 'Choose instance',
-      role: 'combobox',
+      role: 'listbox',
       label: 'Choose instance',
     },
     {

@@ -1,105 +1,166 @@
 <script setup lang="ts">
-import { useId } from 'vue'
-import AppInput from './common/AppInput.vue'
-import AppSelect from './common/AppSelect.vue'
+import { computed } from 'vue'
+import AppButton from './common/AppButton.vue'
 import type { Composition, Layer } from '@liva-ui/runtime'
 
 const props = defineProps<{
-  layers: readonly Layer[]
+  layer: Layer
+  from: Composition
   value: Composition
-  label: string
+  disabled: boolean
 }>()
-const emit = defineEmits<{ change: [composition: Composition] }>()
-const id = useId()
+const emit = defineEmits<{ choose: [value: Composition] }>()
+const name = computed(() => props.layer.name)
+const nodes = computed<(string | boolean)[]>(
+  () => props.layer.states?.map((state) => state.name) ?? [false, true],
+)
+const source = computed(() =>
+  nodes.value.indexOf(props.from.states[name.value] ?? props.from.layers[name.value]),
+)
+const target = computed(() => props.value.states[name.value] ?? props.value.layers[name.value])
 
-function active(name: string, enabled: boolean) {
-  emit('change', {
-    layers: { ...props.value.layers, [name]: enabled },
-    states: { ...props.value.states },
-  })
+function choose(value: string | boolean) {
+  const { layers, states } = props.value
+  emit(
+    'choose',
+    typeof value === 'boolean'
+      ? { layers: { ...layers, [name.value]: value }, states }
+      : { layers, states: { ...states, [name.value]: value } },
+  )
 }
 
-function state(name: string, selected: string) {
-  emit('change', {
-    layers: { ...props.value.layers },
-    states: { ...props.value.states, [name]: selected },
-  })
+function label(value: string | boolean) {
+  return typeof value === 'string' ? value : value ? 'On' : 'Off'
 }
 </script>
 
 <template>
-  <fieldset class="composition-side">
-    <legend>{{ label }}</legend>
-    <div
-      v-for="layer in layers"
-      :key="layer.name"
-      class="composition-layer"
-      :class="{ inactive: !layer.states?.length && !value.layers[layer.name] }"
-    >
-      <label v-if="layer.states?.length" class="composition-control" :for="id + '-' + layer.name">
-        {{ layer.name }}
-        <AppSelect
-          :id="id + '-' + layer.name"
-          class="composition-state"
-          :aria-label="`${label} ${layer.name} state`"
-          :value="value.states[layer.name]"
-          @change="state(layer.name, ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="item in layer.states" :key="item.name" :value="item.name">{{
-            item.name
-          }}</option>
-        </AppSelect>
-      </label>
-      <label v-else class="composition-control" :for="id + '-' + layer.name">
-        <AppInput
-          :id="id + '-' + layer.name"
-          class="composition-checkbox"
-          type="checkbox"
-          :aria-label="`${label} ${layer.name} enabled`"
-          :checked="value.layers[layer.name]"
-          @change="active(layer.name, ($event.target as HTMLInputElement).checked)"
+  <div class="layer">
+    <strong>{{ name }}</strong>
+    <div class="nodes">
+      <div v-for="(node, index) in nodes" :key="String(node)" class="slot">
+        <AppButton
+          class="node"
+          :class="{ current: index === source, destination: node === target && index !== source }"
+          :aria-label="name + ' ' + label(node)"
+          :aria-pressed="node === target"
+          :disabled="disabled"
+          @click="choose(node)"
+        >{{ label(node) }}</AppButton>
+        <button
+          v-if="index !== source"
+          type="button"
+          class="route"
+          tabindex="-1"
+          :disabled="disabled"
+          :class="{ reverse: index < source, chosen: node === target }"
+          :aria-label="'Go to ' + name + ' ' + label(node)"
+          :style="
+            { '--distance': Math.abs(index - source), '--start': Math.min(source - index, 0) }
+          "
+          @click="choose(node)"
         />
-        {{ layer.name }}
-      </label>
+      </div>
     </div>
-  </fieldset>
+  </div>
 </template>
 
 <style scoped>
-.composition-side {
-  min-inline-size: 0;
-  border: 1px solid var(--liva-border-control);
-  border-radius: 4px;
-  padding: 8px;
+.layer {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--liva-border-panel);
 }
 
-.composition-layer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  padding-block: 5px;
-  padding-inline: 6px;
+.layer strong {
+  inline-size: 108px;
+  overflow-wrap: anywhere;
+  flex: none;
+}
 
-  &.inactive {
-    opacity: .6;
+.nodes {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.slot {
+  position: relative;
+  flex: 1 0 88px;
+  display: grid;
+  min-inline-size: 0;
+  padding: 20px 5px 2px;
+}
+
+.node {
+  border: 1px solid var(--liva-border-control);
+  background: white;
+  overflow-wrap: anywhere;
+
+  &.current {
+    background: #264238;
+    color: white;
+    border-color: #264238;
+  }
+
+  &.destination {
+    border-color: #2377c4;
+    background: #eaf4ff;
+    color: #194e83;
   }
 }
 
-.composition-control {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
+.route {
+  background: transparent;
+  pointer-events: none;
+  cursor: pointer;
+  position: absolute;
+  inset-inline-start: calc(50% + var(--start) * 100%);
+  inline-size: calc(var(--distance)*100%);
+  inset-block-end: calc(100% - 20px);
+  block-size: 16px;
+  border: 0;
+  border-block-start: 1px solid currentcolor;
+  border-inline: 1px solid currentcolor;
+  color: #768692;
+  padding: 0;
 
-.composition-checkbox {
-  inline-size: auto;
-  block-size: auto;
-}
+  &::before {
+    content: '';
+    position: absolute;
+    inset-inline-end: -10px;
+    inset-block: -3px 0;
+    inline-size: 20px;
+    pointer-events: auto;
+  }
 
-.composition-state {
-  inline-size: 100%;
-  max-inline-size: 100%;
+  &.reverse::before {
+    inset-inline: -10px auto;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline-end: -4px;
+    inset-block-end: 0;
+    border-inline: 3px solid transparent;
+    border-block-start: 5px solid currentcolor;
+  }
+
+  &.reverse::after {
+    inset-inline: -4px auto;
+  }
+
+  &:hover,
+  &.chosen {
+    color: #1769bd;
+  }
+
+  &:disabled {
+    opacity: .35;
+    cursor: default;
+  }
 }
 </style>

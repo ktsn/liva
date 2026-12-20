@@ -17,6 +17,7 @@ async function openToggleInstance(page: Page) {
 
 async function openProperty(page: Page) {
   await openToggleInstance(page)
+  await page.getByRole('button', { name: 'Remove selection' }).click()
 
   await page.getByRole('button', { name: 'Toggle track tracks' }).click()
   await page.getByLabel('Select track.background-color', { exact: true }).click()
@@ -30,7 +31,7 @@ async function save(page: Page) {
 
 test('the inspector follows the selected endpoint declaration', async ({ page }) => {
   await openEditor(page, '/interactive-button')
-  await page.getByLabel('To hover enabled', { exact: true }).check()
+  await expect(page.getByRole('button', { name: 'Enable hover ⌄' })).toBeVisible()
   await page.getByRole('button', { name: 'Toggle self tracks', exact: true }).click()
 
   const inspector = page.getByLabel('Selection inspector', { exact: true })

@@ -7,6 +7,8 @@ import ResizeHandle from './ResizeHandle.vue'
 import { presets, zooms, useViewport } from '../viewport.ts'
 import EditorPanel from './EditorPanel.vue'
 
+const motions = useTemplateRef<HTMLElement>('motions')
+const surface = useTemplateRef<HTMLElement>('surface')
 const inspector = useTemplateRef<HTMLElement>('inspector')
 const stage = useTemplateRef<HTMLElement>('stage')
 const timeline = useTemplateRef<HTMLElement>('timeline')
@@ -161,6 +163,7 @@ onScopeDispose(disconnect)
         <option v-for="zoom in zooms" :key="zoom" :value="zoom">{{ zoom }}%</option>
       </AppSelect>
     </header>
+    <div ref="motions" class="motions" />
     <div ref="stage" class="stage">
       <div class="scroll">
         <!-- Round the clipping surface outwards to contain fractional transformed edges. -->
@@ -171,7 +174,7 @@ onScopeDispose(disconnect)
             blockSize: Math.ceil(viewport.height * scale) + 'px',
           }"
         >
-          <div class="surface">
+          <div ref="surface" class="surface">
             <!-- oxlint-disable-next-line vue/no-unsandboxed-iframe -- The preview runs the user's trusted same-origin app with its normal browser capabilities. -->
             <iframe
               ref="frame"
@@ -213,7 +216,14 @@ onScopeDispose(disconnect)
     </div>
     <ResizeHandle aria-label="Resize inspector" axis="x" @start="begin" @move="resizeInspector" />
     <div ref="inspector" class="inspector">
-      <EditorPanel v-if="controller" :controller="controller" :timeline-host="timeline" />
+      <EditorPanel
+        v-if="controller"
+        :controller="controller"
+        :timeline-host="timeline"
+        :motions-host="motions"
+        :surface="surface"
+        :scale="scale"
+      />
       <p v-else role="status">Disconnected. Open a page that uses Liva.</p>
     </div>
     <ResizeHandle
@@ -233,7 +243,7 @@ onScopeDispose(disconnect)
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: minmax(200px,1fr) 6px clamp(260px,var(--inspector),60%);
+  grid-template-columns: 200px minmax(200px,1fr) 6px clamp(260px,var(--inspector),48%);
   grid-template-rows: auto minmax(140px,1fr) 6px clamp(130px,var(--timeline),60%);
   block-size: 100dvh;
   min-inline-size: 760px;
@@ -294,7 +304,13 @@ onScopeDispose(disconnect)
   box-shadow: 0 1px 8px #0002;
 }
 
+.motions {
+  overflow: auto;
+  border-inline-end: 1px solid var(--liva-border-panel);
+}
+
 .surface {
+  position: relative;
   overflow: clip;
   block-size: 100%;
 }

@@ -8,7 +8,11 @@ import type {
 import type { EditorReply, EditorRequest, Edit, Inspection } from './communication/protocol.ts'
 
 type EditorInstanceDetails = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'>
-type EditorRuntime = Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
+type EditorRuntimeState = Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
+type EditorEnvironment = Pick<InstanceBinding['runtime']['environment'], 'values'>
+type EditorRuntime = EditorRuntimeState & {
+  readonly environment: EditorEnvironment
+}
 
 export type EditorBinding = EditorInstanceDetails & {
   readonly runtime: EditorRuntime
@@ -29,6 +33,7 @@ export class EditorController {
   draft: Edit[] = []
   stale = false
   message = 'Select an instance to inspect its motion.'
+  errorMessage = ''
   playbackSpeed = 1
   playbackLoop = false
   previewActive = false
@@ -151,6 +156,7 @@ export class EditorController {
   }
 
   async select(id: string) {
+    this.errorMessage = ''
     this.revision++
     this.sequence++
     this.restoreSelected()
@@ -299,6 +305,7 @@ export class EditorController {
       create,
     }
     this.previewActive = true
+    this.errorMessage = ''
     this.message = 'Previewing this instance only. Source is unchanged.'
     this.notify()
 
@@ -445,6 +452,7 @@ export class EditorController {
       this.pendingCommit = undefined
       this.stale = false
       this.restoreSelected()
+      this.errorMessage = ''
       this.message = 'Saved to source. All shared instances are synchronized.'
       this.notify()
     } finally {
@@ -455,6 +463,7 @@ export class EditorController {
   report(error: unknown) {
     console.error('[Liva editor]', error)
     this.message = String(error)
+    this.errorMessage = this.message
     this.notify()
   }
 }
