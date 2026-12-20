@@ -158,20 +158,86 @@ test('ancestor boundaries aggregate targets and nested motions after disposal', 
 test('persisted ancestor transitions delay hiding and discard obsolete hides', async ({ page }) => {
   await page.goto(base + '/tests/presence.html')
   const element = page.locator('#show-ancestor')
-  await expect(element).toBeVisible()
-  await page.waitForTimeout(150)
-  await page.locator('#show').click()
+  const target = page.locator('#visibility')
+  const show = page.locator('#show')
 
-  expect(await element.evaluate((node) => getComputedStyle(node).display)).not.toBe('none')
-  await page.waitForTimeout(50)
-  await page.locator('#show').click()
-  await page.waitForTimeout(400)
-  await expect(element).toBeVisible()
+  async function waitForEnter() {
+    await target.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished))
+    })
+    await expect(element).toBeVisible()
+    await expect(target).toHaveCSS('opacity', '1')
+  }
 
-  await page.locator('#show').click()
+  async function startLeave() {
+    // Hold the native leave before Playwright can miss it between clicks.
+    const pending = await show.evaluateHandle((button) => {
+      const paused = new Promise<void>((resolve) => {
+        button.addEventListener('click', () => requestAnimationFrame(() => resolve()), {
+          once: true,
+        })
+      }).then(() => {
+        const leave = document.querySelector('#visibility')?.getAnimations()[0]
+        const duration = leave?.effect?.getTiming().duration
+
+        if (!leave || typeof duration !== 'number') {
+          throw new Error('Expected a timed leave on #visibility')
+        }
+
+        leave.pause()
+        leave.currentTime = duration / 2
+        return leave
+      })
+
+      return { paused }
+    })
+
+    await show.click()
+    const leave = await pending.evaluateHandle((state) => state.paused)
+
+    await expect(element).toBeVisible()
+    const opacity = await target.evaluate((node) => Number(getComputedStyle(node).opacity))
+    expect(opacity).toBeGreaterThan(0)
+    expect(opacity).toBeLessThan(1)
+
+    return leave
+  }
+
+  await waitForEnter()
+
+  const interrupted = await startLeave()
+  const reversal = await show.evaluateHandle((button, leave) => {
+    const state = { interrupted: false }
+
+    button.addEventListener(
+      'click',
+      () => {
+        state.interrupted = leave.playState === 'paused'
+      },
+      { capture: true, once: true },
+    )
+
+    return state
+  }, interrupted)
+
+  await show.click()
+
+  expect(await reversal.jsonValue()).toEqual({ interrupted: true })
+  expect(await interrupted.evaluate((leave) => leave.playState)).toBe('idle')
+  await waitForEnter()
+
+  const completed = await startLeave()
+  expect(
+    await element.evaluate(async (node, leave) => {
+      leave.play()
+      await leave.finished
+      return getComputedStyle(node).display
+    }, completed),
+  ).not.toBe('none')
   await expect(element).toBeHidden()
-  await page.locator('#show').click()
-  await expect(element).toBeVisible()
+
+  await show.click()
+  await waitForEnter()
 })
 
 test('conditional chains and ancestor keyed lists retain identity until completion', async ({
