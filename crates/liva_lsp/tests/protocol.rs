@@ -1130,3 +1130,87 @@ fn incomplete_group_header_completion_survives_document_changes() {
     notify(&client, "exit", Value::Null);
     worker.join().unwrap();
 }
+
+#[test]
+fn vue_template_comparisons_preserve_following_liva_features() {
+    with_server(|client| {
+        let uri = "file:///comparison.vue";
+        let text = "<template><p>{{ n < 2 }}</p>{{ n<limit ? \"</template>\" : null }}</template>\r\n\
+                    <liva>motion card(n: number) { let bad = n * true }</liva>";
+        notify(
+            client,
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": text}}),
+        );
+
+        let errors = diagnostics(client);
+        let invalid = text.find("true").unwrap();
+        assert_eq!(
+            errors["diagnostics"][0]["range"],
+            reference_range(text, invalid, invalid + 4)
+        );
+
+        let reference = text.find("n *").unwrap();
+        let hover = request(
+            client,
+            3,
+            "textDocument/hover",
+            json!({"textDocument": {"uri": uri}, "position": reference_position(text, reference)}),
+        );
+        assert_eq!(
+            hover.response_result.unwrap()["range"],
+            reference_range(text, reference, reference + 1)
+        );
+
+        assert!(
+            completion_at(client, uri, text, reference + 1)
+                .iter()
+                .any(|item| item["label"] == "n")
+        );
+    });
+}
+
+#[test]
+fn vue_literal_and_unclosed_braces_do_not_consume_following_tags() {
+    for host in [
+        "<template><div v-pre><span>{{</span></div>}}{{ n < 2 }}</template>",
+        r#"<template><div v-pre>{{</div></template><script>const text = "}}"</script>"#,
+        "<template><span>{{ n </span>{{ x }}</template>",
+        "<template>{{ n <span>{{ x }}</span><liva>fake</liva></template>",
+        "<template>{{ n <!-- }} <b> --></template>",
+        "<template>{{ 'unfinished <!-- don't }} <b> --></template>",
+        "<template>{{ 'unfinished <span title='foo }}'>x</span><liva>fake</liva></template>",
+        "<template>{{ n <span>}}</span><liva>fake</liva></template>",
+        r#"<template>{{ n <span class="x">text }}</span><liva>fake</liva></template>"#,
+        "<template>{{ show ? '</b>' : '' }}{{ show ? '<b>' : '' }}</template>",
+        "<template>{{ n < 2 ? '<b>' : '' }}</template>",
+        r#"<template>{{ '</b>' }}{{ '<b class="x">' }}</template>"#,
+        r#"<template>{{ n < 2 ? '<b class="x">' : '' }}</template>"#,
+        "<template>{{ n < 2 ? '</i><b>' : '' }}</template>",
+        "<template>{{ 'unfinished <!-- }} <b> --></template>",
+        r#"<template>{{ unfinished <span title="}}">x</span><liva>fake</liva></template>"#,
+        "<template>{{ unfinished</template >",
+        "<template>{{ 'unfinished</template>",
+        "<template>{{ 'unfinished</template><script>const x = 'ok'</script>",
+    ] {
+        with_server(|client| {
+            let uri = "file:///literal.vue";
+            let text = format!(
+                "{host}<liva>motion card(n: number) {{ let bad = n * true; layer idle {{}}}}</liva>"
+            );
+
+            notify(
+                client,
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": text}}),
+            );
+
+            let invalid = text.find("true").unwrap();
+            assert_eq!(
+                diagnostics(client)["diagnostics"][0]["range"],
+                reference_range(&text, invalid, invalid + 4),
+                "{host}"
+            );
+        });
+    }
+}
