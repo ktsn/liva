@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "@liva-ui/vite": "workspace:*",
-    "@vizejs/vite-plugin": "0.915.0",
+    "@vizejs/vite-plugin": "0.916.0",
     "vite-plus": "1.11.0"
   }
 }
