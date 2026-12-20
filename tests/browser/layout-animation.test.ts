@@ -326,21 +326,68 @@ test.describe('layout transitions consumer', () => {
   })
 
   test('releases an active route and returns with fresh card state', async ({ page }) => {
-    const errors = await openDemo(page)
-    await page.getByRole('button', { name: garden, exact: true }).click()
+    const expansionTime = Date.UTC(2026, 0, 1)
+    await page.clock.install({ time: expansionTime - 60_000 })
 
-    await page.getByRole('link', { name: 'Toggle', exact: true }).click()
+    const errors = await openDemo(page)
+    const toggle = page.getByRole('button', { name: garden, exact: true })
+    const link = page.getByRole('link', { name: 'Toggle', exact: true })
+    const card = await page.locator('[data-topic="garden"] .topic-card').elementHandle()
+    const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
+
+    // Hold layout between frames across the router click. Native tweens can finish independently.
+    await page.clock.pauseAt(expansionTime)
+    await toggle.click()
+    await page.clock.runFor(64)
+
+    const departure = await link.evaluateHandle((anchor, topic) => {
+      if (!(topic instanceof HTMLElement)) {
+        throw new Error('Expected topic card')
+      }
+
+      const state = { height: 0, open: 0, animations: [] as Animation[] }
+
+      anchor.addEventListener(
+        'click',
+        () => {
+          state.height = topic.getBoundingClientRect().height
+          state.open = topic.offsetHeight
+          state.animations = topic.getAnimations({ subtree: true })
+        },
+        { capture: true, once: true },
+      )
+
+      return state
+    }, card)
+
+    await link.click()
     await expect(page.getByRole('switch', { name: 'Notifications' })).toBeVisible()
     await expect(page.getByRole('list', { name: 'Topics' })).not.toBeAttached()
+
+    // Detached effects are no longer discoverable through document.getAnimations().
+    const { height, open, states } = await departure.evaluate((state) => ({
+      height: state.height,
+      open: state.open,
+      states: state.animations.map((animation) => animation.playState),
+    }))
+
+    // Exclude subpixel differences from matrix serialization and offsetHeight rounding.
+    expect(height).toBeGreaterThan(closed + 1)
+    expect(height).toBeLessThan(open - 1)
+    expect(states.length).toBeGreaterThan(0)
+    expect(new Set(states)).toEqual(new Set(['idle']))
+    expect(await card.evaluate((node) => !node.isConnected && node.style.transform === '')).toBe(
+      true,
+    )
+
+    await departure.dispose()
+    await card.dispose()
+    await page.clock.resume()
     await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
 
     await page.getByRole('link', { name: 'Layout transitions', exact: true }).click()
-
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(await order(page)).toEqual(['garden', 'walk', 'table'])
-    await expect(page.getByRole('button', { name: garden, exact: true })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
     await settled(page)
     expect(errors).toEqual([])
   })
