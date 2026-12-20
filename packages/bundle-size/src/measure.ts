@@ -313,7 +313,11 @@ if (process.argv[1] === import.meta.filename) {
   const runtime = object(
     JSON.parse(await readFile(join(target, 'packages/runtime/package.json'), 'utf8')),
   )
-  const full = fullFixture(Object.hasOwn(object(runtime.exports), './features/math'))
+  const featuresAvailable = object(runtime.exports)
+  const full = fullFixture(
+    Object.hasOwn(featuresAvailable, './features/math'),
+    Object.hasOwn(featuresAvailable, './features/random'),
+  )
 
   for (const [name, variant] of Object.entries({ ...featureFixtures, full })) {
     try {

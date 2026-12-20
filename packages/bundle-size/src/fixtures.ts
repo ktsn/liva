@@ -67,11 +67,22 @@ const math = `
   }
 `
 
-/** Pre-math comparison targets cannot parse qualified calls. */
-export function fullFixture(hasMath: boolean) {
+const random = `
+  layer sampled { button { --sample: \${math.random()} } }
+`
+
+/** Older comparison targets must only compile calls they support. */
+export function fullFixture(hasMath: boolean, hasRandom: boolean) {
   return {
     label: 'Full',
-    motion: link + layout + presence + sources + easings + (hasMath ? math : ''),
+    motion:
+      link +
+      layout +
+      presence +
+      sources +
+      easings +
+      (hasMath ? math : '') +
+      (hasRandom ? random : ''),
     presence: true,
   }
 }
@@ -82,7 +93,7 @@ export const featureFixtures = {
   controller: { label: 'Controller', motion: link },
   layout: { label: 'Layout', motion: layout },
   presence: { label: 'Presence', motion: presence, presence: true },
-  full: fullFixture(true),
+  full: fullFixture(true, true),
 } satisfies Record<string, FeatureFixture & { label: string }>
 
 export function fixtureSource(source: string, variant: FeatureFixture): string {

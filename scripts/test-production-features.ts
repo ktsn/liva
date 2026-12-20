@@ -77,6 +77,7 @@ const variants: Record<string, Variant> = {
   full: {
     includes: [
       ...optional.math,
+      ...optional.random,
       ...optional.reactive,
       ...optional.builtins,
       ...optional.presence,
