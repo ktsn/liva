@@ -34,6 +34,7 @@ import type {
   TrackObservationRequest,
   TrackSnapshot,
 } from './presentation-planner.ts'
+import { runtimeError } from './execution-contracts.ts'
 import type {
   RuntimeDiagnostic,
   BindingFacts,
@@ -669,7 +670,7 @@ export class BrowserExecutor {
           this.#presentationSession?.retarget(changed)
         }
       } catch (error) {
-        this.report({ code: 'runtime.animation', message: String(error), error })
+        this.report(runtimeError('animation', error))
 
         const operations = new Set(
           changed.flatMap((entry) => (entry.effectOwner ? [entry.effectOwner] : [])),

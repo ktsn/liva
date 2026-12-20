@@ -2,7 +2,7 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { registerLayoutAnimation } from '../layout/geometry-animations.ts'
 import type { MotionHistory } from '../motion/motion-history.ts'
 import type { ActiveTrack } from './browser-executor.ts'
-import type { RuntimeDiagnostic } from './execution-contracts.ts'
+import { runtimeError, type RuntimeDiagnostic } from './execution-contracts.ts'
 
 /** Tracks published effects, including previews whose playback belongs to the preview session. */
 export class NativeEffects {
@@ -88,7 +88,7 @@ export class NativeEffects {
 
         this.active = this.active.filter((item) => item !== entry)
         interrupted()
-        report({ code: 'runtime.animation', message: String(error), error })
+        report(runtimeError('animation', error))
       }
 
       void animation.finished
@@ -102,7 +102,7 @@ export class NativeEffects {
           if (entry.effectOwner && !entry.effectOwner.isFinished) {
             entry.effectOwner.fail(error)
           } else {
-            report({ code: 'runtime.animation', message: String(error), error })
+            report(runtimeError('animation', error))
           }
         })
     }

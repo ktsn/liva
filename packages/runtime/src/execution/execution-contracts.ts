@@ -41,6 +41,10 @@ export interface RuntimeDiagnostic {
   readonly error?: unknown
 }
 
+export function runtimeError(category: string, error: unknown): RuntimeDiagnostic {
+  return { code: `runtime.${category}`, message: String(error), error }
+}
+
 /** Logical facts about bindings; receiving elements remain owned by the executor. */
 export interface BindingFacts {
   /**
