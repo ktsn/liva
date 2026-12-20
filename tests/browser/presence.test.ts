@@ -478,66 +478,54 @@ test('swipe rows retain independent snap state and animate opening and outside c
   const firstBox = (await first.boundingBox())!
   const firstFace = first.locator('.swipe-face')
 
-  await page.mouse.move(firstBox.x + 30, firstBox.y + 30)
-  await page.mouse.down()
-  await page.mouse.move(firstBox.x + 100, firstBox.y + 30)
-  await page.waitForTimeout(100)
-  await page.mouse.up()
-  const opening = await firstFace.evaluate((element) => {
-    const animation = element.getAnimations()[0]
+  async function checkSpring(minimum: number) {
+    const sample = await firstFace.evaluate((element) => {
+      const animation = element.getAnimations()[0]
 
-    if (!animation) {
-      throw new Error('Expected opening spring')
-    }
+      if (animation?.playState !== 'paused') {
+        throw new Error('Expected a paused swipe spring')
+      }
 
-    animation.pause()
-    animation.currentTime = 40
-    return {
-      position: parseFloat(getComputedStyle(element).translate),
-      height: element.getBoundingClientRect().height,
-    }
-  })
-
-  expect(opening.position).toBeGreaterThan(70)
-  expect(opening.position).toBeLessThan(96)
-  expect(opening.height).toBeCloseTo(firstBox.height)
-  await firstFace.evaluate((element) => {
-    for (const animation of element.getAnimations()) {
+      animation.currentTime = 40
+      const position = parseFloat(getComputedStyle(element).translate)
+      const height = element.getBoundingClientRect().height
       animation.finish()
-    }
-  })
+
+      return { position, height }
+    })
+
+    expect(sample.position).toBeGreaterThan(minimum)
+    expect(sample.position).toBeLessThan(96)
+    expect(sample.height).toBeCloseTo(firstBox.height)
+  }
+
+  await releaseTimedSwipe(page, firstFace, [{ time: 1010, offset: 70 }], 1110)
+  await checkSpring(70)
+
   await expect
     .poll(() => firstFace.evaluate((element) => parseFloat(getComputedStyle(element).translate)))
     .toBe(96)
 
   const secondBox = (await second.boundingBox())!
   await page.mouse.move(secondBox.x + 30, secondBox.y + 30)
-  await page.mouse.down()
-  await page.mouse.move(secondBox.x + 100, secondBox.y + 30)
-  await page.waitForTimeout(100)
-  const closing = await firstFace.evaluate((element) => {
-    const animation = element.getAnimations()[0]
 
-    if (!animation) {
-      throw new Error('Expected outside-close spring')
-    }
-
-    animation.pause()
-    animation.currentTime = 40
-    return {
-      position: parseFloat(getComputedStyle(element).translate),
-      height: element.getBoundingClientRect().height,
-    }
-  })
-
-  expect(closing.position).toBeGreaterThan(0)
-  expect(closing.position).toBeLessThan(96)
-  expect(closing.height).toBeCloseTo(firstBox.height)
   await firstFace.evaluate((element) => {
-    for (const animation of element.getAnimations()) {
-      animation.finish()
-    }
+    // Let Vue flush the outside change from pointerdown before pausing the first row.
+    document.addEventListener(
+      'pointerdown',
+      () => queueMicrotask(() => element.getAnimations()[0]?.pause()),
+      { once: true },
+    )
   })
+
+  await setGestureTime(page, 1200)
+  await page.mouse.down()
+  await setGestureTime(page, 1210)
+  await page.mouse.move(secondBox.x + 100, secondBox.y + 30)
+
+  await checkSpring(0)
+
+  await setGestureTime(page, 1310)
   await page.mouse.up()
 
   await expect
