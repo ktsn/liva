@@ -301,7 +301,7 @@ test('conditional chains and ancestor keyed lists retain identity until completi
 })
 
 async function holdLeaves(button: Locator, selectors: string[]) {
-  const pending = await button.evaluateHandle(async (node, targets) => {
+  await using pending = await button.evaluateHandle(async (node, targets) => {
     const elements = targets.map((selector) => {
       const element = document.querySelector(selector)
 
@@ -335,7 +335,11 @@ async function holdLeaves(button: Locator, selectors: string[]) {
       }
 
       return {
-        active: () => effects.every((effect) => effect.playState === 'paused'),
+        elements,
+        effects,
+        active: () =>
+          elements.every((element) => element.isConnected) &&
+          effects.every((effect) => effect.playState === 'paused'),
         cancelled: () => effects.every((effect) => effect.playState === 'idle'),
       }
     })
@@ -344,7 +348,27 @@ async function holdLeaves(button: Locator, selectors: string[]) {
   }, selectors)
 
   await button.click()
-  return pending.evaluateHandle((state) => state.leaves)
+  return await pending.evaluateHandle((state) => state.leaves)
+}
+
+async function clickDuringLeave(toggle: Locator, leaves: Awaited<ReturnType<typeof holdLeaves>>) {
+  await using active = await toggle.evaluateHandle((button, effects) => {
+    const state = { active: false }
+
+    button.addEventListener(
+      'click',
+      () => {
+        state.active = effects.active()
+      },
+      { capture: true, once: true },
+    )
+
+    return state
+  }, leaves)
+
+  await toggle.click()
+
+  expect(await active.jsonValue()).toEqual({ active: true })
 }
 
 test('parent teardown cancels running sessions and releases every animation', async ({ page }) => {
@@ -353,7 +377,7 @@ test('parent teardown cancels running sessions and releases every animation', as
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#content')).toBeVisible()
 
-  const leaves = await holdLeaves(page.locator('#toggle'), [
+  await using leaves = await holdLeaves(page.locator('#toggle'), [
     '#content',
     '#secondary',
     '#nested',
@@ -676,25 +700,10 @@ test('destroying a nested boundary cancels its existing exit instead of transfer
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#nested')).toBeVisible()
 
-  const child = await holdLeaves(page.locator('#inner-toggle'), ['#nested'])
+  await using child = await holdLeaves(page.locator('#inner-toggle'), ['#nested'])
   const toggle = page.locator('#toggle')
-  const active = await toggle.evaluateHandle((button, effects) => {
-    const state = { active: false }
+  await clickDuringLeave(toggle, child)
 
-    button.addEventListener(
-      'click',
-      () => {
-        state.active = effects.active()
-      },
-      { capture: true, once: true },
-    )
-
-    return state
-  }, child)
-
-  await toggle.click()
-
-  expect(await active.jsonValue()).toEqual({ active: true })
   expect(await child.evaluate((effects) => effects.cancelled())).toBe(true)
   await expect(page.locator('#ancestor')).toHaveCount(0)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
@@ -705,13 +714,32 @@ test('recreating the same conditional branch during leave preserves the new DOM'
 }) => {
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#content')).toBeVisible()
-  await page.waitForTimeout(150)
-  await page.locator('#toggle').click()
-  await page.locator('#toggle').click()
+  const toggle = page.locator('#toggle')
+  await using leaves = await holdLeaves(toggle, ['#content', '#secondary', '#nested', '#direct'])
+  await clickDuringLeave(toggle, leaves)
 
-  await page.waitForTimeout(600)
+  await using replacement = await leaves.evaluateHandle(async ({ elements, effects }) => {
+    const content = Array.from(document.querySelectorAll('#content')).find(
+      (element) => element !== elements[0],
+    )
+
+    if (!content) {
+      throw new Error('Expected new content during leave')
+    }
+
+    for (const effect of effects) {
+      effect.play()
+    }
+
+    await Promise.all(effects.map((effect) => effect.finished))
+    return content
+  })
+
   await expect(page.locator('#ancestor')).toHaveCount(1)
   await expect(page.locator('#content')).toHaveCSS('opacity', '1')
+  expect(
+    await replacement.evaluate((element) => element === document.querySelector('#content')),
+  ).toBe(true)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
@@ -720,7 +748,7 @@ test('enter initializes before paint and cancelled WAAPI leave still completes r
 }) => {
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#content')).toBeVisible()
-  await page.waitForTimeout(150)
+  await expect(page.locator('#content')).toHaveCSS('opacity', '1')
   await page.locator('#toggle').click()
   await expect(page.locator('#content')).toHaveCount(0)
 
@@ -743,8 +771,22 @@ test('enter initializes before paint and cancelled WAAPI leave still completes r
   expect(initial.initial).toBe('0')
   expect(Number(initial.displayed)).toBeLessThan(0.3)
   await expect(page.locator('#content')).toHaveCSS('opacity', '1')
-  await page.locator('#toggle').click()
-  await page.locator('#secondary').evaluate((element) => element.getAnimations()[0].cancel())
+
+  await using leaves = await holdLeaves(page.locator('#toggle'), ['#secondary'])
+  await leaves.evaluate(({ active, effects, cancelled }) => {
+    if (!active()) {
+      throw new Error('Expected an active secondary leave')
+    }
+
+    for (const effect of effects) {
+      effect.cancel()
+    }
+
+    if (!cancelled()) {
+      throw new Error('Expected the secondary leave to be cancelled')
+    }
+  })
+
   await expect(page.locator('#ancestor')).toHaveCount(0)
 })
 
