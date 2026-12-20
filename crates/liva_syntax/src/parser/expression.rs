@@ -73,22 +73,34 @@ impl Parser<'_, '_, '_> {
         while !self.at().is_empty() && self.at() != closing {
             self.gap();
             self.start(Kind::NamedEntry);
-            self.start(Kind::Header);
+            let checkpoint = self.builder.checkpoint();
             let valid = is_identifier(self.at());
             self.name();
-            self.end();
 
-            if !valid || self.at() != ":" {
-                self.error(missing_name, self.last.clone());
+            if valid && closing == "}" && matches!(self.at(), "," | "}") {
+                self.builder
+                    .start_node_at(checkpoint, Liva::kind_to_raw(Kind::ReferenceExpr));
                 self.end();
-                break;
-            }
+                self.builder
+                    .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Value));
+                self.end();
+            } else {
+                self.builder
+                    .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Header));
+                self.end();
 
-            self.gap();
-            self.bump(Kind::Text);
-            self.start(Kind::Value);
-            self.expression(0);
-            self.end();
+                if !valid || self.at() != ":" {
+                    self.error(missing_name, self.last.clone());
+                    self.end();
+                    break;
+                }
+
+                self.gap();
+                self.bump(Kind::Text);
+                self.start(Kind::Value);
+                self.expression(0);
+                self.end();
+            }
             self.end();
 
             if self.at() != "," {

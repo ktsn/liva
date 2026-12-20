@@ -114,8 +114,9 @@ fn header_name(node: &SyntaxNode) -> Option<Name> {
 }
 
 impl NamedEntry {
+    /// A shorthand property shares its name and source range with the value reference.
     pub fn name(&self) -> Option<Name> {
-        header_name(&self.0)
+        header_name(&self.0).or_else(|| self.value()?.names().next())
     }
 
     pub fn value(&self) -> Option<Expr> {
