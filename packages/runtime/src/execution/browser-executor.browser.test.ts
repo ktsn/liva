@@ -7,6 +7,7 @@ import {
 import { createBrowserRuntimeHarness } from '../__test__/helpers/browser-runtime.ts'
 import { capturePresence } from '../__test__/helpers/presence.ts'
 import { PresenceOperation } from '../features/presence/presence-operation.ts'
+import { layoutStyleSourceRevision } from '../layout/style-observation.ts'
 import { decodeBundle, type Definition as PropertyIRDefinition } from '../model/definition.ts'
 import fixture from '../../../../fixtures/toggle.json'
 import selfFixture from '../../../../fixtures/self-target.json'
@@ -46,6 +47,43 @@ function expectNativeEffects(assembly: RuntimeAssembly, expected: readonly Anima
 }
 
 afterEach(() => harness.dispose())
+
+it('keeps motion samples local to each element across style restoration', () => {
+  const { assembly } = setup({ name: 'restore', layers: [] })
+  const { executor } = assembly
+  const box = document.createElement('div')
+  const label = document.createElement('div')
+  harness.append(box)
+  harness.append(label)
+
+  box.style.cssText = 'width: 40px; height: 30px; border-radius: 4px'
+  label.style.cssText = 'width: 20px; opacity: 0'
+  executor.propertyMotion.beginControl(label, 'width', 0)
+
+  executor.write(box, 'width', '20px')
+  executor.write(box, 'border-radius', '8px')
+  executor.write(box, 'height', '40px')
+  executor.write(label, 'opacity', '1')
+  executor.flushMotionSamples(0)
+
+  // Only the box owns width. The label's external resize must not supply velocity.
+  label.style.width = '50px'
+  const revision = layoutStyleSourceRevision(document)
+  executor.restore()
+  expect(layoutStyleSourceRevision(document)).toBeGreaterThan(revision)
+  expect(box.style.borderRadius).toBe('4px')
+
+  executor.flushMotionSamples(10)
+  expect(executor.propertyMotion.read(box, 'width', 10)?.velocity).toEqual([2])
+  expect(executor.propertyMotion.read(box, 'height', 10)?.velocity).toEqual([-1])
+  expect(executor.propertyMotion.read(label, 'opacity', 10)?.velocity).toEqual([-0.1])
+  expect(executor.propertyMotion.read(label, 'width', 10)?.velocity).toEqual([0])
+
+  box.style.width = '80px'
+  executor.write(label, 'opacity', '0.5')
+  executor.flushMotionSamples(20)
+  expect(executor.propertyMotion.read(box, 'width', 20)?.velocity).toEqual([2])
+})
 
 it('preserves style ownership reacquired during restoration', () => {
   const { assembly } = setup()
