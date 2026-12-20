@@ -142,3 +142,17 @@ fn preserves_escaped_whitespace_at_the_end_of_a_css_value() {
         "motion a {\n  layer b {\n    --a: foo\\ ;\n    opacity: 1\n  }\n}",
     );
 }
+
+#[test]
+fn skips_values_that_split_an_escaped_crlf() {
+    for source in [
+        "motion a{layer b{--x:foo\\\r\nopacity:1}}",
+        "motion a{layer b{--x:foo\\\r\n;opacity:1}}",
+    ] {
+        assert!(matches!(
+            format(source),
+            Outcome::Skipped { source: original, reason: SkipReason::Unsupported(Kind::Value) }
+                if original == source
+        ));
+    }
+}

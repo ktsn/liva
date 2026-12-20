@@ -134,6 +134,12 @@ fn items(
                     .map(|part| part.text_range())
                     .reduce(|a, b| a.cover(b))
                     .ok_or(SkipReason::Unsupported(Kind::Value))?;
+
+                // An escape consumes CR alone, leaving LF as a declaration separator.
+                // Replacing that separator with CRLF would duplicate the CR.
+                if newline == "\r\n" && source[range].ends_with('\r') {
+                    return Err(SkipReason::Unsupported(Kind::Value));
+                }
                 output.push_str(&source[range]);
             }
             kind => return Err(SkipReason::Unsupported(kind)),
