@@ -28,6 +28,11 @@ async function lookup(name: string, version: string): Promise<Published | undefi
   return undefined
 }
 
+/** Keep the leading ./ so npm treats the tarball as a file instead of GitHub shorthand. */
+export function archivePath(name: string, version: string) {
+  return './artifacts/liva-ui-' + name + '-' + version + '.tgz'
+}
+
 function publish(file: string) {
   execFileSync(
     'npm',
@@ -69,7 +74,7 @@ if (process.argv[2] === 'publish') {
   execFileSync('sha512sum', ['--check', 'SHA512SUMS'], { cwd: 'artifacts', stdio: 'inherit' })
   const archives = Object.fromEntries(
     order.map((name) => {
-      const file = 'artifacts/liva-ui-' + name + '-' + version + '.tgz'
+      const file = archivePath(name, version)
       const integrity = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64')
       return [name, { file, integrity }]
     }),
