@@ -18,10 +18,11 @@ async function visibleFeedback(button: Locator) {
     )
 }
 
-async function sampleStatusTransition(button: Locator, status: string) {
-  return button.evaluate(
-    (element, { status: expectedStatus, times: sampleTimes }) =>
-      new Promise<string[][]>((resolve, reject) => {
+async function clickAndSampleStatusTransition(button: Locator, status: string) {
+  // Arm the observer before clicking so even a delayed click response cannot miss the animation.
+  const transition = await button.evaluateHandle(
+    (element, { status: expectedStatus, times: sampleTimes }) => {
+      const result = new Promise<string[][]>((resolve, reject) => {
         const statusElement = document.querySelector('[role="status"]')
         // Capture at the status update so a brief overlap cannot settle before sampling.
         const observer = new MutationObserver(capture)
@@ -66,10 +67,15 @@ async function sampleStatusTransition(button: Locator, status: string) {
         }
 
         observer.observe(statusElement, { subtree: true, childList: true, characterData: true })
-        capture()
-      }),
+      })
+
+      return { result }
+    },
     { status, times },
   )
+
+  await button.click()
+  return transition.evaluate(({ result }) => result)
 }
 
 for (const outcome of outcomes) {
@@ -80,15 +86,13 @@ for (const outcome of outcomes) {
     const button = page.getByTestId('submit')
     await page.getByTestId('submit-outcome').selectOption(outcome.value)
 
-    await button.click()
-    const completion = await sampleStatusTransition(button, outcome.status)
+    const completion = await clickAndSampleStatusTransition(button, outcome.status)
 
     for (const labels of completion) {
       expect(labels).toEqual([outcome.label])
     }
 
-    await button.click()
-    const retry = await sampleStatusTransition(button, 'Saving…')
+    const retry = await clickAndSampleStatusTransition(button, 'Saving…')
 
     for (const labels of retry) {
       expect(labels).toEqual(['· Sending…'])
