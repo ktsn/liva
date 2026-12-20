@@ -1,4 +1,5 @@
 //! Lexical symbols shared by expression checking and editor analysis.
+use crate::ir::LetBinding;
 use crate::{
     builtins,
     expression::{Name, Type},
@@ -7,6 +8,7 @@ use liva_syntax::{
     Range,
     ast::{self as syn, AstNode, HasHeader},
 };
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -66,6 +68,7 @@ pub struct Scope {
     parent: Option<Box<Scope>>,
     properties: Arc<BTreeMap<String, BTreeSet<String>>>,
     owner: Option<String>,
+    samples: RefCell<BTreeMap<usize, LetBinding>>,
 }
 
 #[derive(Debug)]
@@ -81,6 +84,7 @@ impl Scope {
             parent: None,
             owner: None,
             properties: Arc::default(),
+            samples: RefCell::default(),
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -101,6 +105,7 @@ impl Scope {
             parent: Some(Box::new(builtins)),
             owner: None,
             properties: Arc::default(),
+            samples: RefCell::default(),
         }
     }
 
@@ -154,6 +159,7 @@ impl Scope {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
+            samples: RefCell::default(),
             properties: self.properties.clone(),
             owner: Some(owner.into()),
         }
@@ -166,6 +172,30 @@ impl Scope {
             Some(owner) => format!("#{owner}:{name}"),
             None => name.into(),
         }
+    }
+
+    /// A grouped target lowers the same syntax once per target. Key the binding
+    /// by the original byte offset so those reads share one draw.
+    pub(crate) fn sample(
+        &self,
+        offset: usize,
+        initializer: crate::expression::Expression,
+    ) -> String {
+        self.samples
+            .borrow_mut()
+            .entry(offset)
+            .or_insert_with(|| LetBinding {
+                name: format!("#{offset}:random"),
+                initializer,
+            })
+            .name
+            .clone()
+    }
+
+    /// Seal a scope after lowering all of its declarations and expressions.
+    pub(crate) fn with_samples(&self, mut bindings: Vec<LetBinding>) -> Vec<LetBinding> {
+        bindings.extend(self.samples.take().into_values());
+        bindings
     }
 
     pub(crate) fn output_name(&self, name: &str) -> String {
