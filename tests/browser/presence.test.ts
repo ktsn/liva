@@ -238,24 +238,64 @@ test('persisted ancestor transitions delay hiding and discard obsolete hides', a
   await waitForEnter()
 })
 
+async function expectRetainedUntilLeaveEnds(button: Locator, targetSelector: string) {
+  const pending = await button.evaluateHandle(async (node, selector) => {
+    const element = document.querySelector(selector)
+
+    if (!element) {
+      throw new Error(`Missing leave target ${selector}`)
+    }
+
+    // A keyed row leaves through its child Motion root.
+    const animations = () => element.getAnimations({ subtree: true })
+    await Promise.all(animations().map((animation) => animation.finished))
+
+    // Sample in the browser before Vue removes or hides the element after completion.
+    const retained = new Promise<void>((resolve) => {
+      node.addEventListener('click', () => requestAnimationFrame(() => resolve()), { once: true })
+    }).then(async () => {
+      const [leave] = animations()
+
+      if (leave?.playState !== 'running') {
+        throw new Error(`Expected a running leave on ${selector}`)
+      }
+
+      await leave.finished
+      const matches = document.querySelectorAll(selector)
+      return (
+        matches.length === 1 &&
+        matches[0] === element &&
+        getComputedStyle(element).display !== 'none'
+      )
+    })
+
+    return { retained }
+  }, targetSelector)
+
+  try {
+    await button.click()
+    expect(await pending.evaluate((state) => state.retained), targetSelector).toBe(true)
+  } finally {
+    await pending.dispose()
+  }
+}
+
 test('conditional chains and ancestor keyed lists retain identity until completion', async ({
   page,
 }) => {
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#first')).toBeVisible()
-  await page.waitForTimeout(150)
-  await page.locator('#branch').click()
 
-  expect(await page.locator('#first').count()).toBe(1)
+  await expectRetainedUntilLeaveEnds(page.locator('#branch'), '#first')
   await expect(page.locator('#second')).toBeVisible()
   await expect(page.locator('#first')).toHaveCount(0)
+
   await page.locator('#branch').click()
   await expect(page.locator('#third')).toBeVisible()
   await expect(page.locator('#second')).toHaveCount(0)
 
   await page.locator('#row-2').evaluate((element) => Object.assign(window, { retained: element }))
-  await page.locator('#remove').click()
-  expect(await page.locator('#row-1').count()).toBe(1)
+  await expectRetainedUntilLeaveEnds(page.locator('#remove'), '#row-1')
   await expect(page.locator('#row-1')).toHaveCount(0)
   expect(await page.locator('#row-2').evaluate((element) => element === window.retained)).toBe(true)
 })
@@ -614,25 +654,19 @@ test('direct target loops, conditionals, visibility and Motion-root removal shar
   await page.goto(base + '/tests/presence.html')
   await expect(page.locator('#repeated-1')).toHaveCSS('opacity', '0.8')
   await expect(page.locator('#repeated-2')).toHaveCSS('opacity', '0.8')
-  await page.waitForTimeout(150)
 
-  await page.locator('#remove').click()
-  expect(await page.locator('#repeated-1').count()).toBe(1)
+  await expectRetainedUntilLeaveEnds(page.locator('#remove'), '#repeated-1')
   await expect(page.locator('#repeated-1')).toHaveCount(0)
   await expect(page.locator('#repeated-2')).toHaveCSS('opacity', '0.8')
 
-  await page.locator('#toggle').click()
-  expect(await page.locator('#direct').count()).toBe(1)
+  await expectRetainedUntilLeaveEnds(page.locator('#toggle'), '#direct')
   await expect(page.locator('#direct')).toHaveCount(0)
 
-  await page.locator('#show').click()
-  expect(
-    await page.locator('#direct-visibility').evaluate((node) => getComputedStyle(node).display),
-  ).not.toBe('none')
+  await expectRetainedUntilLeaveEnds(page.locator('#show'), '#direct-visibility')
   await expect(page.locator('#direct-visibility')).toBeHidden()
+  await expect(page.locator('#direct-visibility')).toHaveCSS('display', 'none')
 
-  await page.locator('#root-toggle').click()
-  expect(await page.locator('#motion-root').count()).toBe(1)
+  await expectRetainedUntilLeaveEnds(page.locator('#root-toggle'), '#motion-root')
   await expect(page.locator('#motion-root')).toHaveCount(0)
 })
 
