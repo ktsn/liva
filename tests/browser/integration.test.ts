@@ -1,3 +1,4 @@
+import { expectVisibleLeave } from './observe-leave.ts'
 import { application, openEditor } from './editor-page.ts'
 import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -426,11 +427,7 @@ test('reflows a static sibling immediately when local Presence removes the leave
     }),
   }))
 
-  await remove.click()
-
-  await expect(departing).toBeVisible()
-  await expect.poll(() => departing.evaluate((element) => element.getAnimations().length)).toBe(1)
-  expect(await top()).toBe(before)
+  await expectVisibleLeave(remove, departing, before)
 
   const handoff = await observation.evaluate(({ done }) => done)
 

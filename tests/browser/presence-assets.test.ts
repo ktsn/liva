@@ -1,3 +1,4 @@
+import { expectVisibleLeave } from './observe-leave.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -66,9 +67,7 @@ test('preserves loop bindings and authored props and hooks during v-show leave',
   await expect(row).toHaveAttribute('title', 'Scoped value')
   await expect(row).toHaveAttribute('data-authored-mount', 'true')
 
-  await page.getByRole('button', { name: 'Hide item' }).click()
-
-  await expect.poll(() => row.evaluate((element) => element.getAnimations().length)).toBe(1)
+  await expectVisibleLeave(page.getByRole('button', { name: 'Hide item' }), row)
   await expect(row).toBeHidden()
   await expect(row).toHaveCount(1)
 
