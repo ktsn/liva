@@ -1,0 +1,12 @@
+[package]
+name = "liva_formatter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+liva_syntax = { path = "../liva_syntax" }
+
+[dev-dependencies]
+liva_compiler = { path = "../liva_compiler" }
