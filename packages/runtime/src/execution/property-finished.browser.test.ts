@@ -1965,15 +1965,26 @@ describe('property completion', () => {
     const short = { ...tween, durationMs: 300 }
     const { positions, element, errors } = resize('translate', short, short, '200px', 'translate')
 
-    for (let frame = 0; frame < 3; frame++) {
-      await new Promise(requestAnimationFrame)
-    }
+    const [width, translation] = element.getAnimations()
 
-    expect(positions).toEqual([])
+    await seekTogether([width, translation], short.durationMs / 2)
+
+    // Resume only the translation so the runtime sees a stable intermediate reference.
+    translation.play()
+    await new Promise(requestAnimationFrame)
+
+    expect(getComputedStyle(element).width).toBe('150px')
     expect(element.getAnimations()).toHaveLength(2)
+    expect(element.getAnimations()).not.toContain(translation)
+    expect(positions).toEqual([])
+
+    width.play()
 
     await expect.poll(() => positions).toEqual([200])
 
+    await new Promise(requestAnimationFrame)
+
+    expect(positions).toEqual([200])
     expect(element.getAnimations()).toHaveLength(0)
     expect(errors).toEqual([])
   })
