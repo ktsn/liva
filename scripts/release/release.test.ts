@@ -147,6 +147,30 @@ await test('an accepted upload that stays invisible times out without resending'
   assert.deepEqual(sent, ['runtime'])
 })
 
+await test('the publication deadline aborts an in-flight registry read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const sent: string[] = []
+  let signal: AbortSignal | undefined
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (!sent.length) {
+      return new Response(null, { status: 404 })
+    }
+
+    signal = init.signal ?? undefined
+    return new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal?.reason))
+    })
+  })
+
+  const result = publishAll(version, archives, undefined, (name) => sent.push(name))
+  await nextTurn()
+  assert(signal)
+  t.mock.timers.tick(300_000)
+  assert(signal.aborted)
+  await assert.rejects(result, /Timed out waiting for @liva-ui\/runtime/)
+  assert.deepEqual(sent, ['runtime'])
+})
+
 await test('stop immediately on a conflicting publication or a registry error', async () => {
   for (const failure of ['integrity', 'latest', 'forbidden']) {
     const sent: string[] = []
