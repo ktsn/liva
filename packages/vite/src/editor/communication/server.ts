@@ -1,11 +1,12 @@
-import { isEditorRequest } from '@liva/editor/protocol'
+import { isLocalRequest } from '../local.ts'
+import { isEditorRequest } from '@liva-ui/editor/protocol'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { readFile, realpath, stat, writeFile, rename, unlink, mkdir } from 'node:fs/promises'
+import { readFile, realpath, lstat, stat, writeFile, rename, unlink, mkdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { ViteDevServer } from 'vite-plus'
+import type { ViteDevServer } from 'vite'
 import { applyEdits, compileSfc, hash, hasErrors, type SourceSnapshot } from '../../compiler.ts'
-import type { EditorRequest, EditorReply, Inspection } from '@liva/editor/protocol'
+import type { EditorRequest, EditorReply, Inspection } from '@liva-ui/editor/protocol'
 
 export class EditorError extends Error {
   readonly status: number
@@ -18,12 +19,86 @@ export class EditorError extends Error {
 
 const MAX_BODY = 64 * 1024
 
-export class EditorService {
-  readonly token = randomUUID()
-  private paths = new Map<string, string>()
+function checkSignature(previous: string, signature: string) {
+  if (previous !== signature) {
+    throw new EditorError(409, 'Request ID was already used for a different transaction')
+  }
+}
+
+/** Serialize writes per canonical file while reserving request IDs across all files in the session. */
+class CommitQueue {
   private locks = new Map<string, Promise<void>>()
   private inFlight = new Map<string, { signature: string; promise: Promise<EditorReply> }>()
   private saved = new Map<string, { signature: string; reply: EditorReply }>()
+
+  async enqueue(
+    file: string,
+    request: EditorRequest,
+    save: () => Promise<EditorReply>,
+  ): Promise<EditorReply> {
+    const { requestId } = request
+
+    if (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 100) {
+      throw new EditorError(400, 'Invalid commit request ID')
+    }
+
+    const signature = hash(JSON.stringify(request))
+    const pending = this.inFlight.get(requestId)
+
+    if (pending) {
+      checkSignature(pending.signature, signature)
+
+      return pending.promise
+    }
+
+    const previous = this.locks.get(file) ?? Promise.resolve()
+
+    const next = previous.then(async () => {
+      // Check history at the front of the queue, since earlier saves can evict old replies.
+      const saved = this.saved.get(requestId)
+
+      if (saved) {
+        checkSignature(saved.signature, signature)
+
+        return saved.reply
+      }
+
+      const reply = await save()
+
+      this.saved.set(requestId, { signature, reply })
+
+      if (this.saved.size > 512) {
+        this.saved.delete(this.saved.keys().next().value!)
+      }
+
+      return reply
+    })
+
+    this.inFlight.set(requestId, { signature, promise: next })
+
+    // Only the caller observes a failure. Later saves still get their turn.
+    const barrier = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.locks.set(file, barrier)
+
+    try {
+      return await next
+    } finally {
+      this.inFlight.delete(requestId)
+
+      if (this.locks.get(file) === barrier) {
+        this.locks.delete(file)
+      }
+    }
+  }
+}
+
+export class EditorService {
+  readonly token = randomUUID()
+  private paths = new Map<string, string>()
+  private commits = new CommitQueue()
   private root: Promise<string>
 
   constructor(root: string) {
@@ -151,67 +226,13 @@ export class EditorService {
     }
 
     if (request.action === 'commit') {
-      if (
-        typeof request.requestId !== 'string' ||
-        request.requestId.length < 8 ||
-        request.requestId.length > 100
-      ) {
-        throw new EditorError(400, 'Invalid commit request ID')
-      }
-
-      const signature = hash(JSON.stringify(request))
-      const inFlight = this.inFlight.get(request.requestId)
-      if (inFlight) {
-        if (inFlight.signature !== signature) {
-          throw new EditorError(409, 'Request ID was already used for a different transaction')
-        }
-
-        return inFlight.promise
-      }
-      const previous = this.locks.get(known) ?? Promise.resolve()
-      const next = previous.then(() => this.execute(request))
-      this.inFlight.set(request.requestId, { signature, promise: next })
-      const barrier = next.then(
-        () => undefined,
-        () => undefined,
-      )
-      this.locks.set(known, barrier)
-      try {
-        return await next
-      } finally {
-        this.inFlight.delete(request.requestId)
-
-        if (this.locks.get(known) === barrier) {
-          this.locks.delete(known)
-        }
-      }
+      return this.commits.enqueue(known, request, () => this.execute(request))
     }
 
     return this.execute(request)
   }
 
   private async execute(request: EditorRequest): Promise<EditorReply> {
-    const signature = hash(JSON.stringify(request))
-    if (request.action === 'commit') {
-      /* v8 ignore if -- @preserve: Repeated assertion of the commit identity validated by request before enqueueing. */
-      if (
-        typeof request.requestId !== 'string' ||
-        request.requestId.length < 8 ||
-        request.requestId.length > 100
-      ) {
-        throw new EditorError(400, 'Invalid commit request ID')
-      }
-
-      const saved = this.saved.get(request.requestId)
-      if (saved) {
-        if (saved.signature !== signature) {
-          throw new EditorError(409, 'Request ID was already used for a different transaction')
-        }
-
-        return saved.reply
-      }
-    }
-
     const { file, snapshot } = await this.snapshot(request.sourceId)
     const original = this.inspection(snapshot, request.definition)
 
@@ -249,13 +270,20 @@ export class EditorService {
       }
 
       const metadata = await stat(file)
-      await writeFile(resolve(backups, `${snapshot.hash}.vue`), snapshot.source, {
+      const backup = resolve(backups, `${snapshot.hash}.vue`)
+      await writeFile(backup, snapshot.source, {
         flag: 'wx',
         mode: 0o600,
-      }).catch((error: NodeJS.ErrnoException) => {
+      }).catch(async (error: NodeJS.ErrnoException) => {
         /* v8 ignore if -- @preserve: Non-EEXIST filesystem failures are propagated unchanged; testing them only asserts an injected OS error. */
         if (error.code !== 'EEXIST') {
           throw error
+        }
+        if (
+          !(await lstat(backup)).isFile() ||
+          !(await readFile(backup)).equals(Buffer.from(snapshot.source))
+        ) {
+          throw new EditorError(409, 'Existing backup does not match the source', { cause: error })
         }
       })
       await writeFile(temporary, candidate.source, { flag: 'wx', mode: metadata.mode })
@@ -275,12 +303,6 @@ export class EditorService {
           throw error
         }
       })
-    }
-
-    this.saved.set(request.requestId!, { signature, reply })
-
-    if (this.saved.size > 512) {
-      this.saved.delete(this.saved.keys().next().value!)
     }
 
     return reply
@@ -310,20 +332,9 @@ export class EditorService {
       throw new EditorError(405, 'POST required')
     }
 
-    const address = server.httpServer?.address()
-    const port =
-      typeof address === 'object' && address
-        ? address.port
-        : /* v8 ignore next -- @preserve: The installed HTTP server listens on a TCP port; non-TCP servers cannot authorize an editor request. */ undefined
-    const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`])
-    const remote = request.socket.remoteAddress
     const token = request.headers['x-liva-session']
     if (
-      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
-        /* v8 ignore next -- @preserve: Active incoming TCP sockets have a remote address. */ remote ??
-          '',
-      ) ||
-      !hosts.has(request.headers.host ?? '') ||
+      !isLocalRequest(request, server) ||
       request.headers.origin !== `http://${request.headers.host}` ||
       typeof token !== 'string' ||
       Buffer.byteLength(token) !== Buffer.byteLength(this.token) ||

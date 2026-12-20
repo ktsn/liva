@@ -56,6 +56,9 @@ struct Compiler {
     sources: BTreeMap<String, liva_syntax::SyntaxNode>,
 }
 
+const EXPECTED_PARAMETER_TYPE: &str =
+    "Expected primitive type number, boolean or string, quoted string choices, or an object type";
+
 impl Compiler {
     fn parameters(&mut self, node: &syn::Motion) -> Vec<MotionParameter> {
         let mut parameters = vec![];
@@ -80,7 +83,7 @@ impl Compiler {
                     );
                     self.error_range(
                         "semantic.type",
-                        "Expected primitive type number, boolean, or string, or quoted string choices",
+                        EXPECTED_PARAMETER_TYPE,
                         Range { start: end, end },
                     );
 
@@ -94,39 +97,50 @@ impl Compiler {
                 Err(_) => continue,
             };
 
-            let value_type = match annotation {
-                syn::TypeAnnotation::Named(name) => {
-                    let primitive = match name.as_str() {
-                        "number" => PrimitiveType::Number,
-                        "boolean" => PrimitiveType::Boolean,
-                        "string" => PrimitiveType::String,
-                        _ => {
-                            self.error_range(
-                                "semantic.type",
-                                "Expected primitive type number, boolean, or string, or quoted string choices",
-                                significant_range(&reference),
-                            );
-                            continue;
-                        }
-                    };
-
-                    ParameterType::Primitive(primitive)
-                }
-                syn::TypeAnnotation::StringUnion(values) => {
-                    let values = values
-                        .into_iter()
-                        .collect::<BTreeSet<_>>()
-                        .into_iter()
-                        .collect();
-
-                    ParameterType::Constrained(StringConstraint::StringUnion { values })
-                }
-            };
-
-            parameters.push(MotionParameter { name, value_type });
+            if let Some(value_type) = self.parameter_type(annotation) {
+                parameters.push(MotionParameter { name, value_type });
+            }
         }
 
         parameters
+    }
+
+    fn parameter_type(&mut self, annotation: syn::TypeAnnotation) -> Option<ParameterType> {
+        match annotation {
+            syn::TypeAnnotation::Named(name, range) => {
+                let primitive = match name.as_str() {
+                    "number" => PrimitiveType::Number,
+                    "boolean" => PrimitiveType::Boolean,
+                    "string" => PrimitiveType::String,
+                    _ => {
+                        self.error_range("semantic.type", EXPECTED_PARAMETER_TYPE, range);
+
+                        return None;
+                    }
+                };
+
+                Some(ParameterType::Primitive(primitive))
+            }
+            syn::TypeAnnotation::StringUnion(values) => {
+                let values = values
+                    .into_iter()
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+
+                Some(ParameterType::StringUnion { values })
+            }
+            syn::TypeAnnotation::Object(entries) => {
+                let mut properties = Vec::with_capacity(entries.len());
+
+                for (name, annotation) in entries {
+                    let value_type = self.parameter_type(annotation)?;
+                    properties.push(MotionParameter { name, value_type });
+                }
+
+                Some(ParameterType::ObjectType { properties })
+            }
+        }
     }
 
     fn let_bindings(&mut self, node: &impl HasItems) -> Vec<BindingView> {
@@ -1044,6 +1058,8 @@ impl Compiler {
                 .or_insert(&binding.initializer);
         }
 
+        controller_bindings::infer_vector_holds(node, &by_name, &mut scope);
+
         for binding in bindings {
             if !matches!(
                 scope.local(&binding.name).map(|symbol| &symbol.kind),
@@ -1412,7 +1428,7 @@ impl Compiler {
                                     occurrences.push(Occurrence {
                                         event: event.clone(),
                                         state: block.enclosing_state().and_then(|state| state.name()),
-                                        event_bindings: bindings.clone(),
+                                        let_bindings: bindings.clone(),
                                         name: self.event_name(&notification),
                                         when: self.event_condition(&notification, &scope),
                                     });
@@ -1434,7 +1450,7 @@ impl Compiler {
                         let handler = transition.event_block().and_then(|block| events.get(&block.range().start));
                         let event = handler.map(|(event, _, _)| event.clone());
                         let scope = handler.map_or_else(|| enclosing_scope(transition.enclosing_state()), |(_, scope, _)| scope);
-                        let event_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
+                        let let_bindings = handler.map(|(_,_,bindings)| bindings.clone()).unwrap_or_default();
 
                         let Some(syn::TransitionSelector::Directional { from, to }) =
                             transition.selector()
@@ -1521,7 +1537,7 @@ impl Compiler {
                         }
 
                         guarded.push(GuardedTransition {
-                            event_bindings,
+                            let_bindings,
                             event,
                             from: match from.as_slice() {
                                 [name] => TransitionSource::Single(name.clone()),
@@ -1584,7 +1600,7 @@ impl Compiler {
             }
         }
 
-        let (bindings, diagnostics) = controllers.finish();
+        let (bindings, diagnostics) = controllers.finish(&mut definition.layers);
         definition.let_bindings = bindings;
         self.diagnostics.extend(diagnostics);
 

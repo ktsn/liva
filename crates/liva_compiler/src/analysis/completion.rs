@@ -3,9 +3,9 @@ use super::{symbol_detail, type_name};
 use crate::{
     Compiler,
     expression::ExprExt,
-    scope::{Scope, Symbol, SymbolKind},
+    scope::{Scope, SymbolKind},
 };
-use liva_syntax::ast::expression::{Argument, Expr, ExprView};
+use liva_syntax::ast::expression::{Expr, ExprView, NamedEntry};
 use liva_syntax::ast::{
     AstNode, Decorator, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
     State, Target, Transition,
@@ -243,28 +243,24 @@ fn name_choices(scope: &Scope, typed: &str) -> Vec<Completion> {
                 .collect();
         }
 
-        let mut path = parent.split('.');
-        let root = path.next().unwrap();
-        let Some(mut value_type) = scope.get(root).and_then(Symbol::value_type) else {
-            return vec![];
-        };
-
-        for name in path {
-            let Some(member) = scope.member_type(root, value_type, name) else {
-                return vec![];
-            };
-
-            value_type = member;
-        }
-
-        return match value_type {
-            crate::expression::Type::Record(fields)
-            | crate::expression::Type::Controller(fields) => fields
+        return match scope.lookup(parent) {
+            Some(SymbolKind::Namespace(members)) => members
                 .iter()
-                .filter(|field| field.name.starts_with(partial))
-                .map(|field| Completion {
-                    label: field.name.into(),
-                    detail: type_name(&field.value_type),
+                .filter(|(name, _)| name.starts_with(partial))
+                .filter_map(|(name, kind)| {
+                    symbol_detail(&format!("{parent}.{name}"), kind).map(|detail| Completion {
+                        label: (*name).into(),
+                        detail,
+                        text_edit: None,
+                    })
+                })
+                .collect(),
+            Some(SymbolKind::Value(value_type)) => value_type
+                .members()
+                .filter(|(name, _)| name.starts_with(partial))
+                .map(|(name, ty)| Completion {
+                    label: name.into(),
+                    detail: type_name(ty),
                     text_edit: None,
                 })
                 .collect(),
@@ -276,7 +272,7 @@ fn name_choices(scope: &Scope, typed: &str) -> Vec<Completion> {
         .iter()
         .filter(|(name, _)| name.starts_with(typed))
         .filter_map(|(name, symbol)| {
-            symbol_detail(symbol).map(|detail| Completion {
+            symbol_detail(name, &symbol.kind).map(|detail| Completion {
                 label: name.into(),
                 detail,
                 text_edit: None,
@@ -293,7 +289,7 @@ struct LiteralEdit {
 
 struct ArgumentContext {
     call: Expr,
-    argument: Argument,
+    argument: NamedEntry,
     edit: LiteralEdit,
 }
 
@@ -414,7 +410,7 @@ fn names_in(node: &impl AstNode, offset: usize) -> bool {
                 && syntax.parent().is_some_and(|parent| {
                     matches!(
                         parent.kind(),
-                        Kind::Let | Kind::Argument | Kind::Interpolation
+                        Kind::Let | Kind::NamedEntry | Kind::Interpolation
                     ) || Property::cast(parent).is_some_and(|property| property.is_attachment())
                 }));
         let range = syntax.text_range();
@@ -438,7 +434,7 @@ fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentC
             continue;
         }
 
-        for argument in call.arguments() {
+        for argument in call.named_entries() {
             if let Some(edit) = literal_edit(&argument, offset, base) {
                 result.push(ArgumentContext {
                     call: call.clone(),
@@ -452,7 +448,7 @@ fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentC
     result
 }
 
-fn literal_edit(argument: &Argument, offset: usize, base: usize) -> Option<LiteralEdit> {
+fn literal_edit(argument: &NamedEntry, offset: usize, base: usize) -> Option<LiteralEdit> {
     let value = argument.value_node()?;
 
     if !contains(&value.range(), offset) {
@@ -522,14 +518,8 @@ fn literal_edit(argument: &Argument, offset: usize, base: usize) -> Option<Liter
 }
 
 fn literal_choices(context: &ArgumentContext, scope: &Scope) -> Vec<Completion> {
-    let Some(function_name) = context.call.function() else {
-        return vec![];
-    };
-    let Some(Symbol {
-        kind: SymbolKind::Function(function),
-        ..
-    }) = scope.get(&function_name.text())
-    else {
+    let function_name = context.call.function_name();
+    let Some(SymbolKind::Function(function)) = scope.lookup(&function_name) else {
         return vec![];
     };
     let Some(argument_name) = context.argument.name() else {
@@ -549,7 +539,7 @@ fn literal_choices(context: &ArgumentContext, scope: &Scope) -> Vec<Completion> 
         let mut seen = BTreeSet::from([argument_name.clone()]);
         let compatible = context
             .call
-            .arguments()
+            .named_entries()
             .filter(|argument| argument.syntax() != context.argument.syntax())
             .all(|argument| {
                 let Some(name) = argument.name() else {
@@ -590,7 +580,7 @@ fn literal_choices(context: &ArgumentContext, scope: &Scope) -> Vec<Completion> 
         .into_iter()
         .map(|value| Completion {
             label: crate::expression::Type::StringLiteral(value.into()).to_string(),
-            detail: format!("{}.{}", function.name, argument_name),
+            detail: format!("{function_name}.{argument_name}"),
             text_edit: Some(CompletionEdit {
                 range: context.edit.range.clone(),
                 new_text: quote_string(value),
@@ -732,7 +722,7 @@ mod tests {
             .unwrap()
             .initializer()
             .unwrap();
-        let argument = call.arguments().next().unwrap().value().unwrap();
+        let argument = call.named_entries().next().unwrap().value().unwrap();
         let decoded = argument.string_value().unwrap();
         let label: String = serde_json::from_str(&item.label).unwrap();
 

@@ -368,7 +368,7 @@ function selectStatefulLayer(
           return false
         }
 
-        evaluateLocals(values, item.eventBindings, true)
+        evaluateLocals(values, item.letBindings, true)
 
         return evaluate(item.when, values) === true
       })
@@ -387,7 +387,7 @@ function selectStatefulLayer(
       (source === state && state.letBindings?.length)
     ) {
       // Preserve outgoing lexical parents even if this state reenters immediately.
-      const parents = [...(source?.letBindings ?? []), ...(transition.eventBindings ?? [])]
+      const parents = [...(source?.letBindings ?? []), ...(transition.letBindings ?? [])]
       capturedInputs.set(
         layer.name,
         Object.fromEntries(parents.map(({ name }) => [name, values[name]])),
@@ -450,7 +450,7 @@ export function resolveLayers(
           continue
         }
 
-        evaluateLocals(values, item.eventBindings, true)
+        evaluateLocals(values, item.letBindings, true)
 
         if (!item.when || evaluate(item.when, values) === true) {
           outgoing ??= []
@@ -610,7 +610,7 @@ export function resolveComposition(
     if (transition) {
       const source = layer.states?.find((candidate) => candidate.name === from?.states[layer.name])
       evaluateLocals(values, source?.letBindings)
-      evaluateLocals(values, transition.eventBindings, true)
+      evaluateLocals(values, transition.letBindings, true)
     }
 
     evaluateLocals(values, state?.letBindings)

@@ -20,18 +20,9 @@ export type NumericProperty = {
 
 /** Serializes canonical components using the rule's output unit and clamping policy. */
 function serialize(rule: PropertyRule, values: readonly number[], bounded: boolean): string {
-  const clamp = rule.clamp
+  const { clamp, unit } = rule
 
-  return values
-    .map((value) => {
-      const result =
-        clamp && (!clamp.boundedOnly || bounded)
-          ? Math.max(clamp.minimum, Math.min(clamp.maximum, value))
-          : value
-
-      return `${result}${rule.unit}`
-    })
-    .join(' ')
+  return values.map((value) => `${clamp ? clamp(value, bounded) : value}${unit}`).join(' ')
 }
 
 /**
@@ -124,14 +115,12 @@ export function decodeProperty(
     values = addresses.map((name) => numeric(style.getPropertyValue(name).trim(), 0))
   }
 
-  if (values.some((value) => value === undefined)) {
+  if (!values.every((value) => value !== undefined)) {
     return undefined
   }
 
-  const numbers = values.filter((value): value is number => value !== undefined)
-
   return {
-    values: numbers,
+    values,
     addresses,
     serialize(next, bounded = false) {
       return serialize(rule, next, bounded)
@@ -284,12 +273,12 @@ export function canonicalTracks(
     style.setProperty(track.property, value)
     const values = names.map((name) => style.getPropertyValue(name))
 
-    return values.every((entry) => entry !== '') ? values : undefined
+    return values.includes('') ? undefined : values
   }
   const destination = split(track.destinationValue)
   const frames = track.keyframes.map((frame) => split(frame.value))
 
-  if (!destination || frames.some((frame) => frame === undefined)) {
+  if (!destination || !frames.every((frame) => frame !== undefined)) {
     return [track]
   }
 
@@ -299,8 +288,7 @@ export function canonicalTracks(
     destinationValue: destination[index],
     keyframes: track.keyframes.map((frame, frameIndex) => ({
       ...frame,
-      // Every frame was split successfully above, with one value per canonical address.
-      value: frames[frameIndex]![index],
+      value: frames[frameIndex][index],
     })),
   }))
 }

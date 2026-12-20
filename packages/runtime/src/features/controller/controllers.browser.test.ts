@@ -1549,6 +1549,64 @@ describe('relative property controllers', () => {
     expect(errors).toEqual([])
   })
 
+  it.each([false, true])(
+    'isolates a preview of a linked object input when its value changed=%s',
+    (changed) => {
+      const withOffset = (value: Definition, x: Expression): Definition => ({
+        ...value,
+        letBindings: [
+          { name: 'horizontal', initializer: x },
+          {
+            name: 'movement',
+            initializer: {
+              kind: 'call',
+              function: 'link',
+              arguments: [
+                {
+                  name: 'input',
+                  value: {
+                    kind: 'object',
+                    properties: [
+                      { name: 'x', value: reference('horizontal') },
+                      { name: 'y', value: { kind: 'number', value: 0 } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      })
+      const { instance, element, inputs, errors } = setup(
+        'x',
+        (value) => withOffset(value, reference('input')),
+        { enabled: true },
+      )
+      const candidate = withOffset(
+        definition(),
+        changed ? { kind: 'number', value: 50 } : reference('input'),
+      )
+
+      expect(decodeProperty(element, 'translate')?.values).toEqual([100, 20, 3])
+
+      const result = instance.inspection.inspectComposition(
+        { layers: { base: true, active: true }, states: {} },
+        undefined,
+        [],
+        candidate,
+      )
+
+      expect(
+        result.presentation.targets[0].properties.find(({ name }) => name === '--observed')?.value,
+      ).toBe(changed ? '50' : '100')
+
+      instance.runtime.updateParameters({ ...inputs, input: 20 })
+
+      expect(decodeProperty(element, 'translate')?.values).toEqual([120, 20, 3])
+      expect(errors).toEqual([])
+    },
+  )
+
   it('keeps the live owner selected when a preview displays a different controller', () => {
     const { instance, element, update, errors } = setupSwitchingControllers()
     update({ enabled: true, input: 10 })

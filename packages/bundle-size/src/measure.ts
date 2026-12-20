@@ -1,7 +1,7 @@
 import { wasmBindgenVersion } from './wasm-bindgen.ts'
 import type { Plugin } from 'vite-plus'
 import { array, object, text } from './data.ts'
-import { featureFixtures, fixtureSource, type FeatureFixture } from './fixtures.ts'
+import { featureFixtures, fixtureSource, fullFixture, type FeatureFixture } from './fixtures.ts'
 import { validateMeasurement } from './model.ts'
 import type { BundleSize, Bytes, Measurement, Metadata, Specification } from './types.ts'
 import assert from 'node:assert/strict'
@@ -87,9 +87,14 @@ export async function measure(
 
   const require = createRequire(join(target, 'package.json'))
   const playgroundRequire = createRequire(join(target, 'playground/package.json'))
-  const runtime = playgroundRequire.resolve('@liva/runtime')
-  const vueEntry = playgroundRequire.resolve('@liva/vue')
-  const plugin = playgroundRequire.resolve('@liva/vite')
+  // The fixture comes from HEAD, but each revision supplies its own npm scope.
+  const runtimeName = text(
+    object(JSON.parse(await readFile(join(target, 'packages/runtime/package.json'), 'utf8'))).name,
+  )
+  const scope = runtimeName.split('/')[0]
+  const runtime = playgroundRequire.resolve(runtimeName)
+  const vueEntry = playgroundRequire.resolve(scope + '/vue')
+  const plugin = playgroundRequire.resolve(scope + '/vite')
   const viteManifest = require.resolve('vite-plus/package.json')
   const builder: unknown = await import(
     pathToFileURL(join(dirname(viteManifest), 'dist/index.js')).href
@@ -111,6 +116,9 @@ export async function measure(
   try {
     await cp(fixture, root, { recursive: true })
 
+    const entry = join(root, 'main.ts')
+    await writeFile(entry, (await readFile(entry, 'utf8')).replace('@liva-ui/vue', scope + '/vue'))
+
     if (variant) {
       const component = join(root, 'Button.vue')
       const source = await readFile(component, 'utf8')
@@ -126,7 +134,7 @@ export async function measure(
       enforce: 'post',
       resolveId(id) {
         // Older comparison targets import this entry from their virtual Vue module.
-        return id === '@liva/vue/runtime' ? playgroundRequire.resolve(id) : null
+        return id === scope + '/vue/runtime' ? playgroundRequire.resolve(id) : null
       },
       transform(code, id) {
         if (id.includes('type=liva')) {
@@ -156,7 +164,7 @@ export async function measure(
       logLevel: 'warn',
       plugins: [livaPlugin.default(), vuePlugin.default(), observe],
       resolve: {
-        alias: [{ find: /^@liva\/runtime$/, replacement: runtime }],
+        alias: [{ find: new RegExp('^' + runtimeName + '$'), replacement: runtime }],
       },
       define: { 'process.env.NODE_ENV': '"production"' },
       build: {
@@ -302,7 +310,12 @@ if (process.argv[1] === import.meta.filename) {
   const core = await measure(target, sha, output)
   const features: Record<string, BundleSize> = {}
 
-  for (const [name, variant] of Object.entries(featureFixtures)) {
+  const runtime = object(
+    JSON.parse(await readFile(join(target, 'packages/runtime/package.json'), 'utf8')),
+  )
+  const full = fullFixture(Object.hasOwn(object(runtime.exports), './features/math'))
+
+  for (const [name, variant] of Object.entries({ ...featureFixtures, full })) {
     try {
       const { bytes, bundle } = await measure(target, sha, output && join(output, name), variant)
 

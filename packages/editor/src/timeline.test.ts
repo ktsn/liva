@@ -1,5 +1,5 @@
 import { builtinValues } from '../../runtime/src/full-resolution.ts'
-import { resolveComposition, type Definition } from '@liva/runtime'
+import { resolveComposition, type Definition } from '@liva-ui/runtime'
 import { renderTransition as render } from '../../runtime/src/evaluation/expression.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { compile } from '../../vite/src/compiler.ts'
@@ -148,6 +148,32 @@ describe('composition lifecycle timeline', () => {
       expect(row.frames.map((frame) => frame.value)).toEqual(['0', '1'])
     },
   )
+
+  it('keeps baseline order and appends lifecycle-only rows when targets share a property', () => {
+    const baseline = resolveComposition(source, {}, { layers: { base: true }, states: {} })
+    const rows = compositionLifecycleTracks(
+      source.name,
+      'leave',
+      baseline.presentation,
+      renderTransition(source.leave!, {}),
+    )
+
+    expect(rows.map(({ target, property }) => [target, property])).toEqual([
+      ['body', 'opacity'],
+      ['extra', 'opacity'],
+      ['body', 'translate'],
+    ])
+    expect(rows.map((row) => row.explicit.map((frame) => frame.value))).toEqual([
+      [],
+      ['0'],
+      ['10px 0'],
+    ])
+    expect(rows.map((row) => [row.fromValue, row.toValue])).toEqual([
+      ['1', '1'],
+      ['1', '0'],
+      ['', '10px 0'],
+    ])
+  })
 
   it('displays lifecycle-only targets without inventing a composition endpoint', () => {
     const baseline = resolveComposition(
@@ -332,11 +358,11 @@ describe('composition lifecycle resolved endpoints', () => {
   it.each(['enter', 'leave'] as const)(
     'distinguishes explicit %s endpoints from the completion baseline',
     (phase) => {
-      const presentation: import('@liva/runtime').RenderedState = {
+      const presentation: import('@liva-ui/runtime').RenderedState = {
         name: 'baseline',
         targets: [{ name: 'body', properties: [{ name: 'opacity', value: '1' }] }],
       }
-      const transition: import('@liva/runtime').Transition = {
+      const transition: import('@liva-ui/runtime').Transition = {
         timing: { kind: 'tween' as const, durationMs: 200, easing: 'linear' },
         targets: [
           {
@@ -375,7 +401,7 @@ describe('composition lifecycle resolved endpoints', () => {
   )
 
   it.each(['enter', 'leave'] as const)('uses implicit baseline endpoints for %s', (phase) => {
-    const presentation: import('@liva/runtime').RenderedState = {
+    const presentation: import('@liva-ui/runtime').RenderedState = {
       name: 'baseline',
       targets: [{ name: 'body', properties: [{ name: 'opacity', value: '0.8' }] }],
     }

@@ -1,7 +1,8 @@
+import { allFinite } from './finite.ts'
 import { springMotion } from '../spring/spring-motion.ts'
 import type { Timing } from '../../model/definition.ts'
 import type { LayoutAxes } from '../../model/layout.ts'
-import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { projectionDeterminant, type ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import { projectionTrajectory, type ProjectionTweenSampler } from './projection-trajectory.ts'
 
 export type { ProjectionTweenSampler } from './projection-trajectory.ts'
@@ -51,16 +52,20 @@ export function multiplyProjection(
   }
 }
 
+function finiteMatrix(matrix: ProjectionMatrix): boolean {
+  return allFinite([matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f])
+}
+
 /**
  * Inverts a finite affine snapshot. Exact singularity or numerically unrepresentable
  * determinant/inverse returns undefined; small finite scales are not replaced by epsilons.
  */
 export function inverseProjection(matrix: ProjectionMatrix): ProjectionMatrix | undefined {
-  if (![matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].every(Number.isFinite)) {
+  if (!finiteMatrix(matrix)) {
     return undefined
   }
 
-  const determinant = matrix.a * matrix.d - matrix.b * matrix.c
+  const determinant = projectionDeterminant(matrix)
 
   if (determinant === 0 || !Number.isFinite(determinant)) {
     return undefined
@@ -75,7 +80,7 @@ export function inverseProjection(matrix: ProjectionMatrix): ProjectionMatrix | 
     f: (matrix.b * matrix.e - matrix.a * matrix.f) / determinant,
   }
 
-  return Object.values(result).every(Number.isFinite) ? result : undefined
+  return finiteMatrix(result) ? result : undefined
 }
 
 const axes = ['x', 'y', 'width', 'height'] as const
@@ -89,7 +94,7 @@ function box(values: readonly number[]): ProjectionBox {
 }
 
 function measurableBox(value: ProjectionBox): boolean {
-  return vector(value).every(Number.isFinite) && value.width >= 0 && value.height >= 0
+  return allFinite(vector(value)) && value.width >= 0 && value.height >= 0
 }
 
 /**
@@ -110,6 +115,11 @@ function dimensionComponents(
   const rate = velocity / destination
 
   return scale > 0 && Number.isFinite(scale) && Number.isFinite(rate) ? [scale, rate] : undefined
+}
+
+/** Return a fresh result for each projection that settles without motion or a transform. */
+export function settleProjection<Reason extends string>(reason: Reason) {
+  return { kind: 'settle', reason } as const
 }
 
 /**
@@ -148,19 +158,19 @@ export function projectionMotion(
   tween?: ProjectionTweenSampler,
 ): ProjectionMotionResult {
   if (!start || !destination) {
-    return { kind: 'settle', reason: 'missing' }
+    return settleProjection('missing')
   }
 
   if (
     !measurableBox(start.box) ||
     !measurableBox(destination) ||
-    !vector(start.velocity).every(Number.isFinite)
+    !allFinite(vector(start.velocity))
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   if (!timing || !axes.some((axis) => selection[axis])) {
-    return { kind: 'settle', reason: 'inactive' }
+    return settleProjection('inactive')
   }
 
   const end = vector(destination)
@@ -171,13 +181,13 @@ export function projectionMotion(
     !dimensionComponents(initial[2], end[2], velocity[2]) ||
     !dimensionComponents(initial[3], end[3], velocity[3])
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const trajectory = projectionTrajectory(initial, end, velocity, timing, tween, springMotion)
 
   if (!trajectory) {
-    return { kind: 'settle', reason: 'inactive' }
+    return settleProjection('inactive')
   }
 
   return {
@@ -218,7 +228,7 @@ export function projectionComponents(
   if (
     !measurableBox(state.box) ||
     !measurableBox(destination) ||
-    !vector(state.velocity).every(Number.isFinite)
+    !allFinite(vector(state.velocity))
   ) {
     return undefined
   }
@@ -241,7 +251,7 @@ export function projectionComponents(
     velocityScaleY: vertical[1],
   }
 
-  return Object.values(result).every(Number.isFinite) ? result : undefined
+  return allFinite(Object.values(result)) ? result : undefined
 }
 
 /**
@@ -255,7 +265,7 @@ export function projectionState(
   components: ProjectionComponents,
   destination: ProjectionBox,
 ): ProjectionState | undefined {
-  if (!measurableBox(destination) || !Object.values(components).every(Number.isFinite)) {
+  if (!measurableBox(destination) || !allFinite(Object.values(components))) {
     return undefined
   }
 
@@ -283,9 +293,7 @@ export function projectionState(
     },
   }
 
-  return measurableBox(result.box) && vector(result.velocity).every(Number.isFinite)
-    ? result
-    : undefined
+  return measurableBox(result.box) && allFinite(vector(result.velocity)) ? result : undefined
 }
 
 /** One generated transform and cumulative correction for explicitly participating descendants. */
@@ -341,16 +349,16 @@ export function projectionTransform(
   if (
     !measurableBox(displayed) ||
     !measurableBox(destination) ||
-    ![origin.x, origin.y].every(Number.isFinite)
+    !allFinite([origin.x, origin.y])
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const horizontal = dimensionComponents(displayed.width, destination.width, 0)
   const vertical = dimensionComponents(displayed.height, destination.height, 0)
 
   if (!horizontal || !vertical) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const sx = horizontal[0]
@@ -383,7 +391,7 @@ export function projectionFrameTransform(
   const inverseAncestor = inverseProjection(ancestorCorrection)
 
   if (!inverseFrame || !inverseAncestor) {
-    return { kind: 'settle', reason: 'singular' }
+    return settleProjection('singular')
   }
 
   const cumulative = multiplyProjection(desiredFrame, inverseFrame)
@@ -399,16 +407,12 @@ export function projectionFrameTransform(
     y: Math.hypot(totalLocal.c, totalLocal.d),
   }
 
-  if (
-    ![...Object.values(matrix), ...Object.values(cumulative), scale.x, scale.y].every(
-      Number.isFinite,
-    )
-  ) {
-    return { kind: 'settle', reason: 'geometry' }
+  if (!finiteMatrix(matrix) || !finiteMatrix(cumulative) || !allFinite([scale.x, scale.y])) {
+    return settleProjection('geometry')
   }
 
   if (scale.x === 0 || scale.y === 0) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   return {

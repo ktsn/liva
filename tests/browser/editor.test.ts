@@ -991,26 +991,29 @@ test('previews an unsaved spring in a tween-only Motion and restores live playba
   await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(first).toHaveCSS('background-color', 'rgb(255, 0, 0)')
 
-  const live = await first.evaluateHandle((element) => ({
-    timing: new Promise<EffectTiming | undefined>((resolve) => {
-      function read() {
-        const [animation] = element.getAnimations()
+  // Vue flushes the click update before this later listener. The tween can finish
+  // and be removed before the next animation frame.
+  const live = await first.evaluateHandle((element) => {
+    const result: { timing?: EffectTiming } = {}
+    element.addEventListener(
+      'click',
+      () => {
+        result.timing = element.getAnimations()[0]?.effect?.getTiming()
+      },
+      { once: true },
+    )
 
-        if (animation) {
-          resolve(animation.effect?.getTiming())
-        } else {
-          requestAnimationFrame(read)
-        }
-      }
-
-      requestAnimationFrame(read)
-    }),
-  }))
-  await first.click()
-  expect(await live.evaluate(({ timing }) => timing)).toMatchObject({
-    duration: 50,
-    easing: 'linear',
+    return result
   })
-  await live.dispose()
+
+  try {
+    await first.click()
+    expect(await live.jsonValue()).toMatchObject({
+      timing: { duration: 50, easing: 'linear' },
+    })
+  } finally {
+    await live.dispose()
+  }
+
   await expect(first).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 })

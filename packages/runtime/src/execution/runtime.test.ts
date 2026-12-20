@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import type { Definition } from '../model/definition.ts'
+import type { Definition, LetBinding } from '../model/definition.ts'
 import type { ExecutionPort, RuntimeDiagnostic } from './execution-contracts.ts'
 import type { PresentationPlan } from './presentation-planner.ts'
 import { planReconciliation } from './presentation-planner.ts'
@@ -110,6 +110,124 @@ function setup(
 }
 
 describe('Runtime presentation coordination', () => {
+  it('retains accepted input when an object update fails and accepts a later correction', () => {
+    const inputs = { config: { enabled: false } }
+    const { runtime, errors } = setup(
+      {
+        name: 'settings',
+        parameters: [
+          {
+            name: 'config',
+            type: { kind: 'objectType', properties: [{ name: 'enabled', type: 'boolean' }] },
+          },
+        ],
+        layers: [
+          {
+            name: 'visible',
+            targets: [],
+            when: { kind: 'reference', path: ['config', 'enabled'] },
+          },
+        ],
+      },
+      inputs,
+    )
+
+    expect(runtime.composition.layers.visible).toBe(false)
+
+    inputs.config.enabled = true
+    runtime.updateParameters({ config: { enabled: 1 } })
+
+    expect(errors).toMatchObject([
+      { code: 'runtime.parameter', message: expect.stringContaining('config.enabled') },
+    ])
+    expect(runtime.environment.values().config).toEqual({ enabled: false })
+    expect(runtime.composition.layers.visible).toBe(false)
+
+    runtime.updateParameters(inputs)
+
+    expect(runtime.composition.layers.visible).toBe(true)
+  })
+
+  it.each([false, true])(
+    'compares shared object snapshots once when unbind changes values=%s',
+    (changed) => {
+      let reads = 0
+      let flag = false
+      const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue({
+        value: {
+          get flag() {
+            reads++
+
+            return flag
+          },
+        },
+        bind: () => () => {
+          flag = changed
+        },
+      })
+      const bindings: LetBinding[] = [
+        { name: 'item0', initializer: { kind: 'call', function: 'source', arguments: [] } },
+      ]
+
+      // Every level points twice at the preceding record. Expanding the tree
+      // would read the same source thousands of times on each snapshot.
+      for (let i = 1; i <= 12; i++) {
+        bindings.push({
+          name: `item${i}`,
+          initializer: {
+            kind: 'object',
+            properties: ['left', 'right'].map((name) => ({
+              name,
+              value: { kind: 'reference', path: [`item${i - 1}`] },
+            })),
+          },
+        })
+      }
+
+      const { runtime, errors } = setup(
+        {
+          name: 'shared',
+          letBindings: bindings,
+          layers: [
+            {
+              name: 'phase',
+              initialState: 'start',
+              targets: [],
+              states: ['start', 'ready', 'next'].map((name) => ({ name, targets: [] })),
+              transitions: ['start', 'ready'].map((from, index) => ({
+                from,
+                to: index === 0 ? 'ready' : 'next',
+                when: { kind: 'boolean', value: true },
+                transition: { targets: [] },
+              })),
+            },
+          ],
+        },
+        {},
+      )
+
+      try {
+        runtime.environment.clearBindings()()
+
+        expect(runtime.composition.states.phase).toBe('ready')
+
+        reads = 0
+        runtime.environment.clearBindings()()
+
+        expect(runtime.composition.states.phase).toBe(changed ? 'next' : 'ready')
+        expect(reads).toBe(2)
+        expect(errors).toEqual([])
+
+        reads = 0
+        runtime.dispose()
+
+        expect(reads).toBeLessThanOrEqual(2)
+      } finally {
+        factory.mockRestore()
+      }
+    },
+  )
+
   it('commits notifications from a bound reactive source', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
 
@@ -536,11 +654,19 @@ describe('Runtime presentation coordination', () => {
           createRuntime(execution, source, {}, (diagnostic) => errors.push(diagnostic)),
         ).toThrow(failure)
         expect(dispose).toHaveBeenCalledTimes(1)
+
         const expectedErrors = cleanupFails
-          ? [{ code: 'runtime.initialization-cleanup', error: cleanupFailure }]
+          ? [
+              {
+                code: 'runtime.initialization-cleanup',
+                message: String(cleanupFailure),
+                error: cleanupFailure,
+              },
+            ]
           : []
 
-        expect(errors.map(({ code, error }) => ({ code, error }))).toEqual(expectedErrors)
+        expect(errors).toEqual(expectedErrors)
+        expect(errors[0]?.error).toBe(cleanupFails ? cleanupFailure : undefined)
       } finally {
         factory.mockRestore()
       }

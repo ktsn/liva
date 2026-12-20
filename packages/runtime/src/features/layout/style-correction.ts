@@ -1,6 +1,7 @@
+import { allFinite } from './finite.ts'
 import { splitCss } from '../../motion/css-parts.ts'
 import { components, numeric } from '../../motion/computed-value.ts'
-import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { projectionDeterminant, type ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import { inverseProjection } from './projection.ts'
 
 /** Horizontal and vertical ellipse semiaxes in untransformed border-box CSS px. */
@@ -160,7 +161,7 @@ function correctionBasis(correction: CorrectionTransform) {
     inverse,
     x: Math.hypot(matrix.a, matrix.b),
     y: Math.hypot(matrix.c, matrix.d),
-    radial: Math.sqrt(Math.abs(matrix.a * matrix.d - matrix.b * matrix.c)),
+    radial: Math.sqrt(Math.abs(projectionDeterminant(matrix))),
   }
 }
 
@@ -224,7 +225,7 @@ export function correctBoxShadows(
       shadow.spread / scale.radial,
     ]
 
-    if (!lengths.every(Number.isFinite)) {
+    if (!allFinite(lengths)) {
       return undefined
     }
 

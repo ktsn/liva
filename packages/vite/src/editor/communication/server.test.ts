@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { mkdtemp, readFile, writeFile, rm, symlink, unlink, readdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, rm, symlink, unlink, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EditorService } from './server.ts'
-import type { EditorRequest } from '@liva/editor/protocol'
+import type { EditorRequest } from '@liva-ui/editor/protocol'
 
 vi.mock('node:fs/promises', { spy: true })
 
@@ -99,6 +99,35 @@ describe('guarded source transactions', () => {
     await expect(service.request({ ...first, edits: second.edits })).rejects.toMatchObject({
       status: 409,
     })
+  })
+
+  it('runs the next queued save after a rejected commit', async () => {
+    const invalid = await request('commit', "'invalid'")
+    const valid = await request('commit')
+
+    const failed = service.request(invalid)
+    const queued = service.request(valid)
+
+    await expect(failed).rejects.toMatchObject({ status: 422 })
+    await queued
+
+    expect(await readFile(join(root, 'Toggle.vue'), 'utf8')).toBe(
+      source.replace('duration: 350,', 'duration: 500,'),
+    )
+  })
+
+  it('allows the same commit to retry after a transient source conflict', async () => {
+    const commit = await request('commit')
+    const file = join(root, 'Toggle.vue')
+
+    await writeFile(file, source.replace('const label', 'const otherLabel'))
+
+    await expect(service.request(commit)).rejects.toMatchObject({ status: 409 })
+
+    await writeFile(file, source)
+    const saved = await service.request(commit)
+
+    expect(saved.hash).not.toBe(commit.baseHash)
   })
 
   it('rejects unknown paths, outside-root sources, and symlink replacements', async () => {
@@ -239,21 +268,38 @@ it('reuses an existing backup when saving the same source revision again', async
 })
 
 it('evicts the oldest commit identity after the bounded retry history fills', async () => {
-  const first = { ...(await request('commit')), edits: [] }
-
+  const first = await request('commit')
   await service.request(first)
 
-  for (let index = 0; index < 512; index++) {
-    await service.request({ ...first, requestId: crypto.randomUUID() })
+  const second = await request('commit', '550')
+  const saved = await service.request(second)
+  const replacement = { ...(await request('commit', '600')), requestId: first.requestId }
+
+  // Fill the real queue without compiling and rewriting the same file for every entry.
+  const fill = () =>
+    service['commits'].enqueue(
+      join(root, 'Toggle.vue'),
+      { ...second, requestId: crypto.randomUUID() },
+      async () => saved,
+    )
+
+  for (let size = 2; size < 512; size++) {
+    await fill()
   }
 
-  const changed = await service.request({
-    ...first,
-    edits: [{ op: 'set', path: 'toggle/layer/toggle/timing', value: 'tween(duration: 600)' }],
-  })
+  await expect(service.request(replacement)).rejects.toMatchObject({ status: 409 })
+
+  await fill()
+
+  expect(await service.request(second)).toEqual(saved)
+
+  const changed = await service.request(replacement)
 
   expect(changed.definition.layers[0].timingExpression).toMatchObject({
-    arguments: [{ name: 'duration', value: { kind: 'number', value: 600 } }],
+    arguments: [
+      { name: 'duration', value: { kind: 'number', value: 600 } },
+      { name: 'easing', value: { kind: 'reference', path: ['easeOut'] } },
+    ],
   })
 })
 
@@ -508,4 +554,40 @@ it('previews and saves equal lifecycle timing edits from distinct authored block
   expect(text.match(/@spring\(\)/g)).toHaveLength(2)
   expect(text).toContain('scale: .5')
   expect(text).toContain('<template><div>日本😀</div></template>\r\n<liva>')
+})
+
+it.each(['unrelated', 'symlink'])('preserves the source with a %s backup', async (kind) => {
+  const commit = await request('commit')
+  const dir = join(root, '.liva-backups')
+  await mkdir(dir)
+  const file = join(root, 'Toggle.vue')
+  const backup = join(dir, commit.baseHash + '.vue')
+  if (kind === 'symlink') {
+    await symlink(file, backup)
+  } else {
+    await writeFile(backup, 'wrong source')
+  }
+
+  await expect(service.request(commit)).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(file, 'utf8')).toBe(source)
+})
+
+it('checks backup bytes even when invalid UTF-8 decodes to a source character', async () => {
+  const file = join(root, 'Toggle.vue')
+  const original = source.replace('😀', '�')
+  await writeFile(file, original)
+  const commit = await request('commit')
+  const dir = join(root, '.liva-backups')
+  await mkdir(dir)
+  const backup = Buffer.concat(
+    original
+      .split('�')
+      .flatMap((part, index) =>
+        index ? [Buffer.from([255]), Buffer.from(part)] : [Buffer.from(part)],
+      ),
+  )
+  await writeFile(join(dir, commit.baseHash + '.vue'), backup)
+
+  await expect(service.request(commit)).rejects.toMatchObject({ status: 409 })
+  expect(await readFile(file, 'utf8')).toBe(original)
 })

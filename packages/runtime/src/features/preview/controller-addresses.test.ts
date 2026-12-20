@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import { controllerAddresses } from './controller-addresses.ts'
-import { LetBindingGraph } from '../../evaluation/let-bindings.ts'
+import { prepareLetBindingNodes } from '../../evaluation/let-bindings.ts'
 import type { Target, Property } from '../../model/definition.ts'
 
 it('resolves named controller attachments through aliases alongside inline attachments', () => {
@@ -9,7 +9,7 @@ it('resolves named controller attachments through aliases alongside inline attac
     function: 'link',
     arguments: [{ name: 'input', value: { kind: 'number', value: 10 } }],
   } as const
-  const graph = new LetBindingGraph([
+  const nodes = prepareLetBindingNodes([
     { name: 'alias', initializer: { kind: 'reference', path: ['named'] } },
     { name: 'named', initializer: controller },
   ])
@@ -26,7 +26,7 @@ it('resolves named controller attachments through aliases alongside inline attac
     },
   ]
 
-  const addresses = controllerAddresses(graph.nodes, targets)
+  const addresses = controllerAddresses(nodes, targets)
 
   expect(addresses.get('alias')).toBe(JSON.stringify([JSON.stringify(['box', 'translate'])]))
   expect(addresses.get('named')).toBe(addresses.get('alias'))

@@ -1,3 +1,4 @@
+import { projectionDeterminant } from './projection-matrix.ts'
 import { getOrAdd } from '../evaluation/map.ts'
 import { boxSize } from '../motion/box-size.ts'
 
@@ -189,7 +190,7 @@ export class LayoutReadBatch {
     this.#offsets.clear()
   }
 
-  private offset(child: Box, parent: Box) {
+  #offset(child: Box, parent: Box) {
     const offset = getOrAdd(this.#offsets, child.element, () => relativeOffset(child, parent))
 
     return offset
@@ -212,7 +213,7 @@ export class LayoutReadBatch {
         return { model }
       }
 
-      if (Math.abs(linear.a * linear.d - linear.b * linear.c) < 1e-10) {
+      if (Math.abs(projectionDeterminant(linear)) < 1e-10) {
         return { model }
       }
 
@@ -250,7 +251,7 @@ export class LayoutReadBatch {
     for (let index = boxes.length - 1; index > referenceIndex; index--) {
       const child = boxes[index]
       const parent = boxes[index - 1]
-      const offset = this.offset(child, parent)
+      const offset = this.#offset(child, parent)
 
       if (child.position === 'absolute') {
         containing = child.offsetParent

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { EditorController, type EditorBinding } from './controller.ts'
 import type { EditorReply, EditorRequest, Edit } from './communication/protocol.ts'
-import type { InstanceBinding } from '@liva/vue'
-import type { Definition } from '@liva/runtime'
+import type { InstanceBinding } from '@liva-ui/vue'
+import type { Definition } from '@liva-ui/runtime'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -195,8 +195,18 @@ describe('editor selection and saves', () => {
     expect(controller.inspection).toBeUndefined()
   })
 
-  it('saves a synchronized source and clears the draft', async () => {
+  it('clears the draft when all instances of the saved motion are synchronized', async () => {
     const { controller } = await setup(async () => reply)
+
+    controller.observe('mount', {
+      ...binding('Other source'),
+      source: 'other',
+      definition: { ...definition, layers: [] },
+    })
+    controller.observe('mount', {
+      ...binding('Other motion'),
+      definition: { ...definition, name: 'other' },
+    })
 
     controller.setDraft(edits)
     await controller.commit()
@@ -206,6 +216,40 @@ describe('editor selection and saves', () => {
     expect(controller.message).toContain('synchronized')
     expect(controller.stale).toBe(false)
   })
+
+  it.each(['unmounted', 'diverged'])(
+    'retains the draft when shared instances have %s during final inspection',
+    async (change) => {
+      const inspecting = deferred<void>()
+      const current = deferred<EditorReply>()
+      let committed = false
+      const { controller, first, second } = await setup(async (request) => {
+        if (committed) {
+          inspecting.resolve()
+          return current.promise
+        }
+
+        committed = request.action === 'commit'
+        return reply
+      })
+
+      controller.setDraft(edits)
+      const saving = controller.commit()
+      await inspecting.promise
+
+      if (change === 'unmounted') {
+        controller.observe('unmount', first)
+        controller.observe('unmount', second)
+      } else {
+        second.definition = { ...definition, layers: [] }
+      }
+
+      current.resolve(reply)
+
+      await expect(saving).rejects.toThrow('synchronization is pending')
+      expect(controller.draft).toEqual(edits)
+    },
+  )
 
   it('prevents overlapping saves and keeps retry identity after a transport failure', async () => {
     const saved = deferred<EditorReply>()

@@ -4,13 +4,14 @@ import {
   resolveLayerTracks,
   type LayerResolution,
   type Definition,
+  type Frame,
   type RenderedFrame,
   type Timing,
   type Transition,
   renderFrame,
   type RenderedState,
   resolveLifecycleTracks,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 
 export type LifecyclePhase = 'enter' | 'leave'
 
@@ -98,42 +99,53 @@ export function compositionLifecycleTracks(
   presentation: RenderedState,
   transition: Transition | undefined,
 ): TimelineTrack[] {
-  const resolved = resolveLifecycleTracks(
-    phase,
-    transition,
-    presentation,
-    (target, property) =>
-      presentation.targets
-        .find((item) => item.name === target)
-        ?.properties.find((item) => item.name === property)?.value ?? '',
-  )
-  const pairs = new Map<string, { target: string; property: string; value: string }>()
+  type Row = {
+    target: string
+    property: string
+    value: string
+    explicit?: readonly Frame[]
+    track?: ReturnType<typeof resolveLifecycleTracks>[number]
+  }
+
+  // Preserve presentation order, then append properties found only in the lifecycle.
+  const pairs = new Map<string, Row>()
+
+  function rowFor(target: string, property: string): Row {
+    const key = `${target}/${property}`
+    let row = pairs.get(key)
+
+    if (!row) {
+      row = { target, property, value: '' }
+      pairs.set(key, row)
+    }
+
+    return row
+  }
 
   for (const target of presentation.targets) {
     for (const property of target.properties) {
-      pairs.set(`${target.name}/${property.name}`, {
-        target: target.name,
-        property: property.name,
-        value: property.value,
-      })
+      rowFor(target.name, property.name).value = property.value
     }
   }
 
   for (const target of transition?.targets ?? []) {
     for (const property of target.properties) {
-      const key = `${target.name}/${property.name}`
-
-      if (!pairs.has(key)) {
-        pairs.set(key, { target: target.name, property: property.name, value: '' })
-      }
+      rowFor(target.name, property.name).explicit = property.keyframes
     }
   }
 
-  return [...pairs.values()].map(({ target, property, value }) => {
-    const track = resolved.find((item) => item.target === target && item.property === property)
-    const local = transition?.targets
-      .find((item) => item.name === target)
-      ?.properties.find((item) => item.name === property)
+  const resolved = resolveLifecycleTracks(
+    phase,
+    transition,
+    presentation,
+    (target, property) => rowFor(target, property).value,
+  )
+
+  for (const track of resolved) {
+    rowFor(track.target, track.property).track = track
+  }
+
+  return [...pairs.values()].map(({ target, property, value, explicit, track }) => {
     const timing = track?.timing
     const frames = track?.keyframes ?? [
       { offset: 0, value },
@@ -161,7 +173,7 @@ export function compositionLifecycleTracks(
       duration,
       diagnostic,
       frames,
-      explicit: local?.keyframes?.map((frame) => renderFrame(frame, {})) ?? [],
+      explicit: explicit?.map((frame) => renderFrame(frame, {})) ?? [],
       fromValue: frames.find((frame) => frame.offset === 0)?.value,
       toValue: phase === 'enter' ? value : frames.find((frame) => frame.offset === 1)?.value,
     }

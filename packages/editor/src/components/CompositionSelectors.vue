@@ -4,7 +4,7 @@ import { firstTransitionSource, transitionLabel } from '../compositions.ts'
 import AppButton from './common/AppButton.vue'
 import AppSelect from './common/AppSelect.vue'
 import CompositionChoice from './CompositionChoice.vue'
-import type { Composition, CompositionTransition, Layer } from '@liva/runtime'
+import type { Composition, CompositionTransition, Layer } from '@liva-ui/runtime'
 
 const props = defineProps<{
   layers: readonly Layer[]

@@ -1,9 +1,11 @@
+import { allFinite } from './finite.ts'
 import { springMotion } from '../spring/spring-motion.ts'
 import type { Timing } from '../../model/definition.ts'
 import type { LayoutAxes } from '../../model/layout.ts'
-import type { ProjectionMatrix } from '../../layout/projection-matrix.ts'
+import { projectionDeterminant, type ProjectionMatrix } from '../../layout/projection-matrix.ts'
 import {
   identityProjection,
+  settleProjection,
   inverseProjection,
   projectionFrameTransform,
   type ProjectionBox,
@@ -79,7 +81,7 @@ export function vectorShape({ points, invalidSize }: ProjectionVector): Projecti
 }
 
 function usableShape(value: ProjectionVector): boolean {
-  if (value.invalidSize || !value.points.every(Number.isFinite)) {
+  if (value.invalidSize || !allFinite(value.points)) {
     return false
   }
 
@@ -105,7 +107,7 @@ export function projectVector(
   frame: ProjectionMatrix,
 ): ProjectionVector | undefined {
   if (
-    ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+    !allFinite([box.x, box.y, box.width, box.height]) ||
     box.width < 0 ||
     box.height < 0 ||
     !inverseProjection(frame)
@@ -235,15 +237,11 @@ export function planProjectionVector(
   spring?: Parameters<typeof projectionTrajectory>[5],
 ): ProjectionMotionResultFor<ProjectionVectorState> {
   if (!start || !destination) {
-    return { kind: 'settle', reason: 'missing' }
+    return settleProjection('missing')
   }
 
-  if (
-    !usableShape(start.shape) ||
-    !start.velocity.every(Number.isFinite) ||
-    !usableShape(destination)
-  ) {
-    return { kind: 'settle', reason: 'geometry' }
+  if (!usableShape(start.shape) || !allFinite(start.velocity) || !usableShape(destination)) {
+    return settleProjection('geometry')
   }
 
   const selected = [
@@ -256,7 +254,7 @@ export function planProjectionVector(
   ]
 
   if (!timing || !selected.some(Boolean)) {
-    return { kind: 'settle', reason: 'inactive' }
+    return settleProjection('inactive')
   }
 
   const end = [...destination.points]
@@ -266,14 +264,14 @@ export function planProjectionVector(
   const velocity = selected.map((active, index) => (active ? observedVelocity[index] : 0))
 
   if (!usableEdge(initial, end, velocity, 0) || !usableEdge(initial, end, velocity, 2)) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const fixed = [fixedEdge(initial, end, velocity, 0), fixedEdge(initial, end, velocity, 2)]
   const trajectory = projectionTrajectory(initial, end, velocity, timing, tween, spring)
 
   if (!trajectory) {
-    return { kind: 'settle', reason: 'inactive' }
+    return settleProjection('inactive')
   }
 
   return {
@@ -353,19 +351,19 @@ export function projectionVectorTransform(
 ): ProjectionTransformResult {
   if (
     displayed.invalidSize ||
-    !displayed.points.every(Number.isFinite) ||
-    ![
+    !allFinite(displayed.points) ||
+    !allFinite([
       destination.x,
       destination.y,
       destination.width,
       destination.height,
       origin.x,
       origin.y,
-    ].every(Number.isFinite) ||
+    ]) ||
     destination.width < 0 ||
     destination.height < 0
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const [a, b, c, d, e, f] = displayed.points
@@ -374,7 +372,7 @@ export function projectionVectorTransform(
     (destination.width === 0 && (a !== 0 || b !== 0)) ||
     (destination.height === 0 && (c !== 0 || d !== 0))
   ) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   const desired = {
@@ -386,9 +384,8 @@ export function projectionVectorTransform(
     f: f,
   }
 
-  if (desired.a * desired.d - desired.b * desired.c === 0) {
-    const sign =
-      localToReference.a * localToReference.d - localToReference.b * localToReference.c < 0 ? -1 : 1
+  if (projectionDeterminant(desired) === 0) {
+    const sign = projectionDeterminant(localToReference) < 0 ? -1 : 1
 
     if (destination.width === 0 && destination.height > 0) {
       desired.a = desired.d * sign
@@ -400,7 +397,7 @@ export function projectionVectorTransform(
   }
 
   if (!inverseProjection(desired)) {
-    return { kind: 'settle', reason: 'geometry' }
+    return settleProjection('geometry')
   }
 
   return projectionFrameTransform(desired, localToReference, ancestorCorrection, origin)

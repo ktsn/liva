@@ -10,7 +10,7 @@ import {
   type CompositionTransition,
   type PropertySource,
   type TimingSource,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import type { TransitionEndpoints } from './compositions.ts'
 import type { Inspection } from './communication/protocol.ts'
 
@@ -314,7 +314,7 @@ export function typedEasingText(css: string, bindings: readonly string[] = []): 
 }
 
 export function typedTimingText(
-  timing: import('@liva/runtime').Timing,
+  timing: import('@liva-ui/runtime').Timing,
   bindings: readonly string[] = [],
 ): string {
   if (timing.kind === 'tween' && timing.durationMs === 0) {

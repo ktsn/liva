@@ -58,16 +58,41 @@ test.describe('layout transitions consumer', () => {
     const cards = await page.getByRole('listitem').elementHandles()
 
     async function reverseOrder() {
-      const sorting = page.waitForFunction(
-        () =>
-          [...document.querySelectorAll<HTMLElement>('[data-topic]')].filter(
-            (element) => element.style.transform,
-          ).length > 1,
-        undefined,
-        { timeout: 1_000 },
-      )
-      await Promise.all([sorting, reverse.click()])
+      const sorting = await reverse.evaluateHandle((button, topics) => {
+        let observed = false
+        const observer = new MutationObserver(() => {
+          const moving = topics.filter(
+            (topic) => topic instanceof HTMLElement && topic.style.transform,
+          )
+
+          if (moving.length > 1) {
+            observed = true
+            observer.disconnect()
+          }
+        })
+
+        // Start at click dispatch so input delays cannot consume the animation window.
+        function start() {
+          for (const topic of topics) {
+            observer.observe(topic, { attributes: true, attributeFilter: ['style'] })
+          }
+        }
+
+        button.addEventListener('click', start, { capture: true, once: true })
+
+        return () => {
+          button.removeEventListener('click', start, true)
+          observer.disconnect()
+          return observed
+        }
+      }, cards)
+
+      await reverse.click()
       await settled(page)
+
+      const observed = await sorting.evaluate((finish) => finish())
+      await sorting.dispose()
+      expect(observed).toBe(true)
     }
 
     await reverseOrder()
@@ -104,6 +129,9 @@ test.describe('layout transitions consumer', () => {
   })
 
   test('collapses the card while its details fade out', async ({ page }) => {
+    const collapseTime = Date.UTC(2026, 0, 1)
+    await page.clock.install({ time: collapseTime - 60_000 })
+
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
     const card = page.locator('[data-topic="garden"] .topic-card')
@@ -114,37 +142,89 @@ test.describe('layout transitions consumer', () => {
     await settled(page)
     const open = await card.evaluate((node) => node.getBoundingClientRect().height)
 
-    const overlapping = page.waitForFunction(
-      ({ closedHeight, openHeight }) => {
-        const topic = document.querySelector('[data-topic="garden"] .topic-card')
-        const content = document.getElementById('topic-details-garden')
-        const paragraph = content?.querySelector('p')
+    // A busy browser can skip every frame of the fade. Playwright controls layout
+    // frames, but the native opacity animation runs on the document timeline.
+    await page.clock.pauseAt(collapseTime)
+    const leave = await card.evaluateHandle((topic) => {
+      const content = topic.querySelector('#topic-details-garden')
+      const paragraph = content?.querySelector('p')
 
-        if (!topic || !content || !paragraph) {
-          return false
+      if (!content || !paragraph) {
+        throw new Error('Expected expanded topic details')
+      }
+
+      let fade: Animation | undefined
+      let start = 0
+
+      const observer = new MutationObserver(() => {
+        fade = content
+          .getAnimations()
+          .find(
+            (animation) =>
+              animation.playState === 'running' &&
+              animation.playbackRate > 0 &&
+              animation.effect instanceof KeyframeEffect &&
+              animation.effect.getKeyframes().some((frame) => 'opacity' in frame),
+          )
+
+        if (fade) {
+          observer.disconnect()
+          start = performance.now()
+          fade.pause()
         }
+      })
+      observer.observe(content, { attributes: true, attributeFilter: ['style'] })
 
-        const height = topic.getBoundingClientRect().height
-        const style = getComputedStyle(content)
-        const opacity = Number(style.opacity)
-        const { left, top, width } = paragraph.getBoundingClientRect()
+      return {
+        sample() {
+          if (!fade) {
+            throw new Error('Expected a leave animation on collapse')
+          }
 
-        return (
-          height < openHeight &&
-          height > closedHeight &&
-          style.position === 'absolute' &&
-          opacity > 0 &&
-          opacity < 1 &&
-          document.elementFromPoint(left + width / 2, top + 2) === paragraph
-        )
-      },
-      { closedHeight: closed, openHeight: open },
-      { timeout: 1_000 },
-    )
-    await Promise.all([overlapping, toggle.click()])
+          fade.currentTime = (performance.now() - start) * fade.playbackRate
+          const style = getComputedStyle(content)
+          const { left, top, width } = paragraph.getBoundingClientRect()
 
+          return {
+            height: topic.getBoundingClientRect().height,
+            position: style.position,
+            opacity: Number(style.opacity),
+            hit: document.elementFromPoint(left + width / 2, top + 2) === paragraph,
+          }
+        },
+        resume() {
+          fade?.play()
+        },
+      }
+    })
+
+    await toggle.click()
+
+    let height = open
+    let opacity = 1
+
+    // Sample two frames within the 180 ms leave to require concurrent progress.
+    for (let frame = 0; frame < 2; frame++) {
+      await page.clock.runFor(48)
+      const sample = await leave.evaluate((state) => state.sample())
+
+      expect(sample.height).toBeLessThan(height)
+      expect(sample.height).toBeGreaterThan(closed)
+      expect(sample.position).toBe('absolute')
+      expect(sample.opacity).toBeGreaterThan(0)
+      expect(sample.opacity).toBeLessThan(opacity)
+      expect(sample.hit).toBe(true)
+
+      height = sample.height
+      opacity = sample.opacity
+    }
+
+    await leave.evaluate((state) => state.resume())
+    await leave.dispose()
+    await page.clock.resume()
     await expect(details).not.toBeAttached()
     await settled(page)
+
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(await card.evaluate((node) => node.getBoundingClientRect().height)).toBe(closed)
     expect(errors).toEqual([])

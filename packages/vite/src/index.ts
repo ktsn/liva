@@ -1,14 +1,14 @@
 import { emitLayerProgram } from './layer-program.ts'
-import { decodeBundle, type Definition } from '@liva/runtime'
-import { hasLifecycle } from '@liva/runtime/internal'
+import { decodeBundle, type Definition } from '@liva-ui/runtime'
+import { hasLifecycle } from '@liva-ui/runtime/internal'
 import { planPresence, PresenceError, presenceReferencePlugin } from './features/presence/index.ts'
 import { fileURLToPath } from 'node:url'
 import { emitFeatures } from './features.ts'
 import { staticTiming } from './static-timing.ts'
 import { installEditorPage } from './editor/page.ts'
 import { EditorService } from './editor/communication/server.ts'
-import type { HmrContext, Plugin, Rollup, ViteDevServer } from 'vite-plus'
-import { normalizePath } from 'vite-plus'
+import type { HmrContext, Plugin, Rollup, ViteDevServer } from 'vite'
+import { normalizePath } from 'vite'
 import {
   compile,
   compileSfc,
@@ -24,8 +24,8 @@ function editorAsset(id: string) {
 }
 
 const pluginEntry = fileURLToPath(import.meta.url)
-const editorEntry = editorAsset('@liva/editor/client')
-const compiledVue = '@liva/vue/compiled'
+const editorEntry = editorAsset('@liva-ui/editor/client')
+const compiledVue = '@liva-ui/vue/compiled'
 
 type TransformContext = Pick<Rollup.TransformPluginContext, 'error' | 'warn'>
 
@@ -214,7 +214,7 @@ export default function liva(): [Plugin, Plugin] {
     enforce: 'pre',
     config() {
       return {
-        optimizeDeps: { exclude: ['@liva/vue', compiledVue] },
+        optimizeDeps: { exclude: ['@liva-ui/vue', compiledVue] },
       }
     },
     configureServer(devServer) {
@@ -224,7 +224,7 @@ export default function liva(): [Plugin, Plugin] {
       installEditorPage(devServer)
     },
     async resolveId(id, importer) {
-      if (id === '@liva/vue') {
+      if (id === '@liva-ui/vue') {
         return '\0liva:vue-plugin'
       }
 
@@ -242,8 +242,8 @@ export default function liva(): [Plugin, Plugin] {
 
       const generated = /^liva:runtime(\/features\/[a-zA-Z0-9/-]+)?$/.exec(id)
       const runtime = generated
-        ? `@liva/runtime${generated[1] ?? ''}`
-        : importer === editorEntry && /^@liva\/runtime(?:\/|$)/.test(id)
+        ? `@liva-ui/runtime${generated[1] ?? ''}`
+        : importer === editorEntry && /^@liva-ui\/runtime(?:\/|$)/.test(id)
           ? id
           : undefined
 
@@ -263,8 +263,8 @@ export default function liva(): [Plugin, Plugin] {
     },
     load(id) {
       if (id === '\0liva:workspace') {
-        const style = editorAsset('@liva/editor/workspace.css')
-        const workspace = editorAsset('@liva/editor/workspace')
+        const style = editorAsset('@liva-ui/editor/workspace.css')
+        const workspace = editorAsset('@liva-ui/editor/workspace')
 
         return `import ${JSON.stringify(style)}; import ${JSON.stringify(workspace)};`
       }

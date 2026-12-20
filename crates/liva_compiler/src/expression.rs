@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -31,6 +32,8 @@ pub enum Type {
     Event,
     Controller(&'static [crate::builtins::Field]),
     Record(&'static [crate::builtins::Field]),
+    // Aliases can embed the same inferred record in several enclosing objects.
+    Object(Arc<[(String, Type)]>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -40,7 +43,7 @@ pub struct Name {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Argument {
+pub struct NamedEntry {
     pub name: Name,
     pub value: Expression,
 }
@@ -48,9 +51,12 @@ pub struct Argument {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ExpressionKind {
+    Object {
+        properties: Vec<NamedEntry>,
+    },
     Call {
         function: Name,
-        arguments: Vec<Argument>,
+        arguments: Vec<NamedEntry>,
     },
     Number {
         value: f64,
@@ -100,6 +106,25 @@ pub enum PrimitiveCategory {
 }
 
 impl Type {
+    /// Members in declaration order for expression checking and editor queries.
+    pub(crate) fn members(&self) -> impl Iterator<Item = (&str, &Type)> {
+        let (builtin, inferred): (&[_], &[_]) = match self {
+            Self::Record(fields) | Self::Controller(fields) => (fields, &[]),
+            Self::Object(fields) => (&[], fields),
+            _ => (&[], &[]),
+        };
+
+        builtin
+            .iter()
+            .map(|field| (field.name, &field.value_type))
+            .chain(inferred.iter().map(|(name, ty)| (name.as_str(), ty)))
+    }
+
+    pub(crate) fn member(&self, name: &str) -> Option<&Type> {
+        self.members()
+            .find_map(|(key, ty)| (key == name).then_some(ty))
+    }
+
     /// The primitive category of a scalar value; records and opaque built-ins have none.
     pub fn primitive_category(&self) -> Option<PrimitiveCategory> {
         match self {
@@ -129,8 +154,8 @@ impl Type {
     }
 
     /// Whether every value represented by this source type is permitted by `destination`.
-    /// String sets compare decoded values, ignoring duplicates and order. Other types
-    /// retain exact compatibility, including the existing record/controller contracts.
+    /// String sets compare decoded values, ignoring duplicates and order. Object
+    /// literals must supply exactly the declared record fields, in any order.
     pub fn is_assignable_to(&self, destination: &Self) -> bool {
         match (self, destination) {
             (Self::StringLiteral(_) | Self::StringUnion(_), Self::String) => true,
@@ -142,6 +167,13 @@ impl Type {
             (Self::StringUnion(source), Self::StringUnion(target)) => {
                 source.iter().all(|member| target.contains(member))
             }
+            (Self::Object(fields), Self::Record(expected)) => {
+                fields.len() == expected.len()
+                    && expected.iter().all(|field| {
+                        self.member(field.name)
+                            .is_some_and(|ty| ty.is_assignable_to(&field.value_type))
+                    })
+            }
             _ => self == destination,
         }
     }
@@ -149,6 +181,18 @@ impl Type {
 
 impl fmt::Display for Type {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Repeated aliases can expand exponentially. Bound the whole diagnostic or
+        // hover by field count without truncating the inferred types themselves.
+        self.format_type(formatter, &mut 256)
+    }
+}
+
+impl Type {
+    fn format_type(
+        &self,
+        formatter: &mut fmt::Formatter<'_>,
+        fields_left: &mut usize,
+    ) -> fmt::Result {
         match self {
             Self::Number => formatter.write_str("number"),
             Self::Boolean => formatter.write_str("boolean"),
@@ -175,15 +219,22 @@ impl fmt::Display for Type {
             Self::Target => formatter.write_str("target"),
             Self::Event => formatter.write_str("event"),
             Self::Controller(_) => formatter.write_str("controller"),
-            Self::Record(fields) => {
+            Self::Record(_) | Self::Object(_) => {
                 formatter.write_str("{ ")?;
 
-                for (index, field) in fields.iter().enumerate() {
+                for (index, (name, ty)) in self.members().enumerate() {
                     if index > 0 {
                         formatter.write_str(", ")?;
                     }
 
-                    write!(formatter, "{}: {}", field.name, field.value_type)?;
+                    if *fields_left == 0 {
+                        formatter.write_str("…")?;
+                        break;
+                    }
+
+                    *fields_left -= 1;
+                    write!(formatter, "{name}: ")?;
+                    ty.format_type(formatter, fields_left)?;
                 }
 
                 formatter.write_str(" }")
@@ -211,6 +262,25 @@ fn operand(expr: &Expr, index: usize) -> Result<Expr, TypeError> {
     expr.operands()
         .nth(index)
         .ok_or_else(|| expr.error("Expected expression"))
+}
+
+fn output_entries(expr: &Expr, scope: &Scope) -> Result<Vec<NamedEntry>, TypeError> {
+    expr.named_entries()
+        .map(|entry| {
+            Ok(NamedEntry {
+                name: Name {
+                    text: entry
+                        .name()
+                        .ok_or_else(|| expr.error("Expected entry name"))?
+                        .text(),
+                },
+                value: entry
+                    .value()
+                    .ok_or_else(|| expr.error("Expected entry value"))?
+                    .to_output(scope)?,
+            })
+        })
+        .collect()
 }
 
 impl ExprExt for Expr {
@@ -290,25 +360,14 @@ impl ExprExt for Expr {
                 let symbol = scope.get(&first.text()).ok_or_else(|| {
                     name_error(first, format!("Unknown variable: {}", first.text()))
                 })?;
-
-                let mut value_type = match &symbol.kind {
-                    SymbolKind::Value(value_type) => value_type,
-                    SymbolKind::Function(_) => {
-                        return Err(name_error(first, "Functions cannot be used as values"));
-                    }
-                    SymbolKind::Pending => {
-                        return Err(name_error(
-                            first,
-                            format!("Unresolved variable: {}", first.text()),
-                        ));
-                    }
-                };
+                let mut kind = symbol.kind.clone();
+                let mut current = first;
 
                 for member in path.iter().skip(1) {
-                    value_type = scope
-                        .member_type(&first.text(), value_type, &member.text())
+                    kind = scope
+                        .member_type(&first.text(), &kind, &member.text())
                         .ok_or_else(|| {
-                            if *value_type == Type::Target {
+                            if matches!(kind, SymbolKind::Value(Type::Target)) {
                                 return name_error(
                                     member,
                                     format!(
@@ -327,29 +386,76 @@ impl ExprExt for Expr {
                                 ),
                             )
                         })?;
+                    current = member;
                 }
 
-                if *value_type == crate::scope::ANIMATION_PROPERTY {
-                    return Err(self.error("Expected an animation property event"));
+                match kind {
+                    SymbolKind::Value(crate::scope::ANIMATION_PROPERTY) => {
+                        Err(self.error("Expected an animation property event"))
+                    }
+                    SymbolKind::Value(value_type) => Ok(value_type),
+                    SymbolKind::Namespace(_) => {
+                        Err(name_error(current, "Namespace cannot be used as a value"))
+                    }
+                    SymbolKind::Function(_) => {
+                        Err(name_error(current, "Functions cannot be used as values"))
+                    }
+                    SymbolKind::Pending => Err(name_error(
+                        current,
+                        format!("Unresolved variable: {}", current.text()),
+                    )),
+                }
+            }
+            ExprView::Object => {
+                let mut fields = vec![];
+                let mut seen = BTreeSet::new();
+
+                for entry in self.named_entries() {
+                    let name = entry
+                        .name()
+                        .ok_or_else(|| self.error("Expected property name"))?;
+
+                    if !seen.insert(name.text()) {
+                        return Err(name_error(
+                            &name,
+                            format!("Duplicate property: {}", name.text()),
+                        ));
+                    }
+
+                    let value = entry
+                        .value()
+                        .ok_or_else(|| self.error("Expected property value"))?;
+                    let ty = value.check(scope)?;
+
+                    // Controller ownership is tracked by the binding that declares the call.
+                    if matches!(ty, Type::Controller(_)) {
+                        return Err(value.error("Controllers cannot be stored in object literals"));
+                    }
+
+                    fields.push((name.text(), ty));
                 }
 
-                Ok(value_type.clone())
+                Ok(Type::Object(fields.into()))
             }
             ExprView::Call => {
-                let function = self
-                    .function()
+                let function = self.function_name();
+                let name = self
+                    .function_path()
+                    .last()
                     .ok_or_else(|| self.error("Expected function name"))?;
-                let symbol = scope.get(&function.text()).ok_or_else(|| {
-                    name_error(&function, format!("Unknown function: {}", function.text()))
-                })?;
-                let SymbolKind::Function(metadata) = &symbol.kind else {
+                let kind = scope
+                    .lookup(&function)
+                    .ok_or_else(|| name_error(&name, format!("Unknown function: {function}")))?;
+
+                let SymbolKind::Function(metadata) = kind else {
                     return Err(name_error(
-                        &function,
-                        format!("Value is not callable: {}", function.text()),
+                        &name,
+                        format!("Value is not callable: {function}"),
                     ));
                 };
+
                 let mut seen = BTreeSet::new();
-                let arguments: Vec<_> = self.arguments().collect();
+                let arguments: Vec<_> = self.named_entries().collect();
 
                 for argument in &arguments {
                     let name = argument
@@ -385,7 +491,7 @@ impl ExprExt for Expr {
                     if parameters.is_empty() {
                         return Err(name_error(
                             &name,
-                            format!("Unknown argument for {}: {}", function.text(), name.text()),
+                            format!("Unknown argument for {}: {}", function, name.text()),
                         ));
                     }
 
@@ -395,7 +501,7 @@ impl ExprExt for Expr {
                     {
                         return Err(value.error(format!(
                             "Invalid argument type for {}.{}: expected {}, got {}",
-                            function.text(),
+                            function,
                             name.text(),
                             parameters[0].value_type,
                             actual
@@ -427,16 +533,14 @@ impl ExprExt for Expr {
                         .map(|parameter| parameter.name)
                         .collect::<Vec<_>>()
                         .join(", ");
-                    return Err(self.error(format!(
-                        "Missing argument for {}: {}",
-                        function.text(),
-                        missing
-                    )));
+                    return Err(
+                        self.error(format!("Missing argument for {}: {}", function, missing))
+                    );
                 }
 
                 Err(self.error(format!(
                     "Incompatible argument groups for {}: {}",
-                    function.text(),
+                    function,
                     seen.into_iter().collect::<Vec<_>>().join(", ")
                 )))
             }
@@ -520,28 +624,12 @@ impl ExprExt for Expr {
             ExprView::Parenthesized => return operand(self, 0)?.to_output(scope),
             ExprView::Call => ExpressionKind::Call {
                 function: Name {
-                    text: self
-                        .function()
-                        .ok_or_else(|| self.error("Expected function name"))?
-                        .text(),
+                    text: self.function_name(),
                 },
-                arguments: self
-                    .arguments()
-                    .map(|argument| {
-                        Ok(Argument {
-                            name: Name {
-                                text: argument
-                                    .name()
-                                    .ok_or_else(|| self.error("Expected argument name"))?
-                                    .text(),
-                            },
-                            value: argument
-                                .value()
-                                .ok_or_else(|| self.error("Expected argument value"))?
-                                .to_output(scope)?,
-                        })
-                    })
-                    .collect::<Result<_, TypeError>>()?,
+                arguments: output_entries(self, scope)?,
+            },
+            ExprView::Object => ExpressionKind::Object {
+                properties: output_entries(self, scope)?,
             },
             ExprView::Unary => ExpressionKind::Unary {
                 operator: self.operator().unwrap_or_default(),

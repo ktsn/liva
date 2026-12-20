@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { createApp, nextTick, shallowReactive, type App } from 'vue'
-import type { Timing } from '@liva/runtime'
+import type { Timing } from '@liva-ui/runtime'
 import type { Edit } from '../communication/protocol.ts'
 import type { TrackProvenance } from '../provenance.ts'
 import type { TimelineTrack } from '../timeline.ts'

@@ -127,6 +127,7 @@ it('releases listeners and resets the snapshot on disposal', async () => {
     binding.element.blur()
     binding.element.focus()
     await userEvent.hover(binding.element)
+    await userEvent.click(binding.element)
     await nextFrame()
 
     expect(binding.updates).toHaveLength(previous)
@@ -265,7 +266,7 @@ it('samples hover for a transient handler before releasing its subscription', as
             from: 'idle',
             to: 'done',
             event: { kind: 'reference', path: ['pointer', 'release'] },
-            eventBindings: [localInteraction],
+            letBindings: [localInteraction],
             when: { kind: 'reference', path: ['ui', 'hover'] },
             transition: { targets: [] },
           },

@@ -1,5 +1,7 @@
-import { isExpressionRecord, type Definition, type Expression } from '@liva/runtime'
-import { definitionTargetNames, standardFeatureScope } from '@liva/runtime/internal'
+import { isExpressionRecord, type Definition, type Expression } from '@liva-ui/runtime'
+import { definitionTargetNames, standardFeatureScope } from '@liva-ui/runtime/internal'
+
+import { functionFeatures } from './features.ts'
 
 const scalar = (member: string) => `evaluateScalar(e.${member},v,i)`
 
@@ -10,10 +12,15 @@ function operator(expression: Expression, locals: ReadonlySet<string>): string {
       ? `(e)=>evaluateBuiltinReference(e,${name}Feature.scope().constants[${JSON.stringify(name)}])`
       : 'evaluateLocal'
   }
+  if (expression.kind === 'object') {
+    return 'evaluatedArguments'
+  }
+
   if (expression.kind === 'call') {
     const name = expression.function
-    return Object.hasOwn(standardFeatureScope.functions, name)
-      ? `(e,v,i)=>${name}Feature.scope().functions[${JSON.stringify(name)}](evaluatedArguments(e,v,i))`
+    const feature = functionFeatures.get(name)
+    return feature
+      ? `(e,v,i)=>${feature}Feature.scope().functions[${JSON.stringify(name)}](evaluatedArguments(e,v,i))`
       : 'evaluateReactive'
   }
   if (expression.kind === 'unary') {

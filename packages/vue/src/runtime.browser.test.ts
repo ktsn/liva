@@ -5,8 +5,10 @@ import {
   defineComponent,
   h,
   nextTick,
+  reactive,
   ref,
   resolveDirective,
+  watch,
   withDirectives,
   type App,
 } from 'vue'
@@ -18,7 +20,7 @@ import {
   decodeBundle,
   type Definition,
   type RuntimeDiagnostic,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 import * as functions from '../../runtime/src/__test__/helpers/builtins.ts'
 import { type InstanceBinding, type LivaOptions } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
@@ -40,13 +42,14 @@ afterEach(() => {
 })
 
 async function mount(
-  reactive = false,
+  useReactiveFixture = false,
   initial?: string | Record<string, unknown> | null,
   override?: Definition,
   source?: LivaOptions['source'],
+  { compiled = false, onDiagnostic }: { compiled?: boolean; onDiagnostic?: () => void } = {},
 ) {
   const value = ref<string | Record<string, unknown> | null | undefined>(
-    reactive ? { checked: false } : initial === undefined ? { mode: 'off' } : initial,
+    useReactiveFixture ? { checked: false } : initial === undefined ? { mode: 'off' } : initial,
   )
   const name = ref(override?.name ?? 'toggle')
   const shown = ref(true)
@@ -55,7 +58,7 @@ async function mount(
   const errors: RuntimeDiagnostic[] = []
   const def =
     override ??
-    (reactive
+    (useReactiveFixture
       ? {
           ...decodeBundle(JSON.stringify(reactiveFixture)).definitions[0],
           events: [{ name: 'ready', when: { kind: 'reference', path: ['checked'] } as const }],
@@ -76,7 +79,14 @@ async function mount(
                   [bind, undefined, target.value],
                 ]),
               ]),
-              [[liva, value.value, name.value]],
+              [
+                [
+                  liva,
+                  compiled ? { value: value.value, owner: [] } : value.value,
+                  name.value,
+                  { compiled },
+                ],
+              ],
             )
           : null
     },
@@ -90,7 +100,10 @@ async function mount(
     createTestLivaPlugin({
       source,
       observe: (event, binding) => records.push({ event, binding }),
-      onDiagnostic: (error) => errors.push(error),
+      onDiagnostic(error) {
+        errors.push(error)
+        onDiagnostic?.()
+      },
     }),
   )
 
@@ -101,6 +114,70 @@ async function mount(
   await Promise.resolve()
 
   return { value, name, shown, target, records, errors, host, app }
+}
+
+function mountQueuedPatches(motion: Definition, initial: Record<string, unknown>) {
+  const inputs = ref(initial)
+  let finalInputs: Record<string, unknown> | null
+  const shown = ref(true)
+  const trigger = ref(false)
+  const records: string[] = []
+
+  // Patch the parent again while Vue is updating its child.
+  const child = defineComponent({
+    props: { trigger: Boolean },
+    setup(props) {
+      watch(
+        () => props.trigger,
+        () => {
+          if (finalInputs) {
+            inputs.value = finalInputs
+          } else {
+            shown.value = false
+          }
+        },
+      )
+
+      return () => h('span')
+    },
+  })
+  const component = defineComponent({
+    livaDefinitions: [motion],
+    setup() {
+      const liva = resolveDirective('liva')!
+      const bind = resolveDirective('liva-target')!
+
+      return () =>
+        shown.value
+          ? withDirectives(
+              h('div', [
+                h(child, { trigger: trigger.value }),
+                withDirectives(h('div', { 'data-target': 'thumb' }), [[bind, undefined, 'thumb']]),
+              ]),
+              [[liva, inputs.value, motion.name]],
+            )
+          : null
+    },
+  })
+  const host = document.createElement('div')
+  const app = createApp(component).use(
+    createTestLivaPlugin({
+      observe: (event) => records.push(event),
+    }),
+  )
+
+  apps.push(app)
+  app.mount(host)
+
+  function patch(first: Record<string, unknown>, last: Record<string, unknown> | null) {
+    finalInputs = last
+    trigger.value = !trigger.value
+    inputs.value = first
+
+    return nextTick()
+  }
+
+  return { host, records, patch, shown }
 }
 
 describe('Vue motion directives', () => {
@@ -419,6 +496,274 @@ describe('Vue motion directives', () => {
     expect(errors).toEqual([])
   })
 
+  const theme: Definition = {
+    name: 'theme',
+    parameters: [
+      {
+        name: 'settings',
+        type: {
+          kind: 'objectType',
+          properties: [
+            {
+              name: 'color',
+              type: { kind: 'objectType', properties: [{ name: 'opacity', type: 'number' }] },
+            },
+          ],
+        },
+      },
+    ],
+    layers: [
+      {
+        name: 'base',
+        targets: [
+          {
+            name: 'thumb',
+            properties: [
+              {
+                name: 'opacity',
+                value: {
+                  kind: 'template',
+                  parts: [{ kind: 'reference', path: ['settings', 'color', 'opacity'] }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+
+  it.each([false, true])(
+    'tracks only declared inputs once per change (compiled %s)',
+    async (compiled) => {
+      const opacity = vi.fn<() => number>(() => 0.3)
+      const unused = vi.fn<() => void>()
+      const settings = reactive({
+        color: {
+          get opacity() {
+            return opacity()
+          },
+        },
+        ignored: 1,
+        get unrelated() {
+          return unused()
+        },
+      })
+
+      const { value, host } = await mount(false, { settings }, theme, undefined, { compiled })
+
+      expect(unused).not.toHaveBeenCalled()
+      expect(opacity).toHaveBeenCalledOnce()
+
+      settings.ignored++
+
+      await nextTick()
+
+      expect(opacity).toHaveBeenCalledOnce()
+
+      value.value = { settings: { color: { opacity: 0.5 } } }
+
+      await nextTick()
+
+      settings.color = { opacity: 0.6 }
+
+      await nextTick()
+
+      expect(host.querySelector<HTMLElement>('[data-target="thumb"]')?.style.opacity).toBe('0.5')
+    },
+  )
+
+  it.each([false, true])(
+    'preserves event edges across two queued patches (object %s)',
+    async (nested) => {
+      const type = nested
+        ? ({ kind: 'objectType', properties: [{ name: 'active', type: 'boolean' }] } as const)
+        : 'boolean'
+      const motion: Definition = {
+        name: 'toggle',
+        parameters: [{ name: 'input', type }],
+        layers: [],
+        events: [
+          {
+            name: 'ready',
+            when: { kind: 'reference', path: nested ? ['input', 'active'] : ['input'] },
+          },
+        ],
+      }
+      const values = (active: boolean) => ({ input: nested ? { active } : active })
+      const { host, patch, records } = mountQueuedPatches(motion, values(false))
+      const ready = vi.fn<() => void>()
+
+      host.addEventListener('liva-ready', ready)
+
+      await patch(values(true), values(false))
+
+      expect(ready).toHaveBeenCalledOnce()
+      expect(records).toEqual(['mount', 'update', 'update'])
+    },
+  )
+
+  it('ignores queued patches after the element is removed in the same tick', async () => {
+    const { records, patch } = mountQueuedPatches(theme, { settings: { color: { opacity: 0.2 } } })
+
+    await patch({ settings: { color: { opacity: 0.4 } } }, null)
+
+    expect(records).toEqual(['mount', 'unmount'])
+  })
+
+  it('keeps only the last input watcher when Vue patches twice before updated hooks run', async () => {
+    const stale = reactive({ color: { opacity: 0.4 } })
+    const latest = reactive({ color: { opacity: 0.6 } })
+    const { host, records, patch, shown } = mountQueuedPatches(theme, {
+      settings: { color: { opacity: 0.2 } },
+    })
+    const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
+
+    await patch({ settings: stale }, { settings: latest })
+
+    expect(thumb?.style.opacity).toBe('0.6')
+
+    stale.color.opacity = 0.8
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.6')
+
+    latest.color.opacity = 0.7
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.7')
+
+    shown.value = false
+
+    await nextTick()
+
+    stale.color.opacity = 0.9
+
+    await nextTick()
+
+    expect(records.at(-1)).toBe('unmount')
+  })
+
+  it('releases the watcher when the initial validation callback unmounts the app', async () => {
+    const settings = reactive<{ color?: { opacity: number } }>({})
+    const { value, records, app, errors } = await mount(
+      false,
+      { settings: { color: { opacity: 0.3 } } },
+      theme,
+      undefined,
+      {
+        onDiagnostic: () => app.unmount(),
+      },
+    )
+
+    value.value = { settings }
+
+    await nextTick()
+
+    expect(errors.map(({ code }) => code)).toEqual(['runtime.parameter'])
+    expect(records.at(-1)?.event).toBe('unmount')
+
+    apps.splice(apps.indexOf(app), 1)
+
+    const opacity = vi.fn<() => number>(() => 0.5)
+
+    settings.color = {
+      get opacity() {
+        return opacity()
+      },
+    }
+
+    await nextTick()
+
+    expect(opacity).not.toHaveBeenCalled()
+    expect(records.at(-1)?.event).toBe('unmount')
+  })
+
+  it('tracks declared non-enumerable keys and stops tracking on unmount', async () => {
+    const color = reactive(
+      Object.defineProperty({ opacity: 0.2 }, 'opacity', { enumerable: false }),
+    )
+    const read = vi.fn<() => typeof color>(() => color)
+    const settings = {
+      get color() {
+        return read()
+      },
+    }
+    const { host, shown } = await mount(false, { settings }, theme)
+    const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
+
+    color.opacity = 0.4
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.4')
+
+    shown.value = false
+
+    await nextTick()
+
+    read.mockClear()
+    color.opacity = 0.6
+
+    await nextTick()
+
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('mounts when a missing required property becomes available in place', async () => {
+    const settings = reactive<{ color?: { opacity: number } }>({})
+    const { errors, host, records } = await mount(false, { settings }, theme)
+
+    expect(errors.map(({ code }) => code)).toEqual(['vue.initialization'])
+
+    settings.color = { opacity: 0.7 }
+
+    await nextTick()
+
+    expect(records.map(({ event }) => event)).toContain('mount')
+    expect(host.querySelector<HTMLElement>('[data-target="thumb"]')?.style.opacity).toBe('0.7')
+  })
+
+  it('keeps getter failures inside runtime diagnostics when replacing primitive inputs', async () => {
+    const { value, errors, records } = await mount()
+    const error = new Error('failed input')
+
+    value.value = {
+      get mode() {
+        throw error
+      },
+    }
+
+    await nextTick()
+
+    expect(errors).toMatchObject([{ code: 'runtime.parameter', error }])
+    expect(records.map(({ event }) => event)).not.toContain('unmount')
+  })
+
+  it('recovers after an invalid nested parameter changes in place', async () => {
+    const settings = reactive<{ color: { opacity: number | string } }>({ color: { opacity: 0.2 } })
+    const { errors, host } = await mount(false, { settings }, theme)
+    const thumb = host.querySelector<HTMLElement>('[data-target="thumb"]')
+
+    expect(thumb?.style.opacity).toBe('0.2')
+
+    settings.color.opacity = 'invalid'
+
+    await nextTick()
+
+    expect(errors.map(({ code }) => code)).toEqual(['runtime.parameter'])
+    expect(thumb?.style.opacity).toBe('0.2')
+
+    settings.color.opacity = 0.7
+
+    await nextTick()
+
+    expect(thumb?.style.opacity).toBe('0.7')
+    expect(errors).toHaveLength(1)
+  })
+
   it('updates reactive parameters and reports invalid snapshots', async () => {
     const { value, records, errors, host } = await mount(true)
     const events: string[] = []
@@ -566,7 +911,7 @@ describe('compiled and full Vue integration', () => {
     async (location) => {
       const { createCompiledLivaPlugin } = await import('./compiled.ts')
       const { PresenceEntry } = await import('./presence.ts')
-      const { presenceFeature } = await import('@liva/runtime/features/presence')
+      const { presenceFeature } = await import('@liva-ui/runtime/features/presence')
       const entry = new PresenceEntry()
       const failure = new Error('Target registration failed')
       const errors: unknown[] = []
@@ -657,7 +1002,7 @@ describe('compiled and full Vue integration', () => {
   it('rebinds a named alias without retiring the root or keeping a rejected name', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
     const { PresenceEntry } = await import('./presence.ts')
-    const { presenceFeature } = await import('@liva/runtime/features/presence')
+    const { presenceFeature } = await import('@liva-ui/runtime/features/presence')
     const { PresenceExecution } =
       await import('../../runtime/src/features/presence/presence-execution.ts')
     const capture = vi.spyOn(PresenceExecution.prototype, 'capturePresence')
@@ -796,7 +1141,7 @@ describe('compiled and full Vue integration', () => {
 
   it('leaves Layout inactive when only an unmounted Motion uses it', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { layoutFeature } = await import('@liva/runtime/features/layout')
+    const { layoutFeature } = await import('@liva-ui/runtime/features/layout')
     const ticks = ref(0)
     const component = defineComponent({
       livaDefinitions: [
@@ -837,7 +1182,7 @@ describe('compiled and full Vue integration', () => {
 
   it('enables preview through an app feature on a compiled Motion without controller bindings', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { createPreviewFeature } = await import('@liva/runtime/features/preview')
+    const { createPreviewFeature } = await import('@liva-ui/runtime/features/preview')
     const source: Definition = {
       name: 'fade',
       layers: [
@@ -912,7 +1257,7 @@ describe('compiled and full Vue integration', () => {
 
   it('registers compiled child Presence targets and releases them through the thin plugin', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
-    const { presenceFeature } = await import('@liva/runtime/features/presence')
+    const { presenceFeature } = await import('@liva-ui/runtime/features/presence')
     const { PresenceEntry } = await import('./presence.ts')
     const shown = ref(true)
     const entry = new PresenceEntry()

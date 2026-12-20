@@ -7,9 +7,21 @@ import type {
   LetBinding,
   CallExpression,
 } from '../model/definition.ts'
-import type { EvaluationBuiltins, FunctionArguments, RuntimeValue } from './reactive-value.ts'
-import { evaluate, evaluatedArguments } from './expression.ts'
-import { attachEvaluationScope, type EvaluationMode, type VariableValues } from './scope.ts'
+import type {
+  EvaluationBuiltins,
+  FunctionArguments,
+  RuntimeValue,
+  Scalar,
+} from './reactive-value.ts'
+import { isRecord } from '../model/validation.ts'
+import { evaluate, evaluatedArguments, namedEntries } from './expression.ts'
+import {
+  evaluationScope,
+  attachEvaluationScope,
+  type EvaluationMode,
+  type PrepareBindings,
+  type VariableValues,
+} from './scope.ts'
 
 export function targetValues(definition: Definition): VariableValues {
   const names = definitionTargetNames(definition)
@@ -46,13 +58,12 @@ export interface CallEvaluation extends EvaluationOwner {
  * operations only for that synchronous evaluation.
  */
 export class LetBindingGraph {
-  readonly #bindings: readonly LetBinding[]
+  /** Standalone graphs preserve call identities across evaluations and preview matching. */
+  readonly prepare?: PrepareBindings
   readonly #ordered: readonly (OrderedLetBinding & Partial<LetBindingNode>)[]
   readonly #builtins: EvaluationBuiltins
   readonly #mode: EvaluationMode
-  #nodes?: readonly LetBindingNode[]
   readonly localSources?: ReadonlyMap<string, (value: RuntimeValue) => void>
-  readonly programs = new WeakMap<readonly LetBinding[], readonly LetBindingNode[]>()
 
   constructor(
     letBindings: readonly LetBinding[],
@@ -61,10 +72,15 @@ export class LetBindingGraph {
     localSources?: LetBindingGraph['localSources'],
   ) {
     this.localSources = localSources
-    this.#bindings = letBindings
     this.#builtins = builtins
     this.#mode = mode
-    this.#ordered = compiledLetProgram(letBindings) ?? this.nodes
+
+    if (mode === 'generated') {
+      this.#ordered = compiledLetProgram(letBindings)?.nodes ?? []
+    } else {
+      this.prepare = mode.createPrograms()
+      this.#ordered = this.prepare(letBindings).nodes
+    }
   }
 
   /** A Presence capture has a separate call store and evaluates against the
@@ -74,11 +90,6 @@ export class LetBindingGraph {
     const parent = values[locals]!.graph
 
     return new LetBindingGraph(bindings, parent.#builtins, parent.#mode)
-  }
-
-  /** Dependency-ordered bindings with call identities for candidate matching. */
-  get nodes(): readonly LetBindingNode[] {
-    return (this.#nodes ??= prepareLetBindingNodes(this.#bindings))
   }
 
   /**
@@ -178,15 +189,8 @@ export function evaluateLocals(
   }
 
   const context = values[locals]
-  const programs = context?.graph.programs
-  let nodes = programs?.get(bindings)
-
-  if (!nodes) {
-    nodes = prepareLetBindingNodes(bindings)
-    programs?.set(bindings, nodes)
-  }
-
-  evaluateNodes(values, nodes, context?.operations, false, context?.graph.localSources)
+  const program = localProgram(values, bindings)
+  evaluateNodes(values, program.nodes, context?.operations, false, context?.graph.localSources)
 
   if (transient) {
     retireLocals(values, bindings)
@@ -204,12 +208,18 @@ export function retireLocals(values: LocalSnapshot, bindings?: readonly LetBindi
     return
   }
 
-  // Retirement follows evaluation of these bindings in the same transaction.
-  for (const node of context.graph.programs.get(bindings)!) {
-    for (const call of node.callSites.values()) {
-      operations.retire?.(call)
-    }
+  for (const call of localProgram(values, bindings).calls) {
+    operations.retire?.(call)
   }
+}
+
+/** Returns the evaluation and retirement plan for a non-empty lexical scope. */
+export function localProgram(values: LocalSnapshot, bindings: readonly LetBinding[]) {
+  // Generated bundles validate all scope programs before playback.
+  return (
+    compiledLetProgram(bindings) ??
+    (values[locals]?.graph.prepare ?? evaluationScope(values)!.evaluation.prepare)(bindings)
+  )
 }
 
 export function prepareLetBindingNodes(
@@ -272,48 +282,78 @@ function visitDependencies(
       walk(expression.left)
       walk(expression.right)
       break
+    case 'object':
     case 'call':
-      call(expression)
-      visit(expression.function)
+      if (expression.kind === 'call') {
+        call(expression)
+        visit(expression.function)
+      }
 
-      for (const argument of expression.arguments) {
-        walk(argument.value)
+      for (const entry of namedEntries(expression)) {
+        walk(entry.value)
       }
   }
 }
 
-function validateParameterValue(parameter: MotionParameter, value: unknown): void {
-  const type = parameter.type
-
-  if (typeof type === 'object') {
-    if (typeof value !== 'string' || !type.values.includes(value)) {
-      const expected = type.values.map((member) => JSON.stringify(member)).join(' | ')
-
-      throw new Error(`Motion parameter ${parameter.name} requires ${expected}`)
-    }
-
-    return
-  }
-
-  if (type === 'number') {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new Error(`Motion parameter ${parameter.name} requires ${type}`)
-    }
-
-    return
-  }
-
-  if (typeof value !== type) {
-    throw new Error(`Motion parameter ${parameter.name} requires ${type}`)
-  }
+function isScalar(value: unknown): value is Scalar {
+  return typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)
 }
 
+/**
+ * Read each declared key once. Copy nested values before publication so later
+ * mutations by the caller cannot change a committed or queued snapshot.
+ */
+function parameterValue(
+  { name, type }: MotionParameter,
+  inputs: Readonly<Record<string, unknown>>,
+  path: string,
+): RuntimeValue {
+  // A reactive proxy can track a missing key through its has trap.
+  if (!(name in inputs) || !Object.hasOwn(inputs, name)) {
+    throw new Error(`Missing motion parameter: ${path}`)
+  }
+
+  const value = inputs[name]
+
+  let expected: string
+
+  if (typeof type !== 'object') {
+    if (typeof value === type && isScalar(value)) {
+      return value
+    }
+
+    expected = type
+  } else if (type.kind === 'objectType') {
+    if (isRecord(value)) {
+      return Object.fromEntries(
+        type.properties.map((property) => [
+          property.name,
+          parameterValue(property, value, `${path}.${property.name}`),
+        ]),
+      )
+    }
+
+    expected = 'object'
+  } else {
+    if (typeof value === 'string' && type.values.includes(value)) {
+      return value
+    }
+
+    expected = type.values.map((member) => JSON.stringify(member)).join(' | ')
+  }
+
+  throw new Error(`Motion parameter ${path} requires ${expected}`)
+}
+
+/** Copy and validate declared inputs over an existing variable snapshot.
+ * Throws on missing, unknown or invalid parameters. Nested extras are ignored.
+ */
 export function parameterValues(
   parameters: readonly MotionParameter[],
   values: VariableValues,
   inputs: Readonly<Record<string, unknown>>,
 ): VariableValues {
-  if (typeof inputs !== 'object' || inputs === null || Array.isArray(inputs)) {
+  if (!isRecord(inputs)) {
     throw new Error('Motion inputs must be a parameter object')
   }
 
@@ -326,16 +366,8 @@ export function parameterValues(
   }
 
   for (const parameter of parameters) {
-    if (!Object.hasOwn(inputs, parameter.name)) {
-      throw new Error(`Missing motion parameter: ${parameter.name}`)
-    }
-
-    const value = inputs[parameter.name]
-
-    validateParameterValue(parameter, value)
-
     Object.defineProperty(next, parameter.name, {
-      value,
+      value: parameterValue(parameter, inputs, parameter.name),
       enumerable: true,
       writable: true,
       configurable: true,

@@ -1,7 +1,7 @@
 import { NodeTypes, ElementTypes, type ElementNode, type DirectiveNode } from '@vue/compiler-core'
 import { MagicString, parse } from '@vue/compiler-sfc'
 import { presenceBoundaryReference, presenceEntryReference } from './presence-reference.ts'
-import { hasLifecycle, lifecycleTransitions, ROOT_TARGET, type Definition } from '@liva/runtime'
+import { hasLifecycle, lifecycleTransitions, ROOT_TARGET, type Definition } from '@liva-ui/runtime'
 
 export { presenceReferencePlugin } from './presence-reference.ts'
 

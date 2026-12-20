@@ -12,7 +12,8 @@ import { stepEndFeature } from './features/step-end.ts'
 import { stepStartFeature } from './features/step-start.ts'
 import { dragFeature } from './features/drag/index.ts'
 import { interactionFeature } from './features/interaction/index.ts'
-import { linkFeature } from './features/link/index.ts'
+import { holdFeature, linkFeature } from './features/link/index.ts'
+import * as mathFeatures from './features/math.ts'
 import { timeoutFeature } from './features/timeout/index.ts'
 import { springFeature } from './features/spring/index.ts'
 import { controllerFeature } from './features/controller/index.ts'
@@ -34,7 +35,9 @@ export const standardFeatures: MotionFeatures = [
   stepStartFeature,
   dragFeature,
   interactionFeature,
+  holdFeature,
   linkFeature,
+  ...Object.values(mathFeatures),
   timeoutFeature,
   springFeature,
   controllerFeature,

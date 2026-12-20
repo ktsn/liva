@@ -590,9 +590,12 @@ class PreparedCalls implements CallEvaluation {
     const matches =
       sameFunction &&
       Object.keys(args).length === Object.keys(retained.args).length &&
-      Object.entries(args).every(
+      (Object.entries(args).every(
         ([argumentName, argument]) => retained.args[argumentName] === argument,
-      )
+      ) ||
+        (this.#initializing &&
+          isReactiveCall(retained.result) &&
+          retained.result.matchesArguments?.(args)))
     let site: CallSite
 
     if (matches) {

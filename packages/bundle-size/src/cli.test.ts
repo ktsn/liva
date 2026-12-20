@@ -153,7 +153,7 @@ describe('revision preparation', () => {
   })
 
   it('builds a revision’s JavaScript packages after generating its compiler WASM', async () => {
-    scripts = { 'build:packages': 'vp run -t @liva/vite#build' }
+    scripts = { 'build:packages': 'vp run -t @liva-ui/vite#build' }
 
     await prepareRevision(head, '/revisions/head')
 

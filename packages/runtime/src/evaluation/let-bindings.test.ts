@@ -58,6 +58,25 @@ it('evaluates forward dependencies and keeps failed evaluations out of committed
   expect(graph.evaluate({ ...values, progress: 5 }).result).toBe(5)
 })
 
+it('resolves forward dependencies inside object properties on each input change', () => {
+  const graph = new EvaluationFixture(
+    [
+      {
+        name: 'config',
+        initializer: {
+          kind: 'object',
+          properties: [{ name: 'value', value: { kind: 'reference', path: ['later'] } }],
+        },
+      },
+      { name: 'later', initializer: { kind: 'reference', path: ['input'] } },
+    ],
+    { input: 1 },
+  )
+
+  expect(graph.evaluate({ input: 1 }).config).toEqual({ value: 1 })
+  expect(graph.evaluate({ input: 2 }).config).toEqual({ value: 2 })
+})
+
 it('detects dependency cycles in externally supplied definitions', () => {
   const definitions: LetBinding[] = [
     { name: 'first', initializer: { kind: 'reference', path: ['second'] } },

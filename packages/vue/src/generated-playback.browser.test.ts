@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { createApp, defineComponent, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
-import { PresenceEntry, type Definition } from '@liva/runtime'
-import { linearFeature } from '@liva/runtime/features/linear'
-import { presenceFeature } from '@liva/runtime/features/presence'
-import { tweenFeature } from '@liva/runtime/features/tween'
+import { PresenceEntry, type Definition } from '@liva-ui/runtime'
+import { linearFeature } from '@liva-ui/runtime/features/linear'
+import { presenceFeature } from '@liva-ui/runtime/features/presence'
+import { tweenFeature } from '@liva-ui/runtime/features/tween'
 import { PresenceBindings } from '../../runtime/src/features/presence/presence-bindings.ts'
 import { createCompiledLivaPlugin, createGeneratedLivaPlugin } from './compiled.ts'
 

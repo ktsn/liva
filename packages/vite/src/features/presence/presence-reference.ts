@@ -1,5 +1,5 @@
 import { MagicString } from '@vue/compiler-sfc'
-import type { Plugin, Rollup } from 'vite-plus'
+import type { Plugin, Rollup } from 'vite'
 
 type Parse = Rollup.TransformPluginContext['parse']
 type Expression = Extract<
@@ -116,7 +116,7 @@ function linkPresenceReferences(code: string, id: string, parse: Parse) {
     }
   }
 
-  output.append(`\nimport { ${imports.join(', ')} } from '@liva/vue/compiled';\n`)
+  output.append(`\nimport { ${imports.join(', ')} } from '@liva-ui/vue/compiled';\n`)
 
   return { code: output.toString(), map: output.generateMap({ source: id, hires: true }) }
 }

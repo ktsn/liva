@@ -6,11 +6,13 @@ import {
   Transition,
   TransitionGroup,
 } from 'vue'
-import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva/runtime'
+import { PresenceEntry, PresenceOperation, type PresenceResult } from '@liva-ui/runtime'
 
 export { PresenceEntry }
 
-export const LivaPresenceBoundary = defineComponent({
+type BoundaryProps = { group?: boolean; persisted?: boolean }
+
+export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {

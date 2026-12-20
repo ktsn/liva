@@ -18,7 +18,7 @@ export function* holdControllerSnapshots(
   values: VariableValues,
 ): Iterable<() => void> {
   const controllers = new Set(
-    controllerDeclarations(definition).flatMap(({ expression }) => {
+    controllerDeclarations(definition, values).flatMap(({ expression }) => {
       return expression.kind === 'reference' && !Object.hasOwn(values, expression.path[0])
         ? []
         : [propertyController(evaluate(expression, values))]

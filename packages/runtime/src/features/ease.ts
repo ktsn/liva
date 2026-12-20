@@ -1,12 +1,3 @@
-import type { RuntimeValue } from '../evaluation/reactive-value.ts'
-import type { Feature } from '../execution/feature.ts'
+import { easingFeature } from './easing.ts'
 
-const ease = /* @__PURE__ */ Object.freeze({
-  kind: 'easing',
-  css: 'ease',
-}) satisfies RuntimeValue
-
-export const easeFeature = {
-  id: 'ease',
-  scope: () => ({ constants: { ease } }),
-} satisfies Feature
+export const easeFeature = /* @__PURE__ */ easingFeature('ease', 'ease')

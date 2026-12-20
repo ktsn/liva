@@ -1,6 +1,7 @@
 import {
   isVNode,
   nextTick,
+  watch,
   type App,
   type ComponentCustomOptions,
   type DirectiveBinding,
@@ -10,6 +11,7 @@ import {
 } from 'vue'
 import {
   MotionRuntime,
+  parameterValues,
   ResolvedMotionRuntime,
   BrowserExecutor,
   ROOT_TARGET,
@@ -28,7 +30,7 @@ import {
   type PresenceBindingEntry,
   type RuntimeDiagnostic,
   type RuntimeInspection,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 
 import { prepareObservation, type PrepareObservation, type RootObservation } from './observation.ts'
 
@@ -458,19 +460,15 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         ])
       }
 
-      const mount = (element: HTMLElement, binding: DirectiveBinding, vnode: VNode) => {
-        const owner = binding.instance
-        const component: ComponentCustomOptions | undefined = owner?.$options
-        const definition = component?.livaDefinitions?.find((d) => d.name === binding.arg)
-
-        if (!owner || !component || !definition) {
-          report({
-            code: 'vue.definition',
-            message: `Unknown component Liva definition: ${binding.arg}`,
-          })
-          return
-        }
-
+      const mount = (
+        element: HTMLElement,
+        binding: DirectiveBinding,
+        vnode: VNode,
+        owner: object,
+        component: ComponentCustomOptions,
+        definition: Definition,
+        inputs: Record<string, unknown>,
+      ) => {
         const executor = new BrowserExecutor(report)
         const cleanups: Cleanup[] = []
         let runtime: ResolvedMotionRuntime | undefined
@@ -478,9 +476,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         try {
           const observe = prepare?.(component)
           const selected = features.root(component, definition.name)
-          const value = motionInputs(binding)
           const hooks = features.installFeatures(executor, selected, installFeature)
-          const inputs = value === undefined ? {} : value
           const instance = new features.Runtime(
             executor,
             definition,
@@ -579,11 +575,103 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }
       }
 
+      // A directive can outlive a failed initialization. Keep its input lifetime
+      // independent of the runtime so a missing field can be added in place.
+      interface InputBinding {
+        vnode: VNode
+        stop?: Cleanup
+      }
+
+      const inputBindings = new WeakMap<HTMLElement, InputBinding>()
+
+      const syncRoot = (
+        element: HTMLElement,
+        binding: DirectiveBinding<MotionInputs>,
+        current: InputBinding,
+        phase: 'create' | 'intermediate' | 'update',
+      ) => {
+        const owner = binding.instance
+        const component: ComponentCustomOptions | undefined = owner?.$options
+        const definition = component?.livaDefinitions?.find((d) => d.name === binding.arg)
+
+        if (!owner || !component || !definition) {
+          report({
+            code: 'vue.definition',
+            message: `Unknown component Liva definition: ${binding.arg}`,
+          })
+          return
+        }
+
+        const apply = (inputs: Record<string, unknown>) => {
+          const record = roots.get(element)
+
+          if (record) {
+            record.runtime.updateParameters(inputs)
+          } else {
+            mount(element, binding, current.vnode, owner, component, definition, inputs)
+
+            if (phase !== 'create') {
+              roots.get(element)?.observation?.mounted()
+            }
+          }
+        }
+
+        const value = motionInputs(binding)
+        const inputs = value === undefined ? {} : value
+        const parameters = definition.parameters
+
+        // Apply every queued patch in order so transient event edges survive.
+        // Only the last vnode can keep watching after the update flush.
+        if (
+          phase === 'intermediate' ||
+          !parameters?.some(({ type }) => typeof type === 'object' && type.kind === 'objectType')
+        ) {
+          apply(inputs)
+          return
+        }
+
+        // Only validation reads reactive input paths. Vue's deep directive traversal
+        // would run unrelated getters during render, outside our diagnostic boundary.
+        const stop = watch(
+          () => {
+            try {
+              return { values: parameterValues(parameters, {}, inputs) }
+            } catch (error) {
+              return { error }
+            }
+          },
+          whileActive((snapshot) => {
+            if ('error' in snapshot) {
+              const { error } = snapshot
+              const code = roots.has(element) ? 'runtime.parameter' : 'vue.initialization'
+
+              report({ code, message: String(error), error })
+            } else {
+              apply(snapshot.values)
+            }
+          }),
+          { immediate: true, flush: 'post' },
+        )
+
+        phase = 'update'
+
+        // An immediate diagnostic can synchronously unmount the app before
+        // watch returns its cleanup handle.
+        if (inputBindings.get(element) === current) {
+          current.stop = stop
+        } else {
+          stop()
+        }
+      }
+
       const rootDirective: ObjectDirective<HTMLElement, MotionInputs> = {
         created: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            const current = { vnode }
+
+            inputBindings.set(element, current)
             bindRootTarget(element, binding)
-            mount(element, binding, vnode)
+            syncRoot(element, binding, current, 'create')
           },
         ),
         ...(prepare && {
@@ -592,6 +680,9 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }),
         beforeUpdate: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            inputBindings.get(element)?.stop?.()
+            inputBindings.set(element, { vnode })
+
             const record = roots.get(element)
 
             if (!record || record.definition.name !== binding.arg) {
@@ -606,18 +697,20 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         ),
         updated: whileActive(
           (element: HTMLElement, binding: DirectiveBinding<MotionInputs>, vnode: VNode) => {
+            const current = inputBindings.get(element)
+
+            if (!current) {
+              return
+            }
+
             const record = roots.get(element)
 
             if (!record || record.definition.name !== binding.arg) {
               unmount(element)
               bindRootTarget(element, binding)
-              mount(element, binding, vnode)
-              roots.get(element)?.observation?.mounted()
-              return
             }
 
-            const value = motionInputs(binding)
-            record.runtime.updateParameters(value ?? {})
+            syncRoot(element, binding, current, current.vnode === vnode ? 'update' : 'intermediate')
 
             if (bindingsDirty) {
               reconcile()
@@ -625,6 +718,8 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           },
         ),
         beforeUnmount(element) {
+          inputBindings.get(element)?.stop?.()
+          inputBindings.delete(element)
           releaseResources([() => unbindFeatureTarget(element), () => unmount(element)])
         },
       }

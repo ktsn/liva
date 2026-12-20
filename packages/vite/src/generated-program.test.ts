@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import {
   BrowserExecutor,
   MotionRuntime,
@@ -12,10 +12,16 @@ import {
   evaluateScalar,
   finite,
   loadGeneratedBundle,
+  resolveComposition,
   type Definition,
   type Expression,
-} from '@liva/runtime'
-import { evaluate, standardFeatures } from '@liva/runtime/internal'
+} from '@liva-ui/runtime'
+import {
+  evaluate,
+  standardFeatures,
+  standardFeatureScope,
+  withBuiltins,
+} from '@liva-ui/runtime/internal'
 import { compile } from './compiler.ts'
 import { emitLayerProgram } from './layer-program.ts'
 import { staticTiming } from './static-timing.ts'
@@ -43,13 +49,36 @@ function loadProgram(json: string, tables: string) {
   return loaded[0]
 }
 
+function mathPrograms(expression: string) {
+  const { definitions, diagnostics } = compile(
+    `motion calculate(x: number) { layer base { scale: \${${expression}} } }`,
+    true,
+  )
+
+  expect(diagnostics).toEqual([])
+
+  const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+  const json = JSON.stringify({ schemaVersion: 3, definitions })
+  const bundle = loadProgram(json, tables)
+
+  return [bundle.definitions[0], definitions[0]]
+}
+
+function renderScale(definition: Definition) {
+  const selection = { layers: { base: true }, states: {} }
+  const resolved = resolveComposition(definition, { x: 3 }, selection)
+
+  return resolved.presentation.targets[0].properties[0].value
+}
+
 describe('generated playback program', () => {
   it('evaluates scoped declarations on generated state entry, dependency updates and rollback', () => {
     const { definitions, diagnostics } = compile(
       `motion walk(scale: number, jumping: boolean) {
       let baseHeight = 10
       layer step {
-        let height = baseHeight * scale
+        let height = baseHeight * factor
+        let factor = scale
         state grounded initial { scale: \${height} }
         state airborne {
           let jumpHeight = height / scale
@@ -71,9 +100,7 @@ describe('generated playback program', () => {
     const report = (error: unknown) => errors.push(error)
     const executor = new BrowserExecutor(report)
     const runtime = new MotionRuntime(executor, definition, { scale: 2, jumping: false }, report)
-    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }))
     executor.attach(runtime.environment)
-    vi.unstubAllGlobals()
     const current = () => executor.layerResolution.presentation.targets[0].properties[0].value
 
     expect(current()).toBe('20')
@@ -119,7 +146,8 @@ describe('generated playback program', () => {
     const bundle = loadProgram(json, tables)
 
     for (const definition of [definitions[0], bundle.definitions[0]]) {
-      const report = vi.fn<(diagnostic: unknown) => void>()
+      const errors: unknown[] = []
+      const report = (error: unknown) => errors.push(error)
       const executor = new BrowserExecutor(report)
       const runtime = new MotionRuntime(executor, definition, {}, report)
       const events: string[] = []
@@ -133,10 +161,134 @@ describe('generated playback program', () => {
 
       expect(runtime.composition.states.phase).toBe('idle')
       expect(events).toEqual(['landed'])
-      expect(report).not.toHaveBeenCalled()
+      expect(errors).toEqual([])
 
       runtime.dispose()
     }
+  })
+
+  describe('math in generated playback and editor previews', () => {
+    it.each([
+      ['math.abs(value: -x)', 3],
+      ['math.min(a: x, b: 2)', 2],
+      ['math.max(a: 1, b: x)', 3],
+      ['math.clamp(value: x, min: 1, max: 2)', 2],
+      ['math.clamp(value: x, min: 4, max: 4)', 4],
+      ['math.clamp(value: x, min: 5, max: 2)', 5],
+      ['math.floor(value: -1.2)', -2],
+      ['math.ceil(value: -1.2)', -1],
+      ['math.round(value: -1.5)', -1],
+      ['math.sqrt(value: x * x)', 3],
+      ['math.hypot(y: 4, x: x)', 5],
+      ['math.sin(angle: math.pi / 2)', 1],
+      ['math.cos(angle: math.pi)', -1],
+      ['math.tan(angle: math.pi / 4)', Math.tan(Math.PI / 4)],
+      ['math.atan2(x: x, y: x)', Math.PI / 4],
+      ['math.atan2(y: x, x: -x)', (3 * Math.PI) / 4],
+      ['math.atan2(y: -x, x: -x)', (-3 * Math.PI) / 4],
+      ['math.atan2(y: -x, x: x)', -Math.PI / 4],
+    ] as const)('renders %s', (expression, expected) => {
+      for (const definition of mathPrograms(expression)) {
+        expect(renderScale(definition)).toBe(String(expected))
+      }
+    })
+
+    it('rejects non-finite intermediate results', () => {
+      for (const definition of mathPrograms('math.sqrt(value: -x) == 1')) {
+        expect(() => renderScale(definition)).toThrow('Expression result must be finite')
+      }
+    })
+  })
+
+  for (const mode of ['generated', 'standalone']) {
+    it.each([
+      ['let', 'motion keep { let link = hold(); layer base { translate := link } }'],
+      ['parameter', 'motion keep(link: number) { layer base { translate := hold() } }'],
+    ])(`keeps hold calls distinct from a %s named link in ${mode} playback`, (kind, source) => {
+      const { definitions, diagnostics } = compile(source, false)
+
+      expect(diagnostics).toEqual([])
+
+      const json = JSON.stringify({ schemaVersion: 3, definitions })
+      const bundle =
+        mode === 'generated'
+          ? loadProgram(json, emitLayerProgram(definitions, staticTiming(definitions))!.tables)
+          : decodeBundle(json)
+      const [binding] = bundle.definitions[0].letBindings!
+      const inputs: Record<string, number> = kind === 'parameter' ? { link: 42 } : {}
+      const values = mode === 'generated' ? inputs : withBuiltins(inputs, standardFeatureScope)
+
+      const controller = evaluate(binding.initializer, values, (call, scope) => {
+        const result = standardFeatureScope.reactive[call.function](evaluatedArguments(call, scope))
+
+        if (
+          typeof result !== 'object' ||
+          !('dispose' in result) ||
+          typeof result.dispose !== 'function'
+        ) {
+          throw new Error('Expected a controller')
+        }
+
+        try {
+          return result.value
+        } finally {
+          result.dispose()
+        }
+      })
+
+      expect(controller).toMatchObject({ value: { x: 0, y: 0, z: 0 }, attached: false })
+    })
+  }
+
+  it('evaluates nested object literals in generated and standalone expressions', () => {
+    const { definitions, diagnostics } = compile(
+      `motion card(input: number) {
+        let config = { property: "value", nested: { amount: input * 2 }, __proto__: true }
+        let selected = config.property
+        layer base { opacity: \${config.nested.amount} }
+      }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+
+    for (const generated of [false, true]) {
+      const bundle = generated ? loadProgram(json, tables) : decodeBundle(json)
+      const [config, selected] = bundle.definitions[0].letBindings!
+      const inputs = { input: 3 }
+      const record = evaluate(config.initializer, generated ? inputs : withBuiltins(inputs, {}))
+      const values = { config: record }
+
+      expect(record).toEqual({ property: 'value', nested: { amount: 6 }, ['__proto__']: true })
+      expect(evaluate(selected.initializer, generated ? values : withBuiltins(values, {}))).toBe(
+        'value',
+      )
+    }
+  })
+
+  it('reads nested object parameters in generated object properties and call arguments', () => {
+    const { definitions, diagnostics } = compile(
+      `motion card(options: { offset: { x: number }, enabled: boolean }) {
+        let config = { distance: options.offset.x * 2, enabled: options.enabled }
+        let timing = tween(duration: config.distance)
+        layer base { opacity: 1 }
+      }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const [config, timing] = loadProgram(json, tables).definitions[0].letBindings!
+
+    const record = evaluate(config.initializer, { options: { offset: { x: 3 }, enabled: true } })
+
+    expect(record).toEqual({ distance: 6, enabled: true })
+    expect(evaluate(timing.initializer, { config: record })).toMatchObject({ durationMs: 6 })
   })
 
   it('evaluates serialized event sources and optional guards from the release snapshot', () => {
@@ -159,7 +311,7 @@ describe('generated playback program', () => {
     const json = JSON.stringify({ schemaVersion: 3, definitions })
     const [layer] = loadProgram(json, tables).definitions[0].layers
     const occurrence = layer.occurrences?.[0]
-    const binding = occurrence?.eventBindings?.[0]
+    const binding = occurrence?.letBindings?.[0]
 
     if (!occurrence?.when || !binding) {
       throw new Error('Expected a guarded notification with a local binding')

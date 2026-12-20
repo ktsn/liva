@@ -1,24 +1,20 @@
 import type { ReactiveSubscription, RuntimeValue } from '../../evaluation/reactive-value.ts'
 
-const selectors = {
-  hover: ':hover',
-  active: ':active',
-  focus: ':focus',
-  focusVisible: ':focus-visible',
-  focusWithin: ':focus-within',
-} as const
-
 const members = ['hover', 'active', 'focus', 'focusVisible', 'focusWithin'] as const
 
-type InteractionValue = { readonly [Key in keyof typeof selectors]: boolean }
+type InteractionValue = { readonly [Key in (typeof members)[number]]: boolean }
+
+function matches(element: HTMLElement | undefined, selector: string) {
+  return element?.matches(selector) ?? false
+}
 
 function snapshot(element?: HTMLElement): InteractionValue {
   return {
-    hover: element?.matches(selectors.hover) ?? false,
-    active: element?.matches(selectors.active) ?? false,
-    focus: element?.matches(selectors.focus) ?? false,
-    focusVisible: element?.matches(selectors.focusVisible) ?? false,
-    focusWithin: element?.matches(selectors.focusWithin) ?? false,
+    hover: matches(element, ':hover'),
+    active: matches(element, ':active'),
+    focus: matches(element, ':focus'),
+    focusVisible: matches(element, ':focus-visible'),
+    focusWithin: matches(element, ':focus-within'),
   }
 }
 

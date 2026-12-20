@@ -291,7 +291,7 @@ describe('event snapshot transactions', () => {
             {
               name: 'focused',
               event: reference('pointer', 'release'),
-              eventBindings: [
+              letBindings: [
                 {
                   name: 'ui',
                   initializer: {
@@ -338,7 +338,7 @@ describe('event snapshot transactions', () => {
       }
 
       const event = reference('pointer', 'release')
-      const eventBindings = [{ name: 'distanceReached', initializer: first.when }]
+      const letBindings = [{ name: 'distanceReached', initializer: first.when }]
       const when = reference('distanceReached')
 
       return {
@@ -347,8 +347,8 @@ describe('event snapshot transactions', () => {
         layers: [
           {
             ...position,
-            transitions: [{ ...first, eventBindings, when }],
-            occurrences: [{ name: 'opened', event, state: 'closed', eventBindings, when }],
+            transitions: [{ ...first, letBindings, when }],
+            occurrences: [{ name: 'opened', event, state: 'closed', letBindings, when }],
           },
           dragging,
         ],
@@ -523,6 +523,36 @@ describe('event snapshot transactions', () => {
 
     expect(received).toEqual(['released'])
     expect(instance.runtime.composition.states.position).toBe('closed')
+    expect(errors).toEqual([])
+  })
+
+  it('starts a fresh event chain after an input reaches the occurrence limit', async () => {
+    const { instance, errors, update } = setupOccurrences()
+    let releases = 0
+
+    instance.runtime.onEvent = (name) => {
+      if (name === 'released' && ++releases === 1) {
+        for (let i = 0; i < 98; i++) {
+          update(false, 0, true)
+        }
+
+        // The 100th release commits the state that the next input transitions from.
+        update(true, 0)
+        update(false, 100, true)
+      }
+    }
+
+    update(false, 0, true)
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    expect(releases).toBe(100)
+    expect(instance.runtime.composition.states.position).toBe('open')
+    expect(errors).toEqual([])
+
+    update(false, 0, true)
+
+    expect(releases).toBe(101)
+    expect(instance.runtime.composition.states.position).toBe('next')
     expect(errors).toEqual([])
   })
 

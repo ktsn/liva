@@ -8,6 +8,7 @@ export default defineConfig(
       unbundle: true,
       tsconfig: 'tsconfig.build.json',
       format: 'esm',
+      sourcemap: true,
       platform: 'neutral',
       vue: { tsconfig: 'tsconfig.build.json' },
     },

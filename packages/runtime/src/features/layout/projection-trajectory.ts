@@ -1,3 +1,4 @@
+import { allFinite } from './finite.ts'
 import type { Timing } from '../../model/definition.ts'
 import type { MotionSample } from '../../motion/motion-history.ts'
 import type { SpringPlayback } from '../../motion/spring-playback.ts'
@@ -54,7 +55,7 @@ export function projectionTrajectory(
     sample = (milliseconds) => {
       const current = progress(milliseconds)
 
-      if (![current.value, current.velocity].every(Number.isFinite)) {
+      if (!allFinite([current.value, current.velocity])) {
         throw new Error('Projection tween sample must be finite')
       }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite-plus'
@@ -26,10 +26,14 @@ beforeEach(async () => {
   )
   service = new EditorService(root)
   sourceId = await service.register(file)
+  await listen('127.0.0.1')
+})
+
+async function listen(host: string) {
   server = await createServer({
     configFile: false,
     root,
-    server: { host: '127.0.0.1', port: 0 },
+    server: { host, port: 0 },
     logLevel: 'silent',
     plugins: [
       {
@@ -50,7 +54,7 @@ beforeEach(async () => {
   }
 
   origin = `http://127.0.0.1:${address.port}`
-})
+}
 
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -86,9 +90,18 @@ describe('editor HTTP boundary', () => {
     { 'x-liva-session': '' },
     { 'x-liva-session': 'x'.repeat(36) },
   ])('rejects unauthorized headers %j', async (headers) => {
-    const response = await request({}, headers)
+    const file = join(root, 'Motion.vue')
+    const original = await readFile(file, 'utf8')
+    const commit = await validCommit()
+
+    const response = await request(commit, headers)
 
     expect(response.status).toBe(403)
+    expect(await readFile(file, 'utf8')).toBe(original)
+    expect(await readdir(root)).not.toContain('.liva-backups')
+
+    expect((await request(commit)).status).toBe(200)
+    expect(await readFile(file, 'utf8')).toContain('opacity: 0.5')
     expect(await response.json()).toEqual({
       error: 'Editor requires the active same-origin local session',
     })
@@ -227,4 +240,43 @@ it('advertises the editor and serves its document alongside the application', as
   expect(response.headers.get('content-type')).toContain('text/html')
   expect(await response.text()).toContain('virtual:liva-workspace')
   expect((await fetch(origin + '/missing.html')).status).toBe(404)
+})
+
+it('rejects a mismatched editor document port', async () => {
+  const status = await new Promise((resolve, reject) => {
+    httpRequest(origin + '/__liva/', { headers: { host: 'localhost:1' } }, (response) => {
+      response.resume()
+      resolve(response.statusCode)
+    })
+      .on('error', reject)
+      .end()
+  })
+  expect(status).toBe(403)
+})
+
+async function validCommit() {
+  const { hash } = await service.request({ action: 'inspect', sourceId, definition: 'fade' })
+  return {
+    action: 'commit',
+    sourceId,
+    definition: 'fade',
+    requestId: crypto.randomUUID(),
+    baseHash: hash,
+    edits: [{ op: 'set', path: 'fade/layer/idle/target/box/property/opacity/value', value: '0.5' }],
+  }
+}
+
+it('refuses editor access through a wildcard listener even from loopback', async () => {
+  await server.close()
+  await listen('0.0.0.0')
+  const info = vi.spyOn(server.config.logger, 'info')
+  server.printUrls()
+  expect(info).not.toHaveBeenCalledWith(expect.stringContaining('Liva editor'))
+
+  const file = join(root, 'Motion.vue')
+  const original = await readFile(file, 'utf8')
+  expect((await fetch(origin + '/__liva/')).status).toBe(403)
+  expect((await request(await validCommit())).status).toBe(403)
+  expect(await readFile(file, 'utf8')).toBe(original)
+  expect(await readdir(root)).not.toContain('.liva-backups')
 })

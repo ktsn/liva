@@ -20,7 +20,22 @@ pub(crate) const ANIMATION_PROPERTY: Type = Type::Record(&[builtins::Field {
 pub enum SymbolKind {
     Value(Type),
     Function(&'static builtins::Function),
+    Namespace(&'static [(&'static str, SymbolKind)]),
     Pending,
+}
+
+impl SymbolKind {
+    /// A namespace can expose functions and constants. Record members are always values.
+    pub fn member(&self, name: &str) -> Option<Self> {
+        match self {
+            Self::Namespace(members) => members
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, kind)| kind.clone()),
+            Self::Value(ty) => ty.member(name).cloned().map(Self::Value),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -120,22 +135,18 @@ impl Scope {
     }
 
     /// Traverse the same member types for checking, completion and hover.
-    pub(crate) fn member_type<'a>(
+    pub(crate) fn member_type(
         &self,
         root: &str,
-        parent: &'a Type,
+        parent: &SymbolKind,
         member: &str,
-    ) -> Option<&'a Type> {
+    ) -> Option<SymbolKind> {
         match parent {
-            Type::Target => self
+            SymbolKind::Value(Type::Target) => self
                 .target_properties(root)?
                 .contains(member)
-                .then_some(&ANIMATION_PROPERTY),
-            Type::Record(fields) | Type::Controller(fields) => fields
-                .iter()
-                .find(|field| field.name == member)
-                .map(|field| &field.value_type),
-            _ => None,
+                .then_some(SymbolKind::Value(ANIMATION_PROPERTY)),
+            _ => parent.member(member),
         }
     }
 
@@ -182,6 +193,18 @@ impl Scope {
         self.symbols
             .get(name)
             .or_else(|| self.parent.as_ref().and_then(|parent| parent.get(name)))
+    }
+
+    /// Resolve the lexical root before looking up a namespace member. A local
+    /// declaration shadows the entire namespace, including its functions.
+    pub fn lookup(&self, name: &str) -> Option<SymbolKind> {
+        let mut path = name.split('.');
+        let name = path.next()?;
+        let root = self.get(name)?;
+
+        path.try_fold(root.kind.clone(), |kind, member| {
+            self.member_type(name, &kind, member)
+        })
     }
 
     pub fn local(&self, name: &str) -> Option<&Symbol> {

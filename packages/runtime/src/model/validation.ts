@@ -4,6 +4,7 @@ import type {
   Declaration,
   Layer,
   MotionParameter,
+  ParameterType,
   Expression,
   LetBinding,
   Frame,
@@ -155,17 +156,23 @@ function isExpression(value: unknown, depth = 0): value is Expression {
   }
 
   switch (value.kind) {
-    case 'call':
+    case 'object':
+    case 'call': {
+      const entries = value.kind === 'object' ? value.properties : value.arguments
+
       return (
-        typeof value.function === 'string' &&
-        Array.isArray(value.arguments) &&
-        value.arguments.every(
-          (argument: unknown) =>
-            isRecord(argument) &&
-            typeof argument.name === 'string' &&
-            isExpression(argument.value, depth + 1),
+        (value.kind === 'object'
+          ? hasOnlyFields(value, ['kind', 'properties'])
+          : typeof value.function === 'string') &&
+        Array.isArray(entries) &&
+        entries.every(
+          (entry: unknown) =>
+            isRecord(entry) &&
+            typeof entry.name === 'string' &&
+            isExpression(entry.value, depth + 1),
         )
       )
+    }
     case 'number':
       return typeof value.value === 'number' && Number.isFinite(value.value)
     case 'boolean':
@@ -276,7 +283,7 @@ function isLayer(value: unknown): value is Layer {
             isRecord(item) &&
             typeof item.name === 'string' &&
             isExpression(item.event) &&
-            (item.eventBindings === undefined || isArrayOf(item.eventBindings, isLetBinding)) &&
+            (item.letBindings === undefined || isArrayOf(item.letBindings, isLetBinding)) &&
             (item.state === undefined || typeof item.state === 'string') &&
             (item.when === undefined || isExpression(item.when)),
         ))) &&
@@ -291,24 +298,52 @@ function isLayer(value: unknown): value is Layer {
                 item.from.every((name: unknown) => typeof name === 'string' && name !== '*'))) &&
             typeof item.to === 'string' &&
             isExpression(item.when) &&
-            (item.eventBindings === undefined || isArrayOf(item.eventBindings, isLetBinding)) &&
+            (item.letBindings === undefined || isArrayOf(item.letBindings, isLetBinding)) &&
             (item.event === undefined || isExpression(item.event)) &&
             isTransition(item.transition),
         )))
   )
 }
 
-function isParameterType(value: unknown): value is MotionParameter['type'] {
+function isParameterType(value: unknown, depth: number): value is ParameterType {
+  if (!isRecord(value)) {
+    return value === 'number' || value === 'boolean' || value === 'string'
+  }
+
+  if (value.kind === 'objectType') {
+    return (
+      // Match the Liva syntax limit even for an empty innermost object.
+      depth < 64 &&
+      hasOnlyFields(value, ['kind', 'properties']) &&
+      isParameterList(value.properties, depth + 1)
+    )
+  }
+
   return (
-    value === 'number' ||
-    value === 'boolean' ||
-    value === 'string' ||
-    (isRecord(value) &&
-      hasOnlyFields(value, ['kind', 'values']) &&
-      value.kind === 'stringUnion' &&
-      isArrayOf(value.values, (member): member is string => typeof member === 'string') &&
-      value.values.length > 0)
+    value.kind === 'stringUnion' &&
+    hasOnlyFields(value, ['kind', 'values']) &&
+    isArrayOf(value.values, (member): member is string => typeof member === 'string') &&
+    value.values.length > 0
   )
+}
+
+function isParameterList(value: unknown, depth: number): value is MotionParameter[] {
+  const names = new Set<string>()
+
+  return isArrayOf(value, (entry): entry is MotionParameter => {
+    if (
+      !isRecord(entry) ||
+      !hasOnlyFields(entry, ['name', 'type']) ||
+      typeof entry.name !== 'string' ||
+      names.has(entry.name)
+    ) {
+      return false
+    }
+
+    names.add(entry.name)
+
+    return isParameterType(entry.type, depth)
+  })
 }
 
 export function isDefinition(value: unknown): value is Definition {
@@ -316,14 +351,7 @@ export function isDefinition(value: unknown): value is Definition {
     isRecord(value) &&
     typeof value.name === 'string' &&
     isArrayOf(value.layers, isLayer) &&
-    (value.parameters === undefined ||
-      isArrayOf(
-        value.parameters,
-        (parameter): parameter is MotionParameter =>
-          isRecord(parameter) &&
-          typeof parameter.name === 'string' &&
-          isParameterType(parameter.type),
-      )) &&
+    (value.parameters === undefined || isParameterList(value.parameters, 0)) &&
     (value.letBindings === undefined || isArrayOf(value.letBindings, isLetBinding)) &&
     (value.enter === undefined || isTransition(value.enter, false)) &&
     (value.leave === undefined || isTransition(value.leave, false)) &&

@@ -1,8 +1,11 @@
+import { getOrAdd } from '../evaluation/map.ts'
+import type { RuntimeValue } from '../evaluation/reactive-value.ts'
 import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { resolveLayers, type LayerResolution, type TransitionScope } from '../composition/layers.ts'
 import {
   parameterValues,
   LetBindingGraph,
+  localProgram,
   targetValues,
   type EvaluationOwner,
 } from '../evaluation/let-bindings.ts'
@@ -21,11 +24,39 @@ import type { ReactiveNotification } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import {
   compositionSnapshot,
+  runtimeError,
   type ExecutionPort,
   type RuntimeDiagnostic,
 } from './execution-contracts.ts'
 
 import { planReconciliation } from './presentation-planner.ts'
+
+/** Compare enumerable observations once per pair, even when many bindings share a record. */
+function sameSnapshot(before: VariableValues, after: VariableValues): boolean {
+  const compared = new Map<object, Set<object>>()
+
+  function equal(a: RuntimeValue, b: RuntimeValue): boolean {
+    if (typeof a !== 'object' || typeof b !== 'object') {
+      return a === b
+    }
+
+    const matches = getOrAdd(compared, a, () => new Set<object>())
+
+    if (matches.has(b)) {
+      return true
+    }
+
+    matches.add(b)
+    const keys = Object.keys(a)
+
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]))
+    )
+  }
+
+  return equal(before, after)
+}
 
 const maxImmediateEvents = 100
 
@@ -120,11 +151,7 @@ export class ResolvedMotionRuntime {
       try {
         this.#evaluation?.dispose()
       } catch (cleanupError) {
-        this.report({
-          code: 'runtime.initialization-cleanup',
-          message: String(cleanupError),
-          error: cleanupError,
-        })
+        this.report(runtimeError('initialization-cleanup', cleanupError))
       }
 
       throw error
@@ -227,10 +254,11 @@ export class ResolvedMotionRuntime {
         }
       }
 
-      return JSON.stringify(inputs)
+      return inputs
     }
 
-    const previousInputs = snapshot()
+    const previousInputs = structuredClone(snapshot())
+
     this.#evaluation?.unbind()
 
     try {
@@ -238,10 +266,10 @@ export class ResolvedMotionRuntime {
         this.#resolveLayers(this.definition, values, this.#resolution.states, false)
       })
     } catch (error) {
-      this.report({ code: 'runtime.expression', message: String(error), error })
+      this.report(runtimeError('expression', error))
     }
 
-    const changed = previousInputs !== snapshot()
+    const changed = !sameSnapshot(previousInputs, snapshot())
 
     // Presence can refresh the cascade while rebinding is pending. Only an
     // accepted state evaluation consumes the pending transition.
@@ -301,7 +329,7 @@ export class ResolvedMotionRuntime {
     try {
       this.#applyValues(parameterValues(this.definition.parameters ?? [], this.values, inputs))
     } catch (error) {
-      this.report({ code: 'runtime.parameter', message: String(error), error })
+      this.report(runtimeError('parameter', error))
     }
   }
 
@@ -401,8 +429,9 @@ export class ResolvedMotionRuntime {
       this.#transitions.delete(layer)
 
       // Only declarations with evaluated local bindings are retained.
-      const nodes = this.graph.programs.get(scope.declaration.transition.letBindings!)!
-      this.#evaluation?.release(nodes.flatMap((node) => [...node.callSites.values()]))
+      this.#evaluation?.release(
+        localProgram(this.values, scope.declaration.transition.letBindings!).calls,
+      )
     }
   }
 
@@ -469,7 +498,7 @@ export class ResolvedMotionRuntime {
           this.#execution.preparePresentation(time)
         }
       } finally {
-        this.report({ code: 'runtime.expression', message: String(error), error })
+        this.report(runtimeError('expression', error))
       }
 
       return

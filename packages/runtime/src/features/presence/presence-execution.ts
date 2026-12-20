@@ -1,3 +1,4 @@
+import { runtimeError } from '../../execution/execution-contracts.ts'
 import {
   controllerFallbacks,
   controllerTargets,
@@ -120,7 +121,7 @@ function playbackScope(
             notification,
           )
         } catch (error) {
-          host.report({ code: 'runtime.expression', message: String(error), error })
+          host.report(runtimeError('expression', error))
         } finally {
           candidate = undefined
         }
@@ -241,7 +242,7 @@ export class PresenceExecution {
           () => this.#endPresence(operation),
         ])
       } catch (error) {
-        this.#host.report({ code: 'runtime.animation', message: String(error), error })
+        this.#host.report(runtimeError('animation', error))
 
         throw error
       }

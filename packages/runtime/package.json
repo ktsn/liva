@@ -1,7 +1,15 @@
 {
-  "name": "@liva/runtime",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@liva-ui/runtime",
+  "version": "0.1.0-alpha.0",
+  "description": "Motion runtime for Liva",
+  "homepage": "https://github.com/ktsn/liva#readme",
+  "bugs": "https://github.com/ktsn/liva/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ktsn/liva.git",
+    "directory": "packages/runtime"
+  },
   "files": [
     "dist"
   ],
@@ -40,6 +48,10 @@
       "types": "./dist/features/ease.d.ts",
       "default": "./dist/features/ease.js"
     },
+    "./features/hold": {
+      "types": "./dist/features/link/index.d.ts",
+      "default": "./dist/features/link/index.js"
+    },
     "./features/instant": {
       "types": "./dist/features/instant.d.ts",
       "default": "./dist/features/instant.js"
@@ -59,6 +71,10 @@
     "./features/link": {
       "types": "./dist/features/link/index.d.ts",
       "default": "./dist/features/link/index.js"
+    },
+    "./features/math": {
+      "types": "./dist/features/math.d.ts",
+      "default": "./dist/features/math.js"
     },
     "./features/presence": {
       "types": "./dist/features/presence/index.d.ts",
@@ -101,7 +117,13 @@
       "default": "./dist/internal.js"
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "vp pack"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
   }
 }

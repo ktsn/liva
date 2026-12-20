@@ -1,0 +1,184 @@
+name: Release
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: boolean
+        description: Verify through Verdaccio without creating a release
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  # GitHub lists drafts only for callers with push access.
+  pending:
+    if: github.ref == 'refs/heads/main' && (inputs.dry_run || vars.NPM_RELEASE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      run: ${{ steps.pending.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+      - id: pending
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/candidate.ts pending
+
+  plan:
+    needs: pending
+    if: needs.pending.outputs.run == ''
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+      - id: plan
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
+          node scripts/release/plan.ts plan
+
+  # Rerun only failed jobs so the original SHA, OIDC provenance and verified artifact survive.
+  resume:
+    needs: pending
+    if: needs.pending.outputs.run != '' && needs.pending.outputs.run != github.run_id
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.pending.outputs.run }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '.path, .head_branch' | diff - <(printf '.github/workflows/release.yml\nmain\n')
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  reserve:
+    needs: [pending, plan, verify]
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run && vars.NPM_RELEASE_ENABLED == 'true' &&
+      (needs.verify.result == 'success' || needs.pending.outputs.run == github.run_id) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.existing.outputs.id || steps.draft.outputs.id }}
+      version: ${{ steps.existing.outputs.version || needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+      - id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/candidate.ts reserve
+      - id: draft
+        if: steps.existing.outputs.id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          test -n "$VERSION"
+          test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
+          if git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+            echo "::error::The candidate tag already exists"
+            exit 1
+          fi
+          node scripts/release/plan.ts plan
+          grep -Fx "version=$VERSION" "$GITHUB_OUTPUT"
+          jq -n --arg tag "v$VERSION" --arg sha "$GITHUB_SHA" --arg name "npm-candidate-$GITHUB_RUN_ID" --rawfile body notes.md \
+            '{tag_name:$tag,target_commitish:$sha,name:$name,body:$body,draft:true,prerelease:($tag|contains("-"))}' |
+            gh api "repos/$GITHUB_REPOSITORY/releases" --input - --jq '"id=" + (.id|tostring)' >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: reserve
+    if: >-
+      ${{ !cancelled() && needs.reserve.result == 'success' && vars.NPM_RELEASE_ENABLED == 'true' }}
+    environment: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-archives
+          path: artifacts/
+      - run: node scripts/release/publish.ts publish
+        env:
+          VERSION: ${{ needs.reserve.outputs.version }}
+
+  complete:
+    needs: [reserve, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.reserve.outputs.id }}
+          VERSION: ${{ needs.reserve.outputs.version }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -f name="v$VERSION" -F draft=false
+
+  report:
+    needs: [pending, plan, resume, verify, reserve, publish, complete]
+    if: always() && github.ref == 'refs/heads/main' && !inputs.dry_run && vars.NPM_RELEASE_ENABLED == 'true' && (failure() || needs.complete.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RECOVERED: ${{ needs.complete.result == 'success' }}
+        run: |
+          title='Automated npm release failed'
+          number=$(gh api --paginate "repos/$GH_REPO/issues?state=open" --jq '.[] | select(.title=="Automated npm release failed" and .user.login=="github-actions[bot]") | .number')
+          link="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          if [[ "$RECOVERED" == true ]]; then
+            if [[ -n "$number" ]]; then gh issue close "$number" --comment "Recovered in $link"; fi
+          elif [[ -n "$number" ]]; then
+            gh issue comment "$number" --body "$link"
+          else
+            gh issue create --title "$title" --body "$link"
+          fi

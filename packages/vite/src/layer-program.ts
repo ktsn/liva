@@ -1,11 +1,11 @@
 import { expressionTable } from './generated-expressions.ts'
-import type { RuntimeValue } from '@liva/runtime/internal'
+import type { RuntimeValue } from '@liva-ui/runtime/internal'
 import {
   definitionRecordAddresses,
   prepareLayerProgram,
   type Definition,
   type Expression,
-} from '@liva/runtime'
+} from '@liva-ui/runtime'
 
 export function emitLayerProgram(
   definitions: readonly Definition[],
