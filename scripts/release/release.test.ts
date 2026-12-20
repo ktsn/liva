@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { affectsPackages, nextVersion, plan } from './plan.ts'
 import { assertOwner, pendingRelease } from './candidate.ts'
-import { publishAll } from './publish.ts'
+import { archivePath, publishAll } from './publish.ts'
 
 await test('packaging and version planning scripts affect releases', () => {
   assert(affectsPackages('scripts/package.ts'))
@@ -66,6 +66,43 @@ await test('skip unchanged releases and retain intervening subjects and migratio
   } finally {
     process.chdir(cwd)
     rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+await test('npm publish reads the release tarball without invoking Git', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'liva-publish-'))
+  try {
+    mkdirSync(join(cwd, 'artifacts'))
+    const version = '0.1.0-alpha.1'
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: '@liva-ui/runtime', version }))
+    const packed = execFileSync(
+      'npm',
+      ['pack', '--ignore-scripts', '--pack-destination=artifacts', '--json'],
+      { cwd, encoding: 'utf8' },
+    )
+
+    const file = archivePath('runtime', version)
+    const result = execFileSync(
+      'npm',
+      [
+        'publish',
+        file,
+        '--tag=latest',
+        '--access=public',
+        '--dry-run',
+        '--json',
+        '--offline',
+        '--ignore-scripts',
+        '--registry=http://127.0.0.1:1/',
+        '--git=disabled-for-test',
+      ],
+      { cwd, encoding: 'utf8' },
+    )
+
+    const [archive] = JSON.parse(packed)
+    assert.equal(JSON.parse(result)[archive.name].integrity, archive.integrity)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
   }
 })
 
