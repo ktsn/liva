@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { runServer } from 'verdaccio'
 
-const cwd = await mkdtemp(join(tmpdir(), 'liva-consumer-'))
+// Windows TEMP can use an 8.3 alias while Vite serves the client from the long path.
+const cwd = await mkdtemp(join(await realpath(tmpdir()), 'liva-consumer-'))
 const write = (name: string, data: string) => writeFile(join(cwd, name), data)
 const run = async (command: string, ...args: string[]) => {
   const result = await promisify(execFile)(command, args, {
