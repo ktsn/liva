@@ -9,7 +9,7 @@ fn formatted(source: &str) -> String {
     }
 }
 
-fn syntax(source: &str) -> Vec<(Kind, String)> {
+fn syntax(source: &str, omit_separators: bool) -> Vec<(Kind, String)> {
     let parsed = parse(source);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
 
@@ -18,6 +18,15 @@ fn syntax(source: &str) -> Vec<(Kind, String)> {
         .syntax()
         .descendants_with_tokens()
         .filter(|element| element.kind() != Kind::Trivia)
+        .filter(|element| {
+            !omit_separators
+                || !element.as_token().is_some_and(|token| {
+                    token.text() == ";"
+                        && token.parent().is_some_and(|parent| {
+                            matches!(parent.kind(), Kind::Document | Kind::Block)
+                        })
+                })
+        })
         .map(|element| {
             (
                 element.kind(),
@@ -33,7 +42,7 @@ fn check(source: &str, expected: &str) {
     let actual = formatted(source);
     assert_eq!(actual, expected);
     assert_eq!(formatted(&actual), actual);
-    assert_eq!(syntax(&actual), syntax(source));
+    assert_eq!(syntax(&actual, false), syntax(source, true));
 
     let before = compile(source, false);
     let after = compile(&actual, false);
@@ -51,7 +60,7 @@ fn check(source: &str, expected: &str) {
 fn expands_adjacent_blocks_without_outer_blank_lines() {
     check(
         "\n\nmotion a{} motion b{layer first { }\n\n\nlayer second{opacity:1; scale :  2  }}\n\n",
-        "motion a {\n}\n\nmotion b {\n  layer first {\n  }\n\n  layer second {\n    opacity: 1;\n    scale: 2\n  }\n}\n",
+        "motion a {\n}\n\nmotion b {\n  layer first {\n  }\n\n  layer second {\n    opacity: 1\n    scale: 2\n  }\n}\n",
     );
 }
 
@@ -59,7 +68,7 @@ fn expands_adjacent_blocks_without_outer_blank_lines() {
 fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
     check(
         "motion a{opacity:1;layer only{}scale:2; color:red;}",
-        "motion a {\n  opacity: 1;\n\n  layer only {\n  }\n\n  scale: 2;\n  color: red;\n}",
+        "motion a {\n  opacity: 1\n\n  layer only {\n  }\n\n  scale: 2\n  color: red\n}",
     );
 }
 
@@ -70,10 +79,10 @@ fn keeps_css_and_expression_interiors_and_line_endings() {
 "#;
     let expected = r#"motion slide(x: number) {
   layer base when x  >  0 {
-    translate: ${x  +  2}px  0;
+    translate: ${x  +  2}px  0
     --a: var(
-  --fallback,  red);
-    content: "😀 // /* */ ; }";
+  --fallback,  red)
+    content: "😀 // /* */ ; }"
     background: url("https://example.com")
   }
 }
@@ -139,7 +148,7 @@ fn skips_the_entire_document_with_a_reason() {
 fn preserves_escaped_whitespace_at_the_end_of_a_css_value() {
     check(
         "motion a{layer b{--a:foo\\  ;opacity:1}}",
-        "motion a {\n  layer b {\n    --a: foo\\ ;\n    opacity: 1\n  }\n}",
+        "motion a {\n  layer b {\n    --a: foo\\ \n    opacity: 1\n  }\n}",
     );
 }
 
@@ -155,4 +164,14 @@ fn skips_values_that_split_an_escaped_crlf() {
                 if original == source
         ));
     }
+}
+
+#[test]
+fn removes_only_item_separators_including_trailing_ones() {
+    let source =
+        "motion a{layer b{opacity:1;--x:fn(a;b) [c;d] e\\;;content:'x;y';};layer c{scale:2;}};\r\n";
+    let expected = "motion a {\r\n  layer b {\r\n    opacity: 1\r\n    --x: fn(a;b) [c;d] e\\;\r\n    content: 'x;y'\r\n  }\r\n\r\n  layer c {\r\n    scale: 2\r\n  }\r\n}\r\n";
+
+    assert_eq!(compile(source, false).definitions.len(), 1);
+    check(source, expected);
 }

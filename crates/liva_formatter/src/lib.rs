@@ -21,8 +21,9 @@ pub enum SkipReason {
 }
 
 /// Format a standalone, comment-free motion document with layers and plain CSS
-/// declarations. Preserve header and value interiors, semicolons and final newline
-/// presence. Use LF when the input has no line breaks. No semantic checks are run.
+/// declarations. Separate items with newlines instead of semicolons, preserving
+/// header and value interiors and final newline presence. Use LF when the input
+/// has no line breaks. No semantic checks are run.
 pub fn format(source: &str) -> Outcome<'_> {
     match render(source) {
         Ok(text) => Outcome::Formatted(text),
@@ -85,7 +86,8 @@ fn items(
             match token.text() {
                 _ if token.kind() == Kind::Trivia => {}
                 "{" | "}" => {}
-                ";" if previous.is_some() => output.push(';'),
+                // Only item separators occur here. Semicolons inside CSS belong to Value.
+                ";" if previous.is_some() => {}
                 _ => return Err(SkipReason::Unsupported(token.kind())),
             }
             continue;
