@@ -324,7 +324,7 @@ importers:
         version: 3.5.47(typescript@7.1.0-dev.20261202.1)
       vue-router:
         specifier: ^5.4.0
-        version: 5.7.3(@vue/compiler-sfc@3.5.47)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.12))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
+        version: 5.7.4(@vue/compiler-sfc@3.5.47)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.12))(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
     devDependencies:
       '@liva-ui/vite':
         specifier: workspace:*
@@ -3238,8 +3238,8 @@ packages:
       vue:
         optional: true
 
-  vue-router@5.7.3:
-    resolution: {integrity: sha512-laIsPU54BsEMCz7nsYj/8Aa9KtZgmFeLOj+Cgd35JmF+9bYMTbuaf0CINNo39dzB5u8JA9H/Xefzw9p6r+ZbIg==}
+  vue-router@5.7.4:
+    resolution: {integrity: sha512-V8JL9fvJjOaJBlJCM54i8Jh3JSutpnoX4D11scOffASWInXrNBu7rGHnOo+2aetysKgkwrvJQDnXHWPa1Li/gw==}
     peerDependencies:
       '@pinia/colada': ^2.0.2
       '@vue/compiler-sfc': ^3.5.34 || ^3.6.0-0 || ^4.0.0-0
@@ -6349,7 +6349,7 @@ snapshots:
       '@typescript/typescript-win32-x64': 7.0.2
       vue: 3.5.47(typescript@7.1.0-dev.20261202.1)
 
-  vue-router@5.7.3(@vue/compiler-sfc@3.5.47)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.12))(vue@3.5.47(typescript@7.1.0-dev.20261202.1)):
+  vue-router@5.7.4(@vue/compiler-sfc@3.5.47)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.12))(vue@3.5.47(typescript@7.1.0-dev.20261202.1)):
     dependencies:
       '@vue-macros/common': 3.1.4(vue@3.5.47(typescript@7.1.0-dev.20261202.1))
       '@vue/devtools-api': 8.2.1
