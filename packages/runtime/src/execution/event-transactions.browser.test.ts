@@ -526,6 +526,36 @@ describe('event snapshot transactions', () => {
     expect(errors).toEqual([])
   })
 
+  it('starts a fresh event chain after an input reaches the occurrence limit', async () => {
+    const { instance, errors, update } = setupOccurrences()
+    let releases = 0
+
+    instance.runtime.onEvent = (name) => {
+      if (name === 'released' && ++releases === 1) {
+        for (let i = 0; i < 98; i++) {
+          update(false, 0, true)
+        }
+
+        // The 100th release commits the state that the next input transitions from.
+        update(true, 0)
+        update(false, 100, true)
+      }
+    }
+
+    update(false, 0, true)
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    expect(releases).toBe(100)
+    expect(instance.runtime.composition.states.position).toBe('open')
+    expect(errors).toEqual([])
+
+    update(false, 0, true)
+
+    expect(releases).toBe(101)
+    expect(instance.runtime.composition.states.position).toBe('next')
+    expect(errors).toEqual([])
+  })
+
   it('bounds reentrant occurrence chains and accepts later external input', async () => {
     const { instance, errors, update } = setupOccurrences()
     let count = 0
