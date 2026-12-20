@@ -95,66 +95,60 @@ pub fn blocks(text: &str) -> Vec<std::ops::Range<usize>> {
     blocks
 }
 
-// Recover at an element boundary while an interpolation is still being typed.
+// Vue uses the first closing delimiter. Only look for host markup outside
+// complete strings, and fall back to scanning tags for incomplete expressions.
 fn interpolation_end(expression: &str) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    let mut quoted_boundary = false;
-    let mut in_attributes = false;
+    let (body, _) = expression.split_once("}}")?;
+    let mut chars = body.chars();
 
-    for (index, c) in expression.char_indices() {
-        if expression[index..].starts_with("}}") {
-            return (quote.is_none() && !expression[..index].trim_end().ends_with('>'))
-                .then_some(index);
-        }
-        if expression[index..].starts_with("<!--")
-            || (quote.is_none() && expression[index..].starts_with("{{"))
-        {
-            return None;
-        }
-        // An attribute quote in a following tag cannot close an unfinished string.
-        if c == '<' {
-            let after = &expression[index + 1..];
-            if quoted_boundary {
+    while let Some(c) = chars.next() {
+        if matches!(c, '\'' | '"' | '`') {
+            loop {
+                match chars.next()? {
+                    '\\' => {
+                        chars.next()?;
+                    }
+                    end if end == c => break,
+                    _ => {}
+                }
+            }
+
+            // An adjacent identifier means we paired with a quote in host text
+            // (e.g. an attribute opener) while the string was still being typed.
+            if chars
+                .as_str()
+                .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
+            {
                 return None;
             }
-            if after.starts_with('/') {
-                quote?;
-                quoted_boundary = after.starts_with("/template");
-            } else if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                let rest = after.trim_start_matches(|c: char| {
-                    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':')
-                });
-                if rest.starts_with(char::is_whitespace)
-                    && rest.trim_start().starts_with(|c: char| {
-                        c.is_ascii_alphabetic() || matches!(c, ':' | '@' | '#')
-                    })
-                {
-                    quote?;
-                    in_attributes = true;
-                }
-            }
-        } else if c == '>' {
-            in_attributes = false;
+            continue;
         }
 
-        if escaped {
-            escaped = false;
-        } else if let Some(current) = quote {
-            if c == current {
-                if in_attributes {
-                    return None;
-                }
-                quote = None;
-                quoted_boundary = false;
-            } else if c == '\\' {
-                escaped = true;
+        let after = chars.as_str();
+        if c == '{' && after.starts_with('{') {
+            return None;
+        }
+        if c != '<' {
+            continue;
+        }
+        if after.starts_with('/') || after.starts_with("!--") {
+            return None;
+        }
+        if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let rest = after.trim_start_matches(|c: char| {
+                c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':')
+            });
+            if rest.starts_with(char::is_whitespace)
+                && rest
+                    .trim_start()
+                    .starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, ':' | '@' | '#'))
+            {
+                return None;
             }
-        } else if matches!(c, '\'' | '"' | '`') {
-            quote = Some(c);
         }
     }
-    None
+
+    (!body.trim_end().ends_with('>')).then_some(body.len())
 }
 
 fn tag_end(text: &str, start: usize) -> Option<(usize, bool)> {

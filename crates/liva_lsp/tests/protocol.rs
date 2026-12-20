@@ -1132,42 +1132,60 @@ fn incomplete_group_header_completion_survives_document_changes() {
 }
 
 #[test]
-fn vue_template_comparisons_preserve_following_liva_features() {
-    with_server(|client| {
-        let uri = "file:///comparison.vue";
-        let text = "<template><p>{{ n < 2 }}</p>{{ n<limit ? \"</template>\" : null }}</template>\r\n\
-                    <liva>motion card(n: number) { let bad = n * true }</liva>";
-        notify(
-            client,
-            "textDocument/didOpen",
-            json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": text}}),
-        );
+fn vue_interpolations_preserve_only_top_level_liva_features() {
+    for host in [
+        r#"<template><p>{{ n < 2 }}</p>{{ n<limit ? "</template>" : null }}</template>"#,
+        r#"<template>{{ "<b>" }}{{ "</b><!-- end -->" }}<liva>fake</liva></template>"#,
+        r#"<template>{{ "<template>" }}{{ "</template><br>" }}<liva>fake</liva></template>"#,
+        r#"<template>{{ n<limit ? `<b class="a">` : `<!-- empty -->` }}</template>"#,
+        r#"<template>{{ n<limit ? '<b class="a">' : '<!-- empty -->' }}</template>"#,
+        r#"<template>{{ n<limit ? '<b class=\'a\'>' : '<!-- empty -->' }}</template>"#,
+    ] {
+        with_server(|client| {
+            let uri = "file:///comparison.vue";
+            let text = format!(
+                "{host}\r\n<liva>motion card(n: number) {{ let bad = n * true; layer idle {{}} }}</liva>"
+            );
 
-        let errors = diagnostics(client);
-        let invalid = text.find("true").unwrap();
-        assert_eq!(
-            errors["diagnostics"][0]["range"],
-            reference_range(text, invalid, invalid + 4)
-        );
+            notify(
+                client,
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": text}}),
+            );
 
-        let reference = text.find("n *").unwrap();
-        let hover = request(
-            client,
-            3,
-            "textDocument/hover",
-            json!({"textDocument": {"uri": uri}, "position": reference_position(text, reference)}),
-        );
-        assert_eq!(
-            hover.response_result.unwrap()["range"],
-            reference_range(text, reference, reference + 1)
-        );
+            let errors = diagnostics(client);
+            let [error] = errors["diagnostics"].as_array().unwrap().as_slice() else {
+                panic!("expected only the Liva operand error for {host}: {errors}");
+            };
+            let invalid = text.find("true").unwrap();
+            assert_eq!(error["code"], "semantic.expression");
+            assert_eq!(error["range"], reference_range(&text, invalid, invalid + 4));
 
-        assert!(
-            completion_at(client, uri, text, reference + 1)
-                .iter()
-                .any(|item| item["label"] == "n")
-        );
-    });
+            let reference = text.find("n *").unwrap();
+            let hover = request(
+                client,
+                3,
+                "textDocument/hover",
+                json!({"textDocument": {"uri": uri}, "position": reference_position(&text, reference)}),
+            ).response_result.unwrap();
+            assert_eq!(
+                hover["range"],
+                reference_range(&text, reference, reference + 1)
+            );
+            assert!(
+                hover["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains("n: number")
+            );
+
+            assert!(
+                completion_at(client, uri, &text, reference + 1)
+                    .iter()
+                    .any(|item| item["label"] == "n")
+            );
+        });
+    }
 }
 
 #[test]
