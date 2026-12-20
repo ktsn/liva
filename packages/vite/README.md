@@ -21,6 +21,10 @@ export default defineConfig({ plugins: [liva(), vue()] })
 
 Follow the [setup and button example](https://github.com/ktsn/liva#vue-integration)
 and see the [language reference](https://github.com/ktsn/liva/blob/main/docs/language/README.md).
-Open `/__liva/` on your local development server to use the editor.
+
+To use the editor, start Vite with
+`npx vite --host 127.0.0.1` and open `/__liva/` on the same origin.
+If Vite listens on all interfaces (`--host 0.0.0.0`), the editor returns
+HTTP 403 even when you connect from the same machine.
 
 [MIT license](https://github.com/ktsn/liva/blob/main/LICENSE)
