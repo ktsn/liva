@@ -10,7 +10,14 @@ async function exercise(server: ViteDevServer | PreviewServer, dev: boolean) {
     page.on('pageerror', (error) => console.error(error))
     const url = server.resolvedUrls?.local[0]
     assert(url, 'Vite did not expose a local URL')
-    await page.goto(url)
+    const [client] = await Promise.all([
+      dev ? page.waitForResponse(url + '@vite/client') : undefined,
+      page.goto(url),
+    ])
+    if (client) {
+      assert(client.ok(), `Vite client returned HTTP ${client.status()}`)
+    }
+
     const button = page.getByRole('button', { name: 'Toggle opacity' })
     await expect(button).toHaveCSS('opacity', '0.5')
     const tween = page.waitForFunction(
