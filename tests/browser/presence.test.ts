@@ -39,7 +39,41 @@ async function releaseTimedSwipe(
 
   await setGestureTime(page, releaseTime)
 
+  return releaseSwipe(page, face)
+}
+
+async function releaseSwipe(page: Page, face: Locator) {
+  // The drag listener runs first. Pause its effect before a Playwright round trip
+  // can outlast the spring or let a dismissed row disappear.
+  await using release = await face.evaluateHandle((element) => {
+    const state: { animation?: Animation } = {}
+
+    element.addEventListener(
+      'pointerup',
+      () => {
+        state.animation = element.getAnimations()[0]
+        state.animation?.pause()
+      },
+      { once: true },
+    )
+
+    return state
+  })
+
   await page.mouse.up()
+
+  return await release.evaluate(({ animation }) => {
+    if (!(animation?.effect instanceof KeyframeEffect)) {
+      throw new Error('Expected release animation')
+    }
+
+    const frames = animation.effect.getKeyframes()
+
+    return {
+      start: parseFloat(String(frames[0].translate)),
+      end: parseFloat(String(frames.at(-1)?.translate)),
+    }
+  })
 }
 
 test('swipe removes application data immediately and retains the exiting element', async ({
@@ -585,23 +619,7 @@ for (const sample of [
     await page.waitForFunction(() => document.getAnimations().length === 0)
     const face = card.locator('.swipe-face')
 
-    await releaseTimedSwipe(page, face, sample.moves, sample.releaseTime)
-
-    const handoff = await face.evaluate((element) => {
-      const animation = element.getAnimations()[0]
-
-      if (!(animation?.effect instanceof KeyframeEffect)) {
-        throw new Error('Expected release animation')
-      }
-
-      animation.pause()
-      const frames = animation.effect.getKeyframes()
-
-      return {
-        start: parseFloat(String(frames[0].translate)),
-        end: parseFloat(String(frames.at(-1)?.translate)),
-      }
-    })
+    const handoff = await releaseTimedSwipe(page, face, sample.moves, sample.releaseTime)
 
     // Every case has at least one move; the last input is the handoff position.
     expect(handoff).toEqual({ start: sample.moves.at(-1)!.offset, end: sample.destination })
@@ -638,7 +656,6 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
       throw new Error('Expected opening spring')
     }
 
-    animation.pause()
     animation.currentTime = 40
     return parseFloat(getComputedStyle(element).translate)
   })
@@ -656,20 +673,9 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
   await setGestureTime(page, 2010)
   await page.mouse.move(movingBox.x + 20, movingBox.y + 30)
   await setGestureTime(page, 2020)
-  await page.mouse.up()
+  const closing = await releaseSwipe(page, face)
 
-  const destination = await face.evaluate((element) => {
-    const animation = element.getAnimations()[0]
-
-    if (!(animation?.effect instanceof KeyframeEffect)) {
-      throw new Error('Expected closing spring')
-    }
-
-    animation.pause()
-    return parseFloat(String(animation.effect.getKeyframes().at(-1)?.translate))
-  })
-
-  expect(destination).toBe(0)
+  expect(closing.end).toBe(0)
 })
 
 test('direct target loops, conditionals, visibility and Motion-root removal share lifecycle semantics', async ({
