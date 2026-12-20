@@ -231,54 +231,75 @@ test.describe('layout transitions consumer', () => {
   })
 
   test('retains details until leave ends when closed during expansion', async ({ page }) => {
+    const expansionTime = Date.UTC(2026, 0, 1)
+    await page.clock.install({ time: expansionTime - 60_000 })
+
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
     const card = page.locator('[data-topic="garden"] .topic-card')
     const details = page.locator('#topic-details-garden')
     const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
 
-    const observed = await card.evaluateHandle((node) => {
-      const trigger = node.querySelector<HTMLButtonElement>('.topic-toggle')
+    // Hold the layout spring mid-expansion. Native opacity tweens use a separate clock.
+    await page.clock.pauseAt(expansionTime)
+    await toggle.click()
+    await page.clock.runFor(64)
 
-      if (!(node instanceof HTMLElement) || !trigger) {
-        throw new Error('Expected topic card')
+    const interruption = await card.evaluateHandle(async (node) => {
+      const trigger = node.querySelector<HTMLButtonElement>('.topic-toggle')
+      const content = node.querySelector('#topic-details-garden')
+
+      if (!(node instanceof HTMLElement) || !trigger || !content) {
+        throw new Error('Expected expanding topic card')
       }
 
-      const state: { retained?: boolean; leaving?: boolean } = {}
-
-      // React to a projected frame in the page, before a separate click can miss it.
-      const observer = new MutationObserver(() => {
-        if (trigger.getAttribute('aria-expanded') !== 'true') {
-          return
-        }
-
-        const content = document.getElementById(trigger.getAttribute('aria-controls') ?? '')
-
-        if (!content || node.getBoundingClientRect().height > node.offsetHeight - 1) {
-          return
-        }
-
-        observer.disconnect()
-        trigger.click()
-
-        queueMicrotask(() => {
-          state.retained = content.isConnected
-          state.leaving = content
-            .getAnimations()
-            .some((animation) => animation.playState === 'running')
-        })
+      // A snapshot at finish alone would miss removal followed by reinsertion.
+      let removed = false
+      const observer = new MutationObserver((records) => {
+        removed ||= records.some((record) => [...record.removedNodes].includes(content))
       })
-      observer.observe(node, { attributes: true, attributeFilter: ['style'] })
+      observer.observe(node, { childList: true, subtree: true })
 
-      return state
+      const enter = content.getAnimations()
+      const height = node.getBoundingClientRect().height
+      const open = node.offsetHeight
+
+      trigger.click()
+      // Let Vue apply the toggle before inspecting the new effect.
+      await Promise.resolve()
+
+      const leave = content
+        .getAnimations()
+        .find(
+          (animation) =>
+            !enter.includes(animation) &&
+            animation.effect instanceof KeyframeEffect &&
+            animation.effect.getKeyframes().at(-1)?.opacity === '0',
+        )
+
+      if (!leave) {
+        throw new Error('Expected a new fade-out on the original details')
+      }
+
+      const result = leave.finished.then(() => {
+        observer.disconnect()
+        return { height, open, retained: !removed && content.isConnected }
+      })
+
+      return { content, result }
     })
 
-    await toggle.click()
-    await expect.poll(() => observed.jsonValue()).toEqual({ retained: true, leaving: true })
-    await observed.dispose()
+    await page.clock.resume()
+    const { height, open, retained } = await interruption.evaluate((state) => state.result)
+
+    expect(height).toBeGreaterThan(closed + 1)
+    expect(height).toBeLessThan(open - 1)
+    expect(retained).toBe(true)
 
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(details).not.toBeAttached()
+    expect(await interruption.evaluate((state) => state.content.isConnected)).toBe(false)
+    await interruption.dispose()
     await settled(page)
     await expect
       .poll(() => card.evaluate((node) => node.getBoundingClientRect().height))
