@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -106,11 +107,94 @@ await test('npm publish reads the release tarball without invoking Git', () => {
   }
 })
 
-await test('resume verified publications in order and stop on registry mismatches', async () => {
-  const version = '0.1.0-alpha.0'
-  const archives = Object.fromEntries(
-    ['runtime', 'vue', 'editor', 'vite'].map((name) => [name, { file: name, integrity: name }]),
+const version = '0.1.0-alpha.0'
+const archives = Object.fromEntries(
+  ['runtime', 'vue', 'editor', 'vite'].map((name) => [name, { file: name, integrity: name }]),
+)
+
+await test('a delayed publication blocks the next upload without resending', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const sent: string[] = []
+  const inspect = async (name: string) => {
+    if (!sent.includes(name) || Date.now() < 96_000) {
+      return undefined
+    }
+    return { integrity: name, latest: version }
+  }
+
+  const result = publishAll(version, archives, inspect, (name) => sent.push(name))
+  for (let i = 0; i < 10; i++) {
+    await nextTurn()
+    assert.deepEqual(sent, ['runtime'])
+    t.mock.timers.tick(10_000)
+  }
+  await result
+  assert.deepEqual(sent, ['runtime', 'vue', 'editor', 'vite'])
+})
+
+await test('an accepted upload that stays invisible times out without resending', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const sent: string[] = []
+  const result = publishAll(
+    version,
+    archives,
+    async () => undefined,
+    (name) => sent.push(name),
   )
+  await nextTurn()
+  t.mock.timers.tick(300_000)
+  await assert.rejects(result, /Timed out waiting for @liva-ui\/runtime@0\.1\.0-alpha\.0/)
+  assert.deepEqual(sent, ['runtime'])
+})
+
+await test('the publication deadline aborts an in-flight registry read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const sent: string[] = []
+  let signal: AbortSignal | undefined
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (!sent.length) {
+      return new Response(null, { status: 404 })
+    }
+
+    signal = init.signal ?? undefined
+    return new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal?.reason))
+    })
+  })
+
+  const result = publishAll(version, archives, undefined, (name) => sent.push(name))
+  await nextTurn()
+  assert(signal)
+  t.mock.timers.tick(300_000)
+  assert(signal.aborted)
+  await assert.rejects(result, /Timed out waiting for @liva-ui\/runtime/)
+  assert.deepEqual(sent, ['runtime'])
+})
+
+await test('stop immediately on a conflicting publication or a registry error', async () => {
+  for (const failure of ['integrity', 'latest', 'forbidden']) {
+    const sent: string[] = []
+    let reads = 0
+    const inspect = async () => {
+      if (++reads === 1) {
+        return undefined
+      }
+      if (failure === 'forbidden') {
+        throw new Error('forbidden')
+      }
+      return { integrity: 'runtime', latest: version, [failure]: 'different' }
+    }
+
+    await assert.rejects(
+      publishAll(version, archives, inspect, (name) => sent.push(name)),
+      new RegExp(failure),
+    )
+    assert.equal(reads, 2)
+    assert.deepEqual(sent, ['runtime'])
+  }
+})
+
+await test('resume verified publications in order and stop on registry mismatches', async () => {
   const published = new Map<string, { integrity: string; latest: string }>()
   const inspect = (name: string) => Promise.resolve(published.get(name))
   const send = (name: string) => {
