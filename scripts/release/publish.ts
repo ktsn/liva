@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { setTimeout as delay } from 'node:timers/promises'
+import timers from 'node:timers/promises'
 
 const order = ['runtime', 'vue', 'editor', 'vite']
 
@@ -10,15 +10,20 @@ interface Published {
   latest: string
 }
 
-async function lookup(name: string, version: string): Promise<Published | undefined> {
+async function lookup(
+  name: string,
+  version: string,
+  signal?: AbortSignal,
+): Promise<Published | undefined> {
   const response = await fetch('https://registry.npmjs.org/@liva-ui%2f' + name, {
     cache: 'no-store',
+    signal,
   })
   if (response.status === 404) {
     return undefined
   }
   if (!response.ok) {
-    throw new Error('Registry returned ' + response.status)
+    throw new Error(`Registry returned ${response.status} for @liva-ui/${name}@${version}`)
   }
   const metadata = await response.json()
   const published = metadata.versions[version]
@@ -41,6 +46,39 @@ function publish(file: string) {
   )
 }
 
+// npm accepted alpha.1 about 96 seconds before the first version became visible.
+const visibilityTimeout = 300_000
+const pollInterval = 10_000
+
+async function waitForPublication(name: string, version: string, inspect: typeof lookup) {
+  const target = `@liva-ui/${name}@${version}`
+  const start = Date.now()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), visibilityTimeout)
+  const { signal } = controller
+
+  try {
+    while (true) {
+      signal.throwIfAborted()
+      const current = await inspect(name, version, signal)
+      if (current) {
+        return current
+      }
+
+      const elapsed = Date.now() - start
+      console.log(`Waiting for ${target} on npm (${elapsed}ms of ${visibilityTimeout}ms elapsed)`)
+      await timers.setTimeout(pollInterval, undefined, { signal })
+    }
+  } catch (cause) {
+    if (!signal.aborted) {
+      throw cause
+    }
+    throw new Error(`Timed out waiting for ${target} after ${visibilityTimeout}ms`, { cause })
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 export async function publishAll(
   version: string,
   archives: Record<string, { file: string; integrity: string }>,
@@ -52,16 +90,14 @@ export async function publishAll(
     let current = await inspect(name, version)
     if (!current) {
       send(file)
-      for (let attempt = 0; attempt < 6; attempt++) {
-        current = await inspect(name, version)
-        if (current) {
-          break
-        }
-        await delay(5000)
-      }
+      current = await waitForPublication(name, version, inspect)
     }
-    if (current?.integrity !== integrity || current.latest !== version) {
-      throw new Error('Registry integrity or latest mismatch for @liva-ui/' + name)
+
+    if (current.integrity !== integrity) {
+      throw new Error(`Registry integrity mismatch for @liva-ui/${name}@${version}`)
+    }
+    if (current.latest !== version) {
+      throw new Error(`Registry latest mismatch for @liva-ui/${name}@${version}: ${current.latest}`)
     }
   }
 }
