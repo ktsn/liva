@@ -417,6 +417,33 @@ describe('property completion', () => {
     expect(notifications).toEqual(['arrived landed 1'])
   })
 
+  it('keeps pending completions separate when one instance of a motion is disposed', async () => {
+    const survivor = setup(tween)
+    const { assembly, targets } = harness.setup(survivor.runtime.definition, {
+      moving: false,
+      end: 0.6,
+      unrelated: 0,
+    })
+    const discarded = vi.fn<(name: string) => void>()
+    assembly.runtime.onEvent = discarded
+    assembly.runtime.updateParameters({ moving: true, end: 0.6, unrelated: 0 })
+
+    const [first] = survivor.element.getAnimations()
+    const [second] = targets.get('self')!.getAnimations()
+
+    // Dispose before either native finished promise delivers its callback.
+    first.finish()
+    second.finish()
+    assembly.runtime.dispose()
+
+    await first.finished
+    await new Promise(requestAnimationFrame)
+
+    expect(discarded).not.toHaveBeenCalled()
+    expect(assembly.runtime.composition.states.phase).toBe('moving')
+    expect(survivor.notifications).toEqual(['arrived landed 1'])
+  })
+
   it('distinguishes watched properties from other tracks on the same target', async () => {
     const { assembly, targets } = harness.setup(
       {
