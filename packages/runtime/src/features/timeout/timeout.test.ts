@@ -1,161 +1,186 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import type { ReactiveNotification } from '../../evaluation/events.ts'
+import { EvaluationFixture } from '../reactive/__test__/evaluation.ts'
 import { timeout } from './timeout.ts'
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }))
 afterEach(() => vi.useRealTimers())
 
+function setup(duration: number) {
+  const graph = new EvaluationFixture(
+    [
+      {
+        name: 'timer',
+        initializer: {
+          kind: 'call',
+          function: 'timeout',
+          arguments: [{ name: 'duration', value: { kind: 'reference', path: ['duration'] } }],
+        },
+      },
+      {
+        name: 'event',
+        initializer: { kind: 'reference', path: ['timer', 'elapsed'] },
+      },
+    ],
+    { duration },
+  )
+  const publish = vi.fn<(notification?: ReactiveNotification) => void>()
+  const update = (next: number) => graph.evaluate({ duration: next }).event
+  const bind = () => graph.bind(new Map(), publish)[0]
+
+  return { graph, publish, update, bind }
+}
+
 describe('timeout', () => {
-  it('starts an initially active timer only at binding activation', () => {
-    const timer = timeout({ when: true, duration: 100 })
-    const publish =
-      vi.fn<(value: import('../../evaluation/reactive-value.ts').RuntimeValue) => void>()
+  it('starts at activation and preserves the deadline and expiry across unchanged updates', () => {
+    const { graph, publish, update, bind } = setup(100)
+    const event = update(100)
 
     vi.advanceTimersByTime(200)
-    expect(timer.value).toBe(false)
-
-    timer.bind(new Map(), publish)
+    bind()
     vi.advanceTimersByTime(99)
-    expect(timer.value).toBe(false)
+    update(100)
+
+    expect(publish).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(1)
-    expect(timer.value).toBe(true)
-    expect(publish).toHaveBeenCalledExactlyOnceWith(true)
-
-    timer.dispose()
-  })
-
-  it('does not restart unchanged arguments and resets on false', () => {
-    const timer = timeout({ when: false, duration: 100 })
-    const publish =
-      vi.fn<(value: import('../../evaluation/reactive-value.ts').RuntimeValue) => void>()
-    timer.bind(new Map(), publish)
-
-    timer.prepareUpdate({ when: true, duration: 100 }).commit()
-    vi.advanceTimersByTime(50)
-    timer.prepareUpdate({ when: true, duration: 100 }).commit()
-    vi.advanceTimersByTime(50)
-
-    expect(timer.value).toBe(true)
-
-    timer.prepareUpdate({ when: false, duration: 100 }).commit()
-
-    expect(timer.value).toBe(false)
-
-    timer.prepareUpdate({ when: true, duration: 100 }).commit()
-    vi.advanceTimersByTime(50)
-    timer.prepareUpdate({ when: false, duration: 100 }).commit()
+    update(100)
     vi.advanceTimersByTime(100)
 
-    expect(timer.value).toBe(false)
     expect(publish).toHaveBeenCalledTimes(1)
+    expect(publish.mock.calls[0][0]?.event).toBe(event)
 
-    timer.dispose()
+    graph.dispose()
   })
 
-  it('restarts an active timer on duration changes but discards uncommitted changes', () => {
-    const timer = timeout({ when: true, duration: 100 })
-    timer.bind(new Map(), () => {})
+  it('invalidates pending delivery on target replacement and never rearms an expired call', () => {
+    const { graph, publish, bind } = setup(100)
+    const disconnect = bind()
 
     vi.advanceTimersByTime(80)
-    timer.prepareUpdate({ when: true, duration: 200 }).discard()
+    disconnect()
+    const release = bind()
     vi.advanceTimersByTime(20)
 
-    expect(timer.value).toBe(true)
+    expect(publish).not.toHaveBeenCalled()
 
-    timer.prepareUpdate({ when: true, duration: 50 }).commit()
-    vi.advanceTimersByTime(49)
-    expect(timer.value).toBe(false)
+    vi.advanceTimersByTime(80)
 
-    vi.advanceTimersByTime(1)
-    expect(timer.value).toBe(true)
+    expect(publish).toHaveBeenCalledTimes(1)
 
-    timer.dispose()
+    release()
+    bind()
+    vi.advanceTimersByTime(100)
+
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    graph.dispose()
   })
 
-  it('schedules zero duration and cancels obsolete callbacks on unbind and disposal', () => {
-    const timer = timeout({ when: true, duration: 0 })
-    const publish =
-      vi.fn<(value: import('../../evaluation/reactive-value.ts').RuntimeValue) => void>()
-    const unbind = timer.bind(new Map(), publish)
+  it('restarts on duration changes before and after expiry', () => {
+    const { graph, publish, update, bind } = setup(100)
+    bind()
 
-    expect(timer.value).toBe(false)
+    vi.advanceTimersByTime(80)
+    const first = update(200)
+    vi.advanceTimersByTime(199)
+
+    expect(publish).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(1)
+
+    expect(publish.mock.calls[0][0]?.event).toBe(first)
+
+    const second = update(50)
+    vi.advanceTimersByTime(49)
+
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(1)
+
+    expect(publish.mock.calls[1][0]?.event).toBe(second)
+
+    graph.dispose()
+  })
+
+  it('schedules zero asynchronously and cancels obsolete work on unbind and disposal', () => {
+    const { graph, publish, bind, update } = setup(0)
+    const unbind = bind()
+
+    expect(publish).not.toHaveBeenCalled()
 
     unbind()
     vi.runAllTimers()
+
     expect(publish).not.toHaveBeenCalled()
 
-    timer.bind(new Map(), publish)
-    vi.runAllTimers()
-    expect(timer.value).toBe(true)
-
-    timer.prepareUpdate({ when: false, duration: 0 }).commit()
-    timer.prepareUpdate({ when: true, duration: 0 }).commit()
-    timer.dispose()
+    bind()
     vi.runAllTimers()
 
     expect(publish).toHaveBeenCalledTimes(1)
+
+    update(1)
+    graph.dispose()
+    vi.runAllTimers()
+
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it.each([-1, Infinity, NaN])(
     'rejects duration %s without changing the active timer',
     (duration) => {
-      const timer = timeout({ when: true, duration: 100 })
-      timer.bind(new Map(), () => {})
+      const { graph, publish, update, bind } = setup(100)
+      bind()
 
-      expect(() => timer.prepareUpdate({ when: true, duration })).toThrow('finite')
+      vi.advanceTimersByTime(80)
 
-      vi.advanceTimersByTime(100)
-      expect(timer.value).toBe(true)
+      expect(() => update(duration)).toThrow('finite')
 
-      timer.dispose()
+      vi.advanceTimersByTime(20)
+
+      expect(publish).toHaveBeenCalledTimes(1)
+
+      graph.dispose()
     },
   )
-  it('rejects invalid condition and duration argument types', () => {
-    expect(() => timeout({ when: 1, duration: 100 })).toThrow('boolean')
-    expect(() => timeout({ when: true, duration: '100' })).toThrow('finite')
+
+  it('rejects non-numeric durations', () => {
+    expect(() => timeout({ duration: '100' })).toThrow('finite')
   })
 
-  it('suppresses a stale callback even if the host already queued it', () => {
+  it('suppresses a callback already queued by the host after replacement', () => {
     const scheduled = vi.spyOn(globalThis, 'setTimeout')
-    const duration = 100
-    const timer = timeout({ when: true, duration })
-    const publish =
-      vi.fn<(value: import('../../evaluation/reactive-value.ts').RuntimeValue) => void>()
-    timer.bind(new Map(), publish)
-    const callback = scheduled.mock.calls[0]?.[0]
+    const { graph, publish, update, bind } = setup(100)
+    bind()
+    const callback = scheduled.mock.calls[0][0]
 
     if (typeof callback !== 'function') {
       throw new Error('Expected scheduled callback')
     }
 
-    timer.prepareUpdate({ when: false, duration }).commit()
-    vi.advanceTimersByTime(duration)
-
+    update(200)
+    vi.advanceTimersByTime(100)
     callback()
 
-    expect(timer.value).toBe(false)
     expect(publish).not.toHaveBeenCalled()
 
-    timer.dispose()
+    graph.dispose()
     scheduled.mockRestore()
   })
+
   it('waits across the native signed 32-bit timer limit', () => {
-    const duration = 2_147_483_648
-    const timer = timeout({ when: true, duration })
-    const publish =
-      vi.fn<(value: import('../../evaluation/reactive-value.ts').RuntimeValue) => void>()
-    timer.bind(new Map(), publish)
+    const { graph, publish, bind } = setup(2_147_483_648)
+    bind()
 
     vi.advanceTimersByTime(2_147_483_647)
 
-    expect(timer.value).toBe(false)
     expect(publish).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(1)
 
-    expect(timer.value).toBe(true)
-    expect(publish).toHaveBeenCalledExactlyOnceWith(true)
+    expect(publish).toHaveBeenCalledTimes(1)
 
-    timer.dispose()
+    graph.dispose()
   })
 })

@@ -261,15 +261,25 @@ describe('lifecycle effects', () => {
     },
   )
 
-  it.each([
-    { enabled: true, invalid: 'frame' },
-    { enabled: false, invalid: 'event' },
-  ])(
-    'preserves an enabled=$enabled playback timeout after a rejected $invalid',
-    ({ enabled, invalid }) => {
+  it.each(['frame', 'event'])(
+    'keeps the original timer deadline after a rejected %s update',
+    (invalid) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
-      const timer = timeout({ when: enabled, duration: 1500 })
-      const factory = vi.spyOn(functions, 'callBuiltin').mockReturnValue(timer)
+      const start = performance.now()
+      const deliveries: number[] = []
+      const factory = vi.spyOn(functions, 'callBuiltin').mockImplementation((_name, args) => {
+        const timer = timeout(args)
+
+        return {
+          value: timer.value,
+          bind(targets, update) {
+            return timer.bind(targets, (value, notification) => {
+              deliveries.push(performance.now() - start)
+              update(value, notification)
+            })
+          },
+        }
+      })
       const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const quotient = {
         kind: 'binary',
@@ -284,20 +294,17 @@ describe('lifecycle effects', () => {
           { kind: 'tween', durationMs: 10000, easing: 'linear' },
           {
             parameters: [
-              { name: 'enabled', type: 'boolean' },
+              { name: 'delay', type: 'number' },
               { name: 'divisor', type: 'number' },
             ],
-            inputs: { enabled, divisor: 1 },
+            inputs: { delay: 1500, divisor: 1 },
             letBindings: [
               {
-                name: 'expired',
+                name: 'timer',
                 initializer: {
                   kind: 'call',
                   function: 'timeout',
-                  arguments: [
-                    { name: 'when', value: { kind: 'reference', path: ['enabled'] } },
-                    { name: 'duration', value: { kind: 'number', value: 1500 } },
-                  ],
+                  arguments: [{ name: 'duration', value: { kind: 'reference', path: ['delay'] } }],
                 },
               },
             ],
@@ -325,7 +332,7 @@ describe('lifecycle effects', () => {
         session.play()
         vi.advanceTimersByTime(500)
         const pending = vi.getTimerCount()
-        instance.runtime.updateParameters({ enabled: !enabled, divisor: 0 })
+        instance.runtime.updateParameters({ delay: 200, divisor: 0 })
 
         expect(report).toHaveBeenCalledWith(
           expect.objectContaining({ message: 'Error: Expression result must be finite' }),
@@ -333,11 +340,12 @@ describe('lifecycle effects', () => {
 
         expect(vi.getTimerCount()).toBe(pending)
         vi.advanceTimersByTime(1000)
-        expect(timer.value).toBe(enabled)
+        expect(deliveries).toEqual([1500])
 
-        instance.runtime.updateParameters({ enabled: !enabled, divisor: 1 })
-        vi.advanceTimersByTime(1500)
-        expect(timer.value).toBe(!enabled)
+        instance.runtime.updateParameters({ delay: 200, divisor: 1 })
+        vi.advanceTimersByTime(200)
+
+        expect(deliveries).toEqual([1500, 1700])
       } finally {
         factory.mockRestore()
         report.mockRestore()
