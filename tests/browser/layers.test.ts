@@ -1,5 +1,5 @@
 import { application, openEditor } from './editor-page.ts'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const base = 'http://127.0.0.1:4180'
 
@@ -213,14 +213,28 @@ test('toggle reactive animation retargets from its displayed midpoint', async ({
   await expect(thumb).toHaveCSS('translate', '0px')
 })
 
-test('async submit advances its local machine while Vue owns completion', async ({ page }) => {
+const requestDuration = 800
+const feedbackDuration = 1500
+
+async function openSubmit(page: Page) {
+  // Hold Vue's request and Liva's deadline while native animations settle.
+  const start = Date.UTC(2026, 0, 1)
+  await page.clock.install({ time: start - 60_000 })
   await page.goto(`${base}/async-submit`)
-  const button = page.getByTestId('submit')
+  await page.clock.pauseAt(start)
+
+  return page.getByTestId('submit')
+}
+
+test('async submit advances its local machine while Vue owns completion', async ({ page }) => {
+  const button = await openSubmit(page)
 
   await button.click()
 
   await expect(button).toBeDisabled()
   await expect(page.getByRole('status')).toHaveText('Saving…')
+
+  await page.clock.runFor(requestDuration)
   await expect(page.getByRole('status')).toHaveText('Saved')
   await expect(button).toBeEnabled()
   await expect(button).toHaveCSS('background-color', 'rgb(100, 198, 158)')
@@ -232,12 +246,15 @@ test('async submit advances its local machine while Vue owns completion', async 
 })
 
 test('async submit expires successful feedback and allows another request', async ({ page }) => {
-  await page.goto(`${base}/async-submit`)
-  const button = page.getByTestId('submit')
+  const button = await openSubmit(page)
 
   await button.click()
 
+  await page.clock.runFor(requestDuration)
+  await page.clock.runFor(feedbackDuration - 1)
   await expect(button).toHaveCSS('background-color', 'rgb(100, 198, 158)')
+
+  await page.clock.runFor(1)
   await expect(button).toHaveCSS('background-color', 'rgb(217, 243, 232)')
 
   await button.click()
@@ -247,19 +264,24 @@ test('async submit expires successful feedback and allows another request', asyn
 })
 
 test('async submit expires error feedback and supports retry', async ({ page }) => {
-  await page.goto(`${base}/async-submit`)
-  const button = page.getByTestId('submit')
+  const button = await openSubmit(page)
   await page.getByTestId('submit-outcome').selectOption('error')
 
   await button.click()
 
+  await page.clock.runFor(requestDuration)
   await expect(page.getByRole('status')).toHaveText('Request failed')
+
+  await page.clock.runFor(feedbackDuration - 1)
   await expect(button).toHaveCSS('background-color', 'rgb(240, 163, 163)')
+
+  await page.clock.runFor(1)
   await expect(button).toHaveCSS('background-color', 'rgb(217, 243, 232)')
 
   await page.getByTestId('submit-outcome').selectOption('success')
   await button.click()
 
+  await page.clock.runFor(requestDuration)
   await expect(page.getByRole('status')).toHaveText('Saved')
 })
 
