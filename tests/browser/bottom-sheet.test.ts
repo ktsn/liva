@@ -146,8 +146,8 @@ async function grab(page: Page) {
 }
 
 async function grabExpandingSheet(page: Page, start: () => Promise<void>) {
-  // Arm before the input command can return late. Once the destination is
-  // within half a handle, slow the native spring through the mouse round trips.
+  // Arm before the input command can return late. Slow the approach from the
+  // first running frame so a long frame is less likely to skip to overshoot.
   const sample = await page.getByRole('slider').evaluateHandle((handle) => {
     const sheet = handle.closest('.bottom-sheet')!
     const destination = handle.closest('.sheet-frame')!.getBoundingClientRect().height * 0.1
@@ -155,6 +155,11 @@ async function grabExpandingSheet(page: Page, start: () => Promise<void>) {
 
     function observe() {
       const animation = sheet.getAnimations().find((candidate) => candidate.playState === 'running')
+
+      if (animation?.playbackRate === 1) {
+        animation.playbackRate = 0.2
+      }
+
       const y = parseFloat(getComputedStyle(sheet).insetBlockStart)
 
       if (
@@ -162,6 +167,7 @@ async function grabExpandingSheet(page: Page, start: () => Promise<void>) {
         y > destination &&
         y - destination < handle.getBoundingClientRect().height / 2
       ) {
+        // Leave time for the mouse round trips while the spring keeps moving.
         animation.playbackRate = 0.02
         result.y = y
         return
