@@ -319,7 +319,7 @@ fn expression_hovers(
         });
 
         for name in names {
-            let Some(member) = kind.member(&name.text()) else {
+            let Some(member) = scope.member_type(&first.text(), &kind, &name.text()) else {
                 break;
             };
             kind = member;

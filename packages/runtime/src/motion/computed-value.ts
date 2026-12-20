@@ -12,7 +12,7 @@ export function components(value: string): string[] {
  * not a validator or unit resolver for arbitrary authored CSS.
  *
  * @param reference The numeric value represented by 100%, in the result's units.
- * For translate X/Y this is the element's border-box width/height in px; for
+ * For translate X/Y this is the transform reference box width/height in px; for
  * unitless scale/opacity it is 1. Callers pass 0 when the computed component is
  * expected to have no remaining percentage, such as a resolved length or rotation.
  */

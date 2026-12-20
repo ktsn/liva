@@ -14,6 +14,7 @@ import { releaseResources } from '../evaluation/resource-cleanup.ts'
 import { materializeEffect } from './native-effect.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import {
+  ownsAnyComponent,
   prepareLayerChange,
   planLayerChange,
   planTrackObservations,
@@ -51,6 +52,7 @@ import {
 import type { VariableValues } from '../evaluation/expression.ts'
 import type { Definition } from '../model/definition.ts'
 import { type ResolvedTrack } from '../composition/resolve.ts'
+import { PropertyCompletions } from './property-completions.ts'
 import { NativeEffects } from './native-effects.ts'
 import { MotionHistory } from '../motion/motion-history.ts'
 
@@ -144,6 +146,7 @@ export class BrowserExecutor {
 
   attach(environment: ExecutionEnvironment) {
     this.environment = environment
+    this.#completions = PropertyCompletions.forDefinition(environment.definition())
   }
 
   initialize(resolution: LayerResolution) {
@@ -240,6 +243,7 @@ export class BrowserExecutor {
 
   readonly targetReceivers = new Map<string, TargetReceivers>()
   readonly propertyMotion = new MotionHistory()
+  #completions?: PropertyCompletions
   readonly #effects = new NativeEffects(this.propertyMotion)
 
   get active(): readonly ActiveTrack[] {
@@ -425,6 +429,12 @@ export class BrowserExecutor {
     const facts = this.presentationFacts()
     const changes: ReceiverPresentationChange[] = []
     const accepted = new Map<string, LayerResolution>()
+    const tracker = facts.suspended ? undefined : this.#completions
+    const batch = tracker && {
+      completions: tracker,
+      instant: new Set<string>(),
+      stationary: new Array<ActiveTrack>(),
+    }
 
     for (const receiver of facts.receivers) {
       const key = layerPropertyKey(String(receiver.id), receiver.target)
@@ -447,7 +457,7 @@ export class BrowserExecutor {
         next: to,
         values: this.values,
         active,
-        retargets,
+        retargets: tracker?.retargets(from, to, retargets) ?? retargets,
       })
       const displayed = new Map(
         this.observeDisplayed(
@@ -484,21 +494,106 @@ export class BrowserExecutor {
         changed.add(property)
       }
 
+      // Requests already passed canonical ownership and retain their original source timing.
       const start = this.observeTracks(observations.requests).map((snapshot) =>
-        // Requests already passed canonical ownership and retain their original source timing.
         planTrack(snapshot, timings.get(snapshot.source)!, 'both', this.playback)!,
       )
+
+      if (batch) {
+        for (const [track, timing] of timings) {
+          if (timing.durationMs !== 0) {
+            continue
+          }
+
+          // Zero-duration tracks skip native expansion, but the same cascade
+          // applies. One winning component is enough for a shorthand request.
+          if (ownsAnyComponent(addresses, track.property)) {
+            batch.instant.add(
+              layerPropertyKey(track.target, track.sourceProperty ?? track.property),
+            )
+          }
+        }
+      }
 
       changes.push({ receiver: scoped, resolution: to, changed, preparation, active, start })
       accepted.set(key, to)
     }
 
-    this.applyPlan(planPresentation(next, facts, changes), () => contribution?.accept?.())
+    const plan = planPresentation(next, facts, changes)
+
+    this.applyPlan(plan, () => contribution?.accept?.(), {
+      afterWrites: (prepared) => this.#selectPlayback(prepared, batch),
+    })
     this.presented.clear()
 
     for (const [key, resolution] of accepted) {
       this.presented.set(key, resolution)
     }
+
+    if (batch && this.environment) {
+      const { completions, instant, stationary } = batch
+
+      completions.accept(changes, plan.cancel, instant, this.environment)
+
+      for (const entry of stationary) {
+        completions.finish(entry, this.environment)
+      }
+    }
+  }
+
+  /** Resolve native references and coincident endpoints in the committed CSS context. */
+  #selectPlayback(
+    prepared: readonly ActiveTrack[],
+    batch?: { completions: PropertyCompletions; stationary: ActiveTrack[] },
+  ) {
+    const moving: ActiveTrack[] = []
+
+    // Project the group before probing endpoints. In WebKit, probing first
+    // can leave dependent styles stale when a custom property animates.
+    const projectStart =
+      prepared.length > 1 &&
+      (batch !== undefined || prepared.some((entry) => entry.reference !== undefined))
+
+    if (projectStart) {
+      for (const entry of prepared) {
+        entry.animation.currentTime = 0
+      }
+    }
+
+    const candidates =
+      batch &&
+      new Set(prepared.filter((entry) => batch.completions.stationary(entry.element, entry)))
+
+    if (batch && candidates?.size && (projectStart || this.active.length)) {
+      batch.completions.checkIntermediateFrames(prepared, candidates, this.active)
+    }
+
+    for (const entry of prepared) {
+      if (batch && candidates?.has(entry)) {
+        batch.stationary.push(entry)
+
+        continue
+      }
+
+      // Native CSS resolves relative units at playback start regardless of
+      // handlers. Numeric springs retain their sampling-time reference.
+      if (entry.reference !== undefined && !entry.trajectory) {
+        const reference = propertyReference(
+          entry.element,
+          entry.track.property,
+          entry.track.keyframes.at(-1)!.value,
+        )
+        moving.push({ ...entry, reference })
+      } else {
+        moving.push(entry)
+      }
+    }
+
+    if (batch) {
+      this.#effects.replace(batch.stationary, [])
+    }
+
+    return moving
   }
 
   takeEffects(select: (entry: ActiveTrack) => boolean) {
@@ -697,6 +792,7 @@ export class BrowserExecutor {
   }
 
   cancel(cancelEnter = true, preserveControllerSnapshot = false) {
+    this.#completions?.cancel()
     this.clearReferenceFrame()
 
     if (!preserveControllerSnapshot) {
@@ -924,11 +1020,12 @@ export class BrowserExecutor {
     plan: PresentationPlan,
     accept?: () => void,
     effects?: {
+      readonly afterWrites?: (prepared: readonly ActiveTrack[]) => ActiveTrack[]
       readonly reuseHandles?: (prepared: readonly ActiveTrack[]) => void
       readonly startTransient?: (prepared: readonly ActiveTrack[]) => void
     },
   ) {
-    const prepared: ActiveTrack[] = []
+    let prepared: ActiveTrack[] = []
 
     try {
       for (const track of plan.start) {
@@ -980,6 +1077,7 @@ export class BrowserExecutor {
       return
     }
 
+    prepared = effects?.afterWrites?.(prepared) ?? prepared
     this.#effects.publish(prepared)
 
     if (effects?.startTransient) {
@@ -1015,20 +1113,29 @@ export class BrowserExecutor {
     }
 
     if (entry.effectOwner) {
+      // An ordinary track replacing enter playback owes completion to both
+      // the presence session and its own property request.
       entry.effectOwner.finish(entry.id)
-
-      return
+    } else {
+      const layers = this.presentationLayers(
+        this.layerResolution,
+        this.layerResolution,
+        this.values,
+      )
+      const resolution = this.project(this.layerResolution, entry.receiver, layers)
+      this.applyPlan(planEffectCompletion(resolution, this.presentationFacts().receivers, entry))
+      this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
     }
 
-    const layers = this.presentationLayers(this.layerResolution, this.layerResolution, this.values)
-    const resolution = this.project(this.layerResolution, entry.receiver, layers)
-    this.applyPlan(planEffectCompletion(resolution, this.presentationFacts().receivers, entry))
-    this.propertyMotion.beginControl(entry.element, entry.track.property, performance.now())
+    if (this.environment) {
+      this.#completions?.finish(entry, this.environment)
+    }
   }
 
   dispose() {
     // Runtime disposal is terminal even if a browser cleanup fails. Invalidate
     // callbacks first; detached leave retains its accepted data and normal lifetime.
+    this.#completions?.cancel()
     this.disposed = true
 
     releaseResources([

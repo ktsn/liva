@@ -18,7 +18,12 @@ export interface SpringPropertyMotion extends SpringTrajectory {
 
 /** Supplies spring timing, property frames and numeric trajectories to playback planners. */
 export interface SpringPlayback {
-  readonly timing: (timing: SpringTiming) => { durationMs: number; easing: string }
+  readonly timing: (timing: SpringTiming) => {
+    durationMs: number
+    easing: string
+    /** The piecewise-linear CSS easing, in normalized time and progress. */
+    samples: readonly { time: number; value: number }[]
+  }
   /** Returns undefined when the caller should use scalar timing for the track. */
   readonly frames: (
     property: string,

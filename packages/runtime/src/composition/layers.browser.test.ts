@@ -1324,6 +1324,110 @@ describe('layer lifecycle composition', () => {
     expect(element.style.opacity).toBe('0.5')
   })
 
+  it('keeps a replacement requested by an earlier instant enter completion', async () => {
+    const source = timedDefinition()
+    const { instance, element, errors } = setup({
+      ...source,
+      enter: {
+        timing: { ...lifecycle.timing, durationMs: 0 },
+        targets: [
+          {
+            name: 'body',
+            properties: [
+              {
+                name: 'opacity',
+                keyframes: [{ offset: 0, value: { kind: 'literal', value: '0' } }],
+              },
+              ...lifecycle.targets[0].properties,
+            ],
+          },
+        ],
+      },
+      layers: [
+        ...source.layers,
+        {
+          name: 'watcher',
+          targets: [],
+          initialState: 'idle',
+          states: [
+            { name: 'idle', targets: [] },
+            {
+              name: 'active',
+              targets: [
+                {
+                  name: 'body',
+                  properties: [
+                    {
+                      name: 'scale',
+                      value: { kind: 'literal', value: '1.4' },
+                      timing: lifecycle.timing,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          transitions: [
+            {
+              from: 'idle',
+              to: 'active',
+              event: { kind: 'reference', path: ['body', 'opacity', 'finished'] },
+              when: { kind: 'boolean', value: true },
+              transition: { targets: [] },
+            },
+          ],
+          occurrences: ['opacity', 'scale'].map((name) => ({
+            name,
+            event: { kind: 'reference', path: ['body', name, 'finished'] },
+          })),
+        },
+      ],
+    })
+    const events: string[] = []
+    instance.runtime.onEvent = (name) => events.push(name)
+
+    start('enter', instance, element)
+    await new Promise(requestAnimationFrame)
+    expect(events).toEqual(['opacity'])
+
+    const [replacement] = element.getAnimations()
+    replacement.finish()
+    await expect.poll(() => events).toEqual(['opacity', 'scale'])
+    expect(errors).toEqual([])
+  })
+
+  it('delivers property completion when an ordinary layer replaces enter playback', async () => {
+    const source = timedDefinition()
+    const { instance, element, errors } = setup({
+      ...source,
+      enter: lifecycle,
+      layers: [
+        ...source.layers,
+        {
+          name: 'watcher',
+          targets: [],
+          occurrences: [
+            { name: 'settled', event: { kind: 'reference', path: ['body', 'scale', 'finished'] } },
+          ],
+        },
+      ],
+    })
+    const events: string[] = []
+    instance.runtime.onEvent = (name) => events.push(`${name} ${getComputedStyle(element).scale}`)
+    const session = start('enter', instance, element)
+
+    instance.runtime.updateParameters({ hover: true, press: true, size: 1.4 })
+    const [replacement] = element.getAnimations()
+
+    expect(events).toEqual([])
+
+    replacement.finish()
+
+    expect(await session.finished).toBe('completed')
+    expect(events).toEqual(['settled 0.9'])
+    expect(errors).toEqual([])
+  })
+
   it('restores removed enter styles synchronously on cancellation while preserving a running leave', async () => {
     const source: Definition = {
       ...definition,

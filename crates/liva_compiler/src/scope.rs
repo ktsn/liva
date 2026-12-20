@@ -1,7 +1,20 @@
 //! Lexical symbols shared by expression checking and editor analysis.
-use crate::{builtins, expression::Type};
-use liva_syntax::Range;
-use std::collections::BTreeMap;
+use crate::{
+    builtins,
+    expression::{Name, Type},
+};
+use liva_syntax::{
+    Range,
+    ast::{self as syn, AstNode, HasHeader},
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Properties expose only the completion event and cannot themselves be read.
+pub(crate) const ANIMATION_PROPERTY: Type = Type::Record(&[builtins::Field {
+    name: "finished",
+    value_type: Type::Event,
+}]);
 
 #[derive(Debug, Clone)]
 pub enum SymbolKind {
@@ -30,6 +43,7 @@ pub struct Symbol {
     pub kind: SymbolKind,
     pub declaration: Option<Range>,
     pub reserved: bool,
+    pub(crate) origin: Option<Vec<Name>>,
 }
 
 impl Symbol {
@@ -50,6 +64,7 @@ impl Symbol {
 pub struct Scope {
     symbols: BTreeMap<String, Symbol>,
     parent: Option<Box<Scope>>,
+    properties: Arc<BTreeMap<String, BTreeSet<String>>>,
     owner: Option<String>,
 }
 
@@ -65,6 +80,7 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: None,
             owner: None,
+            properties: Arc::default(),
         };
 
         for (name, kind, reserved) in builtins::symbols() {
@@ -74,6 +90,7 @@ impl Scope {
                     kind,
                     declaration: None,
                     reserved,
+                    origin: None,
                 },
             );
             assert!(previous.is_none(), "Duplicate built-in name: {name}");
@@ -83,6 +100,53 @@ impl Scope {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(builtins)),
             owner: None,
+            properties: Arc::default(),
+        }
+    }
+
+    pub(crate) fn register_properties(&mut self, target: &str, block: &impl AstNode) {
+        let properties = Arc::make_mut(&mut self.properties)
+            .entry(target.into())
+            .or_default();
+
+        properties.extend(
+            syn::animation_properties(block)
+                .filter_map(|item| match item {
+                    syn::AnimationProperty::Shorthand(value) if !value.is_attachment() => {
+                        value.header()
+                    }
+                    syn::AnimationProperty::Keyframes(track) => track.header(),
+                    _ => None,
+                })
+                .filter(|name| liva_syntax::is_identifier(name)),
+        );
+    }
+
+    /// Read the declared receiver through the lexical alias, even if a child
+    /// scope shadows the original name.
+    pub(crate) fn target_properties(&self, name: &str) -> Option<&BTreeSet<String>> {
+        let symbol = self.get(name)?;
+        if symbol.value_type() != Some(&Type::Target) {
+            return None;
+        }
+
+        let target = symbol.origin.as_ref().map_or(name, |path| &path[0].text);
+        self.properties.get(target)
+    }
+
+    /// Traverse the same member types for checking, completion and hover.
+    pub(crate) fn member_type(
+        &self,
+        root: &str,
+        parent: &SymbolKind,
+        member: &str,
+    ) -> Option<SymbolKind> {
+        match parent {
+            SymbolKind::Value(Type::Target) => self
+                .target_properties(root)?
+                .contains(member)
+                .then_some(SymbolKind::Value(ANIMATION_PROPERTY)),
+            _ => parent.member(member),
         }
     }
 
@@ -90,6 +154,7 @@ impl Scope {
         Self {
             symbols: BTreeMap::new(),
             parent: Some(Box::new(self.clone())),
+            properties: self.properties.clone(),
             owner: Some(owner.into()),
         }
     }
@@ -134,9 +199,12 @@ impl Scope {
     /// declaration shadows the entire namespace, including its functions.
     pub fn lookup(&self, name: &str) -> Option<SymbolKind> {
         let mut path = name.split('.');
-        let root = self.get(path.next()?)?;
+        let name = path.next()?;
+        let root = self.get(name)?;
 
-        path.try_fold(root.kind.clone(), |kind, member| kind.member(member))
+        path.try_fold(root.kind.clone(), |kind, member| {
+            self.member_type(name, &kind, member)
+        })
     }
 
     pub fn local(&self, name: &str) -> Option<&Symbol> {
@@ -173,19 +241,21 @@ impl Scope {
                 kind,
                 declaration: Some(range),
                 reserved: false,
+                origin: None,
             },
         );
 
         Ok(())
     }
 
-    pub fn resolve(&mut self, name: &str, value_type: Type) {
+    pub(crate) fn resolve(&mut self, name: &str, value_type: Type, origin: Option<Vec<Name>>) {
         // Inference only resolves pending symbols declared in this local scope.
         let symbol = self
             .symbols
             .get_mut(name)
             .expect("type resolution requires a declared local");
         symbol.kind = SymbolKind::Value(value_type);
+        symbol.origin = origin;
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Symbol)> {

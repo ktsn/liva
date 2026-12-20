@@ -90,7 +90,7 @@ pub(crate) fn infer_vector_holds(
                 )
                 && binding.check(scope).is_ok()
             {
-                scope.resolve(&name.text, Type::Controller(VECTOR));
+                scope.resolve(&name.text, Type::Controller(VECTOR), None);
             }
             current = binding;
         }

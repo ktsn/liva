@@ -99,6 +99,17 @@ export function ownsCanonicalProperty(
   return !contributes || canonicalPropertyOwner(declarations, canonicalProperty) === sourceProperty
 }
 
+/** A shorthand still contributes when only some of its components are covered. */
+export function ownsAnyComponent(declarations: DeclarationAddresses, name: string): boolean {
+  return declarations.some(
+    (declaration) =>
+      declaration.name === name &&
+      declaration.addresses.some(
+        (component) => canonicalPropertyOwner(declarations, component) === name,
+      ),
+  )
+}
+
 /**
  * Ordinary takeovers compare winning canonical declarations, independently of
  * controller output/fallback CSS. A changed obscured shorthand cannot take over
@@ -185,11 +196,13 @@ export function prepareLayerChange(snapshot: LayerPlanningSnapshot): LayerChange
   for (const change of layerChanges(previous, next)) {
     const { property, key } = change
 
-    if (change.changed) {
+    const template = layerTrackTemplate(change, next.states, snapshot.values, warn, retarget)
+
+    // Directional timing can replace an effect without changing the destination.
+    // Include instant requests here because they never create native tracks.
+    if (change.changed || template) {
       changed.add(key)
     }
-
-    const template = layerTrackTemplate(change, next.states, snapshot.values, warn, retarget)
 
     if (template) {
       templates.push(template)
@@ -227,8 +240,17 @@ export function planLayerChange(
 ) {
   const changed = new Set(preparation.changed)
 
+  // Writing a shorthand or alias can put it after a higher declaration in CSSOM.
+  // Reapply overlapping declarations in cascade order to preserve the winner.
   for (const { name, addresses } of receiver.addresses) {
-    if (preparation.changed.has(layerPropertyKey(receiver.target, name))) {
+    const key = layerPropertyKey(receiver.target, name)
+
+    if (
+      changed.has(key) ||
+      addresses.some((address) => changed.has(layerPropertyKey(receiver.target, address)))
+    ) {
+      changed.add(key)
+
       for (const address of addresses) {
         changed.add(layerPropertyKey(receiver.target, address))
       }
@@ -499,6 +521,7 @@ export interface TrackPlan {
   readonly sourceProperty: string
   readonly sourceDestination: string
   readonly frames: readonly RenderedFrame[]
+  readonly progress?: ReturnType<SpringPlayback['timing']>['samples']
   readonly durationMs: number
   readonly easing: string
   readonly fill: 'both' | 'backwards'
@@ -590,6 +613,7 @@ export function planTrack(
     sourceProperty: source.sourceProperty ?? source.property,
     sourceDestination: source.sourceDestination ?? source.destinationValue,
     frames: handoff?.frames ?? frames,
+    progress: 'samples' in timing ? timing.samples : undefined,
     durationMs: handoff?.durationMs ?? timing.durationMs,
     easing: handoff ? 'linear' : timing.easing,
     fill,

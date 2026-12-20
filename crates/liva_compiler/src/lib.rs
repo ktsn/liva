@@ -916,7 +916,7 @@ impl Compiler {
         bindings: &[BindingView],
     ) -> expression::Scope {
         use expression::{SymbolKind, Type};
-        let scope = expression::Scope::motion();
+        let mut scope = expression::Scope::motion();
         let mut declarations = vec![];
 
         for parameter in node.parameters() {
@@ -931,14 +931,20 @@ impl Compiler {
 
         let mut targets = BTreeMap::new();
 
+        // Collect playback addresses before resolving any bindings. An alias or
+        // handler can precede its property, including declarations in other layers.
         for layer in node.layers() {
-            for target in layer.targets().chain(
-                layer
-                    .states()
-                    .flat_map(|state| state.targets().collect::<Vec<_>>()),
-            ) {
-                for (name, range) in target.references() {
-                    targets.entry(name).or_insert((target.clone(), range));
+            for block in std::iter::once(layer.syntax().clone())
+                .chain(layer.states().map(|state| state.syntax().clone()))
+                .filter_map(syn::Block::cast)
+            {
+                scope.register_properties(target::ROOT_TARGET, &block);
+
+                for target in block.children::<syn::Target>() {
+                    for (name, range) in target.references() {
+                        scope.register_properties(&name, &target);
+                        targets.entry(name).or_insert((target.clone(), range));
+                    }
                 }
             }
         }
@@ -1692,7 +1698,13 @@ fn infer_let_type(
         }
 
         let value_type = binding.check(scope)?;
-        scope.resolve(name, value_type);
+
+        let origin = match value_type {
+            expression::Type::Target | expression::Type::Event => binding.playback_origin(scope),
+            _ => None,
+        };
+
+        scope.resolve(name, value_type, origin);
 
         Ok(())
     })();

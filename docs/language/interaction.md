@@ -271,3 +271,45 @@ The pointer-up input is applied to the previously active controller before any
 release guard runs. All guards see that terminal control position and input
 velocity. After transition selection, the released property can carry that
 velocity into an [endpoint-only spring](animation.md#automatic-spring-momentum).
+
+### Property completion
+
+Use `on target.property.finished` to react to the end of a tween or the
+settling of a spring. Use `self` for a root property. The target must declare
+the named CSS property in a layer or state. Its name must be a valid
+[expression member](README.md#syntax-and-recovery), such as `background-color`.
+Custom properties such as `--progress` cannot appear in a completion reference.
+
+As with release events, you can
+group the reference with parentheses or name it with a binding. For example,
+`let landed = body.translate.finished` lets you write `on landed { event arrived }`.
+The binding keeps the same target and property even if an inner scope uses the
+same name for another target.
+
+```liva
+motion step(jump: boolean) {
+  layer movement {
+    state grounded initial {
+      body { translate: 0px }
+    }
+    state airborne {
+      body { translate: 40px 20px @tween(duration: 300) }
+      on body.translate.finished {
+        transition -> landed
+        event arrived
+      }
+    }
+    state landed { body { translate: 40px 20px } }
+    transition grounded -> airborne when jump
+  }
+}
+```
+
+The final value is applied before the handler runs. An explicit `@instant`,
+a zero-duration tween, or a new request with identical start and end values
+queues completion after the update commits. Intermediate keyframes still play
+when the endpoints match. Unchanged declarations do not request playback again.
+
+A replacement request supersedes the previous one. Cancellation, target
+replacement, and disposal discard pending completions. Each property finishes
+independently, so a handler does not wait for other properties or targets.

@@ -1,3 +1,4 @@
+import { finishedProperty } from './events.ts'
 import { compiledExpression } from '../composition/compiled-layers.ts'
 import {
   targetTiming,
@@ -55,7 +56,18 @@ export function evaluate(
   return scope.evaluation.evaluate(expression, values, scope.builtins, invoke)
 }
 
-function referencePath(path: readonly string[], value: RuntimeValue | undefined) {
+function referencePath(
+  expression: Extract<Expression, { kind: 'reference' }>,
+  value: RuntimeValue | undefined,
+) {
+  const completion = finishedProperty(expression)
+
+  if (completion !== undefined) {
+    return completion
+  }
+
+  const { path } = expression
+
   for (let index = 1; index < path.length; index++) {
     const member = path[index]
     value = typeof value === 'object' && Object.hasOwn(value, member) ? value[member] : undefined
@@ -71,14 +83,14 @@ function referencePath(path: readonly string[], value: RuntimeValue | undefined)
 /** Generated references already know whether their root is local or imported. */
 export const evaluateLocal: ExpressionEvaluator = (node, values) => {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
-  const { path } = node as Extract<Expression, { kind: 'reference' }>
-  const name = path[0]
-  return referencePath(path, Object.hasOwn(values, name) ? values[name] : undefined)
+  const reference = node as Extract<Expression, { kind: 'reference' }>
+  const name = reference.path[0]
+  return referencePath(reference, Object.hasOwn(values, name) ? values[name] : undefined)
 }
 
 export function evaluateBuiltinReference(node: Expression, value: RuntimeValue | undefined) {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- The Vite operation table selects the evaluator and its operand/result types from the validated definition.
-  return referencePath((node as Extract<Expression, { kind: 'reference' }>).path, value)
+  return referencePath(node as Extract<Expression, { kind: 'reference' }>, value)
 }
 
 export function namedEntries(expression: Extract<Expression, { kind: 'call' | 'object' }>) {

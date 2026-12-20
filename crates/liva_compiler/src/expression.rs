@@ -254,6 +254,7 @@ pub(crate) trait ExprExt {
     fn error(&self, message: impl Into<String>) -> TypeError;
     fn check(&self, scope: &Scope) -> Result<Type, TypeError>;
     fn dependencies(&self) -> BTreeMap<String, Range>;
+    fn playback_origin(&self, scope: &Scope) -> Option<Vec<Name>>;
     fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError>;
 }
 
@@ -306,6 +307,35 @@ impl ExprExt for Expr {
         result
     }
 
+    /// Resolve static target and completion aliases through the declaring scope.
+    /// Reactive events keep their runtime identities and are not substituted.
+    fn playback_origin(&self, scope: &Scope) -> Option<Vec<Name>> {
+        if matches!(self.view(), ExprView::Parenthesized) {
+            return self.operands().next()?.playback_origin(scope);
+        }
+
+        let mut names = self.names();
+        let root = names.next()?.text();
+        let symbol = scope.get(&root)?;
+
+        if symbol.value_type() == Some(&Type::Event) {
+            return symbol.origin.clone();
+        }
+        if symbol.value_type() != Some(&Type::Target) {
+            return None;
+        }
+
+        let mut path = symbol
+            .origin
+            .clone()
+            .unwrap_or_else(|| vec![Name { text: root }]);
+        path.extend(names.map(|member| Name {
+            text: member.text(),
+        }));
+
+        Some(path)
+    }
+
     fn check(&self, scope: &Scope) -> Result<Type, TypeError> {
         match self.view() {
             ExprView::Number => {
@@ -334,19 +364,35 @@ impl ExprExt for Expr {
                 let mut current = first;
 
                 for member in path.iter().skip(1) {
-                    kind = kind.member(&member.text()).ok_or_else(|| {
-                        name_error(
-                            member,
-                            format!(
-                                "Unknown variable member: {}",
-                                path.iter().map(AstName::text).collect::<Vec<_>>().join(".")
-                            ),
-                        )
-                    })?;
+                    kind = scope
+                        .member_type(&first.text(), &kind, &member.text())
+                        .ok_or_else(|| {
+                            if matches!(kind, SymbolKind::Value(Type::Target)) {
+                                return name_error(
+                                    member,
+                                    format!(
+                                        "Unknown animation property: {}.{}",
+                                        first.text(),
+                                        member.text()
+                                    ),
+                                );
+                            }
+
+                            name_error(
+                                member,
+                                format!(
+                                    "Unknown variable member: {}",
+                                    path.iter().map(AstName::text).collect::<Vec<_>>().join(".")
+                                ),
+                            )
+                        })?;
                     current = member;
                 }
 
                 match kind {
+                    SymbolKind::Value(crate::scope::ANIMATION_PROPERTY) => {
+                        Err(self.error("Expected an animation property event"))
+                    }
                     SymbolKind::Value(value_type) => Ok(value_type),
                     SymbolKind::Namespace(_) => {
                         Err(name_error(current, "Namespace cannot be used as a value"))
@@ -552,19 +598,29 @@ impl ExprExt for Expr {
             ExprView::String => ExpressionKind::String {
                 value: self.string_value().map_err(|message| self.error(message))?,
             },
-            ExprView::Reference => ExpressionKind::Reference {
-                path: self
-                    .names()
-                    .enumerate()
-                    .map(|(index, name)| Name {
-                        text: if index == 0 {
-                            scope.output_name(&name.text())
-                        } else {
-                            name.text()
-                        },
-                    })
-                    .collect(),
-            },
+            ExprView::Reference => {
+                // Only completion events need a canonical address. Keep ordinary
+                // target references lexical for controllers and other builtins.
+                if let Some(path) = self.playback_origin(scope)
+                    && path.len() == 3
+                {
+                    ExpressionKind::Reference { path }
+                } else {
+                    ExpressionKind::Reference {
+                        path: self
+                            .names()
+                            .enumerate()
+                            .map(|(index, name)| Name {
+                                text: if index == 0 {
+                                    scope.output_name(&name.text())
+                                } else {
+                                    name.text()
+                                },
+                            })
+                            .collect(),
+                    }
+                }
+            }
             ExprView::Parenthesized => return operand(self, 0)?.to_output(scope),
             ExprView::Call => ExpressionKind::Call {
                 function: Name {

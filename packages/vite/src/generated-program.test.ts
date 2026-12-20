@@ -120,6 +120,53 @@ describe('generated playback program', () => {
     runtime.dispose()
   })
 
+  it('delivers the same aliased property event in generated and standalone motions', () => {
+    const { definitions, diagnostics } = compile(
+      `motion step {
+        let done = (self.opacity.finished)
+        layer phase {
+          opacity: 1
+          state moving initial {
+            let alias = done
+            on (alias) {
+              event landed
+              transition -> idle
+            }
+          }
+          state idle {}
+        }
+      }`,
+      false,
+    )
+
+    expect(diagnostics).toEqual([])
+
+    const { tables } = emitLayerProgram(definitions, staticTiming(definitions))!
+    const json = JSON.stringify({ schemaVersion: 3, definitions })
+    const bundle = loadProgram(json, tables)
+
+    for (const definition of [definitions[0], bundle.definitions[0]]) {
+      const errors: unknown[] = []
+      const report = (error: unknown) => errors.push(error)
+      const executor = new BrowserExecutor(report)
+      const runtime = new MotionRuntime(executor, definition, {}, report)
+      const events: string[] = []
+      runtime.onEvent = (name) => events.push(name)
+      executor.attach(runtime.environment)
+
+      const event = runtime.environment.values().done
+      expect(event).toBeDefined()
+
+      runtime.environment.notify({ event, time: 0, snapshots: new Map() })
+
+      expect(runtime.composition.states.phase).toBe('idle')
+      expect(events).toEqual(['landed'])
+      expect(errors).toEqual([])
+
+      runtime.dispose()
+    }
+  })
+
   describe('math in generated playback and editor previews', () => {
     it.each([
       ['math.abs(value: -x)', 3],

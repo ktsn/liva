@@ -231,6 +231,18 @@ fn contains(range: &Range, point: usize) -> bool {
 
 fn name_choices(scope: &Scope, typed: &str) -> Vec<Completion> {
     if let Some((parent, partial)) = typed.rsplit_once('.') {
+        if let Some(properties) = scope.target_properties(parent) {
+            return properties
+                .iter()
+                .filter(|name| name.starts_with(partial))
+                .map(|name| Completion {
+                    label: name.clone(),
+                    detail: type_name(&crate::scope::ANIMATION_PROPERTY),
+                    text_edit: None,
+                })
+                .collect();
+        }
+
         return match scope.lookup(parent) {
             Some(SymbolKind::Namespace(members)) => members
                 .iter()
