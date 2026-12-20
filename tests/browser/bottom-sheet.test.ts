@@ -274,10 +274,68 @@ test.describe('bottom sheet', () => {
 
     const handle = page.getByRole('slider')
 
+    const motion = await handle.evaluateHandle((element) => {
+      const sheet = element.closest('.bottom-sheet')!
+      const height = element.closest('.sheet-frame')!.getBoundingClientRect().height
+      const position = () => parseFloat(getComputedStyle(sheet).insetBlockStart)
+      const running = () => sheet.getAnimations().find((a) => a.playState === 'running')
+      const result = { moving: false, expandingAtHome: false, closing: false }
+      let expansion: Animation | undefined
+      let atHome: number | undefined
+
+      function onKeyDown(event: Event) {
+        if (event instanceof KeyboardEvent && event.key === 'Home' && event.isTrusted) {
+          atHome = position()
+          result.expandingAtHome =
+            expansion !== undefined &&
+            running() === expansion &&
+            atHome > height * 0.1 &&
+            atHome < height * 0.5
+        }
+      }
+
+      function observe() {
+        const animation = running()
+        const y = position()
+
+        if (animation && !expansion) {
+          // Keep the spring moving through slow keyboard round trips.
+          expansion = animation
+          expansion.playbackRate = 0.02
+        }
+
+        if (!result.moving && expansion && y < height * 0.45) {
+          result.moving = true
+          element.addEventListener('keydown', onKeyDown, { capture: true, once: true })
+        }
+
+        if (
+          atHome !== undefined &&
+          animation &&
+          animation !== expansion &&
+          y > atHome &&
+          y < height - 56
+        ) {
+          result.closing = true
+          return
+        }
+
+        requestAnimationFrame(observe)
+      }
+
+      requestAnimationFrame(observe)
+      return result
+    })
+
     await handle.press('End')
     await expect(handle).toHaveAttribute('aria-valuenow', '2')
+    await page.waitForFunction(({ moving }) => moving, motion)
+
     await handle.press('Home')
+    expect(await motion.evaluate((result) => result.expandingAtHome)).toBe(true)
     await expectSnap(page, 0)
+    expect(await motion.evaluate((result) => result.closing)).toBe(true)
+
     await handle.press('ArrowUp')
     await expectSnap(page, 1)
 
