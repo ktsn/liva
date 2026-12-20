@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/liva_syntax", "crates/liva_compiler", "crates/liva_wasm", "crates/liva_lsp"]
+members = ["crates/liva_syntax", "crates/liva_compiler", "crates/liva_formatter", "crates/liva_wasm", "crates/liva_lsp"]
 exclude = ["editors/zed"]
 resolver = "3"
 

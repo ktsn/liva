@@ -1,0 +1,144 @@
+use liva_compiler::compile;
+use liva_formatter::{Outcome, SkipReason, format};
+use liva_syntax::{Kind, ast::AstNode, parse};
+
+fn formatted(source: &str) -> String {
+    match format(source) {
+        Outcome::Formatted(text) => text,
+        skipped => panic!("{source:?}: {skipped:?}"),
+    }
+}
+
+fn syntax(source: &str) -> Vec<(Kind, String)> {
+    let parsed = parse(source);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+
+    parsed
+        .root
+        .syntax()
+        .descendants_with_tokens()
+        .filter(|element| element.kind() != Kind::Trivia)
+        .map(|element| {
+            (
+                element.kind(),
+                element
+                    .as_token()
+                    .map_or_else(String::new, |t| t.text().to_owned()),
+            )
+        })
+        .collect()
+}
+
+fn check(source: &str, expected: &str) {
+    let actual = formatted(source);
+    assert_eq!(actual, expected);
+    assert_eq!(formatted(&actual), actual);
+    assert_eq!(syntax(&actual), syntax(source));
+
+    let before = compile(source, false);
+    let after = compile(&actual, false);
+    assert_eq!(after.definitions, before.definitions);
+    assert_eq!(after.diagnostics.len(), before.diagnostics.len());
+    for (a, b) in after.diagnostics.iter().zip(&before.diagnostics) {
+        assert_eq!(
+            (&a.code, &a.severity, &a.message),
+            (&b.code, &b.severity, &b.message)
+        );
+    }
+}
+
+#[test]
+fn expands_adjacent_blocks_without_outer_blank_lines() {
+    check(
+        "\n\nmotion a{} motion b{layer first { }\n\n\nlayer second{opacity:1; scale :  2  }}\n\n",
+        "motion a {\n}\n\nmotion b {\n  layer first {\n  }\n\n  layer second {\n    opacity: 1;\n    scale: 2\n  }\n}\n",
+    );
+}
+
+#[test]
+fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
+    check(
+        "motion a{opacity:1;layer only{}scale:2; color:red;}",
+        "motion a {\n  opacity: 1;\n\n  layer only {\n  }\n\n  scale: 2;\n  color: red;\n}",
+    );
+}
+
+#[test]
+fn keeps_css_and_expression_interiors_and_line_endings() {
+    let source = r#"motion slide(x: number){layer base when x  >  0{translate:${x  +  2}px  0;--a:var(
+  --fallback,  red);content:"😀 // /* */ ; }";background:url("https://example.com")}}
+"#;
+    let expected = r#"motion slide(x: number) {
+  layer base when x  >  0 {
+    translate: ${x  +  2}px  0;
+    --a: var(
+  --fallback,  red);
+    content: "😀 // /* */ ; }";
+    background: url("https://example.com")
+  }
+}
+"#;
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+}
+
+#[test]
+fn skips_the_entire_document_with_a_reason() {
+    for (source, reason) in [
+        ("motion a{layer base{opacity:1}", "syntax"),
+        ("motion a{} // note", "comment"),
+        ("motion a{layer base{color:/* note */red}}", "comment"),
+        (
+            r#"motion a{layer base{content:"${1 /* note */}"}}"#,
+            "comment",
+        ),
+        ("motion a{\r\nlayer b{}\n}", "mixed"),
+        ("motion a{} motion b{let x = 1}", "unsupported"),
+        ("motion a{layer b{state off initial{}}}", "unsupported"),
+        ("motion a{layer b{icon{opacity:1}}}", "unsupported"),
+        ("motion a{layer b{opacity:1 @instant}}", "unsupported"),
+        ("motion a{layer b{width := link(input: x)}}", "unsupported"),
+        ("motion a{layer b{$layout: size}}", "unsupported"),
+        ("motion a{layer b{scale ~> {100%:1}}}", "unsupported"),
+    ] {
+        let Outcome::Skipped {
+            source: original,
+            reason: why,
+        } = format(source)
+        else {
+            panic!("formatted {source}");
+        };
+        assert_eq!(original, source);
+
+        let actual = match why {
+            SkipReason::Syntax(diagnostics) => {
+                assert!(!diagnostics.is_empty());
+                "syntax"
+            }
+            SkipReason::Comment => "comment",
+            SkipReason::MixedLineEndings => "mixed",
+            SkipReason::Unsupported(_) => "unsupported",
+        };
+        assert_eq!(actual, reason, "{source}");
+    }
+}
+
+#[test]
+fn preserves_escaped_whitespace_at_the_end_of_a_css_value() {
+    check(
+        "motion a{layer b{--a:foo\\  ;opacity:1}}",
+        "motion a {\n  layer b {\n    --a: foo\\ ;\n    opacity: 1\n  }\n}",
+    );
+}
