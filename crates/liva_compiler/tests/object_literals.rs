@@ -59,6 +59,22 @@ fn shorthand_and_explicit_properties_emit_identical_bindings() {
 }
 
 #[test]
+fn float_spellings_reference_parameters_in_both_property_forms() {
+    for name in ["inf", "NaN", "Infinity"] {
+        let source = format!(
+            "motion demo({name}: number) {{ let value = {{ {name}, explicit: {name} }}; layer base {{}} }}"
+        );
+        let result = valid(&source);
+        let initializer = &result.definitions[0].let_bindings[0].initializer;
+
+        let object = serde_json::to_value(initializer).unwrap();
+        let reference = serde_json::json!({ "kind": "reference", "path": [name] });
+        assert_eq!(object["properties"][0]["value"], reference);
+        assert_eq!(object["properties"][1]["value"], reference);
+    }
+}
+
+#[test]
 fn shorthand_resolves_forward_dependencies_in_the_current_scope() {
     let source = r#"motion sample(x: number, y: number) {
         layer base {

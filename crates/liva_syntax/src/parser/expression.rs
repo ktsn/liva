@@ -154,11 +154,7 @@ impl Parser<'_, '_, '_> {
                     self.error(message, self.last.clone());
                 }
             }
-            _ if token.parse::<f64>().is_ok() => {
-                self.start(Kind::NumberExpr);
-                self.bump(Kind::Text);
-                self.end();
-            }
+            // Rust's float parser also accepts identifiers such as inf, NaN and Infinity.
             _ if is_identifier(&token) => {
                 self.name();
                 while self.at() == "." {
@@ -193,6 +189,11 @@ impl Parser<'_, '_, '_> {
                         .start_node_at(checkpoint, Liva::kind_to_raw(Kind::ReferenceExpr));
                     self.end();
                 }
+            }
+            _ if token.parse::<f64>().is_ok() => {
+                self.start(Kind::NumberExpr);
+                self.bump(Kind::Text);
+                self.end();
             }
             _ => {
                 self.start(Kind::Error);
