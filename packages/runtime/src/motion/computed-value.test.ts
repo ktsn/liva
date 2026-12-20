@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vite-plus/test'
 import { components, numeric } from './computed-value.ts'
 
 describe('computed numeric components', () => {
+  it('skips escaped whitespace and quotes without losing the next separator', () => {
+    expect(components(String.raw`a\ b "c\" d" e\\ f`)).toEqual([
+      String.raw`a\ b`,
+      String.raw`"c\" d"`,
+      String.raw`e\\`,
+      'f',
+    ])
+  })
+
   it('keeps nested math/color functions intact while ignoring repeated whitespace', () => {
     expect(components('  calc(20% + min(4px, 8px))   rgb(2, 3, 4)  ')).toEqual([
       'calc(20% + min(4px, 8px))',

@@ -100,7 +100,7 @@ export function decodeBoxShadows(value: string): readonly BoxShadow[] | undefine
 
   const shadows: BoxShadow[] = []
 
-  for (const layer of splitCss(value, ',')) {
+  for (const layer of splitCss(value, /,/)) {
     const lengths: number[] = []
     const colors: string[] = []
     let inset = false

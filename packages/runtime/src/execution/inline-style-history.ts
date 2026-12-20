@@ -61,11 +61,11 @@ export class InlineStyleHistory {
   }
 
   #declarations(style: CSSStyleDeclaration) {
-    return splitCss(style.cssText, ';')
+    return splitCss(style.cssText, /;/)
       .filter((value) => value.trim())
       .map((css) => {
         const parsed = this.#parse(css)
-        const spelling = splitCss(css, ':')[0].trim()
+        const spelling = splitCss(css, /:/)[0].trim()
         // CSSOM serializes escaped custom identifiers; item() supplies their actual
         // property name, while ordinary shorthand names must remain shorthands.
         const name = spelling.startsWith('--') ? parsed.item(0) : spelling

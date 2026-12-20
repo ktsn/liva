@@ -1,17 +1,16 @@
-/** Splits browser-serialized CSS values or declaration text at outer separators. */
-export function splitCss(value: string, delimiter: string | RegExp): string[] {
+/** Splits browser-serialized CSS values or declaration text at outer separators matched by a non-global, non-sticky regex. */
+export function splitCss(value: string, delimiter: RegExp): string[] {
   const result: string[] = []
   let start = 0
   let depth = 0
   let quote = ''
   let comment = false
-  let escaped = false
 
   for (let index = 0; index < value.length; index++) {
     const character = value[index]
 
     if (comment) {
-      if (character === '*' && value[index + 1] === '/') {
+      if (value.startsWith('*/', index)) {
         comment = false
         index++
       }
@@ -19,13 +18,8 @@ export function splitCss(value: string, delimiter: string | RegExp): string[] {
       continue
     }
 
-    if (escaped) {
-      escaped = false
-      continue
-    }
-
     if (character === '\\') {
-      escaped = true
+      index++
       continue
     }
 
@@ -37,12 +31,12 @@ export function splitCss(value: string, delimiter: string | RegExp): string[] {
       continue
     }
 
-    if (character === '"' || character === "'") {
+    if (/["']/.test(character)) {
       quote = character
       continue
     }
 
-    if (character === '/' && value[index + 1] === '*') {
+    if (value.startsWith('/*', index)) {
       comment = true
       index++
       continue
@@ -56,10 +50,7 @@ export function splitCss(value: string, delimiter: string | RegExp): string[] {
       depth--
     }
 
-    if (
-      depth === 0 &&
-      (typeof delimiter === 'string' ? character === delimiter : delimiter.test(character))
-    ) {
+    if (depth === 0 && delimiter.test(character)) {
       result.push(value.slice(start, index))
       start = index + 1
     }
