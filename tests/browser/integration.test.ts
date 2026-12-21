@@ -316,9 +316,60 @@ test('nearest-root registration handles nested roots and conditional targets', a
       page.locator('#outer-thumb').evaluate((e) => parseFloat(getComputedStyle(e).translate)),
     )
     .toBe(0)
-  await page.getByRole('button', { name: 'Inner', exact: true }).click()
-  await page.getByRole('button', { name: 'Mount', exact: true }).click()
+
+  const inner = page.getByRole('button', { name: 'Inner', exact: true })
+  const mount = page.getByRole('button', { name: 'Mount', exact: true })
+
+  // Vue flushes the update before the next native click listener. Hold the tween
+  // here because the round trip to Playwright can outlast it.
+  await using tracks = await inner.evaluateHandle((button) => {
+    const effects: { id: string; animation: Animation; progress?: number | null }[] = []
+
+    function holdTween() {
+      for (const target of document.querySelectorAll('#inner, #inner-thumb')) {
+        for (const animation of target.getAnimations()) {
+          if (animation.playState !== 'running') {
+            continue
+          }
+
+          animation.pause()
+          animation.currentTime = Number(animation.effect?.getComputedTiming().endTime) / 2
+          effects.push({ id: target.id, animation })
+        }
+      }
+    }
+
+    button.addEventListener('click', holdTween, { once: true })
+    return effects
+  })
+
+  await inner.click()
+
+  await mount.evaluate((button, effects) => {
+    function recordProgress() {
+      for (const track of effects) {
+        track.progress = track.animation.effect?.getComputedTiming().progress
+      }
+    }
+
+    button.addEventListener('click', recordProgress, { capture: true, once: true })
+  }, tracks)
+  await mount.click()
   await expect.poll(count).toBe(0)
+
+  // Detached targets disappear from document.getAnimations() even without cancellation.
+  expect(
+    await tracks.evaluate((effects) =>
+      effects.map(({ id, progress, animation }) => ({
+        id,
+        progress,
+        state: animation.playState,
+      })),
+    ),
+  ).toEqual([
+    { id: 'inner', progress: 0.5, state: 'idle' },
+    { id: 'inner-thumb', progress: 0.5, state: 'idle' },
+  ])
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
