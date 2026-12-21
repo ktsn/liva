@@ -1292,7 +1292,7 @@ fn vue_literal_and_unclosed_braces_do_not_consume_following_tags() {
 }
 
 #[test]
-fn vue_changes_clear_and_restore_diagnostics_when_vize_loses_the_block() {
+fn vue_changes_clear_and_restore_features_when_vize_loses_the_block() {
     with_server(|client| {
         let uri = "file:///boundary.vue";
         let body = "<liva>motion card(n: number) { let bad = n * true; layer idle {}}</liva>";
@@ -1307,6 +1307,21 @@ fn vue_changes_clear_and_restore_diagnostics_when_vize_loses_the_block() {
         let initial = diagnostics(client);
         assert_eq!(initial["diagnostics"][0]["code"], "semantic.expression");
 
+        let reference = valid.find("n *").unwrap();
+        let hover = || {
+            request(
+                client,
+                3,
+                "textDocument/hover",
+                json!({"textDocument": {"uri": uri}, "position": reference_position(&valid, reference)}),
+            ).response_result.unwrap()
+        };
+        let initial_hover = hover();
+        assert_eq!(
+            initial_hover["range"],
+            reference_range(&valid, reference, reference + 1)
+        );
+
         let mut version = 1;
         let mut change = |text: &str| {
             version += 1;
@@ -1318,6 +1333,19 @@ fn vue_changes_clear_and_restore_diagnostics_when_vize_loses_the_block() {
 
             diagnostics(client)
         };
+
+        let unclosed = valid.strip_suffix("</liva>").unwrap();
+        assert_eq!(change(unclosed)["diagnostics"], json!([]));
+        assert!(hover().is_null());
+        assert!(completion_at(client, uri, unclosed, reference + 1).is_empty());
+
+        assert_eq!(change(&valid)["diagnostics"], initial["diagnostics"]);
+        assert_eq!(hover(), initial_hover);
+        assert!(
+            completion_at(client, uri, &valid, reference + 1)
+                .iter()
+                .any(|item| item["label"] == "n")
+        );
 
         for host in [
             "<template>{{ 'unfinished</template>",
