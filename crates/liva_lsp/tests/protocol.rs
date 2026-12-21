@@ -1360,3 +1360,72 @@ fn vue_changes_clear_and_restore_features_when_vize_loses_the_block() {
         }
     });
 }
+
+#[test]
+fn vue_semantic_tokens_follow_edits_to_multiple_blocks() {
+    with_server(|client| {
+        let uri = "file:///tokens.vue";
+        let first =
+            "<liva>motion a { let move = drag(target: self); layer base { self {} } }</liva>";
+        let second = "<liva>motion b { layer base { self {} } }</liva>";
+        let initial = format!("<script>const self = 1</script>\r\n{first}\r\n{second}");
+        let unclosed = initial.strip_suffix("</liva>").unwrap();
+        let restored = format!(
+            "<script>const self = 1</script>\r\n\r\n<!--😀-->{first}\r\n<!--日本😀-->{second}"
+        );
+
+        notify(
+            client,
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": initial}}),
+        );
+
+        let check = |text: &str, count| {
+            diagnostics(client);
+            let result = request(
+                client,
+                2,
+                "textDocument/semanticTokens/full",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .response_result
+            .unwrap();
+
+            let data: Vec<u32> = serde_json::from_value(result["data"].clone()).unwrap();
+            assert_eq!(data.len(), count * 5);
+
+            let (mut line, mut column) = (0, 0);
+            let mut ranges = Vec::new();
+            for &[delta_line, delta_start, length, _, _] in data.as_chunks::<5>().0 {
+                line += delta_line;
+                if delta_line != 0 {
+                    column = 0;
+                }
+                column += delta_start;
+                ranges.push(json!({
+                    "start": {"line": line, "character": column},
+                    "end": {"line": line, "character": column + length},
+                }));
+            }
+
+            // Skip the script binding and include only targets in complete blocks.
+            let expected: Vec<_> = text
+                .match_indices("self")
+                .skip(1)
+                .take(count)
+                .map(|(start, name)| reference_range(text, start, start + name.len()))
+                .collect();
+            assert_eq!(ranges, expected);
+        };
+        check(&initial, 3);
+
+        for (version, text, count) in [(2, unclosed, 2), (3, restored.as_str(), 3)] {
+            notify(
+                client,
+                "textDocument/didChange",
+                json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}),
+            );
+            check(text, count);
+        }
+    });
+}
