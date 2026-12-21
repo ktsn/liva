@@ -644,21 +644,45 @@ hmrTest(
     await expect(application(page).getByRole('button')).toBeVisible()
     await expect(timeline).toBeVisible()
 
-    for (const url of ['/__liva/', 'https://example.org/']) {
+    const preview = page.locator('iframe[data-liva-preview]')
+    const alert = page.getByRole('alert')
+
+    async function expectRejected(url: string, current: string) {
+      const original = await preview.evaluateHandle((el: HTMLIFrameElement) => el.contentDocument)
+
       await address.fill(url)
+      await expect(address).toHaveValue(url)
+      await expect(address).toHaveAttribute('aria-invalid', 'false')
+      await expect(alert).toBeHidden()
+
       await address.press('Enter')
-      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(alert).toBeVisible()
+      await expect(address).toHaveAttribute('aria-invalid', 'true')
+
+      expect(await preview.getAttribute('src')).toBe(current)
+      expect(
+        await preview.evaluate(
+          (el: HTMLIFrameElement, doc) => el.contentDocument === doc,
+          original,
+        ),
+      ).toBe(true)
+      expect(frame.url()).toBe(current)
     }
+
+    await expectRejected('/__liva/', hmr.pageUrl)
 
     await address.fill('/hmr.ts')
     await address.press('Enter')
     await frame.waitForURL('**/hmr.ts')
     await expect(page.getByRole('status')).toContainText('Disconnected')
 
-    await address.fill(hmr.pageUrl + '?a=1#test')
+    const destination = hmr.pageUrl + '?a=1#test'
+    await address.fill(destination)
     await address.press('Enter')
     await expect(timeline).toBeVisible()
     expect(new URL(page.url()).searchParams.get('url')).toBe('/hmr.html?a=1#test')
+
+    await expectRejected('https://example.org/', destination)
   },
 )
 
