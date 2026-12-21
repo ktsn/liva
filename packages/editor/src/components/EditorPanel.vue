@@ -169,13 +169,14 @@ onScopeDispose(() => {
               width="16"
             ><path d="M6 13H2V2H13V6M7 7L15 10L12 11L11 15Z" /></svg>
           </AppButton></div>
-        <ul ref="instances" aria-label="Preview instance" class="instance" @pointerleave="show()">
+        <ul ref="instances" aria-label="Preview instance" class="instance">
           <li v-for="(entry, index) in state.entries" :key="entry.id">
             <AppButton
               class="motion"
               :aria-pressed="entry.id === state.selectedId"
               :tabindex="index === tabStop ? 0 : -1"
               @pointerenter="show(entry.id)"
+              @pointerleave="show()"
               @keydown.up.prevent="focusRow(index - 1)"
               @keydown.down.prevent="focusRow(index + 1)"
               @click="select(entry.id, true)"
@@ -246,8 +247,11 @@ onScopeDispose(() => {
 }
 
 .instance {
+  display: grid;
+  row-gap: var(--liva-toolbar-spacing);
   list-style: none;
-  padding: 0 7px;
+  padding-inline: 7px;
+  padding-block: 0 7px;
   margin: 0;
 }
 

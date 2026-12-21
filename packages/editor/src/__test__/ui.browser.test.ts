@@ -1983,7 +1983,7 @@ it('highlights the hovered motion and picks the smallest containing instance', a
   rows[0].dispatchEvent(new PointerEvent('pointerenter'))
   await tick()
   expect(host!.querySelector<HTMLElement>('.highlight')?.style.width).toBe('160px')
-  host!.querySelector('.instance')!.dispatchEvent(new PointerEvent('pointerleave'))
+  rows[0].dispatchEvent(new PointerEvent('pointerleave'))
   await tick()
   expect(host!.querySelector('.highlight')).toBeNull()
 
