@@ -165,6 +165,11 @@ Enable Liva alongside Vue's other language servers in Zed settings:
 }
 ```
 
+In Vue files, the server analyzes complete top-level `<liva>` blocks returned
+by Vize. An unfinished template expression can hide later blocks. If a
+`</liva>` tag is missing, diagnostics and completions for that block resume
+once Vize can identify it again. Earlier complete blocks remain available.
+
 Check extension and grammar changes separately:
 
 ```sh

@@ -435,12 +435,12 @@ fn literal_hover_diagnostics_and_edits_map_utf16_in_standalone_and_vue_buffers()
 }
 
 #[test]
-fn vue_completions_follow_a_shifted_then_removed_unclosed_second_block() {
+fn vue_completions_follow_a_shifted_then_unclosed_second_block() {
     with_server(|client| {
         let uri = "file:///shift.vue";
-        let initial = "<liva>motion first {}</liva>\r\n<template>😀</template><liva>motion second { let curve = steps(count: 4, position: 'ju";
+        let initial = "<liva>motion first {}</liva>\r\n<template>😀</template><liva>motion second { let curve = steps(count: 4, position: 'ju</liva>";
         let shifted = format!("<script setup>const title = '日本😀'</script>\r\n{initial}");
-        let host = shifted.replace("<liva>motion second", "<code>motion second");
+        let unclosed = shifted.strip_suffix("</liva>").unwrap();
 
         notify(
             client,
@@ -451,7 +451,8 @@ fn vue_completions_follow_a_shifted_then_removed_unclosed_second_block() {
         diagnostics(client);
 
         let check_edit = |text: &str| {
-            let items = completion_at(client, uri, text, text.len());
+            let end = text.rfind("</liva>").unwrap();
+            let items = completion_at(client, uri, text, end);
             let edit = items
                 .iter()
                 .find(|item| item["label"] == r#""jump-end""#)
@@ -459,7 +460,7 @@ fn vue_completions_follow_a_shifted_then_removed_unclosed_second_block() {
 
             assert_eq!(
                 edit["textEdit"]["range"],
-                reference_range(text, text.find("'ju").unwrap(), text.len())
+                reference_range(text, text.find("'ju").unwrap(), end)
             );
         };
 
@@ -479,9 +480,13 @@ fn vue_completions_follow_a_shifted_then_removed_unclosed_second_block() {
 
         check_edit(&shifted);
 
-        change(3, &host);
+        change(3, unclosed);
 
-        assert!(completion_at(client, uri, &host, host.len()).is_empty());
+        assert!(completion_at(client, uri, unclosed, unclosed.len()).is_empty());
+
+        change(4, &shifted);
+
+        check_edit(&shifted);
     });
 }
 
@@ -1134,6 +1139,42 @@ fn incomplete_group_header_completion_survives_document_changes() {
 #[test]
 fn vue_interpolations_preserve_only_top_level_liva_features() {
     for host in [
+        "<template>{{ 'unfinished</template>",
+        "<template>{{ count++ / 'unfinished</template>",
+        "<template>{{ (count) / 'unfinished</template>",
+        "<template>{{ of / 'unfinished</template>",
+        "<template>{{ (() => { debugger\n /'/.test(\"</template>\");\n return /'/.test(y) })() }}<liva>fake</liva></template>",
+        "<template>{{ { valueOf: () => 42 } / 'a/</template>",
+        "<template>{{ /'/.test(\"</template><liva>\") &&\n x</foo/.test(y) && /'/.test(y) }}</template>",
+        "<template>{{ { valueOf: () => 42 } / 'a/'.length + `</template><liva>\n`.length }}</template>",
+        "<template>{{ { valueOf: () => 42 } / 'a/'.length + 'unfinished</template>",
+        "<template>{{ (() => { for (const x of /'/.exec(\"</template>\") || []) return x;\n return /'/.test(y) })() }}<liva>fake</liva></template>",
+        "<template>{{ of / \"a/b<b>\".length }}</template>",
+        "<template>{{ [.../'/.source, \"</b><b><b>\",\n /'/.source] }}</template>",
+        "<template>{{ [.../'/.source, \"</template><liva>\",\n /'/.source] }}</template>",
+        "<template>{{ (() => { if (x) {} /'/.test(\"</template><liva>\");\n return /'/.test(y) })() }}</template>",
+        "<template>{{ (() => { if (check(x)) /'/.test(\"</template>\");\n return /'/.test(y) })() }}<liva>fake</liva></template>",
+        "<template>{{ obj.return / \"a/b<b>\".length }}</template>",
+        "<template>{{ obj?.delete / \"a/b<b>\".length }}</template>",
+        "<script setup lang=\"ts\"></script><template>{{ count! / \"a/b<b>\".length }}</template>",
+        "<template>{{ obj.return / 'unfinished</template>",
+        "<template>{{ obj?.delete / 'unfinished</template>",
+        "<script setup lang=\"ts\"></script><template>{{ count! / 'unfinished</template>",
+        "<template>{{ /* ok */ /'/.test(\"</template><liva>\") &&\n /'/.test(y) }}<liva>fake</liva></template>",
+        "<template>{{ /https?:\\/\\//.test(x) ? 'unfinished</template>",
+        "<template>{{ /'/.test(\"</template><liva>\") &&\n /'/.test(y) }}<liva>fake</liva></template>",
+        "<template>{{ 'unfinished</TEMPLATE>",
+        "<template>{{ 'unfinished</template>text",
+        "<template>{{ /* ' </template><liva>\n' */ 1 }}<liva>fake</liva></template>",
+        "<template>{{ // ' </template><liva>\n// ' \n1 }}<liva>fake</liva></template>",
+        "<template>{{ \"unfinished</template>\n<script>// \" }}\n</script>",
+        "<template>{{ '</template><liva>\\\r\n' }}<liva>fake</liva></template>",
+        "<template>{{ `</template><liva>\n` }}<liva>fake</liva></template>",
+        "<template>{{ /'/.test(x) &&\n /'/.test(y) ? '<b>' : '' }}</template>",
+        "<template>{{ /https?:\\/\\//.test(x) ? `<b>\ntext` : '' }}</template>",
+        "<template>{{ /* don't\nremove user's markup */ '<b>' }}</template>",
+        "<template>{{ // don't\n// remove user's markup\n'<b>' }}</template>",
+        "<template>{{ `<b>${/* don't\nremove user's markup */ text}` }}</template>",
         "<template>{{ '<b title=' }}'hello'></template>",
         "<template>{{ n<limit ? '<b title=' : '' }}'hello'></template>",
         "<template>{{ n<limit in thresholds }}</template>",
@@ -1155,7 +1196,7 @@ fn vue_interpolations_preserve_only_top_level_liva_features() {
         with_server(|client| {
             let uri = "file:///comparison.vue";
             let text = format!(
-                "{host}\r\n<liva>motion card(n: number) {{ let bad = n * true; layer idle {{}} }}</liva>"
+                "{host}\r\n<liva>// ' }}}} </template>\r\nmotion card(n: number) {{ let bad = n * true; layer idle {{}} }}</liva>"
             );
 
             notify(
@@ -1223,13 +1264,10 @@ fn vue_literal_and_unclosed_braces_do_not_consume_following_tags() {
         "<template>{{ 'unfinished <!-- }} <b> --></template>",
         r#"<template>{{ unfinished <span title="}}">x</span><liva>fake</liva></template>"#,
         "<template>{{ n < 2</template>",
-        "<template>{{ n<limit</template>",
         "<template>{{ n<limit && m>0</template>",
         "<template>{{ unfinished <span>{{ '<b>' }}</span></template>",
         "<template>{{ 'unfinished <span title='in }}'>x</span><liva>fake</liva></template>",
         "<template>{{ unfinished</template >",
-        "<template>{{ 'unfinished</template>",
-        "<template>{{ 'unfinished</template><script>const x = 'ok'</script>",
     ] {
         with_server(|client| {
             let uri = "file:///literal.vue";
@@ -1251,4 +1289,46 @@ fn vue_literal_and_unclosed_braces_do_not_consume_following_tags() {
             );
         });
     }
+}
+
+#[test]
+fn vue_changes_clear_and_restore_diagnostics_when_vize_loses_the_block() {
+    with_server(|client| {
+        let uri = "file:///boundary.vue";
+        let body = "<liva>motion card(n: number) { let bad = n * true; layer idle {}}</liva>";
+        let valid = format!("<template>😀</template>\r\n{body}");
+
+        notify(
+            client,
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "vue", "version": 1, "text": valid}}),
+        );
+
+        let initial = diagnostics(client);
+        assert_eq!(initial["diagnostics"][0]["code"], "semantic.expression");
+
+        let mut version = 1;
+        let mut change = |text: &str| {
+            version += 1;
+            notify(
+                client,
+                "textDocument/didChange",
+                json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}),
+            );
+
+            diagnostics(client)
+        };
+
+        for host in [
+            "<template>{{ 'unfinished</template>",
+            "<template>{{ n<limit</template>",
+            "<template>{{ 'unfinished</template><script>const x = 'ok'</script>",
+            "<template>{{ `a${'unfinished</template>\n<script>// ' }` }}\n</script>",
+        ] {
+            let broken = format!("{host}{body}");
+            assert_eq!(change(&broken)["diagnostics"], json!([]), "{host}");
+
+            assert_eq!(change(&valid)["diagnostics"], initial["diagnostics"]);
+        }
+    });
 }
