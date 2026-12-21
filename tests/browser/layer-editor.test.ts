@@ -1,7 +1,8 @@
-import { editorSaveTest } from './editor-save.ts'
+import { editorDefinitions, editorSaveTest } from './editor-save.ts'
 import { application, expectMessage, openEditor, setPlayhead } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
+import { compileSfc } from '../../packages/vite/src/compiler.ts'
 
 // Saving shared sources also affects pages that only read them through the dev server.
 test.describe.configure({ mode: 'serial', lock: '-exclusive-' })
@@ -213,7 +214,19 @@ saveTest(
       'layer base {',
       'layer base {\n    @tween(duration: 100)\n    track, thumb { opacity: 1 }',
     )
+
+    await openEditor(page, '/toggle')
+    await expect(
+      application(page).getByRole('switch', { name: 'Notifications', exact: true }),
+    ).toBeVisible()
+
     await writeFile(file, grouped)
+
+    // Wait for both switches to receive the grouped definition before selecting an instance.
+    const expected = compileSfc(grouped, file.pathname, false).result.definitions[0]
+
+    await expect.poll(() => editorDefinitions(page)).toEqual([expected, expected])
+
     await openToggleInstance(page)
 
     await page.getByRole('button', { name: 'Toggle thumb tracks', exact: true }).click()
