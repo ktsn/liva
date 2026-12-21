@@ -738,11 +738,25 @@ test('manual scrubbing survives reduced-motion changes and unmount releases effe
   await seek(page, 350)
   await expect(first).toHaveCSS('background-color', 'rgb(52, 178, 123)')
 
+  // Seek back into the shorter tracks before capturing the animations that unmount must cancel.
+  await seek(page, 100)
+  await using animations = await first.evaluateHandle((element) =>
+    element.getAnimations({ subtree: true }),
+  )
+  expect(await animations.evaluate((tracks) => tracks.length)).toBeGreaterThan(0)
+
   await application(page)
     .getByRole('button', { name: 'Unmount switches', exact: true })
     .evaluate((element: HTMLButtonElement) => element.click())
   await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(false)
+
+  const states = await animations.evaluate((tracks) =>
+    tracks.map((animation) => animation.playState),
+  )
+  for (const state of states) {
+    expect(state).toBe('idle')
+  }
 })
 
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
