@@ -217,6 +217,28 @@ test.describe('toggle demo', () => {
 
     const first = page.getByRole('switch', { name: 'Notifications' })
     const second = page.getByRole('switch', { name: 'Product updates' })
+
+    // Pair each click with its previous checked state, even if multiple mutations
+    // arrive together. The final assertions supply the last value for each switch.
+    function observeSwitch(button: typeof first) {
+      return button.evaluateHandle((element) => {
+        let clicks = 0
+        const changes: [number, string | null][] = []
+        element.addEventListener('click', () => clicks++, true)
+
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            changes.push([clicks, record.oldValue])
+          }
+        })
+        observer.observe(element, { attributeFilter: ['aria-checked'], attributeOldValue: true })
+        return changes
+      })
+    }
+
+    await using notifications = await observeSwitch(first)
+    await using updates = await observeSwitch(second)
+
     await first.focus()
     await page.keyboard.press('Space')
     await expect(first).toHaveAttribute('aria-checked', 'true')
@@ -237,6 +259,16 @@ test.describe('toggle demo', () => {
     await page.keyboard.press('Enter')
     await expect(second).toHaveAttribute('aria-checked', 'false')
     await expect(first).toHaveAttribute('aria-checked', 'false')
+
+    expect(await notifications.jsonValue()).toEqual([
+      [1, 'false'],
+      [2, 'true'],
+      [3, 'false'],
+      [4, 'true'],
+      [5, 'false'],
+      [6, 'true'],
+    ])
+    expect(await updates.jsonValue()).toEqual([[1, 'true']])
     expect(errors).toEqual([])
   })
 })
