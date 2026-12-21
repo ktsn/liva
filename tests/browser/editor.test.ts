@@ -494,13 +494,28 @@ test('explicit self application transitions apply block and enclosing timing ind
   const root = page.getByRole('button', { name: 'Self fixture', exact: true })
   await expect(root).toHaveCSS('opacity', '1')
 
-  await root.click()
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations()) {
-      animation.pause()
-      animation.currentTime = 100
-    }
+  // The 200ms scale can finish before Playwright returns from click().
+  await root.evaluate((element) => {
+    const previous = element.getAnimations()
+    const observer = new MutationObserver(() => {
+      observer.disconnect()
+
+      for (const animation of element.getAnimations()) {
+        const { effect } = animation
+        if (
+          !previous.includes(animation) &&
+          effect instanceof KeyframeEffect &&
+          effect.getKeyframes().some((frame) => 'scale' in frame || 'opacity' in frame)
+        ) {
+          animation.pause()
+          animation.currentTime = 100
+        }
+      }
+    })
+    observer.observe(element, { attributeFilter: ['aria-pressed'] })
   })
+
+  await root.click()
 
   await expect(root).toHaveCSS('opacity', '0.875')
   await expect(root).toHaveCSS('scale', '1.25')
