@@ -832,6 +832,12 @@ for (const phase of ['enter', 'leave']) {
     await openLifecycle(page)
     await chooseLifecycle(page, `${phase}-default`)
     await seek(page, 0)
+
+    // Changing the destination can end the Set start preview without clearing its message.
+    await expect
+      .poll(() => application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive))
+      .toBe(true)
+
     const duration = await timelineDuration(page)
     const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
 
@@ -891,6 +897,9 @@ lifecycleSaveTest(
     await page.getByRole('button', { name: 'body.opacity 0%', exact: true }).click()
     await page.getByLabel('Keyframe source value', { exact: true }).fill('${start * 2}')
     await page.getByRole('button', { name: 'Apply keyframe', exact: true }).click()
+
+    const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
+    await expect(first).toHaveCSS('opacity', '0.4')
     await save(page)
 
     expect(await readFile(lifecycleFile, 'utf8')).toContain('0%: ${start * 2}')
@@ -902,6 +911,8 @@ lifecycleSaveTest(
     await track(page, 'body', 'opacity')
     await page.getByLabel('Track duration', { exact: true }).fill('500')
     await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+
+    await expect.poll(() => timelineDuration(page)).toBe(500)
     await save(page)
 
     const saved = await readFile(lifecycleFile, 'utf8')
