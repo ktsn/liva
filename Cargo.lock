@@ -1037,9 +1037,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "vize_l0"
-version = "0.924.0"
+version = "0.926.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e87098f11eece35f4d429aa8cb4f269b81007025b0ac8451baae6bc324cb85ab"
+checksum = "5954f0298a850842ad9bb8dbc86d34bc4a728606936a942b86fe91ca269300e0"
 dependencies = [
  "bitflags",
  "compact_str",
@@ -1060,9 +1060,9 @@ dependencies = [
 
 [[package]]
 name = "vize_l0_derive"
-version = "0.924.0"
+version = "0.926.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ecff86818eaee8f5f7a7b69c03da9876acfebe94e52e18ce2465af24097000b"
+checksum = "67f1edaf54e21596582db05ae9fc323b59108ce40f4cc9754b2d6b7fc2cf8db0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1071,9 +1071,9 @@ dependencies = [
 
 [[package]]
 name = "vize_l1"
-version = "0.924.0"
+version = "0.926.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06cdbc226134586694d00702ea8b78e1439c362a7c4023f5f7d8d34e99554fb1"
+checksum = "3f21948295b6828e25056d370bb8c5165aa24bc5cf7b7cc241b218de4572c1dc"
 dependencies = [
  "cssparser",
  "htmlize",
@@ -1089,9 +1089,9 @@ dependencies = [
 
 [[package]]
 name = "vize_oxc_parser"
-version = "0.924.0"
+version = "0.926.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b9a44f4fe676b50fdae4183917d437e6c68f14c1608e19e6b27609d240699e8"
+checksum = "e1ca30791fc24aa788486a9f6cf794607e2ae418becd6fd5f8768cbbc2f5f169"
 dependencies = [
  "bitflags",
  "compact_str",
