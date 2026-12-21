@@ -124,8 +124,10 @@ fn items(
                 output.push_str(&indent);
                 output.push('}');
             }
-            Kind::Block if Transition::cast(node.clone()).is_some() => {
-                let header = node.child::<Header>().unwrap();
+            Kind::Block => {
+                let transition =
+                    Transition::cast(node.clone()).ok_or(SkipReason::Unsupported(Kind::Block))?;
+                let header = transition.header_node().unwrap();
 
                 // A bodyless transition consists solely of its header, even when
                 // an empty braced transition would have the same item count.
@@ -134,11 +136,12 @@ fn items(
                 }
 
                 // Without the semicolon these keywords can continue the header
-                // across blank lines.
-                if node
-                    .next_sibling()
-                    .and_then(|next| next.first_token())
-                    .is_some_and(|token| matches!(token.text(), "when" | "initial"))
+                // across blank lines unless a guard already ended the header.
+                if transition.condition().is_none()
+                    && node
+                        .next_sibling()
+                        .and_then(|next| next.first_token())
+                        .is_some_and(|token| matches!(token.text(), "when" | "initial"))
                 {
                     return Err(SkipReason::Unsupported(Kind::Block));
                 }

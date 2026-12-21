@@ -105,6 +105,14 @@ fn bodyless_transitions_leave_following_items_at_their_original_depth() {
 }
 
 #[test]
+fn a_guard_ends_the_header_before_keyword_named_properties() {
+    check(
+        "motion a{layer b{transition idle -> on when true;initial:1;transition on -> idle when false;when:2}}",
+        "motion a {\n  layer b {\n    transition idle -> on when true\n\n    initial: 1\n\n    transition on -> idle when false\n\n    when: 2\n  }\n}",
+    );
+}
+
+#[test]
 fn keeps_css_and_expression_interiors_and_line_endings() {
     let source = r#"motion slide(x: number){layer base when x  >  0{translate:${x  +  2}px  0;--a:var(
   --fallback,  red);content:"😀 // /* */ ; }";background:url("https://example.com")}}
