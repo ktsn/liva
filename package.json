@@ -39,7 +39,7 @@
     "stylelint-config-standard-vue": "2.0.0",
     "typescript": "7.1.2",
     "verdaccio": "7.2.0",
-    "vite-plus": "1.11.0",
+    "vite-plus": "1.11.1",
     "vize": "0.919.0"
   },
   "engines": {
