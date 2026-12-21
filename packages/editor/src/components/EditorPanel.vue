@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import AppButton from './common/AppButton.vue'
-import AppSelect from './common/AppSelect.vue'
-import { onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
 import type { EditorController } from '../controller.ts'
 import EditorForm from './EditorForm.vue'
 
@@ -15,6 +14,7 @@ const { controller, scale = 1 } = defineProps<{
   timelineHost?: HTMLElement | null
 }>()
 const summary = useTemplateRef<HTMLElement>('summary')
+const instances = useTemplateRef<HTMLUListElement>('instances')
 const picking = ref(false)
 const highlight = ref<{ left: number; top: number; width: number; height: number }>()
 
@@ -49,11 +49,18 @@ function pick(event: MouseEvent, commit = false) {
   }
   show(hit)
   if (commit && hit) {
-    if (hit !== controller.selected?.id) {
-      select(hit)
-    }
+    select(hit)
+    const index = state.value.entries.findIndex((entry) => entry.id === hit)
+    instances.value!.children[index].scrollIntoView({ block: 'nearest' })
     cancelPick()
   }
+}
+
+function focusRow(index: number) {
+  const button = instances.value!.children[index]?.firstElementChild as
+    | HTMLButtonElement
+    | undefined
+  button?.focus()
 }
 
 function cancelPick() {
@@ -79,6 +86,14 @@ function snapshot() {
 
 // Keep runtime and DOM objects out of Vue's deep reactive proxies.
 const state = shallowRef(snapshot())
+// The controller keeps a removed selection during remounts. Keep the list reachable in the meantime.
+const tabStop = computed(() =>
+  Math.max(
+    0,
+    state.value.entries.findIndex((entry) => entry.id === state.value.selectedId),
+  ),
+)
+
 const unsubscribe = controller.subscribe(() => {
   const next = snapshot()
 
@@ -95,7 +110,9 @@ const unsubscribe = controller.subscribe(() => {
 })
 
 function select(id: string, reveal = false) {
-  void controller.select(id).catch((error) => controller.report(error))
+  if (controller.selected?.id !== id || (!controller.inspection && controller.errorMessage)) {
+    void controller.select(id).catch((error) => controller.report(error))
+  }
 
   if (reveal) {
     controller.revealSelected()
@@ -152,24 +169,19 @@ onScopeDispose(() => {
               width="16"
             ><path d="M6 13H2V2H13V6M7 7L15 10L12 11L11 15Z" /></svg>
           </AppButton></div>
-        <AppSelect
-          class="instance"
-          :size="Math.max(2, Math.min(state.entries.length, 8))"
-          :value="state.selectedId"
-          aria-label="Preview instance"
-          @pointerleave="show()"
-          @change="select(($event.target as HTMLSelectElement).value, true)"
-        >
-          <option hidden value="">Choose an instance…</option>
-          <option
-            v-for="entry in state.entries"
-            :key="entry.id"
-            :value="entry.id"
-            @pointerenter="show(entry.id)"
-          >
-            {{ entry.label }}
-          </option>
-        </AppSelect>
+        <ul ref="instances" aria-label="Preview instance" class="instance" @pointerleave="show()">
+          <li v-for="(entry, index) in state.entries" :key="entry.id">
+            <AppButton
+              class="motion"
+              :aria-pressed="entry.id === state.selectedId"
+              :tabindex="index === tabStop ? 0 : -1"
+              @pointerenter="show(entry.id)"
+              @keydown.up.prevent="focusRow(index - 1)"
+              @keydown.down.prevent="focusRow(index + 1)"
+              @click="select(entry.id, true)"
+            >{{ entry.label }}</AppButton>
+          </li>
+        </ul>
         <div ref="summary" />
       </div>
     </Teleport>
@@ -233,28 +245,18 @@ onScopeDispose(() => {
   outline-offset: 1px;
 }
 
-.instance option {
-  padding: 5px;
-  border-radius: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.instance option:hover,
-.instance option:checked {
-  background: var(--liva-surface-control-active);
-  color: var(--liva-text);
-}
-
 .instance {
-  padding: 0;
-  margin-inline: 7px;
-  inline-size: calc(100% - 14px);
-  background: transparent;
+  list-style: none;
+  padding: 0 7px;
+  margin: 0;
+}
 
-  &:focus-visible {
-    outline: 2px solid var(--liva-focus);
-  }
+.motion {
+  display: block;
+  inline-size: 100%;
+  padding: 5px;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .top {

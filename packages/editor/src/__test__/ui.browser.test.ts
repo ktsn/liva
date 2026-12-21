@@ -362,7 +362,7 @@ it('reports preview, save and discard failures without discarding the draft', as
 
   await expect.poll(() => controller.message).toContain('Inspect unavailable')
 
-  await input('Preview instance', '')
+  await controller.select('')
 
   expect(controller.selected).toBeUndefined()
 })
@@ -1753,9 +1753,21 @@ it('reports inspection failures when an instance is selected', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
   try {
-    const { controller } = await setupEditor(() => Promise.reject(error))
+    const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
+    let offline = true
+    const { controller } = await setupEditor(async (request) => {
+      if (offline) {
+        throw error
+      }
+
+      return { hash: 'original', definition, fields: [], sequence: request.sequence }
+    })
     expect(controller.message).toContain(error.message)
     expect(log).toHaveBeenCalledWith('[Liva editor]', error)
+
+    offline = false
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
+    await expect.poll(() => controller.inspection).toBeDefined()
   } finally {
     log.mockRestore()
   }
@@ -1769,15 +1781,15 @@ it('scrolls the application only for offscreen manual selections', async () => {
 
   try {
     bounds.mockReturnValue(undefined)
-    await input('Preview instance', entry.id)
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
 
     const rect = new DOMRect(0, 0, 10, 10)
     bounds.mockReturnValue(rect)
-    await input('Preview instance', entry.id)
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
     expect(scroll).not.toHaveBeenCalled()
 
     rect.y = window.innerHeight
-    await input('Preview instance', entry.id)
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
     expect(scroll).toHaveBeenCalledWith(0, (window.innerHeight + rect.height) / 2)
   } finally {
     bounds.mockRestore()
@@ -1961,7 +1973,14 @@ it('highlights the hovered motion and picks the smallest containing instance', a
   await tick()
   const second = [...controller.entries.values()][1]
 
-  host!.querySelectorAll('option')[1].dispatchEvent(new PointerEvent('pointerenter'))
+  const rows = host!.querySelectorAll<HTMLButtonElement>('.instance li button')
+  rows[0].focus()
+  await userEvent.keyboard('{ArrowUp}{ArrowDown}{ArrowDown}')
+  expect(document.activeElement).toBe(rows[1])
+  await userEvent.keyboard('{ArrowUp}')
+  expect(document.activeElement).toBe(rows[0])
+
+  rows[0].dispatchEvent(new PointerEvent('pointerenter'))
   await tick()
   expect(host!.querySelector<HTMLElement>('.highlight')?.style.width).toBe('160px')
   host!.querySelector('.instance')!.dispatchEvent(new PointerEvent('pointerleave'))
@@ -1988,10 +2007,21 @@ it('highlights the hovered motion and picks the smallest containing instance', a
   picker.dispatchEvent(new MouseEvent('click', point))
   await tick()
   expect(controller.selected).toBe(second)
+  expect(rows[1].getAttribute('aria-pressed')).toBe('true')
+  rows[0].focus()
+  await userEvent.keyboard('{Enter}')
+  expect(controller.selected).toBe(first)
   await click('Pick motion')
   button('Select motion under pointer').dispatchEvent(new MouseEvent('click', point))
   await tick()
   expect(controller.selected).toBe(second)
+
+  controller.observe('unmount', second.binding)
+  await tick()
+  button('Pick motion').focus()
+  await userEvent.keyboard('{Tab}')
+  expect(document.activeElement).toBe(rows[0])
+  expect(rows[0].getAttribute('aria-pressed')).toBe('false')
 })
 
 it('defaults to activating the first conditional layer when no layers are active', async () => {

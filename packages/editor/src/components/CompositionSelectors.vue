@@ -54,6 +54,7 @@ watch(
   () => graph.value!.hidePopover(),
 )
 
+const toolbar = useTemplateRef<HTMLElement>('toolbar')
 const anchor = shallowRef<HTMLElement>()
 watch(anchor, (button, _, cleanup) => {
   if (!button) {
@@ -78,6 +79,7 @@ watch(anchor, (button, _, cleanup) => {
   // The motion list can push the trigger down without resizing it.
   const observer = new ResizeObserver(place)
   observer.observe(props.summaryHost!.parentElement!)
+  observer.observe(toolbar.value!)
   observer.observe(button)
   observer.observe(panel)
   window.addEventListener('scroll', place, true)
@@ -95,11 +97,6 @@ function closeAnchor(event: ToggleEvent) {
   if (event.newState === 'closed') {
     anchor.value = undefined
   }
-}
-
-function openStart(event: MouseEvent) {
-  anchor.value = event.currentTarget as HTMLElement
-  open('Set start')
 }
 
 const map = useTemplateRef<HTMLElement>('map')
@@ -151,14 +148,15 @@ const chips = computed(() => {
 })
 const replacing = shallowRef<Layer[]>([])
 
-function open(next: Mode, layers: Layer[] = []) {
+function open(event: MouseEvent, next: Mode, layers: Layer[] = []) {
+  anchor.value = event.currentTarget as HTMLElement
   mode.value = next
   replacing.value = layers
   draft.value = next === 'Set start' || props.phase === 'leave' ? props.from : props.to
   present.value = next === 'Set start' ? props.mounted : props.phase !== 'leave'
   graph.value!.showPopover()
   map.value!.scrollTo(0, 0)
-  graph.value!.focus()
+  graph.value!.focus({ preventScroll: true })
 }
 
 function restore(value: Composition, layer: Layer) {
@@ -244,19 +242,21 @@ function chip(layers: Layer[]) {
             width="16"
           ><path d="M2.5 6.5a5.7 5.7 0 1 1 .4 4M2.5 2.5v4h4" /></svg>
         </AppButton></div>
-      <AppButton aria-label="Set start" class="summary" @click="openStart">{{
+      <AppButton aria-label="Set start" class="summary" @click="open($event, 'Set start')">{{
         mounted ? summary : 'Not mounted'
       }}</AppButton>
     </section>
   </Teleport>
-  <section aria-label="Composition selection" class="composition-selectors">
+  <section ref="toolbar" aria-label="Composition selection" class="composition-selectors">
     <strong>Transition</strong>
-    <AppButton v-if="phase" class="chip" compact @click="open('Choose destination')">{{
+    <AppButton v-if="phase" class="chip" compact @click="open($event, 'Choose destination')">{{
       phase === 'enter' ? 'Enter' : 'Leave'
     }}</AppButton>
     <template v-else>
       <div v-for="group in chips" :key="group[0].name" class="chip">
-        <AppButton compact @click="open('Choose destination', group)">{{ chip(group) }}</AppButton>
+        <AppButton compact @click="open($event, 'Choose destination', group)">{{
+          chip(group)
+        }}</AppButton>
         <AppButton
           compact
           icon
@@ -276,9 +276,13 @@ function chip(layers: Layer[]) {
       v-if="!phase"
       class="add"
       compact
-      @click="open(changed.length ? 'Add change' : 'Choose destination')"
+      @click="open($event, changed.length ? 'Add change' : 'Choose destination')"
     >＋ Add change</AppButton>
-    <AppButton v-if="phase || changed.length" class="chip" compact @click="open('Set end state')"
+    <AppButton
+      v-if="phase || changed.length"
+      class="chip"
+      compact
+      @click="open($event, 'Set end state')"
     >Set end state</AppButton>
 
   </section>
@@ -416,9 +420,6 @@ function chip(layers: Layer[]) {
   border-radius: 10px;
   box-shadow: 0 8px 30px #0002;
   inline-size: min(520px,100vw - 32px);
-  max-block-size: 90dvh;
-  inset-inline: auto 16px;
-  inset-block: 5dvh auto;
   margin: 0;
 
   &:popover-open {

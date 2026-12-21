@@ -341,7 +341,7 @@ test('playback preferences survive form remounts and reset on reload', async ({ 
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 
-  await page.getByLabel('Preview instance').selectOption({ index: 2 })
+  await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
   await expect(page.getByRole('combobox', { name: 'Speed', exact: true })).toHaveValue('0.25')
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
 
@@ -630,19 +630,7 @@ test('selection, discard, ending preview and application updates invalidate pend
   page,
 }) => {
   await open(page)
-  const options = await page
-    .getByLabel('Preview instance')
-    .locator('option')
-    .evaluateAll((elements) =>
-      elements.map((option) => {
-        if (!(option instanceof HTMLOptionElement)) {
-          throw new Error('Expected an instance option')
-        }
-
-        return option.value
-      }),
-    )
-  await page.getByLabel('Preview instance').selectOption(options[2])
+  await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
   await expect(page.getByLabel('Playhead')).toBeVisible()
   await track(page, 'thumb', 'scale')
   await page.getByLabel('Track duration', { exact: true }).fill('600')
@@ -977,7 +965,7 @@ editorHmrTest.describe('editor source HMR', () => {
       file: 'EditorPanel.vue',
       from: 'Preview instance',
       to: 'Choose instance',
-      role: 'listbox',
+      role: 'list',
       label: 'Choose instance',
     },
     {
@@ -1017,7 +1005,7 @@ editorHmrTest.describe('editor source HMR', () => {
         await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
         await expectMessage(page, 'Previewing')
 
-        const selected = await page.getByLabel('Preview instance').inputValue()
+        const selected = await page.locator('.instance [aria-pressed=true]').innerText()
         const draft = await application(page).evaluate(() =>
           JSON.stringify(window.__LIVA_EDITOR__!.draft),
         )
@@ -1041,7 +1029,7 @@ editorHmrTest.describe('editor source HMR', () => {
           }
         }
 
-        await expect(page.locator('.instance')).toHaveValue(selected)
+        await expect(page.locator('.instance [aria-pressed=true]')).toHaveText(selected)
         expect(
           await application(page).evaluate(() => JSON.stringify(window.__LIVA_EDITOR__!.draft)),
         ).toBe(draft)

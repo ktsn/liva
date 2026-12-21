@@ -344,15 +344,15 @@ test('holds the hovered start while moving to the graph and follows the app agai
   const graph = page.getByRole('region', { name: 'Choose destination graph' })
   await expect(graph).toBeFocused()
   const hover = graph.getByRole('button', { name: 'hover On', exact: true })
-  const position = await hover.boundingBox()
+  const position = await hover.evaluate(nodePosition)
   await graph.getByRole('button', { name: 'hover → press' }).click()
   await expect(graph).toBeHidden()
 
   await page.getByRole('button', { name: 'Set end state' }).click()
   const end = page.getByRole('region', { name: 'Set end state graph' })
-  expect(await end.getByRole('button', { name: 'hover On', exact: true }).boundingBox()).toEqual(
-    position,
-  )
+  expect(
+    await end.getByRole('button', { name: 'hover On', exact: true }).evaluate(nodePosition),
+  ).toEqual(position)
   await page.keyboard.press('Escape')
   await expect(end).toBeHidden()
   await expect(page.getByRole('button', { name: 'hover → press' })).toBeVisible()
@@ -362,4 +362,53 @@ test('holds the hovered start while moving to the graph and follows the app agai
   await expect(start).not.toContainText('hover')
   await button.click()
   await expect(start).toContainText('selected')
+})
+
+function nodePosition(node: HTMLElement) {
+  return [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight]
+}
+
+test('uses one scroll area for all motion buttons and anchors each transition graph to its trigger', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 760, height: 460 })
+  await openEditor(page, '/layout-animation')
+  const list = page.getByRole('list', { name: 'Preview instance' })
+  const rows = list.getByRole('button')
+  await expect(rows).toHaveCount(4)
+  await expect(list).toHaveCSS('overflow-y', 'visible')
+  const motions = page.locator('.motions')
+  await expect.poll(() => motions.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+
+  await rows.nth(2).press('ArrowDown')
+  await expect(rows.last()).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(list.getByRole('button', { pressed: true })).toContainText('topicOrder')
+
+  await openEditor(page, '/interactive-button')
+  await page.getByRole('button', { name: '＋ Add change' }).click()
+  await page.getByRole('button', { name: 'selected On', exact: true }).click()
+  const graph = page.locator('.graph')
+  for (const name of ['Enable hover', 'Enable selected', '＋ Add change', 'Set end state']) {
+    const trigger = page.getByRole('button', { name, exact: true })
+    await trigger.press('Enter')
+    await expect(graph).toBeFocused()
+    await expect
+      .poll(async () => {
+        const anchor = await trigger.boundingBox()
+        const panel = await graph.boundingBox()
+        return (
+          panel &&
+          anchor &&
+          panel.y >= 0 &&
+          panel.y + panel.height <= anchor.y &&
+          panel.x <= anchor.x &&
+          panel.x + panel.width >= anchor.x + anchor.width &&
+          panel.x + panel.width <= 760
+        )
+      })
+      .toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+  }
 })

@@ -11,8 +11,10 @@ async function openToggleInstance(page: Page) {
   await openEditor(page, '/toggle')
   const instances = page.getByLabel('Preview instance', { exact: true })
 
-  await instances.selectOption({ label: 'Notifications · toggle' })
-  await expect(instances.locator('option:checked')).toHaveText('Notifications · toggle')
+  await instances.getByRole('button', { name: 'Notifications · toggle' }).click()
+  await expect(instances.getByRole('button', { pressed: true })).toHaveText(
+    'Notifications · toggle',
+  )
 }
 
 async function openProperty(page: Page) {

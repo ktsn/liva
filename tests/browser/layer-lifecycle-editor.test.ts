@@ -124,16 +124,10 @@ test(
       await expectCapturedStart(page, '0.4')
 
       for (const label of ['First lifecycle', 'Second lifecycle']) {
-        const option = page
+        await page
           .getByLabel('Preview instance', { exact: true })
-          .getByRole('option', { name: new RegExp(label) })
-        const id = await option.getAttribute('value')
-
-        if (!id) {
-          throw new Error(`Missing preview instance: ${label}`)
-        }
-
-        await page.getByLabel('Preview instance', { exact: true }).selectOption(id)
+          .getByRole('button', { name: new RegExp(label) })
+          .click()
         await chooseLifecycle(page, 'enter-default')
         await seek(page, 0)
 
