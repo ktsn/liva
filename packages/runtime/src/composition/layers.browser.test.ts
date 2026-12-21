@@ -3111,7 +3111,32 @@ describe('layer lifecycle composition', () => {
     session.initialize()
     session.play()
 
-    const original = [...nativeEffects(instance.executor)]
+    async function captureReplacements(previous: readonly Animation[]) {
+      // Cancellation signals the handoff before the replacements can finish between polls.
+      await Promise.all(
+        previous.map((animation) =>
+          animation.finished.catch((error: unknown) => {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) {
+              throw error
+            }
+          }),
+        ),
+      )
+
+      const replacements = nativeEffects(instance.executor)
+
+      expect(replacements).toHaveLength(2)
+
+      for (const animation of replacements) {
+        expect(previous).not.toContain(animation)
+        expect(animation.playState).toBe('running')
+        animation.pause()
+      }
+
+      return replacements
+    }
+
+    const original = nativeEffects(instance.executor)
     const properties = () =>
       nativeEffects(instance.executor)
         .flatMap((animation) =>
@@ -3123,26 +3148,26 @@ describe('layer lifecycle composition', () => {
 
     expect(properties()).toEqual(['left', 'right'])
 
+    const resized = captureReplacements(original)
     container.style.width = '500px'
 
-    await expect
-      .poll(() => ({
-        properties: properties(),
-        replaced: !nativeEffects(instance.executor).some((animation) =>
-          original.includes(animation),
-        ),
-      }))
-      .toEqual({ properties: ['left', 'right'], replaced: true })
+    const beforeContext = await resized
 
+    expect(properties()).toEqual(['left', 'right'])
     expect(session.isFinished).toBe(false)
 
-    const beforeContext = [...nativeEffects(instance.executor)]
+    // Reference changes only retarget live playback.
+    for (const animation of beforeContext) {
+      animation.play()
+    }
 
+    const reoriented = captureReplacements(beforeContext)
     element.style.writingMode = 'vertical-rl'
     container.style.width = '600px'
 
-    await expect.poll(properties).toEqual(['bottom', 'top'])
+    await reoriented
 
+    expect(properties()).toEqual(['bottom', 'top'])
     expect(
       [...original, ...beforeContext].every((animation) => animation.playState === 'idle'),
     ).toBe(true)
