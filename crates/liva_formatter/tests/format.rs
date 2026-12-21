@@ -78,6 +78,33 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
 }
 
 #[test]
+fn bodyless_transitions_leave_following_items_at_their_original_depth() {
+    let source = "motion slide(x: number){layer base{opacity:1;transition idle -> on when x  >  0  ;transition * -> idle;scale:2;--a:fn(a;b)}layer next{color:red}}";
+    let expected = "motion slide(x: number) {
+  layer base {
+    opacity: 1
+
+    transition idle -> on when x  >  0
+
+    transition * -> idle
+
+    scale: 2
+    --a: fn(a;b)
+  }
+
+  layer next {
+    color: red
+  }
+}";
+
+    check(source, expected);
+    check(
+        "motion a{transition idle -> on;layer b{transition on -> idle}}\r\n",
+        "motion a {\r\n  transition idle -> on\r\n\r\n  layer b {\r\n    transition on -> idle\r\n  }\r\n}\r\n",
+    );
+}
+
+#[test]
 fn keeps_css_and_expression_interiors_and_line_endings() {
     let source = r#"motion slide(x: number){layer base when x  >  0{translate:${x  +  2}px  0;--a:var(
   --fallback,  red);content:"😀 // /* */ ; }";background:url("https://example.com")}}
@@ -121,6 +148,19 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{\r\nlayer b{}\n}", "mixed"),
         ("motion a{} motion b{let x = 1}", "unsupported"),
         ("motion a{layer b{state off initial{}}}", "unsupported"),
+        ("motion a{layer b{transition idle -> on{}}}", "unsupported"),
+        (
+            "motion a{layer b{transition idle -> on /* note */}}",
+            "comment",
+        ),
+        (
+            "motion a{layer b{transition idle -> on;when:1}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on;initial:1}}",
+            "unsupported",
+        ),
         ("motion a{layer b{icon{opacity:1}}}", "unsupported"),
         ("motion a{layer b{opacity:1 @instant}}", "unsupported"),
         ("motion a{layer b{width := link(input: x)}}", "unsupported"),

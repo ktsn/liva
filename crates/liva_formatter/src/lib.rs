@@ -1,6 +1,9 @@
 use liva_syntax::{
     Diagnostic, Kind, SyntaxNode,
-    ast::{AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property},
+    ast::{
+        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
+        Transition,
+    },
     parse,
 };
 
@@ -20,9 +23,10 @@ pub enum SkipReason {
     Unsupported(Kind),
 }
 
-/// Format a standalone, comment-free motion document with layers and plain CSS
-/// declarations. Separate items with newlines instead of semicolons, preserving
-/// header and value interiors. Preserve final newline presence for nonempty output.
+/// Format a standalone, comment-free motion document with layers, bodyless
+/// transitions and plain CSS declarations. Separate items with newlines instead
+/// of semicolons, preserving header and value interiors.
+/// Preserve final newline presence for nonempty output.
 /// Use LF when the input has no line breaks. No semantic checks are run.
 pub fn format(source: &str) -> Outcome<'_> {
     match render(source) {
@@ -119,6 +123,26 @@ fn items(
                 output.push_str(newline);
                 output.push_str(&indent);
                 output.push('}');
+            }
+            Kind::Block if Transition::cast(node.clone()).is_some() => {
+                let header = node.child::<Header>().unwrap();
+
+                // A bodyless transition consists solely of its header, even when
+                // an empty braced transition would have the same item count.
+                if node.text_range() != header.syntax().text_range() {
+                    return Err(SkipReason::Unsupported(Kind::Block));
+                }
+
+                // Without the semicolon these keywords can continue the header
+                // across blank lines.
+                if node
+                    .next_sibling()
+                    .and_then(|next| next.first_token())
+                    .is_some_and(|token| matches!(token.text(), "when" | "initial"))
+                {
+                    return Err(SkipReason::Unsupported(Kind::Block));
+                }
+                output.push_str(header.text().trim_end());
             }
             Kind::Declaration if depth > 0 && LayoutDeclaration::cast(node.clone()).is_none() => {
                 let property = Property::cast(node).unwrap();
