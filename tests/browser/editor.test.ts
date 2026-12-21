@@ -137,6 +137,36 @@ test('duration edits preserve frame offsets and spring editing uses typed expres
   await page.getByLabel('Timing mode').selectOption('spring-duration')
   await page.getByLabel('Track duration').fill('400')
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+
+  const thumb = application(page)
+    .getByRole('switch', { name: 'Notifications', exact: true })
+    .locator('.thumb')
+  await expect
+    .poll(() =>
+      thumb.evaluate((element) => {
+        const effects = element.getAnimations().map(({ effect }) => effect)
+        const trackEffect = (property: string) =>
+          effects.find(
+            (effect): effect is KeyframeEffect =>
+              effect instanceof KeyframeEffect &&
+              effect.getKeyframes().some((frame) => property in frame),
+          )
+        const scale = trackEffect('scale')
+
+        return {
+          translate: trackEffect('translate')?.getTiming(),
+          scale: {
+            duration: scale?.getTiming().duration,
+            offsets: scale?.getKeyframes().map((frame) => frame.offset),
+          },
+        }
+      }),
+    )
+    .toMatchObject({
+      translate: { duration: 400, easing: expect.stringMatching(/^linear\(/) },
+      scale: { duration: 700, offsets: [0, 0.4, 0.7, 1] },
+    })
+
   await expectMessage(page, 'Previewing')
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('400')
 })
