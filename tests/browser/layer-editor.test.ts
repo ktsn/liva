@@ -194,6 +194,21 @@ saveTest(
     await expectMessage(page, 'Previewing')
     await expect(page.getByLabel('Keyframe source value', { exact: true })).toHaveValue('orange')
 
+    // The input and Previewing message can match before the new preview arrives.
+    const track = application(page).getByRole('switch', { name: 'Notifications', exact: true })
+
+    await expect
+      .poll(() =>
+        track.evaluate((element) =>
+          element
+            .getAnimations()
+            .flatMap(({ effect }) =>
+              effect instanceof KeyframeEffect ? effect.getKeyframes() : [],
+            ),
+        ),
+      )
+      .toContainEqual(expect.objectContaining({ offset: 0.6, backgroundColor: 'orange' }))
+
     await page.getByRole('button', { name: 'Delete keyframe', exact: true }).click()
     await expect(page.getByLabel('Keyframe source value', { exact: true })).toHaveCount(0)
     await save(page)
