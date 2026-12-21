@@ -89,24 +89,26 @@ test('runs duplicate authored vnode hooks only once during Presence mount and up
   await expect(row).toBeHidden()
 })
 
-test('retains Presence after a template hot update contains the old generated name', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'A shared source-writing HMR transaction runs once')
-  const file = new URL('../../playground/tests/PresenceHot.vue', import.meta.url)
-  const original = await readFile(file, 'utf8')
-  const errors: string[] = []
+test(
+  'retains Presence after a template hot update contains the old generated name',
+  { lock: 'PresenceHot.vue' },
+  async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Run the shared source edit in Chromium')
+    const file = new URL('../../playground/tests/PresenceHot.vue', import.meta.url)
+    const original = await readFile(file, 'utf8')
+    const errors: string[] = []
 
-  page.on('pageerror', (error) => errors.push(error.message))
-  page.on('console', (message) => {
-    if (message.type() === 'warning' || message.type() === 'error') {
-      errors.push(message.text())
-    }
-  })
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => {
+      if (message.type() === 'warning' || message.type() === 'error') {
+        errors.push(message.text())
+      }
+    })
 
-  try {
     await page.goto(base + '?fixture=hot')
+    const main = page.getByRole('main')
+    await expect(main).toHaveAttribute('title', 'Before edit')
+
     const counter = page.getByRole('button', { name: /^Count/ })
     await counter.click()
     await expect(counter).toHaveText('Count 1')
@@ -116,17 +118,20 @@ test('retains Presence after a template hot update contains the old generated na
       '<main title="After edit">\n    <!-- LivaCompiledPresenceBoundary -->',
     )
 
-    await writeFile(file, edited)
+    try {
+      await writeFile(file, edited)
 
-    await expect(page.getByRole('main')).toHaveAttribute('title', 'After edit')
-    await expect(counter).toHaveText('Count 1')
-    expect(await originalCounter.evaluate((element) => element.isConnected)).toBe(true)
-    await originalCounter.dispose()
+      await expect(main).toHaveAttribute('title', 'After edit')
+      await expect(counter).toHaveText('Count 1')
+      expect(await originalCounter.evaluate((element) => element.isConnected)).toBe(true)
+      await originalCounter.dispose()
 
-    await removeFirstItem(page)
+      await removeFirstItem(page)
+    } finally {
+      await writeFile(file, original)
+      await expect(main).toHaveAttribute('title', 'Before edit')
+    }
 
     expect(errors).toEqual([])
-  } finally {
-    await writeFile(file, original)
-  }
-})
+  },
+)
