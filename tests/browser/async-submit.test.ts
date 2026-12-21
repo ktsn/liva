@@ -8,16 +8,6 @@ const outcomes = [
   { value: 'error', status: 'Request failed', label: '· Failed — try again' },
 ] as const
 
-async function visibleFeedback(button: Locator) {
-  return button
-    .locator('span')
-    .evaluateAll((elements) =>
-      elements
-        .filter((element) => getComputedStyle(element).display !== 'none')
-        .map((element) => element.textContent?.trim()),
-    )
-}
-
 async function observeStatusTransition(button: Locator, status: string) {
   // Arm the observer before clicking so even a delayed click response cannot miss the animation.
   const transition = await button.evaluateHandle(
@@ -136,10 +126,29 @@ for (const outcome of outcomes) {
       .getByRole('button', { name: `request: pending → ${outcome.value}`, exact: true })
       .click()
 
+    await using sample = await button.evaluateHandle((element) => {
+      // Keep the full-length effect because getAnimations() drops it at 300 ms.
+      let feedback: Animation | undefined
+
+      return () => {
+        feedback ??= element
+          .getAnimations()
+          .find((animation) => animation.effect?.getTiming().duration === 300)
+
+        const labels = [...element.querySelectorAll('span')]
+          .filter((label) => getComputedStyle(label).display !== 'none')
+          .map((label) => label.textContent?.trim())
+
+        return { time: feedback?.currentTime, labels }
+      }
+    })
+
     for (const time of times) {
       await setPlayhead(page, time)
 
-      await expect.poll(() => visibleFeedback(button)).toEqual([outcome.label])
+      await expect
+        .poll(() => sample.evaluate((read) => read()))
+        .toEqual({ time, labels: [outcome.label] })
     }
   })
 }
