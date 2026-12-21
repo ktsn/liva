@@ -647,32 +647,65 @@ test('selection, discard, ending preview and application updates invalidate pend
   page,
 }) => {
   await open(page)
-  await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
-  await expect(page.getByLabel('Playhead')).toBeVisible()
   await track(page, 'thumb', 'scale')
-  await page.getByLabel('Track duration', { exact: true }).fill('600')
-  await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
-  await expect(page.getByLabel('Playhead')).toBeVisible()
-  await track(page, 'thumb', 'scale')
-  await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('350')
 
   const frame = application(page)
   const draft = () => frame.evaluate(() => window.__LIVA_EDITOR__!.draft)
   const previewActive = () => frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)
+  const selected = () => frame.evaluate(() => window.__LIVA_EDITOR__!.selected?.id)
+  const [first, second] = await frame.evaluate(() => [...window.__LIVA_EDITOR__!.entries.keys()])
+  const duration = page.getByLabel('Track duration', { exact: true })
+  const apply = page.getByRole('button', { name: 'Apply timing', exact: true })
+  const discard = page.getByRole('button', { name: 'Discard changes', exact: true })
 
-  for (const action of ['end', 'application'] as const) {
-    await page.getByLabel('Track duration', { exact: true }).fill('600')
-    await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+  async function expectReset() {
+    expect(await selected()).toBe(second)
+    expect(await draft()).toEqual([])
+    expect(await previewActive()).toBe(false)
+    expect(await frame.evaluate(() => document.getAnimations().length)).toBe(0)
+    await expect(duration).toHaveValue('350')
+  }
+
+  expect(await selected()).toBe(first)
+  expect(second).toEqual(expect.any(String))
+
+  for (const action of ['select', 'active discard', 'discard', 'end', 'application'] as const) {
+    await duration.fill('600')
+    await apply.click()
     await expectMessage(page, 'Previewing')
     await expect.poll(previewActive).toBe(true)
 
+    if (action === 'active discard') {
+      await discard.click()
+      await track(page, 'thumb', 'scale')
+      await expectReset()
+      continue
+    }
+
+    const remount = action === 'select' || action === 'discard'
     const previous = await draft()
     expect(previous).toContainEqual(
       expect.objectContaining({ op: 'timing', value: 'tween(duration: 600, easing: easeOut)' }),
     )
 
-    await page.getByLabel('Track duration', { exact: true }).fill('700')
+    await duration.fill('700')
+
+    // Remounting clears the draft before the reply arrives. Observe the actual
+    // controller promise so the reset checks run after it handles that reply.
+    await using preview = await frame.evaluateHandle(() => {
+      const controller = window.__LIVA_EDITOR__!
+      const original = controller.previewComposition.bind(controller)
+      const call: { result?: ReturnType<typeof original> } = {}
+
+      controller.previewComposition = (...args) => {
+        controller.previewComposition = original
+        call.result = original(...args)
+        return call.result
+      }
+
+      return call
+    })
+
     let release!: () => void
     const cancelled = new Promise<void>((resolve) => {
       release = resolve
@@ -689,8 +722,9 @@ test('selection, discard, ending preview and application updates invalidate pend
 
     const pending = page.waitForRequest('**/__liva/editor')
     try {
-      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+      await apply.click()
       const request = (await pending).postDataJSON()
+      expect(request.instanceId).toBe(action === 'select' ? first : second)
       expect(request.sequence).toEqual(expect.any(Number))
       expect(request.action).toBe('preview')
       expect(request.edits).toEqual([
@@ -698,14 +732,27 @@ test('selection, discard, ending preview and application updates invalidate pend
         expect.objectContaining({ op: 'timing', value: 'tween(duration: 700, easing: easeOut)' }),
       ])
 
-      if (action === 'end') {
+      expect(await draft()).toEqual(request.edits)
+
+      if (remount) {
+        if (action === 'select') {
+          await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
+        } else {
+          await discard.click()
+        }
+
+        await track(page, 'thumb', 'scale')
+        await expectReset()
+      } else if (action === 'end') {
         await page.getByRole('button', { name: 'End preview' }).click()
       } else {
         await frame.getByRole('switch', { name: 'Product updates' }).click()
         await expectMessage(page, 'Application state superseded')
       }
 
-      expect(await draft()).toEqual(request.edits)
+      if (!remount) {
+        expect(await draft()).toEqual(request.edits)
+      }
     } finally {
       release()
     }
@@ -719,6 +766,19 @@ test('selection, discard, ending preview and application updates invalidate pend
 
     expect(response.ok()).toBe(true)
     expect((await response.json()).sequence).toBe(request.postDataJSON().sequence)
+
+    await preview.evaluate(async ({ result }) => {
+      if (!result) {
+        throw new Error('Missing preview call')
+      }
+
+      await result
+    })
+
+    if (remount) {
+      await expectReset()
+      continue
+    }
 
     // The form restores the previous draft only after processing the cancelled preview.
     await expect.poll(draft).toEqual(previous)
