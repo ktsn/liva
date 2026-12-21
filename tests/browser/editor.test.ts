@@ -174,20 +174,54 @@ test('duration edits preserve frame offsets and spring editing uses typed expres
 test('playback pauses and End preview releases preview effects while retaining draft', async ({
   page,
 }) => {
+  await installPlaybackClock(page)
   await open(page)
   await track(page, 'thumb', 'scale')
   await page.getByLabel('Track duration', { exact: true }).fill('3000')
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
   await expectMessage(page, 'Previewing')
+
+  const draft = () => application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)
+  const applied = await draft()
+  expect(applied).toMatchObject([
+    {
+      op: 'timing',
+      path: expect.stringMatching(/\/target\/thumb\/property\/scale$/),
+      value: expect.stringContaining('duration: 3000'),
+    },
+  ])
+
+  await page.clock.pauseAt(playbackStart)
   await page.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect.poll(() => page.getByLabel('Playhead').inputValue()).not.toBe('0')
+  await page.clock.runFor(1000)
+  await expectPlayhead(page, 1000)
+  await expectPreviewEffectsAtPlayhead(page)
+
+  const paused = await playhead(page)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  const time = await page.getByLabel('Playhead').inputValue()
-  await expect(page.getByLabel('Playhead')).toHaveValue(time)
+  await page.clock.runFor(1000)
+  expect(await playhead(page)).toBe(paused)
+  await expectPreviewEffectsAtPlayhead(page)
+
+  const thumb = application(page)
+    .getByRole('switch', { name: 'Notifications', exact: true })
+    .locator('.thumb')
+  const duration = await thumb.evaluate((element) => {
+    const scale = element
+      .getAnimations()
+      .find(
+        ({ effect }) =>
+          effect instanceof KeyframeEffect &&
+          effect.getKeyframes().some((frame) => 'scale' in frame),
+      )
+    return scale?.effect?.getTiming().duration
+  })
+  expect(duration).toBe(3000)
 
   await page.getByRole('button', { name: 'End preview', exact: true }).click()
   await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('3000')
+  expect(await draft()).toEqual(applied)
 })
 
 async function controlledPlayback(page: Page) {
