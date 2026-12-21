@@ -132,44 +132,46 @@ onScopeDispose(() => {
 <template>
   <section aria-label="Liva motion editor" class="panel">
     <Teleport :to="motionsHost" :disabled="!motionsHost">
-      <div class="top"><strong>Motions</strong>
-        <AppButton
-          aria-label="Pick motion"
-          compact
-          icon
-          title="Pick motion"
-          :aria-pressed="picking"
-          @click="picking = !picking"
+      <div>
+        <div class="top"><strong>Motions</strong>
+          <AppButton
+            aria-label="Pick motion"
+            compact
+            icon
+            title="Pick motion"
+            :aria-pressed="picking"
+            @click="picking = !picking"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="16"
+              stroke="currentColor"
+              stroke-width="1.4"
+              viewBox="0 0 16 16"
+              width="16"
+            ><path d="M6 13H2V2H13V6M7 7L15 10L12 11L11 15Z" /></svg>
+          </AppButton></div>
+        <AppSelect
+          class="instance"
+          :size="Math.max(2, Math.min(state.entries.length, 8))"
+          :value="state.selectedId"
+          aria-label="Preview instance"
+          @pointerleave="show()"
+          @change="select(($event.target as HTMLSelectElement).value, true)"
         >
-          <svg
-            aria-hidden="true"
-            fill="none"
-            height="16"
-            stroke="currentColor"
-            stroke-width="1.4"
-            viewBox="0 0 16 16"
-            width="16"
-          ><path d="M6 13H2V2H13V6M7 7L15 10L12 11L11 15Z" /></svg>
-        </AppButton></div>
-      <AppSelect
-        class="instance"
-        :size="Math.max(2, Math.min(state.entries.length, 8))"
-        :value="state.selectedId"
-        aria-label="Preview instance"
-        @pointerleave="show()"
-        @change="select(($event.target as HTMLSelectElement).value, true)"
-      >
-        <option hidden value="">Choose an instance…</option>
-        <option
-          v-for="entry in state.entries"
-          :key="entry.id"
-          :value="entry.id"
-          @pointerenter="show(entry.id)"
-        >
-          {{ entry.label }}
-        </option>
-      </AppSelect>
-      <div ref="summary" />
+          <option hidden value="">Choose an instance…</option>
+          <option
+            v-for="entry in state.entries"
+            :key="entry.id"
+            :value="entry.id"
+            @pointerenter="show(entry.id)"
+          >
+            {{ entry.label }}
+          </option>
+        </AppSelect>
+        <div ref="summary" />
+      </div>
     </Teleport>
     <Teleport v-if="surface" :to="surface">
       <button
@@ -238,13 +240,21 @@ onScopeDispose(() => {
   text-overflow: ellipsis;
 }
 
+.instance option:hover,
 .instance option:checked {
   background: var(--liva-surface-control-active);
   color: var(--liva-text);
 }
 
 .instance {
-  inline-size: 100%;
+  padding: 0;
+  margin-inline: 7px;
+  inline-size: calc(100% - 14px);
+  background: transparent;
+
+  &:focus-visible {
+    outline: 2px solid var(--liva-focus);
+  }
 }
 
 .top {

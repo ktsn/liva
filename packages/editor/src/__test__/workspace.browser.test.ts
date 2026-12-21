@@ -188,6 +188,12 @@ describe('workspace sizing', () => {
     const width = control('Resize viewport width')
     const height = control('Resize viewport height')
     const corner = control('Resize viewport')
+    const motions = control('Resize motions')
+    const initialWidth = motions.getBoundingClientRect().left
+    press(motions, 'ArrowRight')
+    await nextTick()
+    expect(motions.getBoundingClientRect().left).toBeGreaterThan(initialWidth)
+
     const inspector = control('Resize inspector')
     const timeline = control('Resize timeline')
 

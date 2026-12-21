@@ -31,7 +31,7 @@ async function save(page: Page) {
 
 test('the inspector follows the selected endpoint declaration', async ({ page }) => {
   await openEditor(page, '/interactive-button')
-  await expect(page.getByRole('button', { name: 'Enable hover ⌄' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Enable hover' })).toBeVisible()
   await page.getByRole('button', { name: 'Toggle self tracks', exact: true }).click()
 
   const inspector = page.getByLabel('Selection inspector', { exact: true })

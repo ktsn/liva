@@ -1,4 +1,6 @@
 import {
+  chooseDeclaration,
+  chooseLifecycle,
   application,
   expectMessage,
   openEditor,
@@ -27,9 +29,7 @@ async function open(page: Page, fixture = false, origin = base) {
   await openEditor(page, fixture ? '/tests/editor.html' : '/tests/pulse-toggle.html', origin)
 
   await expect(page.getByLabel('Playhead')).toBeVisible()
-  await page
-    .getByLabel('Existing transition')
-    .selectOption(JSON.stringify({ layer: fixture ? 'selection' : 'toggle', index: 0 }))
+  await chooseDeclaration(page, fixture ? 'selection' : 'toggle')
 }
 
 async function restoreEditorToggle(page: Page, source: string) {
@@ -320,9 +320,7 @@ test(
       expect(saved.slice(0, saved.indexOf('<liva'))).toBe(
         original.slice(0, original.indexOf('<liva')),
       )
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+      await chooseDeclaration(page, 'selection')
       await track(page, 'box', 'background-color')
       await page.getByRole('button', { name: 'box.background-color 50%', exact: true }).click()
       await page.getByRole('button', { name: 'Delete keyframe', exact: true }).click()
@@ -364,9 +362,7 @@ test(
 
       expect(await readFile(file, 'utf8')).toContain('@instant')
 
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+      await chooseDeclaration(page, 'selection')
       await track(page, 'box', 'background-color')
       await expect(page.getByLabel('Timing mode')).toHaveValue('instant')
       await page.getByRole('button', { name: 'Remove timing override', exact: true }).click()
@@ -454,9 +450,7 @@ test('explicit self transition previews keep timing local to the authored block'
   page,
 }) => {
   await openSelf(page)
-  await page
-    .getByLabel('Existing transition')
-    .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+  await chooseDeclaration(page, 'selection')
   await track(page, 'self', 'opacity')
   await expect(page.getByLabel('Track duration')).toHaveValue('400')
 
@@ -475,7 +469,7 @@ for (const phase of ['enter', 'leave']) {
     page,
   }) => {
     await openSelf(page)
-    await page.getByLabel('Existing transition').selectOption(`${phase}-default`)
+    await chooseLifecycle(page, `${phase}-default`)
     await track(page, 'self', 'opacity')
     await expect(page.getByLabel('Track duration')).toHaveValue('400')
 
@@ -499,9 +493,7 @@ test(
 
     try {
       await openSelf(page)
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+      await chooseDeclaration(page, 'selection')
       await track(page, 'self', 'scale')
       await page.getByLabel('Track duration').fill('300')
       await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
@@ -516,9 +508,7 @@ test(
       expect(saved).toContain('@tween(duration: 200, easing: linear)')
       expect(saved).toContain('@tween(duration: 300, easing: linear)')
 
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+      await chooseDeclaration(page, 'selection')
       await track(page, 'self', 'scale')
       await page.getByRole('button', { name: 'Remove timing override', exact: true }).click()
       await expectMessage(page, 'Previewing')
@@ -721,7 +711,7 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
   const second = application(page).getByRole('button', { name: 'Second lifecycle', exact: true })
 
-  await page.getByLabel('Existing transition').selectOption('enter-default')
+  await chooseLifecycle(page, 'enter-default')
   await page.getByRole('button', { name: 'Set end state' }).click()
   await page.getByRole('button', { name: 'active Off', exact: true }).click()
   await page.getByRole('button', { name: 'Confirm' }).click()
@@ -732,7 +722,7 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   await expect(second).toHaveCSS('opacity', '1')
   await expect(first).toHaveAttribute('aria-pressed', 'false')
 
-  await page.getByLabel('Existing transition').selectOption('leave-default')
+  await chooseLifecycle(page, 'leave-default')
   await page.getByRole('button', { name: 'Set end state' }).click()
   await page.getByRole('button', { name: 'active Off', exact: true }).click()
   await page.getByRole('button', { name: 'Confirm' }).click()
@@ -751,7 +741,7 @@ for (const phase of ['enter', 'leave']) {
   test(`${phase} loops seek existing effects without changing presence`, async ({ page }) => {
     await installPlaybackClock(page)
     await openLifecycle(page)
-    await page.getByLabel('Existing transition').selectOption(`${phase}-default`)
+    await chooseLifecycle(page, `${phase}-default`)
     await seek(page, 0)
     const duration = await timelineDuration(page)
     const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
@@ -802,7 +792,7 @@ test(
 
     try {
       await openLifecycle(page)
-      await page.getByLabel('Existing transition').selectOption('enter-default')
+      await chooseLifecycle(page, 'enter-default')
       await page.getByRole('button', { name: 'Set end state' }).click()
       await page.getByRole('button', { name: 'active On', exact: true }).click()
       await page.getByRole('button', { name: 'Confirm' }).click()
@@ -814,7 +804,7 @@ test(
 
       expect(await readFile(lifecycleFile, 'utf8')).toContain('0%: ${start * 2}')
 
-      await page.getByLabel('Existing transition').selectOption('leave-default')
+      await chooseLifecycle(page, 'leave-default')
       await page.getByRole('button', { name: 'Set end state' }).click()
       await page.getByRole('button', { name: 'active Off', exact: true }).click()
       await page.getByRole('button', { name: 'Confirm' }).click()

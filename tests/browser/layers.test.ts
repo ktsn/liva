@@ -292,7 +292,7 @@ test('composition selectors preview independently and restore application presen
   const button = application(page).getByRole('switch', { name: 'Notifications', exact: true })
 
   await expect(page.getByRole('button', { name: 'Set start' })).toContainText('base')
-  await expect(page.getByRole('button', { name: 'Enable selection ⌄' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Enable selection' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Save to source' })).toBeDisabled()
 
@@ -323,7 +323,7 @@ test('holds the hovered start while moving to the graph and follows the app agai
   await expect(start).toBeVisible()
   await button.hover()
   await expect(start).toContainText('hover')
-  const chip = page.getByRole('button', { name: 'Disable hover ⌄' })
+  const chip = page.getByRole('button', { name: 'Disable hover' })
   await chip.hover()
   const follow = page.getByRole('button', { name: 'Follow app' })
   await expect(follow).toBeVisible()
@@ -344,7 +344,7 @@ test('holds the hovered start while moving to the graph and follows the app agai
   )
   await page.keyboard.press('Escape')
   await expect(end).toBeHidden()
-  await expect(page.getByRole('button', { name: 'hover → press ⌄' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'hover → press' })).toBeVisible()
 
   await follow.click()
   await expect(follow).toBeHidden()

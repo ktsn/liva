@@ -12,7 +12,8 @@ const props = defineProps<{
 const emit = defineEmits<{ choose: [value: Composition] }>()
 const name = computed(() => props.layer.name)
 const nodes = computed<(string | boolean)[]>(
-  () => props.layer.states?.map((state) => state.name) ?? [false, true],
+  () =>
+    props.layer.states?.map((state) => state.name) ?? (props.layer.when ? [false, true] : [true]),
 )
 const source = computed(() =>
   nodes.value.indexOf(props.from.states[name.value] ?? props.from.layers[name.value]),
@@ -44,7 +45,7 @@ function label(value: string | boolean) {
           :class="{ current: index === source, destination: node === target && index !== source }"
           :aria-label="name + ' ' + label(node)"
           :aria-pressed="node === target"
-          :disabled="disabled"
+          :disabled="disabled || (!layer.when && !layer.states?.length)"
           @click="choose(node)"
         >{{ label(node) }}</AppButton>
         <button
@@ -52,7 +53,7 @@ function label(value: string | boolean) {
           type="button"
           class="route"
           tabindex="-1"
-          :disabled="disabled"
+          :disabled="disabled || (!layer.when && !layer.states?.length)"
           :class="{ reverse: index < source, chosen: node === target }"
           :aria-label="'Go to ' + name + ' ' + label(node)"
           :style="

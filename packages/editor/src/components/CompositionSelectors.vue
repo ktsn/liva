@@ -2,7 +2,6 @@
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { firstTransitionSource, transitionLabel, sameComposition } from '../compositions.ts'
 import AppButton from './common/AppButton.vue'
-import AppSelect from './common/AppSelect.vue'
 import CompositionChoice from './CompositionChoice.vue'
 import type { Composition, CompositionTransition, Layer } from '@liva-ui/runtime'
 import type { LifecyclePhase } from '../timeline.ts'
@@ -16,15 +15,12 @@ const props = defineProps<{
   summaryHost?: HTMLElement | null
   phase?: LifecyclePhase
   identities: readonly CompositionTransition[]
-  transition?: CompositionTransition
 }>()
 const emit = defineEmits<{
-  phase: [value: LifecyclePhase]
   start: [value: Composition, mounted: boolean]
   destination: [value: Composition, phase?: LifecyclePhase, removed?: readonly string[]]
   follow: []
-  swap: []
-  transition: [identity: CompositionTransition | undefined]
+  transition: [identity: CompositionTransition, to: Composition, removed: string[]]
 }>()
 function declarationSuffix(layer: Layer, index: number) {
   const declarations = layer.transitions!
@@ -39,15 +35,16 @@ const transitions = props.layers.flatMap((layer) =>
     identity: { layer: layer.name, index },
     label: `${layer.name}: ${transitionLabel(transition)}${declarationSuffix(layer, index)}`,
     disabled: firstTransitionSource(layer, transition) === undefined,
-    value: JSON.stringify({ layer: layer.name, index }),
   })),
 )
-function choose(value: string) {
-  if (value === 'enter-default' || value === 'leave-default') {
-    emit('phase', value === 'enter-default' ? 'enter' : 'leave')
-  } else {
-    emit('transition', transitions.find((item) => item.value === value)?.identity)
-  }
+function choose(identity: CompositionTransition) {
+  graph.value!.hidePopover()
+  emit(
+    'transition',
+    identity,
+    replacing.value.reduce(restore, props.to),
+    replacing.value.map((layer) => layer.name),
+  )
 }
 
 const graph = useTemplateRef<HTMLElement>('graph')
@@ -56,6 +53,54 @@ watch(
   () => props.from,
   () => graph.value!.hidePopover(),
 )
+
+const anchor = shallowRef<HTMLElement>()
+watch(anchor, (button, _, cleanup) => {
+  if (!button) {
+    return
+  }
+  const trigger = button
+  const panel = graph.value!
+  function place() {
+    const rect = trigger.getBoundingClientRect()
+    const below = window.innerHeight - rect.bottom - 12
+    const above = rect.top - 12
+    const up =
+      below < panel.scrollHeight + map.value!.scrollHeight - map.value!.clientHeight + 2 &&
+      above > below
+    panel.style.insetInline =
+      Math.max(8, Math.min(rect.left, window.innerWidth - panel.offsetWidth - 8)) + 'px auto'
+    panel.style.insetBlock = up
+      ? 'auto ' + (window.innerHeight - rect.top + 4) + 'px'
+      : rect.bottom + 4 + 'px auto'
+    panel.style.maxBlockSize = Math.max(0, up ? above : below) + 'px'
+  }
+  // The motion list can push the trigger down without resizing it.
+  const observer = new ResizeObserver(place)
+  observer.observe(props.summaryHost!.parentElement!)
+  observer.observe(button)
+  observer.observe(panel)
+  window.addEventListener('scroll', place, true)
+  window.addEventListener('resize', place)
+  place()
+  cleanup(() => {
+    observer.disconnect()
+    window.removeEventListener('scroll', place, true)
+    window.removeEventListener('resize', place)
+    panel.removeAttribute('style')
+  })
+})
+
+function closeAnchor(event: ToggleEvent) {
+  if (event.newState === 'closed') {
+    anchor.value = undefined
+  }
+}
+
+function openStart(event: MouseEvent) {
+  anchor.value = event.currentTarget as HTMLElement
+  open('Set start')
+}
 
 const map = useTemplateRef<HTMLElement>('map')
 type Mode = 'Set start' | 'Choose destination' | 'Add change' | 'Set end state'
@@ -199,22 +244,19 @@ function chip(layers: Layer[]) {
             width="16"
           ><path d="M2.5 6.5a5.7 5.7 0 1 1 .4 4M2.5 2.5v4h4" /></svg>
         </AppButton></div>
-      <AppButton aria-label="Set start" class="summary" @click="open('Set start')"
-      >{{ mounted ? summary : 'Not mounted' }} ⌄</AppButton>
+      <AppButton aria-label="Set start" class="summary" @click="openStart">{{
+        mounted ? summary : 'Not mounted'
+      }}</AppButton>
     </section>
   </Teleport>
   <section aria-label="Composition selection" class="composition-selectors">
     <strong>Transition</strong>
-    <AppButton
-      v-if="phase || !changed.length"
-      class="chip"
-      compact
-      @click="open('Choose destination')"
-    >{{ phase === 'enter' ? 'Enter' : phase === 'leave' ? 'Leave' : 'Choose destination' }} ⌄</AppButton>
+    <AppButton v-if="phase" class="chip" compact @click="open('Choose destination')">{{
+      phase === 'enter' ? 'Enter' : 'Leave'
+    }}</AppButton>
     <template v-else>
       <div v-for="group in chips" :key="group[0].name" class="chip">
-        <AppButton compact @click="open('Choose destination', group)"
-        >{{ chip(group) }} ⌄</AppButton>
+        <AppButton compact @click="open('Choose destination', group)">{{ chip(group) }}</AppButton>
         <AppButton
           compact
           icon
@@ -230,30 +272,24 @@ function chip(layers: Layer[]) {
         >×</AppButton>
       </div>
     </template>
-    <AppButton v-if="!phase" class="add" compact @click="open('Add change')"
-    >＋ Add change</AppButton>
-    <AppButton class="chip" compact @click="open('Set end state')">Set end state</AppButton>
-    <AppButton v-if="!phase" aria-label="Swap" compact icon title="Swap" @click="emit('swap')"
-    >⇄</AppButton>
-    <AppSelect
-      aria-label="Existing transition"
-      class="shortcut"
+    <AppButton
+      v-if="!phase"
+      class="add"
       compact
-      :value="phase ? phase + '-default' : transition ? JSON.stringify(transition) : ''"
-      @change="choose(($event.target as HTMLSelectElement).value)"
-    >
-      <option value="">Existing transition</option>
-      <option value="enter-default">Enter</option>
-      <option value="leave-default">Leave</option>
-      <option
-        v-for="item in transitions"
-        :key="item.value"
-        :value="item.value"
-        :disabled="item.disabled"
-      >{{ item.label }}</option>
-    </AppSelect>
+      @click="open(changed.length ? 'Add change' : 'Choose destination')"
+    >＋ Add change</AppButton>
+    <AppButton v-if="phase || changed.length" class="chip" compact @click="open('Set end state')"
+    >Set end state</AppButton>
+
   </section>
-  <section ref="graph" class="graph" popover="auto" tabindex="-1" :aria-label="mode + ' graph'">
+  <section
+    ref="graph"
+    class="graph"
+    popover="auto"
+    tabindex="-1"
+    :aria-label="mode + ' graph'"
+    @beforetoggle="closeAnchor"
+  >
     <div class="heading"><strong>{{ mode }}</strong><AppButton
         aria-label="Close graph"
         compact
@@ -283,6 +319,18 @@ function chip(layers: Layer[]) {
             @click="switchLayers(source.name, target.name)"
           >{{ source.name }} → {{ target.name }}</AppButton>
         </template>
+      </div>
+      <div v-if="!start && mode !== 'Set end state' && transitions.length" class="switches">
+        <AppButton
+          v-for="item in transitions"
+          :key="item.label"
+          class="chip"
+          compact
+          :disabled="item.disabled"
+          :data-layer="item.identity.layer"
+          :data-index="item.identity.index"
+          @click="choose(item.identity)"
+        >{{ item.label }}</AppButton>
       </div>
       <div v-if="mode !== 'Add change'" class="presence">
         <strong>DOM</strong>
@@ -356,12 +404,6 @@ function chip(layers: Layer[]) {
   border-style: dashed;
 }
 
-.shortcut {
-  margin-inline-start: auto;
-  inline-size: 154px;
-  flex: none;
-}
-
 .composition-selectors {
   overflow: auto;
   white-space: nowrap;
@@ -378,6 +420,12 @@ function chip(layers: Layer[]) {
   inset-inline: auto 16px;
   inset-block: 5dvh auto;
   margin: 0;
+
+  &:popover-open {
+    display: flex;
+    flex-direction: column;
+  }
+
   padding: 10px 14px;
   color: inherit;
 }
@@ -385,8 +433,9 @@ function chip(layers: Layer[]) {
 .map {
   overflow: auto;
   max-block-size: 65dvh;
+  flex: 1 1 auto;
   padding: 8px;
-  background: radial-gradient(#0002 .65px,transparent .75px) 0 0/12px 12px #f6f7f9;
+  background: white;
 }
 
 .switches {

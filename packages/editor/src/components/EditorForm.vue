@@ -72,11 +72,8 @@ const live = shallowRef(copyComposition(initialComposition))
 const following = ref(true)
 const compositionTo = shallowRef(destination(model.value, initialComposition))
 const chosen = shallowRef<CompositionTransition[]>([])
-const useDeclarations = ref(true)
 const identities = computed(() =>
-  useDeclarations.value
-    ? routes(model.value, compositionFrom.value, compositionTo.value, chosen.value)
-    : [],
+  routes(model.value, compositionFrom.value, compositionTo.value, chosen.value),
 )
 const phase = ref<LifecyclePhase>()
 const expanded = ref<string[]>([])
@@ -368,7 +365,6 @@ function setStart(value: Composition, mounted = true, follow = false) {
   phase.value = mounted ? undefined : 'enter'
   compositionFrom.value = copyComposition(value)
   compositionTo.value = mounted ? destination(model.value, value) : copyComposition(value)
-  useDeclarations.value = true
   chosen.value = []
   selected.value = undefined
   time.value = 0
@@ -392,7 +388,6 @@ function changeComposition(
 ) {
   following.value = false
   phase.value = lifecycle
-  useDeclarations.value = true
   if (lifecycle === 'leave') {
     chosen.value = []
     compositionFrom.value = copyComposition(value)
@@ -406,42 +401,19 @@ function changeComposition(
   changeDirection()
 }
 
-function swapCompositions() {
+function chooseTransition(identity: CompositionTransition, to: Composition, removed: string[]) {
   following.value = false
-  const before = compositionFrom.value
-  const after = compositionTo.value
-  endPreview()
-  compositionFrom.value = copyComposition(after)
-  compositionTo.value = copyComposition(before)
-  chosen.value = chosen.value.filter((identity) =>
-    compatibleTransition(model.value, after, before, identity),
-  )
-  selected.value = undefined
-  time.value = 0
-}
-
-function choosePhase(value: LifecyclePhase) {
-  following.value = false
-  chosen.value = []
-  phase.value = value
-  compositionTo.value = copyComposition(compositionFrom.value)
-  changeDirection()
-}
-
-function chooseTransition(identity: CompositionTransition | undefined) {
-  following.value = false
-  useDeclarations.value = !!identity
   phase.value = undefined
   endPreview()
-  chosen.value = identity
-    ? [...chosen.value.filter((item) => item.layer !== identity.layer), identity]
-    : []
-
-  if (identity) {
-    const next = selectTransition(model.value, compositionFrom.value, compositionTo.value, identity)
-    compositionFrom.value = next.from
-    compositionTo.value = next.to
-  }
+  chosen.value = [
+    ...chosen.value.filter(
+      (item) => item.layer !== identity.layer && !removed.includes(item.layer),
+    ),
+    identity,
+  ]
+  const next = selectTransition(model.value, compositionFrom.value, to, identity)
+  compositionFrom.value = next.from
+  compositionTo.value = next.to
 
   selected.value = undefined
   time.value = 0
@@ -513,7 +485,6 @@ onScopeDispose(() => {
         :from="compositionFrom"
         :to="compositionTo"
         :identities="identities"
-        :transition="chosen.at(-1) ?? identities[0]"
         :live="live"
         :mounted="phase !== 'enter'"
         :summary-host="summaryHost"
@@ -521,8 +492,6 @@ onScopeDispose(() => {
         @start="start"
         @follow="followApp"
         @destination="changeComposition"
-        @phase="choosePhase"
-        @swap="swapCompositions"
         @transition="chooseTransition"
       />
 
