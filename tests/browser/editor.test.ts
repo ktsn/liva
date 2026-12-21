@@ -32,19 +32,37 @@ async function open(page: Page, fixture = false, origin = base) {
     .selectOption(JSON.stringify({ layer: fixture ? 'selection' : 'toggle', index: 0 }))
 }
 
+function editorDefinitions(page: Page) {
+  return application(page).evaluate(() =>
+    [...window.__LIVA_EDITOR__!.entries.values()].map((entry) => entry.binding.definition),
+  )
+}
+
 async function restoreEditorToggle(page: Page, source: string) {
   await writeFile(file, source)
 
   const expected = compileSfc(source, file.pathname, false).result.definitions[0]
 
   // Wait for the restored definition's HMR before another test can open this shared fixture.
-  await expect
-    .poll(() =>
-      application(page).evaluate(() =>
-        [...window.__LIVA_EDITOR__!.entries.values()].map((entry) => entry.binding.definition),
-      ),
-    )
-    .toContainEqual(expected)
+  await expect.poll(() => editorDefinitions(page)).toContainEqual(expected)
+}
+
+function editorSaveTest(sourceFile: URL, instances: number) {
+  return test.extend<{ fixture: { file: URL; original: string } }>({
+    async fixture({ page, browserName }, use) {
+      test.skip(browserName !== 'chromium', 'Shared source writes run once')
+      const source = await readFile(sourceFile, 'utf8')
+
+      await use({ file: sourceFile, original: source })
+
+      await writeFile(sourceFile, source)
+
+      const expected = compileSfc(source, sourceFile.pathname, false).result.definitions[0]
+
+      // Keep the exclusive lock until every instance has received the restored definition.
+      await expect.poll(() => editorDefinitions(page)).toEqual(Array(instances).fill(expected))
+    },
+  })
 }
 
 async function seek(page: Page, time: number) {
@@ -174,20 +192,54 @@ test('duration edits preserve frame offsets and spring editing uses typed expres
 test('playback pauses and End preview releases preview effects while retaining draft', async ({
   page,
 }) => {
+  await installPlaybackClock(page)
   await open(page)
   await track(page, 'thumb', 'scale')
   await page.getByLabel('Track duration', { exact: true }).fill('3000')
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
   await expectMessage(page, 'Previewing')
+
+  const draft = () => application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)
+  const applied = await draft()
+  expect(applied).toMatchObject([
+    {
+      op: 'timing',
+      path: expect.stringMatching(/\/target\/thumb\/property\/scale$/),
+      value: expect.stringContaining('duration: 3000'),
+    },
+  ])
+
+  await page.clock.pauseAt(playbackStart)
   await page.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect.poll(() => page.getByLabel('Playhead').inputValue()).not.toBe('0')
+  await page.clock.runFor(1000)
+  await expectPlayhead(page, 1000)
+  await expectPreviewEffectsAtPlayhead(page)
+
+  const paused = await playhead(page)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  const time = await page.getByLabel('Playhead').inputValue()
-  await expect(page.getByLabel('Playhead')).toHaveValue(time)
+  await page.clock.runFor(1000)
+  expect(await playhead(page)).toBe(paused)
+  await expectPreviewEffectsAtPlayhead(page)
+
+  const thumb = application(page)
+    .getByRole('switch', { name: 'Notifications', exact: true })
+    .locator('.thumb')
+  const duration = await thumb.evaluate((element) => {
+    const scale = element
+      .getAnimations()
+      .find(
+        ({ effect }) =>
+          effect instanceof KeyframeEffect &&
+          effect.getKeyframes().some((frame) => 'scale' in frame),
+      )
+    return scale?.effect?.getTiming().duration
+  })
+  expect(duration).toBe(3000)
 
   await page.getByRole('button', { name: 'End preview', exact: true }).click()
   await expect.poll(() => application(page).evaluate(() => document.getAnimations().length)).toBe(0)
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('3000')
+  expect(await draft()).toEqual(applied)
 })
 
 async function controlledPlayback(page: Page) {
@@ -519,43 +571,42 @@ for (const phase of ['enter', 'leave']) {
   })
 }
 
-test(
+const selfSaveTest = editorSaveTest(
+  new URL('../../playground/tests/EditorSelf.vue', import.meta.url),
+  1,
+)
+
+selfSaveTest(
   'explicit self timing overrides save locally and remove back to block timing',
   { lock: '-exclusive-' },
-  async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Shared source writes run once')
-    const source = new URL('../../playground/tests/EditorSelf.vue', import.meta.url)
-    const original = await readFile(source, 'utf8')
+  async ({ page, fixture }) => {
+    const source = fixture.file
 
-    try {
-      await openSelf(page)
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
-      await track(page, 'self', 'scale')
-      await page.getByLabel('Track duration').fill('300')
-      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-      await expectMessage(page, 'Previewing')
-      await expect(page.getByLabel('Track duration')).toHaveValue('300')
+    await openSelf(page)
+    await page
+      .getByLabel('Existing transition')
+      .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+    await track(page, 'self', 'scale')
+    await page.getByLabel('Track duration').fill('300')
+    await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+    await expectMessage(page, 'Previewing')
+    await expect(page.getByLabel('Track duration')).toHaveValue('300')
 
-      await save(page)
+    await save(page)
 
-      const saved = await readFile(source, 'utf8')
-      expect(saved).toContain('self {')
-      expect(saved).toContain('opacity ~> {}')
-      expect(saved).toContain('@tween(duration: 200, easing: linear)')
-      expect(saved).toContain('@tween(duration: 300, easing: linear)')
+    const saved = await readFile(source, 'utf8')
+    expect(saved).toContain('self {')
+    expect(saved).toContain('opacity ~> {}')
+    expect(saved).toContain('@tween(duration: 200, easing: linear)')
+    expect(saved).toContain('@tween(duration: 300, easing: linear)')
 
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
-      await track(page, 'self', 'scale')
-      await page.getByRole('button', { name: 'Remove timing override', exact: true }).click()
-      await expectMessage(page, 'Previewing')
-      await expect(page.getByLabel('Track duration')).toHaveValue('200')
-    } finally {
-      await writeFile(source, original)
-    }
+    await page
+      .getByLabel('Existing transition')
+      .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+    await track(page, 'self', 'scale')
+    await page.getByRole('button', { name: 'Remove timing override', exact: true }).click()
+    await expectMessage(page, 'Previewing')
+    await expect(page.getByLabel('Track duration')).toHaveValue('200')
   },
 )
 
@@ -859,42 +910,41 @@ test('loop continues across a reduced-motion change until manual scrubbing', asy
   expect(await playhead(page)).toBe(50)
 })
 
-test(
+const lifecycleSaveTest = editorSaveTest(
+  new URL('../../playground/tests/EditorLifecycle.vue', import.meta.url),
+  2,
+)
+
+lifecycleSaveTest(
   'motion-level lifecycle edits save with shared HMR',
   { lock: '-exclusive-' },
-  async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Shared source writes run once')
-    const lifecycleFile = new URL('../../playground/tests/EditorLifecycle.vue', import.meta.url)
-    const original = await readFile(lifecycleFile, 'utf8')
+  async ({ page, fixture }) => {
+    const { file: lifecycleFile, original } = fixture
 
-    try {
-      await openLifecycle(page)
-      await page.getByLabel('Existing transition').selectOption('enter-default')
-      await page.getByLabel('Baseline active enabled').check()
-      await track(page, 'body', 'opacity')
-      await page.getByRole('button', { name: 'body.opacity 0%', exact: true }).click()
-      await page.getByLabel('Keyframe source value', { exact: true }).fill('${start * 2}')
-      await page.getByRole('button', { name: 'Apply keyframe', exact: true }).click()
-      await save(page)
+    await openLifecycle(page)
+    await page.getByLabel('Existing transition').selectOption('enter-default')
+    await page.getByLabel('Baseline active enabled').check()
+    await track(page, 'body', 'opacity')
+    await page.getByRole('button', { name: 'body.opacity 0%', exact: true }).click()
+    await page.getByLabel('Keyframe source value', { exact: true }).fill('${start * 2}')
+    await page.getByRole('button', { name: 'Apply keyframe', exact: true }).click()
+    await save(page)
 
-      expect(await readFile(lifecycleFile, 'utf8')).toContain('0%: ${start * 2}')
+    expect(await readFile(lifecycleFile, 'utf8')).toContain('0%: ${start * 2}')
 
-      await page.getByLabel('Existing transition').selectOption('leave-default')
-      await page.getByLabel('Baseline active enabled').uncheck()
-      await track(page, 'body', 'opacity')
-      await page.getByLabel('Track duration', { exact: true }).fill('500')
-      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-      await save(page)
+    await page.getByLabel('Existing transition').selectOption('leave-default')
+    await page.getByLabel('Baseline active enabled').uncheck()
+    await track(page, 'body', 'opacity')
+    await page.getByLabel('Track duration', { exact: true }).fill('500')
+    await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+    await save(page)
 
-      const saved = await readFile(lifecycleFile, 'utf8')
-      expect(saved).toContain('@tween(duration: 200, easing: linear)\n  leave')
-      expect(saved).toContain('@tween(duration: 500, easing: linear)')
-      expect(saved.slice(0, saved.indexOf('<liva'))).toBe(
-        original.slice(0, original.indexOf('<liva')),
-      )
-    } finally {
-      await writeFile(lifecycleFile, original)
-    }
+    const saved = await readFile(lifecycleFile, 'utf8')
+    expect(saved).toContain('@tween(duration: 200, easing: linear)\n  leave')
+    expect(saved).toContain('@tween(duration: 500, easing: linear)')
+    expect(saved.slice(0, saved.indexOf('<liva'))).toBe(
+      original.slice(0, original.indexOf('<liva')),
+    )
   },
 )
 
