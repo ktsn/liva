@@ -78,7 +78,13 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   await page.getByLabel('Track duration', { exact: true }).fill(String(scaleDuration))
   await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
   await page.getByRole('button', { name: 'Loop' }).click()
+
+  // Keep the resize away from the loop boundary, where zero is a valid position.
+  const start = Date.UTC(2026, 0, 1)
+  await page.clock.install({ time: start - 60_000 })
+  await page.clock.pauseAt(start)
   await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await page.clock.runFor(400)
 
   const head = page.getByLabel('Playhead')
   await expect(head).not.toHaveValue('0')
@@ -110,16 +116,20 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
 
   await drag(page, 'inspector', -30, 0)
   await page.mouse.up()
+  await page.clock.runFor(400)
   await expect(head).not.toHaveValue(before)
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await expectPreservedEffects()
 
   const width = page.getByLabel('Viewport width', { exact: true })
+  const playingPosition = await head.inputValue()
   await width.fill('400')
   await width.press('Enter')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   const position = await head.inputValue()
+  expect((await size(page))[0]).toBe(400)
   expect(Number(position)).toBeGreaterThan(0)
+  expect(position).toBe(playingPosition)
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue(
     String(scaleDuration),
   )
