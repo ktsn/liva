@@ -18,10 +18,24 @@ async function visibleFeedback(button: Locator) {
     )
 }
 
-async function clickAndSampleStatusTransition(button: Locator, status: string) {
+async function observeStatusTransition(button: Locator, status: string) {
   // Arm the observer before clicking so even a delayed click response cannot miss the animation.
   const transition = await button.evaluateHandle(
     (element, { status: expectedStatus, times: sampleTimes }) => {
+      function visibleLabels() {
+        return [...element.querySelectorAll('span')]
+          .filter((label) => getComputedStyle(label).display !== 'none')
+          .map((label) => label.textContent?.trim() ?? '')
+      }
+
+      // Read the source state before Vue handles the click, even if actionability took time.
+      const atClick = new Promise<string[]>((resolve) => {
+        element.addEventListener('click', () => resolve(visibleLabels()), {
+          capture: true,
+          once: true,
+        })
+      })
+
       const result = new Promise<string[][]>((resolve, reject) => {
         const statusElement = document.querySelector('[role="status"]')
         // Capture at the status update so a brief overlap cannot settle before sampling.
@@ -49,9 +63,7 @@ async function clickAndSampleStatusTransition(button: Locator, status: string) {
               animation.currentTime = time
             }
 
-            return [...element.querySelectorAll('span')]
-              .filter((label) => getComputedStyle(label).display !== 'none')
-              .map((label) => label.textContent?.trim() ?? '')
+            return visibleLabels()
           })
 
           for (const animation of animations) {
@@ -69,32 +81,46 @@ async function clickAndSampleStatusTransition(button: Locator, status: string) {
         observer.observe(statusElement, { subtree: true, childList: true, characterData: true })
       })
 
-      return { result }
+      return { atClick, result }
     },
     { status, times },
   )
 
-  await button.click()
-  return transition.evaluate(({ result }) => result)
+  return () =>
+    transition.evaluate(async ({ atClick, result }) => ({
+      atClick: await atClick,
+      samples: await result,
+    }))
 }
 
 for (const outcome of outcomes) {
   test(`async submit keeps only the current label during ${outcome.value} completion and retry`, async ({
     page,
   }) => {
+    // Advance the request explicitly and hold the feedback deadline through the retry.
+    const start = Date.UTC(2026, 0, 1)
+    await page.clock.install({ time: start - 60_000 })
     await page.goto(`${base}/async-submit`)
+    await page.clock.pauseAt(start)
+
     const button = page.getByTestId('submit')
     await page.getByTestId('submit-outcome').selectOption(outcome.value)
 
-    const completion = await clickAndSampleStatusTransition(button, outcome.status)
+    const completion = await observeStatusTransition(button, outcome.status)
+    await button.click()
+    await page.clock.runFor(800)
 
-    for (const labels of completion) {
+    for (const labels of (await completion()).samples) {
       expect(labels).toEqual([outcome.label])
     }
 
-    const retry = await clickAndSampleStatusTransition(button, 'Saving…')
+    const retry = await observeStatusTransition(button, 'Saving…')
+    await button.click()
 
-    for (const labels of retry) {
+    const { atClick, samples } = await retry()
+    expect(atClick).toEqual([outcome.label])
+
+    for (const labels of samples) {
       expect(labels).toEqual(['· Sending…'])
     }
   })

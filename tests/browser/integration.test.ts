@@ -1,3 +1,4 @@
+import { expectVisibleLeave } from './observe-leave.ts'
 import { chooseDeclaration, application, openEditor } from './editor-page.ts'
 import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -147,21 +148,50 @@ test.describe('toggle demo', () => {
 
     const first = page.getByRole('switch', { name: 'Notifications' })
     const thumb = first.locator('.thumb')
+
+    // Hold each spring before the click round trip can outlast it.
+    async function holdSpring(sampleTime: number) {
+      await thumb.evaluate((element, time) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect()
+          const [spring] = element.getAnimations()
+          if (spring) {
+            spring.pause()
+            spring.currentTime = time
+          }
+        })
+
+        observer.observe(element.parentElement!, { attributeFilter: ['aria-checked'] })
+      }, sampleTime)
+    }
+
+    const position = () =>
+      thumb.evaluate((element) => parseFloat(getComputedStyle(element).translate))
+
+    // Interrupt before the first overshoot, while the thumb is between endpoints.
+    await holdSpring(80)
     await first.click()
 
-    const intermediate = await thumb.evaluate(async (element) => {
-      await new Promise(requestAnimationFrame)
-      await new Promise(requestAnimationFrame)
+    const intermediate = await position()
+    expect(intermediate).toBeGreaterThan(0)
+    expect(intermediate).toBeLessThan(24)
 
-      return {
-        value: parseFloat(getComputedStyle(element).translate),
-        animations: element.getAnimations().length,
-      }
-    })
-    expect(intermediate.animations).toBeGreaterThan(0)
-    expect(intermediate.value).toBeGreaterThan(0)
+    const opening = await thumb.evaluateHandle((element) => ({
+      outcome: element.getAnimations()[0].finished.then(
+        () => 'finished',
+        (error) => error.name,
+      ),
+    }))
 
+    // Allow the inherited velocity to turn around before sampling the return.
+    await holdSpring(120)
     await first.click()
+
+    expect(await opening.evaluate(({ outcome }) => outcome)).toBe('AbortError')
+    const returning = await position()
+    expect(returning).toBeGreaterThan(0)
+    expect(returning).toBeLessThan(intermediate)
+    await thumb.evaluate((element) => element.getAnimations()[0].play())
 
     await expect
       .poll(() => first.evaluate((element) => element.getAnimations({ subtree: true }).length))
@@ -187,6 +217,28 @@ test.describe('toggle demo', () => {
 
     const first = page.getByRole('switch', { name: 'Notifications' })
     const second = page.getByRole('switch', { name: 'Product updates' })
+
+    // Pair each click with its previous checked state, even if multiple mutations
+    // arrive together. The final assertions supply the last value for each switch.
+    function observeSwitch(button: typeof first) {
+      return button.evaluateHandle((element) => {
+        let clicks = 0
+        const changes: [number, string | null][] = []
+        element.addEventListener('click', () => clicks++, true)
+
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            changes.push([clicks, record.oldValue])
+          }
+        })
+        observer.observe(element, { attributeFilter: ['aria-checked'], attributeOldValue: true })
+        return changes
+      })
+    }
+
+    await using notifications = await observeSwitch(first)
+    await using updates = await observeSwitch(second)
+
     await first.focus()
     await page.keyboard.press('Space')
     await expect(first).toHaveAttribute('aria-checked', 'true')
@@ -207,6 +259,16 @@ test.describe('toggle demo', () => {
     await page.keyboard.press('Enter')
     await expect(second).toHaveAttribute('aria-checked', 'false')
     await expect(first).toHaveAttribute('aria-checked', 'false')
+
+    expect(await notifications.jsonValue()).toEqual([
+      [1, 'false'],
+      [2, 'true'],
+      [3, 'false'],
+      [4, 'true'],
+      [5, 'false'],
+      [6, 'true'],
+    ])
+    expect(await updates.jsonValue()).toEqual([[1, 'true']])
     expect(errors).toEqual([])
   })
 })
@@ -286,9 +348,60 @@ test('nearest-root registration handles nested roots and conditional targets', a
       page.locator('#outer-thumb').evaluate((e) => parseFloat(getComputedStyle(e).translate)),
     )
     .toBe(0)
-  await page.getByRole('button', { name: 'Inner', exact: true }).click()
-  await page.getByRole('button', { name: 'Mount', exact: true }).click()
+
+  const inner = page.getByRole('button', { name: 'Inner', exact: true })
+  const mount = page.getByRole('button', { name: 'Mount', exact: true })
+
+  // Vue flushes the update before the next native click listener. Hold the tween
+  // here because the round trip to Playwright can outlast it.
+  await using tracks = await inner.evaluateHandle((button) => {
+    const effects: { id: string; animation: Animation; progress?: number | null }[] = []
+
+    function holdTween() {
+      for (const target of document.querySelectorAll('#inner, #inner-thumb')) {
+        for (const animation of target.getAnimations()) {
+          if (animation.playState !== 'running') {
+            continue
+          }
+
+          animation.pause()
+          animation.currentTime = Number(animation.effect?.getComputedTiming().endTime) / 2
+          effects.push({ id: target.id, animation })
+        }
+      }
+    }
+
+    button.addEventListener('click', holdTween, { once: true })
+    return effects
+  })
+
+  await inner.click()
+
+  await mount.evaluate((button, effects) => {
+    function recordProgress() {
+      for (const track of effects) {
+        track.progress = track.animation.effect?.getComputedTiming().progress
+      }
+    }
+
+    button.addEventListener('click', recordProgress, { capture: true, once: true })
+  }, tracks)
+  await mount.click()
   await expect.poll(count).toBe(0)
+
+  // Detached targets disappear from document.getAnimations() even without cancellation.
+  expect(
+    await tracks.evaluate((effects) =>
+      effects.map(({ id, progress, animation }) => ({
+        id,
+        progress,
+        state: animation.playState,
+      })),
+    ),
+  ).toEqual([
+    { id: 'inner', progress: 0.5, state: 'idle' },
+    { id: 'inner-thumb', progress: 0.5, state: 'idle' },
+  ])
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
@@ -397,11 +510,7 @@ test('reflows a static sibling immediately when local Presence removes the leave
     }),
   }))
 
-  await remove.click()
-
-  await expect(departing).toBeVisible()
-  await expect.poll(() => departing.evaluate((element) => element.getAnimations().length)).toBe(1)
-  expect(await top()).toBe(before)
+  await expectVisibleLeave(remove, departing, before)
 
   const handoff = await observation.evaluate(({ done }) => done)
 
@@ -567,21 +676,45 @@ hmrTest(
     await expect(application(page).getByRole('button')).toBeVisible()
     await expect(timeline).toBeVisible()
 
-    for (const url of ['/__liva/', 'https://example.org/']) {
+    const preview = page.locator('iframe[data-liva-preview]')
+    const alert = page.getByRole('alert')
+
+    async function expectRejected(url: string, current: string) {
+      const original = await preview.evaluateHandle((el: HTMLIFrameElement) => el.contentDocument)
+
       await address.fill(url)
+      await expect(address).toHaveValue(url)
+      await expect(address).toHaveAttribute('aria-invalid', 'false')
+      await expect(alert).toBeHidden()
+
       await address.press('Enter')
-      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(alert).toBeVisible()
+      await expect(address).toHaveAttribute('aria-invalid', 'true')
+
+      expect(await preview.getAttribute('src')).toBe(current)
+      expect(
+        await preview.evaluate(
+          (el: HTMLIFrameElement, doc) => el.contentDocument === doc,
+          original,
+        ),
+      ).toBe(true)
+      expect(frame.url()).toBe(current)
     }
+
+    await expectRejected('/__liva/', hmr.pageUrl)
 
     await address.fill('/hmr.ts')
     await address.press('Enter')
     await frame.waitForURL('**/hmr.ts')
     await expect(page.getByRole('status')).toContainText('Disconnected')
 
-    await address.fill(hmr.pageUrl + '?a=1#test')
+    const destination = hmr.pageUrl + '?a=1#test'
+    await address.fill(destination)
     await address.press('Enter')
     await expect(timeline).toBeVisible()
     expect(new URL(page.url()).searchParams.get('url')).toBe('/hmr.html?a=1#test')
+
+    await expectRejected('https://example.org/', destination)
   },
 )
 

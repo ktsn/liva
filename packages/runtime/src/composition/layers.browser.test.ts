@@ -1246,6 +1246,40 @@ function registeredReceiverElements(instance: RuntimeAssembly): HTMLElement[] {
   })
 }
 
+async function captureRetargetedLeave(
+  element: HTMLElement,
+  initial: Animation,
+  previews: readonly Animation[] = [],
+) {
+  const original = keyframeEffect(initial)
+
+  // Resize cancels the original playback, while native completion resolves it.
+  // Observe either handoff before the replacement can finish between polls.
+  await initial.finished.catch((error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      throw error
+    }
+  })
+
+  const replacement = element.getAnimations().find((animation) => !previews.includes(animation))
+
+  if (!replacement) {
+    throw new Error('Expected retargeted live leave')
+  }
+
+  // Manual preview can retain the Animation to preserve composite order.
+  const effect = keyframeEffect(replacement)
+
+  expect(effect).not.toBe(original)
+  expect(effect.target).toBe(element)
+  expect(effect.getKeyframes().at(-1)?.translate).toBe('200px')
+  expect(replacement.playState).toBe('running')
+
+  replacement.pause()
+
+  return replacement
+}
+
 function start(phase: 'enter' | 'leave', instance: RuntimeAssembly, element: HTMLElement) {
   const work = capturePresence(instance, phase, ['body'])
   const session = new PresenceOperation(work, phase)
@@ -1901,13 +1935,12 @@ describe('layer lifecycle composition', () => {
         instance.runtime.dispose()
       }
 
+      const retargeted = captureRetargetedLeave(element, initial)
+
       element.style.width = '200px'
 
-      await expect.poll(() => element.getAnimations()[0]).not.toBe(initial)
+      const replacement = await retargeted
 
-      const replacement = element.getAnimations()[0]
-
-      expect(keyframeEffect(replacement).getKeyframes().at(-1)?.translate).toBe('200px')
       expect(session.isFinished).toBe(false)
 
       replacement.finish()
@@ -2252,28 +2285,15 @@ describe('layer lifecycle composition', () => {
       const translated = getComputedStyle(element).translate
       const inline = element.style.cssText
 
+      const retargeted = captureRetargetedLeave(element, leave, previews)
+
       element.style.width = '200px'
 
       if (trigger === 'native completion') {
         leave.finish()
       }
 
-      await expect
-        .poll(
-          () =>
-            keyframeEffect(
-              element.getAnimations().filter((animation) => !previews.includes(animation))[0],
-            )
-              .getKeyframes()
-              .at(-1)?.translate,
-        )
-        .toBe('200px')
-
-      const replacement = element.getAnimations().find((animation) => !previews.includes(animation))
-
-      if (!replacement) {
-        throw new Error('Expected retargeted live leave')
-      }
+      const replacement = await retargeted
 
       expect(session.isFinished).toBe(false)
       expect(element.style.cssText).toBe(inline.replace('width: 100px', 'width: 200px'))
@@ -3091,7 +3111,32 @@ describe('layer lifecycle composition', () => {
     session.initialize()
     session.play()
 
-    const original = [...nativeEffects(instance.executor)]
+    async function captureReplacements(previous: readonly Animation[]) {
+      // Cancellation signals the handoff before the replacements can finish between polls.
+      await Promise.all(
+        previous.map((animation) =>
+          animation.finished.catch((error: unknown) => {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) {
+              throw error
+            }
+          }),
+        ),
+      )
+
+      const replacements = nativeEffects(instance.executor)
+
+      expect(replacements).toHaveLength(2)
+
+      for (const animation of replacements) {
+        expect(previous).not.toContain(animation)
+        expect(animation.playState).toBe('running')
+        animation.pause()
+      }
+
+      return replacements
+    }
+
+    const original = nativeEffects(instance.executor)
     const properties = () =>
       nativeEffects(instance.executor)
         .flatMap((animation) =>
@@ -3103,26 +3148,26 @@ describe('layer lifecycle composition', () => {
 
     expect(properties()).toEqual(['left', 'right'])
 
+    const resized = captureReplacements(original)
     container.style.width = '500px'
 
-    await expect
-      .poll(() => ({
-        properties: properties(),
-        replaced: !nativeEffects(instance.executor).some((animation) =>
-          original.includes(animation),
-        ),
-      }))
-      .toEqual({ properties: ['left', 'right'], replaced: true })
+    const beforeContext = await resized
 
+    expect(properties()).toEqual(['left', 'right'])
     expect(session.isFinished).toBe(false)
 
-    const beforeContext = [...nativeEffects(instance.executor)]
+    // Reference changes only retarget live playback.
+    for (const animation of beforeContext) {
+      animation.play()
+    }
 
+    const reoriented = captureReplacements(beforeContext)
     element.style.writingMode = 'vertical-rl'
     container.style.width = '600px'
 
-    await expect.poll(properties).toEqual(['bottom', 'top'])
+    await reoriented
 
+    expect(properties()).toEqual(['bottom', 'top'])
     expect(
       [...original, ...beforeContext].every((animation) => animation.playState === 'idle'),
     ).toBe(true)

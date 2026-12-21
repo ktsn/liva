@@ -145,15 +145,66 @@ async function grab(page: Page) {
   return acquired
 }
 
-async function dragTo(page: Page, sheetY: number, hold = true) {
+async function grabExpandingSheet(page: Page, start: () => Promise<void>) {
+  // Arm before the input command can return late. Slow the approach from the
+  // first running frame so a long frame is less likely to skip to overshoot.
+  const sample = await page.getByRole('slider').evaluateHandle((handle) => {
+    const sheet = handle.closest('.bottom-sheet')!
+    const destination = handle.closest('.sheet-frame')!.getBoundingClientRect().height * 0.1
+    const result = { sheet, destination, y: 0 }
+
+    function observe() {
+      const animation = sheet.getAnimations().find((candidate) => candidate.playState === 'running')
+
+      if (animation?.playbackRate === 1) {
+        animation.playbackRate = 0.2
+      }
+
+      const y = parseFloat(getComputedStyle(sheet).insetBlockStart)
+
+      if (
+        animation &&
+        y > destination &&
+        y - destination < handle.getBoundingClientRect().height / 2
+      ) {
+        // Leave time for the mouse round trips while the spring keeps moving.
+        animation.playbackRate = 0.02
+        result.y = y
+        return
+      }
+
+      requestAnimationFrame(observe)
+    }
+
+    requestAnimationFrame(observe)
+    return result
+  })
+
+  await start()
+  await page.waitForFunction(
+    ({ sheet, y }) => parseFloat(getComputedStyle(sheet).insetBlockStart) < y,
+    sample,
+  )
+
   const point = await grab(page)
+  const bounds = await sample.evaluate(({ destination, y }) => ({ destination, y }))
+
+  expect(point.animating).toBe(true)
+  expect(point.before).toBeLessThan(bounds.y)
+  expect(point.before).toBeGreaterThan(bounds.destination)
+
+  // Both reads surround pointerdown within one task. Only computed-style
+  // serialization may round the position during handoff.
+  expect(Math.abs(point.after - point.before)).toBeLessThan(0.01)
+
+  return point
+}
+
+async function dragTo(page: Page, sheetY: number, acquired?: Awaited<ReturnType<typeof grab>>) {
+  const point = acquired ?? (await grab(page))
 
   await page.mouse.move(point.x, point.y + sheetY - point.after, { steps: 4 })
-
-  if (hold) {
-    await page.waitForTimeout(150)
-  }
-
+  await page.waitForTimeout(150)
   await page.mouse.up()
 }
 
@@ -223,10 +274,68 @@ test.describe('bottom sheet', () => {
 
     const handle = page.getByRole('slider')
 
+    const motion = await handle.evaluateHandle((element) => {
+      const sheet = element.closest('.bottom-sheet')!
+      const height = element.closest('.sheet-frame')!.getBoundingClientRect().height
+      const position = () => parseFloat(getComputedStyle(sheet).insetBlockStart)
+      const running = () => sheet.getAnimations().find((a) => a.playState === 'running')
+      const result = { moving: false, expandingAtHome: false, closing: false }
+      let expansion: Animation | undefined
+      let atHome: number | undefined
+
+      function onKeyDown(event: Event) {
+        if (event instanceof KeyboardEvent && event.key === 'Home' && event.isTrusted) {
+          atHome = position()
+          result.expandingAtHome =
+            expansion !== undefined &&
+            running() === expansion &&
+            atHome > height * 0.1 &&
+            atHome < height * 0.5
+        }
+      }
+
+      function observe() {
+        const animation = running()
+        const y = position()
+
+        if (animation && !expansion) {
+          // Keep the spring moving through slow keyboard round trips.
+          expansion = animation
+          expansion.playbackRate = 0.02
+        }
+
+        if (!result.moving && expansion && y < height * 0.45) {
+          result.moving = true
+          element.addEventListener('keydown', onKeyDown, { capture: true, once: true })
+        }
+
+        if (
+          atHome !== undefined &&
+          animation &&
+          animation !== expansion &&
+          y > atHome &&
+          y < height - 56
+        ) {
+          result.closing = true
+          return
+        }
+
+        requestAnimationFrame(observe)
+      }
+
+      requestAnimationFrame(observe)
+      return result
+    })
+
     await handle.press('End')
     await expect(handle).toHaveAttribute('aria-valuenow', '2')
+    await page.waitForFunction(({ moving }) => moving, motion)
+
     await handle.press('Home')
+    expect(await motion.evaluate((result) => result.expandingAtHome)).toBe(true)
     await expectSnap(page, 0)
+    expect(await motion.evaluate((result) => result.closing)).toBe(true)
+
     await handle.press('ArrowUp')
     await expectSnap(page, 1)
 
@@ -371,32 +480,21 @@ test.describe('bottom sheet', () => {
     await openSheet(page)
     await page.getByRole('slider').press('Home')
     await expectSnap(page, 0)
-    await page.getByRole('slider').press('End')
 
-    // Acquire after peak speed so the native mouse can reach this 56px target
-    // across protocol tasks; pointerdown must still observe a running spring.
-    await page.waitForTimeout(300)
+    let point = await grabExpandingSheet(page, () => page.getByRole('slider').press('End'))
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      const point = await grab(page)
       const before = (await geometry(page)).sheetY
-
-      expect(point.animating).toBe(true)
-
-      // Both reads surround pointerdown within one task: spring progress cannot
-      // account for a discontinuity. Only computed-style serialization may round.
-      expect(Math.abs(point.after - point.before)).toBeLessThan(0.01)
 
       await page.mouse.move(point.x, point.y + 70)
 
       expect(Math.abs((await geometry(page)).sheetY - before - 70)).toBeLessThan(0.75)
 
       await page.waitForTimeout(150)
-      await page.mouse.up()
-      await page.waitForTimeout(300)
+      point = await grabExpandingSheet(page, () => page.mouse.up())
     }
 
-    await dragTo(page, 760)
+    await dragTo(page, 760, point)
     await expectSnap(page, 0)
   })
 
@@ -408,16 +506,8 @@ test.describe('bottom sheet', () => {
 
       await handle.press('Home')
       await expectSnap(page, 0)
-      await handle.press('End')
 
-      // Keep a running spring while avoiding a moving-target hit-test race
-      // between the native mouse move and down protocol messages.
-      await page.waitForTimeout(300)
-
-      const point = await grab(page)
-
-      expect(point.animating).toBe(true)
-      expect(Math.abs(point.after - point.before)).toBeLessThan(0.01)
+      const point = await grabExpandingSheet(page, () => handle.press('End'))
 
       await page.mouse.move(point.x, point.y + 250)
 

@@ -1,8 +1,8 @@
+import { editorDefinitions, editorSaveTest } from './editor-save.ts'
 import { application, expectMessage, openEditor, setPlayhead } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-
-const file = new URL('../../playground/src/components/Toggle.vue', import.meta.url)
+import { compileSfc } from '../../packages/vite/src/compiler.ts'
 
 // Saving shared sources also affects pages that only read them through the dev server.
 test.describe.configure({ mode: 'serial', lock: '-exclusive-' })
@@ -54,14 +54,16 @@ test('the inspector follows the selected endpoint declaration', async ({ page })
   }
 })
 
-test('layer value previews remain isolated until save propagates through HMR', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Shared source writes run once')
-  const original = await readFile(file, 'utf8')
+const saveTest = editorSaveTest(
+  new URL('../../playground/src/components/Toggle.vue', import.meta.url),
+  2,
+)
 
-  try {
+saveTest(
+  'layer value previews remain isolated until save propagates through HMR',
+  async ({ page, fixture }) => {
+    const { file, original } = fixture
+
     await openProperty(page)
     const first = application(page).getByRole('switch', { name: 'Notifications', exact: true })
     const second = application(page).getByRole('switch', { name: 'Product updates', exact: true })
@@ -88,78 +90,68 @@ test('layer value previews remain isolated until save propagates through HMR', a
     expect(await readFile(file, 'utf8')).toBe(
       original.replace('background-color: #888', 'background-color: #553399'),
     )
-  } finally {
-    await writeFile(file, original)
-  }
-})
+  },
+)
 
 for (const expression of [
   'spring(duration: 400, bounce: 0.25)',
   'tween(duration: 400, easing: steps(count: 4, position: "jump-end"))',
 ]) {
-  test(`typed local timing round-trips ${expression}`, async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Shared source writes run once')
-    const original = await readFile(file, 'utf8')
+  saveTest(`typed local timing round-trips ${expression}`, async ({ page, fixture }) => {
+    const { file, original } = fixture
 
-    try {
-      if (expression.startsWith('tween')) {
-        await openEditor(page, '/toggle')
-        await expect(
-          application(page).getByRole('switch', { name: 'Notifications', exact: true }),
-        ).toBeVisible()
+    if (expression.startsWith('tween')) {
+      await openEditor(page, '/toggle')
+      await expect(
+        application(page).getByRole('switch', { name: 'Notifications', exact: true }),
+      ).toBeVisible()
 
-        await writeFile(
-          file,
-          original.replace(
-            'background-color: #888',
-            'background-color: #888 @tween(duration: 200, easing: steps(count: 4, position: "jump-end"))',
+      await writeFile(
+        file,
+        original.replace(
+          'background-color: #888',
+          'background-color: #888 @tween(duration: 200, easing: steps(count: 4, position: "jump-end"))',
+        ),
+      )
+
+      await expect
+        .poll(() =>
+          application(page).evaluate(() =>
+            [...window.__LIVA_EDITOR__!.entries.values()].some(({ binding }) =>
+              JSON.stringify(binding.runtime.definition).includes('jump-end'),
+            ),
           ),
         )
-
-        await expect
-          .poll(() =>
-            application(page).evaluate(() =>
-              [...window.__LIVA_EDITOR__!.entries.values()].some(({ binding }) =>
-                JSON.stringify(binding.runtime.definition).includes('jump-end'),
-              ),
-            ),
-          )
-          .toBe(true)
-      }
-
-      await openProperty(page)
-      await page
-        .getByLabel('Timing mode')
-        .selectOption(expression.startsWith('spring') ? 'spring-duration' : 'tween')
-      await page.getByLabel('Track duration').fill('400')
-
-      if (expression.startsWith('tween')) {
-        await expect(page.getByLabel('Track easing')).toHaveValue('steps(4, jump-end)')
-      }
-
-      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
-      await expectMessage(page, 'Previewing')
-      await save(page)
-
-      const saved = await readFile(file, 'utf8')
-
-      expect(saved).toContain(`background-color: #888 @${expression}`)
-      expect(saved).toContain('@tween(duration: 200, easing: easeInOut)\n    track')
-      expect(saved).toContain('@spring(stiffness: 300, damping: 20)\n    thumb')
-    } finally {
-      await writeFile(file, original)
+        .toBe(true)
     }
+
+    await openProperty(page)
+    await page
+      .getByLabel('Timing mode')
+      .selectOption(expression.startsWith('spring') ? 'spring-duration' : 'tween')
+    await page.getByLabel('Track duration').fill('400')
+
+    if (expression.startsWith('tween')) {
+      await expect(page.getByLabel('Track easing')).toHaveValue('steps(4, jump-end)')
+    }
+
+    await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+    await expectMessage(page, 'Previewing')
+    await save(page)
+
+    const saved = await readFile(file, 'utf8')
+
+    expect(saved).toContain(`background-color: #888 @${expression}`)
+    expect(saved).toContain('@tween(duration: 200, easing: easeInOut)\n    track')
+    expect(saved).toContain('@spring(stiffness: 300, damping: 20)\n    thumb')
   })
 }
 
-test('ordinary property keyframes preserve the destination and typed easing on save', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Shared source writes run once')
-  const original = await readFile(file, 'utf8')
+saveTest(
+  'ordinary property keyframes preserve the destination and typed easing on save',
+  async ({ page, fixture }) => {
+    const { file } = fixture
 
-  try {
     await openProperty(page)
     await setPlayhead(page, 100)
 
@@ -176,19 +168,14 @@ test('ordinary property keyframes preserve the destination and typed easing on s
     expect(saved).toContain('50%: purple @stepStart')
     expect(saved).toContain('100%: #888')
     expect(saved).toContain('@tween(duration: 200, easing: easeInOut)\n    track')
-  } finally {
-    await writeFile(file, original)
-  }
-})
+  },
+)
 
-test('added and moved keyframes remain selected for subsequent edits and deletion', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Shared source writes run once')
-  const original = await readFile(file, 'utf8')
+saveTest(
+  'added and moved keyframes remain selected for subsequent edits and deletion',
+  async ({ page, fixture }) => {
+    const { file } = fixture
 
-  try {
     await openProperty(page)
     await page.getByRole('button', { name: 'New keyframe at playhead', exact: true }).click()
     await page.getByLabel('Keyframe percentage', { exact: true }).fill('33.333')
@@ -208,6 +195,21 @@ test('added and moved keyframes remain selected for subsequent edits and deletio
     await expectMessage(page, 'Previewing')
     await expect(page.getByLabel('Keyframe source value', { exact: true })).toHaveValue('orange')
 
+    // The input and Previewing message can match before the new preview arrives.
+    const track = application(page).getByRole('switch', { name: 'Notifications', exact: true })
+
+    await expect
+      .poll(() =>
+        track.evaluate((element) =>
+          element
+            .getAnimations()
+            .flatMap(({ effect }) =>
+              effect instanceof KeyframeEffect ? effect.getKeyframes() : [],
+            ),
+        ),
+      )
+      .toContainEqual(expect.objectContaining({ offset: 0.6, backgroundColor: 'orange' }))
+
     await page.getByRole('button', { name: 'Delete keyframe', exact: true }).click()
     await expect(page.getByLabel('Keyframe source value', { exact: true })).toHaveCount(0)
     await save(page)
@@ -217,23 +219,30 @@ test('added and moved keyframes remain selected for subsequent edits and deletio
     expect(saved).not.toContain('60%:')
     expect(saved).not.toContain('33.333')
     expect(saved).toContain('100%: #888')
-  } finally {
-    await writeFile(file, original)
-  }
-})
+  },
+)
 
-test('grouped target edits preview and save only the selected member', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Shared source writes run once')
-  const original = await readFile(file, 'utf8')
-  const grouped = original.replace(
-    'layer base {',
-    'layer base {\n    @tween(duration: 100)\n    track, thumb { opacity: 1 }',
-  )
-  try {
+saveTest(
+  'grouped target edits preview and save only the selected member',
+  async ({ page, fixture }) => {
+    const { file, original } = fixture
+    const grouped = original.replace(
+      'layer base {',
+      'layer base {\n    @tween(duration: 100)\n    track, thumb { opacity: 1 }',
+    )
+
+    await openEditor(page, '/toggle')
+    await expect(
+      application(page).getByRole('switch', { name: 'Notifications', exact: true }),
+    ).toBeVisible()
+
     await writeFile(file, grouped)
+
+    // Wait for both switches to receive the grouped definition before selecting an instance.
+    const expected = compileSfc(grouped, file.pathname, false).result.definitions[0]
+
+    await expect.poll(() => editorDefinitions(page)).toEqual([expected, expected])
+
     await openToggleInstance(page)
 
     await page.getByRole('button', { name: 'Toggle thumb tracks', exact: true }).click()
@@ -254,7 +263,5 @@ test('grouped target edits preview and save only the selected member', async ({
     expect(saved.match(/@tween\(duration: 100\)/g)).toHaveLength(2)
     await expect(first).toHaveCSS('opacity', '1')
     await expect(first.locator('.thumb')).toHaveCSS('opacity', '0.6')
-  } finally {
-    await writeFile(file, original)
-  }
-})
+  },
+)

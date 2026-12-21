@@ -3,8 +3,6 @@ import { setGestureTime } from './gesture-time.ts'
 
 declare global {
   interface Window {
-    exiting: Element
-    dismissals: number
     exitChecks: Promise<boolean[]>
     retained: Element
     teardown(): void
@@ -84,12 +82,37 @@ test('swipe removes application data immediately and retains the exiting element
   await page.goto(base + '/swipe')
   const card = page.getByTestId('swipe-1')
   await expect(card).toBeVisible()
-  await card.evaluate((element) => {
-    Object.assign(window, { exiting: element, dismissals: 0 })
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+
+  await using exit = await card.evaluateHandle((element) => {
+    let dismissals = 0
     element.addEventListener('liva-dismiss', () => {
-      const state = window
-      state.dismissals++
+      dismissals++
     })
+
+    // Observe Vue's update and hold the leave before Playwright can miss it.
+    const released = new Promise<void>((resolve) => {
+      element.addEventListener('pointerup', () => requestAnimationFrame(() => resolve()), {
+        once: true,
+      })
+    }).then(() => {
+      const effects = element.getAnimations({ subtree: true })
+
+      for (const animation of effects) {
+        animation.pause()
+        animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2
+      }
+
+      return {
+        items: document.querySelector('[data-testid="item-count"]')?.textContent,
+        connected: element.isConnected,
+        effects: element.getAnimations().length,
+        opacity: Number(getComputedStyle(element).opacity),
+        content: element.textContent,
+      }
+    })
+
+    return { element, released, dismissals: () => dismissals }
   })
 
   const box = (await card.boundingBox())!
@@ -98,39 +121,22 @@ test('swipe removes application data immediately and retains the exiting element
   await page.mouse.move(box.x + 210, box.y + 30, { steps: 5 })
   await page.mouse.up()
 
-  await expect(page.getByTestId('item-count')).toHaveText('2 items')
-  expect(
-    await page.evaluate(() => {
-      const state = window
-      return {
-        connected: state.exiting.isConnected,
-        count: state.dismissals,
-        effects: state.exiting.getAnimations().length,
-      }
-    }),
-  ).toEqual({ connected: true, count: 1, effects: 2 })
-  const midpoint = await page.evaluate(() => {
-    const effects = window.exiting.getAnimations({ subtree: true })
-    for (const animation of effects) {
-      animation.pause()
-      animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2
-    }
-    return {
-      opacity: Number(getComputedStyle(window.exiting).opacity),
-      content: window.exiting.textContent,
-    }
-  })
-
+  const midpoint = await exit.evaluate((state) => state.released)
+  expect(midpoint.items).toBe('2 items')
+  expect(midpoint.connected).toBe(true)
+  expect(midpoint.effects).toBe(2)
   expect(midpoint.opacity).toBeGreaterThan(0)
   expect(midpoint.opacity).toBeLessThan(1)
   expect(midpoint.content).toContain('Item A')
-  await page.evaluate(() => {
-    for (const animation of window.exiting.getAnimations({ subtree: true })) {
+
+  await exit.evaluate(({ element }) => {
+    for (const animation of element.getAnimations({ subtree: true })) {
       animation.finish()
     }
   })
 
   await expect(card).toHaveCount(0)
+  expect(await exit.evaluate((state) => state.dismissals())).toBe(1)
   await expect(page.getByTestId('swipe-2')).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -798,38 +804,58 @@ test('reset restores only removed cards and preserves remaining elements', async
   await page.goto(base + '/swipe')
   await expect(page.locator('.swipe-card')).toHaveCount(3)
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
-  await page.getByTestId('swipe-2').evaluate((element) => {
-    window.retained = element
+
+  const reset = page.getByRole('button', { name: 'Reset cards' })
+  await using cards = await reset.evaluateHandle((button) => {
+    const [original, ...survivors] = document.querySelectorAll('.swipe-card')
+
+    // The old row may still be leaving when Reset is clicked.
+    const restored = new Promise<void>((resolve) => {
+      button.addEventListener('click', () => requestAnimationFrame(() => resolve()), { once: true })
+    }).then(() => {
+      const element = document.querySelector('[data-testid="swipe-1"]')
+
+      if (!element || element === original) {
+        throw new Error('Expected a restored swipe card')
+      }
+
+      const entering = element.getAnimations().some(({ effect }) => {
+        if (!(effect instanceof KeyframeEffect)) {
+          return false
+        }
+
+        const frames = effect.getKeyframes()
+        return frames[0]?.opacity === '0' && frames.at(-1)?.opacity === '1'
+      })
+
+      return {
+        entering,
+        retained:
+          survivors.length === 2 &&
+          survivors.every(
+            (card, index) =>
+              card === document.querySelector(`[data-testid="swipe-${index + 2}"]`) &&
+              card.getAnimations().length === 0,
+          ),
+      }
+    })
+
+    return { restored }
   })
 
   await page.getByTestId('swipe-1').getByRole('button', { name: 'Dismiss' }).click()
   await expect(page.getByTestId('item-count')).toHaveText('2 items')
-  await page.getByRole('button', { name: 'Reset cards' }).click()
+  await reset.click()
 
   await expect(page.locator('.swipe-card')).toHaveCount(3)
   await expect(page.getByTestId('item-count')).toHaveText('3 items')
-  const frames = await page
-    .getByTestId('swipe-1')
-    .evaluate((element) =>
-      element
-        .getAnimations()
-        .flatMap((animation) =>
-          animation.effect instanceof KeyframeEffect ? animation.effect.getKeyframes() : [],
-        ),
-    )
-  expect(frames.some((frame) => frame.opacity === '0')).toBe(true)
-  expect(await page.getByTestId('swipe-2').evaluate((element) => element === window.retained)).toBe(
-    true,
-  )
-  expect(
-    await page.getByTestId('swipe-2').evaluate((element) => element.getAnimations().length),
-  ).toBe(0)
-  expect(
-    await page.getByTestId('swipe-3').evaluate((element) => element.getAnimations().length),
-  ).toBe(0)
+  expect(await cards.evaluate((state) => state.restored)).toEqual({
+    entering: true,
+    retained: true,
+  })
 
   await expect(page.getByTestId('swipe-1')).toHaveCSS('opacity', '1')
-  await page.getByRole('button', { name: 'Reset cards' }).click()
+  await reset.click()
   await expect(page.locator('.swipe-card')).toHaveCount(3)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })

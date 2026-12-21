@@ -2024,14 +2024,17 @@ describe('property completion', () => {
       expect(animation).toBeDefined()
 
       await animation.ready
+
+      // Reference refresh skips paused animations. Keep the child running without
+      // letting it finish before the next frame.
+      animation.playbackRate = 0
       await new Promise(requestAnimationFrame)
 
       expect(element.getAnimations()[0]).toBe(animation)
+      expect(animation.playState).toBe('running')
 
-      animation.pause()
-      animation.currentTime = 500
-
-      await animation.ready
+      animation.playbackRate = 1
+      await seekTogether([animation], 500)
 
       expect(getComputedStyle(element).width).toBe('150px')
       expect(positions).toEqual([])

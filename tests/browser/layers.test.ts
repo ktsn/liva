@@ -183,31 +183,42 @@ test('toggle reactive animation retargets from its displayed midpoint', async ({
   const button = page.getByRole('switch', { name: 'Notifications', exact: true })
   const thumb = button.locator('span')
 
-  await button.click()
-  await thumb.evaluate((element) => {
-    for (const animation of element.getAnimations()) {
-      animation.pause()
-      animation.currentTime = 50
-    }
+  // Either spring can finish before Playwright returns from the click.
+  const movement = await thumb.evaluateHandle((element) => {
+    const sample: { opening?: Animation; start?: ComputedKeyframe['translate'] } = {}
+    const observer = new MutationObserver(() => {
+      const [spring] = element.getAnimations()
+      if (!spring) {
+        return
+      }
+
+      if (!sample.opening) {
+        spring.pause()
+        spring.currentTime = 50
+        sample.opening = spring
+        return
+      }
+
+      observer.disconnect()
+      if (spring !== sample.opening && spring.effect instanceof KeyframeEffect) {
+        sample.start = spring.effect.getKeyframes()[0].translate
+      }
+    })
+
+    observer.observe(element.parentElement!, { attributeFilter: ['aria-checked'] })
+    return sample
   })
 
+  await button.click()
+
+  expect(await movement.evaluate(({ opening }) => opening?.currentTime)).toBe(50)
   const before = await thumb.evaluate((element) => getComputedStyle(element).translate)
+  expect(parseFloat(before)).toBeGreaterThan(0)
+  expect(parseFloat(before)).toBeLessThan(24)
 
   await button.click()
-  const start = await thumb.evaluate((element) => {
-    const animation = element
-      .getAnimations()
-      .find(
-        (item) =>
-          item.effect instanceof KeyframeEffect &&
-          item.effect.getKeyframes()[0].translate !== undefined,
-      )
 
-    return animation?.effect instanceof KeyframeEffect
-      ? animation.effect.getKeyframes()[0].translate
-      : undefined
-  })
-
+  const start = await movement.evaluate((sample) => sample.start)
   expect(start).toBe(before)
 
   await expect(thumb).toHaveCSS('translate', '0px')

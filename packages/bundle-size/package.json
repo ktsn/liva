@@ -9,6 +9,6 @@
   },
   "devDependencies": {
     "@liva-ui/vue": "workspace:*",
-    "vue": "3.5.47"
+    "vue": "3.5.48"
   }
 }
