@@ -28,9 +28,17 @@ import {
 import { usePlayback } from '../playback.ts'
 import TimelineRow from './TimelineRow.vue'
 import CompositionSelectors from './CompositionSelectors.vue'
-import { copyComposition, compatibleTransition, selectTransition } from '../compositions.ts'
+import {
+  copyComposition,
+  compatibleTransition,
+  selectTransition,
+  destination,
+  routes,
+  sameComposition,
+} from '../compositions.ts'
 
 const props = defineProps<{
+  summaryHost?: HTMLElement | null
   timelineHost?: HTMLElement | null
   inspection: Inspection
   controller: EditorController
@@ -43,18 +51,35 @@ const layers = model.value.layers
 // An inspected form belongs to the selected instance; changing selection replaces the form.
 const selectedBinding = props.controller.selected!.binding
 const selectedInspection = shallowRef(selectedBinding.inspection)
+// Read the selected instance's accepted interaction values. Window events also
+// fire for unrelated components and may coincide with a persistent input change.
+const interactions = (selectedBinding.definition.letBindings ?? []).filter(
+  ({ initializer }) => initializer.kind === 'call' && initializer.function === 'interaction',
+)
+
+function pointerSnapshot() {
+  const values = selectedBinding.runtime.environment.values()
+  return interactions.flatMap(({ name }) => {
+    const interaction = values[name] as { hover: boolean; active: boolean }
+    return [interaction.hover, interaction.active]
+  })
+}
+
+let pointer = pointerSnapshot()
 const initialComposition = selectedBinding.runtime.composition
 const compositionFrom = shallowRef(copyComposition(initialComposition))
-const compositionTo = shallowRef(copyComposition(initialComposition))
-const selectedTransition = shallowRef<CompositionTransition>()
-const scope = ref('composition')
+const live = shallowRef(copyComposition(initialComposition))
+const following = ref(true)
+const compositionTo = shallowRef(destination(model.value, initialComposition))
+const chosen = shallowRef<CompositionTransition[]>([])
+const identities = computed(() =>
+  routes(model.value, compositionFrom.value, compositionTo.value, chosen.value),
+)
+const phase = ref<LifecyclePhase>()
 const expanded = ref<string[]>([])
 const selected = ref<{ target: string; property: string; offset?: number; pending?: boolean }>()
 const busy = ref(false)
 let generation = 0
-const phase = computed<LifecyclePhase | undefined>(() =>
-  scope.value.startsWith('enter') ? 'enter' : scope.value.startsWith('leave') ? 'leave' : undefined,
-)
 const timelineResult = computed(() => {
   try {
     const inspection = selectedInspection.value
@@ -76,12 +101,7 @@ const timelineResult = computed(() => {
     return {
       tracks: compositionTimelineTracks(
         inspection.inspectComposition(before, undefined, [], model.value),
-        inspection.inspectComposition(
-          after,
-          before,
-          selectedTransition.value ? [selectedTransition.value] : [],
-          model.value,
-        ),
+        inspection.inspectComposition(after, before, identities.value, model.value),
       ),
     }
   } catch (error) {
@@ -177,7 +197,7 @@ const selectionProvenance = computed(
           candidateInspection.value,
           compositionFrom.value,
           compositionTo.value,
-          selectedTransition.value,
+          identities.value,
           selection.value.target,
           selection.value.property,
         )),
@@ -255,7 +275,7 @@ async function prepare() {
     const reply = await props.controller.previewComposition(
       compositionFrom.value,
       compositionTo.value,
-      selectedTransition.value ? [selectedTransition.value] : [],
+      identities.value,
       phase.value,
     )
 
@@ -281,6 +301,7 @@ async function prepare() {
 }
 
 async function editComposition(edits: Edit[]) {
+  following.value = false
   endPreview()
   const editingSelection = selected.value
   const previous = props.controller.draft
@@ -339,56 +360,60 @@ function changeDirection() {
   time.value = 0
 }
 
-function changeComposition(side: 'from' | 'to', composition: Composition) {
-  endPreview()
+function setStart(value: Composition, mounted = true, follow = false) {
+  following.value = follow
+  phase.value = mounted ? undefined : 'enter'
+  compositionFrom.value = copyComposition(value)
+  compositionTo.value = mounted ? destination(model.value, value) : copyComposition(value)
+  chosen.value = []
+  selected.value = undefined
+  time.value = 0
+}
 
-  if (side === 'from') {
-    compositionFrom.value = composition
-  } else {
-    compositionTo.value = composition
+function start(value: Composition, mounted: boolean) {
+  endPreview()
+  setStart(value, mounted)
+  void prepare()
+}
+
+function followApp() {
+  endPreview()
+  setStart(live.value, true, true)
+}
+
+function changeComposition(
+  value: Composition,
+  lifecycle?: LifecyclePhase,
+  removed: readonly string[] = [],
+) {
+  following.value = false
+  phase.value = lifecycle
+  if (lifecycle === 'leave') {
+    chosen.value = []
+    compositionFrom.value = copyComposition(value)
   }
-
-  selectedTransition.value = compatibleTransition(
-    model.value,
-    compositionFrom.value,
-    compositionTo.value,
-    selectedTransition.value,
+  compositionTo.value = value
+  chosen.value = chosen.value.filter(
+    (identity) =>
+      !removed.includes(identity.layer) &&
+      compatibleTransition(model.value, compositionFrom.value, compositionTo.value, identity),
   )
-  selected.value = undefined
-  time.value = 0
-}
-
-function swapCompositions() {
-  const before = compositionFrom.value
-  const after = compositionTo.value
-  endPreview()
-  compositionFrom.value = copyComposition(after)
-  compositionTo.value = copyComposition(before)
-  selectedTransition.value = compatibleTransition(
-    model.value,
-    after,
-    before,
-    selectedTransition.value,
-  )
-  selected.value = undefined
-  time.value = 0
-}
-
-function choosePhase(value: LifecyclePhase) {
-  scope.value = `${value}-default`
   changeDirection()
 }
 
-function chooseTransition(identity: CompositionTransition | undefined) {
-  scope.value = 'composition'
+function chooseTransition(identity: CompositionTransition, to: Composition, removed: string[]) {
+  following.value = false
+  phase.value = undefined
   endPreview()
-  selectedTransition.value = identity
-
-  if (identity) {
-    const next = selectTransition(model.value, compositionFrom.value, compositionTo.value, identity)
-    compositionFrom.value = next.from
-    compositionTo.value = next.to
-  }
+  chosen.value = [
+    ...chosen.value.filter(
+      (item) => item.layer !== identity.layer && !removed.includes(item.layer),
+    ),
+    identity,
+  ]
+  const next = selectTransition(model.value, compositionFrom.value, to, identity)
+  compositionFrom.value = next.from
+  compositionTo.value = next.to
 
   selected.value = undefined
   time.value = 0
@@ -402,6 +427,7 @@ async function save() {
     report(error)
   }
 }
+
 async function discard() {
   endPreview()
   try {
@@ -418,6 +444,21 @@ const releaseViewport = props.controller.onResize(() => {
 })
 
 const unsubscribe = props.controller.subscribe(() => {
+  const latest = selectedBinding.runtime.composition
+  const next = pointerSnapshot()
+  const released = pointer.some((active, index) => active && !next[index])
+  pointer = next
+
+  if (!sameComposition(live.value, latest)) {
+    const release =
+      released &&
+      Object.keys(latest.states).every((name) => latest.states[name] === live.value.states[name]) &&
+      Object.keys(latest.layers).every((name) => !latest.layers[name] || live.value.layers[name])
+    live.value = copyComposition(latest)
+    if (following.value && !release) {
+      setStart(latest, true, true)
+    }
+  }
   triggerRef(selectedInspection)
   if (!props.controller.previewActive) {
     stop()
@@ -436,20 +477,24 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <CompositionSelectors
-    :layers="layers"
-    :from="compositionFrom"
-    :to="compositionTo"
-    :transition="selectedTransition"
-    :phase="phase"
-    @change="changeComposition"
-    @phase="choosePhase"
-    @swap="swapCompositions"
-    @transition="chooseTransition"
-  />
   <p v-if="timelineResult.error" role="alert">{{ String(timelineResult.error) }}</p>
   <Teleport :to="timelineHost" :disabled="!timelineHost">
     <div class="playback">
+      <CompositionSelectors
+        :layers="layers"
+        :from="compositionFrom"
+        :to="compositionTo"
+        :identities="identities"
+        :live="live"
+        :mounted="phase !== 'enter'"
+        :summary-host="summaryHost"
+        :phase="phase"
+        @start="start"
+        @follow="followApp"
+        @destination="changeComposition"
+        @transition="chooseTransition"
+      />
+
       <div class="toolbar">
         <AppButton
           compact
@@ -669,7 +714,7 @@ onScopeDispose(() => {
 
 .playback {
   display: grid;
-  grid-template-rows: auto minmax(80px, 1fr);
+  grid-template-rows: auto auto minmax(80px, 1fr);
   block-size: 100%;
 }
 

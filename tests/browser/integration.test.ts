@@ -1,5 +1,5 @@
 import { expectVisibleLeave } from './observe-leave.ts'
-import { application, openEditor } from './editor-page.ts'
+import { chooseDeclaration, application, openEditor } from './editor-page.ts'
 import { copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -722,9 +722,7 @@ hmrTest(
   'saves a timing change through the packaged editor and reloads the shared definition',
   async ({ page, hmr }) => {
     await openEditor(page, '/hmr.html', hmr.pageUrl)
-    await page
-      .getByLabel('Existing transition')
-      .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+    await chooseDeclaration(page, 'selection')
     await page.getByRole('button', { name: 'Toggle box tracks' }).click()
     await page.getByLabel('Select box.background-color', { exact: true }).click()
     await page.getByLabel('Track duration', { exact: true }).fill('350')

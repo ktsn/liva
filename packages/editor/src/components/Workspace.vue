@@ -7,6 +7,9 @@ import ResizeHandle from './ResizeHandle.vue'
 import { presets, zooms, useViewport } from '../viewport.ts'
 import EditorPanel from './EditorPanel.vue'
 
+const motionWidth = ref(194)
+const motions = useTemplateRef<HTMLElement>('motions')
+const surface = useTemplateRef<HTMLElement>('surface')
 const inspector = useTemplateRef<HTMLElement>('inspector')
 const stage = useTemplateRef<HTMLElement>('stage')
 const timeline = useTemplateRef<HTMLElement>('timeline')
@@ -20,12 +23,20 @@ let connection: AbortController | undefined
 let previous: string | undefined
 
 // Keep the starting scale and dimensions stable while Fit recalculates.
-let origin: { width: number; height: number; scale: number; inspector: number; timeline: number }
+let origin: {
+  width: number
+  height: number
+  scale: number
+  motions: number
+  inspector: number
+  timeline: number
+}
 
 function begin() {
   origin = {
     ...viewport.value,
     scale: scale.value,
+    motions: motions.value!.offsetWidth,
     inspector: inspector.value!.clientWidth,
     timeline: timeline.value!.clientHeight,
   }
@@ -33,6 +44,10 @@ function begin() {
 
 function drag(x: number, y: number) {
   resize(origin.width + x / origin.scale, origin.height + y / origin.scale)
+}
+
+function resizeMotions(x: number) {
+  motionWidth.value = origin.motions + x
 }
 
 function resizeInspector(x: number) {
@@ -117,7 +132,11 @@ onScopeDispose(disconnect)
 <template>
   <main
     class="shell"
-    :style="{ '--inspector': settings.inspector + 'px', '--timeline': settings.timeline + 'px' }"
+    :style="{
+      '--motions': motionWidth + 'px',
+      '--inspector': settings.inspector + 'px',
+      '--timeline': settings.timeline + 'px',
+    }"
   >
     <header class="tools">
       <form class="address" @submit.prevent="navigate">
@@ -161,6 +180,8 @@ onScopeDispose(disconnect)
         <option v-for="zoom in zooms" :key="zoom" :value="zoom">{{ zoom }}%</option>
       </AppSelect>
     </header>
+    <div ref="motions" class="motions" />
+    <ResizeHandle aria-label="Resize motions" axis="x" @start="begin" @move="resizeMotions" />
     <div ref="stage" class="stage">
       <div class="scroll">
         <!-- Round the clipping surface outwards to contain fractional transformed edges. -->
@@ -171,7 +192,7 @@ onScopeDispose(disconnect)
             blockSize: Math.ceil(viewport.height * scale) + 'px',
           }"
         >
-          <div class="surface">
+          <div ref="surface" class="surface">
             <!-- oxlint-disable-next-line vue/no-unsandboxed-iframe -- The preview runs the user's trusted same-origin app with its normal browser capabilities. -->
             <iframe
               ref="frame"
@@ -213,7 +234,14 @@ onScopeDispose(disconnect)
     </div>
     <ResizeHandle aria-label="Resize inspector" axis="x" @start="begin" @move="resizeInspector" />
     <div ref="inspector" class="inspector">
-      <EditorPanel v-if="controller" :controller="controller" :timeline-host="timeline" />
+      <EditorPanel
+        v-if="controller"
+        :controller="controller"
+        :timeline-host="timeline"
+        :motions-host="motions"
+        :surface="surface"
+        :scale="scale"
+      />
       <p v-else role="status">Disconnected. Open a page that uses Liva.</p>
     </div>
     <ResizeHandle
@@ -233,7 +261,10 @@ onScopeDispose(disconnect)
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: minmax(200px,1fr) 6px clamp(260px,var(--inspector),60%);
+
+  --sidebar: clamp(156px,var(--motions),min(36%,100% - 472px));
+
+  grid-template-columns: var(--sidebar) 6px minmax(200px,1fr) 6px clamp(260px,var(--inspector),min(48%,100% - 212px - var(--sidebar)));
   grid-template-rows: auto minmax(140px,1fr) 6px clamp(130px,var(--timeline),60%);
   block-size: 100dvh;
   min-inline-size: 760px;
@@ -294,7 +325,12 @@ onScopeDispose(disconnect)
   box-shadow: 0 1px 8px #0002;
 }
 
+.motions {
+  overflow: auto;
+}
+
 .surface {
+  position: relative;
   overflow: clip;
   block-size: 100%;
 }

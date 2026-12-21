@@ -1,5 +1,7 @@
 import { editorDefinitions, editorSaveTest } from './editor-save.ts'
 import {
+  chooseDeclaration,
+  chooseLifecycle,
   application,
   expectMessage,
   openEditor,
@@ -28,9 +30,7 @@ async function open(page: Page, fixture = false, origin = base) {
   await openEditor(page, fixture ? '/tests/editor.html' : '/tests/pulse-toggle.html', origin)
 
   await expect(page.getByLabel('Playhead')).toBeVisible()
-  await page
-    .getByLabel('Existing transition')
-    .selectOption(JSON.stringify({ layer: fixture ? 'selection' : 'toggle', index: 0 }))
+  await chooseDeclaration(page, fixture ? 'selection' : 'toggle')
 }
 
 async function restoreEditorToggle(page: Page, source: string) {
@@ -341,7 +341,7 @@ test('playback preferences survive form remounts and reset on reload', async ({ 
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 
-  await page.getByLabel('Preview instance').selectOption({ index: 2 })
+  await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
   await expect(page.getByRole('combobox', { name: 'Speed', exact: true })).toHaveValue('0.25')
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
 
@@ -379,9 +379,7 @@ test(
       expect(saved.slice(0, saved.indexOf('<liva'))).toBe(
         original.slice(0, original.indexOf('<liva')),
       )
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+      await chooseDeclaration(page, 'selection')
       await track(page, 'box', 'background-color')
       await page.getByRole('button', { name: 'box.background-color 50%', exact: true }).click()
       await page.getByRole('button', { name: 'Delete keyframe', exact: true }).click()
@@ -423,9 +421,7 @@ test(
 
       expect(await readFile(file, 'utf8')).toContain('@instant')
 
-      await page
-        .getByLabel('Existing transition')
-        .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+      await chooseDeclaration(page, 'selection')
       await track(page, 'box', 'background-color')
       await expect(page.getByLabel('Timing mode')).toHaveValue('instant')
       await page.getByRole('button', { name: 'Remove timing override', exact: true }).click()
@@ -513,9 +509,7 @@ test('explicit self transition previews keep timing local to the authored block'
   page,
 }) => {
   await openSelf(page)
-  await page
-    .getByLabel('Existing transition')
-    .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+  await chooseDeclaration(page, 'selection')
   await track(page, 'self', 'opacity')
   await expect(page.getByLabel('Track duration')).toHaveValue('400')
 
@@ -534,7 +528,7 @@ for (const phase of ['enter', 'leave']) {
     page,
   }) => {
     await openSelf(page)
-    await page.getByLabel('Existing transition').selectOption(`${phase}-default`)
+    await chooseLifecycle(page, `${phase}-default`)
     await track(page, 'self', 'opacity')
     await expect(page.getByLabel('Track duration')).toHaveValue('400')
 
@@ -560,9 +554,7 @@ selfSaveTest(
     const source = fixture.file
 
     await openSelf(page)
-    await page
-      .getByLabel('Existing transition')
-      .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+    await chooseDeclaration(page, 'selection')
     await track(page, 'self', 'scale')
     await page.getByLabel('Track duration').fill('300')
     await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
@@ -577,9 +569,7 @@ selfSaveTest(
     expect(saved).toContain('@tween(duration: 200, easing: linear)')
     expect(saved).toContain('@tween(duration: 300, easing: linear)')
 
-    await page
-      .getByLabel('Existing transition')
-      .selectOption(JSON.stringify({ layer: 'selection', index: 0 }))
+    await chooseDeclaration(page, 'selection')
     await track(page, 'self', 'scale')
     await page.getByRole('button', { name: 'Remove timing override', exact: true }).click()
     await expectMessage(page, 'Previewing')
@@ -640,19 +630,7 @@ test('selection, discard, ending preview and application updates invalidate pend
   page,
 }) => {
   await open(page)
-  const options = await page
-    .getByLabel('Preview instance')
-    .locator('option')
-    .evaluateAll((elements) =>
-      elements.map((option) => {
-        if (!(option instanceof HTMLOptionElement)) {
-          throw new Error('Expected an instance option')
-        }
-
-        return option.value
-      }),
-    )
-  await page.getByLabel('Preview instance').selectOption(options[2])
+  await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
   await expect(page.getByLabel('Playhead')).toBeVisible()
   await track(page, 'thumb', 'scale')
   await page.getByLabel('Track duration', { exact: true }).fill('600')
@@ -820,8 +798,10 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
   const second = application(page).getByRole('button', { name: 'Second lifecycle', exact: true })
 
-  await page.getByLabel('Existing transition').selectOption('enter-default')
-  await page.getByLabel('Baseline active enabled').uncheck()
+  await chooseLifecycle(page, 'enter-default')
+  await page.getByRole('button', { name: 'Set end state' }).click()
+  await page.getByRole('button', { name: 'active Off', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await track(page, 'body', 'opacity')
   await seek(page, 100)
 
@@ -829,8 +809,10 @@ test('lifecycle previews capture templates, isolate instances, scrub and restore
   await expect(second).toHaveCSS('opacity', '1')
   await expect(first).toHaveAttribute('aria-pressed', 'false')
 
-  await page.getByLabel('Existing transition').selectOption('leave-default')
-  await page.getByLabel('Baseline active enabled').uncheck()
+  await chooseLifecycle(page, 'leave-default')
+  await page.getByRole('button', { name: 'Set end state' }).click()
+  await page.getByRole('button', { name: 'active Off', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await seek(page, 200)
   await expect(first).toHaveCSS('opacity', '0')
   await expect(first).toHaveCount(1)
@@ -846,7 +828,7 @@ for (const phase of ['enter', 'leave']) {
   test(`${phase} loops seek existing effects without changing presence`, async ({ page }) => {
     await installPlaybackClock(page)
     await openLifecycle(page)
-    await page.getByLabel('Existing transition').selectOption(`${phase}-default`)
+    await chooseLifecycle(page, `${phase}-default`)
     await seek(page, 0)
     const duration = await timelineDuration(page)
     const first = application(page).getByRole('button', { name: 'First lifecycle', exact: true })
@@ -899,8 +881,10 @@ lifecycleSaveTest(
     const { file: lifecycleFile, original } = fixture
 
     await openLifecycle(page)
-    await page.getByLabel('Existing transition').selectOption('enter-default')
-    await page.getByLabel('Baseline active enabled').check()
+    await chooseLifecycle(page, 'enter-default')
+    await page.getByRole('button', { name: 'Set end state' }).click()
+    await page.getByRole('button', { name: 'active On', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
     await track(page, 'body', 'opacity')
     await page.getByRole('button', { name: 'body.opacity 0%', exact: true }).click()
     await page.getByLabel('Keyframe source value', { exact: true }).fill('${start * 2}')
@@ -909,8 +893,10 @@ lifecycleSaveTest(
 
     expect(await readFile(lifecycleFile, 'utf8')).toContain('0%: ${start * 2}')
 
-    await page.getByLabel('Existing transition').selectOption('leave-default')
-    await page.getByLabel('Baseline active enabled').uncheck()
+    await chooseLifecycle(page, 'leave-default')
+    await page.getByRole('button', { name: 'Set end state' }).click()
+    await page.getByRole('button', { name: 'active Off', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
     await track(page, 'body', 'opacity')
     await page.getByLabel('Track duration', { exact: true }).fill('500')
     await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
@@ -979,7 +965,7 @@ editorHmrTest.describe('editor source HMR', () => {
       file: 'EditorPanel.vue',
       from: 'Preview instance',
       to: 'Choose instance',
-      role: 'combobox',
+      role: 'list',
       label: 'Choose instance',
     },
     {
@@ -1019,7 +1005,7 @@ editorHmrTest.describe('editor source HMR', () => {
         await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
         await expectMessage(page, 'Previewing')
 
-        const selected = await page.getByLabel('Preview instance').inputValue()
+        const selected = await page.locator('.instance [aria-pressed=true]').innerText()
         const draft = await application(page).evaluate(() =>
           JSON.stringify(window.__LIVA_EDITOR__!.draft),
         )
@@ -1043,7 +1029,7 @@ editorHmrTest.describe('editor source HMR', () => {
           }
         }
 
-        await expect(page.locator('.instance')).toHaveValue(selected)
+        await expect(page.locator('.instance [aria-pressed=true]')).toHaveText(selected)
         expect(
           await application(page).evaluate(() => JSON.stringify(window.__LIVA_EDITOR__!.draft)),
         ).toBe(draft)

@@ -58,6 +58,34 @@ async function click(name: string) {
   await tick()
 }
 
+async function graphChoice(value: string) {
+  if (value === 'enter-default') {
+    await click('Set start')
+    await click('Mounted')
+    await click('Done')
+    return
+  }
+  if (value === 'leave-default') {
+    await click('Set start')
+    const mounted = host!.querySelector('[aria-label="Set start"]')!.textContent
+    if (mounted === 'Not mounted') {
+      await click('Not mounted')
+    }
+    await click('Done')
+    const staged = host!.textContent.includes('Set end state')
+    await click(staged ? 'Set end state' : '＋ Add change')
+    await click('Leave')
+    if (staged) {
+      await click('Confirm')
+    }
+    return
+  }
+  await click('＋ Add change')
+  const { layer, index } = JSON.parse(value)
+  host!.querySelector<HTMLButtonElement>(`[data-layer="${layer}"][data-index="${index}"]`)!.click()
+  await tick()
+}
+
 async function input(label: string, value: string) {
   const field = host!.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)
 
@@ -129,7 +157,7 @@ async function setupEditor(
   const mountPoint = document.createElement('div')
 
   host.append(mountPoint)
-  app = createApp(EditorPanel, { controller })
+  app = createApp(EditorPanel, { controller, surface: host })
   app.mount(mountPoint)
   await tick()
 
@@ -139,7 +167,9 @@ async function setupEditor(
 it('opens composition playback, scrubs and restores on close', async () => {
   const { controller } = await setupEditor()
 
-  await input('To toggle state', 'on')
+  await click('Set end state')
+  await click('toggle on')
+  await click('Confirm')
   await click('Play')
 
   expect(controller.previewActive).toBe(true)
@@ -181,7 +211,9 @@ it('offers Instant with no interpolation fields and emits immediate timing', asy
 it('changes speed and loop while playing without editing source', async () => {
   const { controller } = await setupEditor()
 
-  await input('To toggle state', 'on')
+  await click('Set end state')
+  await click('toggle on')
+  await click('Confirm')
   await input('Speed', '0.1')
   await click('Loop')
   await click('Play')
@@ -308,6 +340,7 @@ it('reports preview, save and discard failures without discarding the draft', as
 
   expect(controller.message).toContain('Preview unavailable')
   expect(controller.previewActive).toBe(false)
+  await click('Remove toggle')
 
   await click('▸ track')
   host!.querySelector<HTMLButtonElement>('[aria-label="Select track.background-color"]')!.click()
@@ -321,6 +354,7 @@ it('reports preview, save and discard failures without discarding the draft', as
   await click('Save to source')
 
   await expect.poll(() => controller.message).toContain('Save unavailable')
+  expect(host!.querySelector('[role="alert"]')!.textContent).toContain('Save unavailable')
   expect(controller.draft).toHaveLength(1)
 
   failure = 'Inspect unavailable'
@@ -328,7 +362,7 @@ it('reports preview, save and discard failures without discarding the draft', as
 
   await expect.poll(() => controller.message).toContain('Inspect unavailable')
 
-  await input('Preview instance', '')
+  await controller.select('')
 
   expect(controller.selected).toBeUndefined()
 })
@@ -424,6 +458,7 @@ it('plays to completion, restarts at the end and saves synchronized edits', asyn
 
   expect(button('Play')).toBeDefined()
 
+  await click('Remove toggle')
   await click('▸ track')
   host!.querySelector<HTMLButtonElement>('[aria-label="Select track.background-color"]')!.click()
 
@@ -582,7 +617,7 @@ it.each(['enter', 'leave'] as const)(
     } satisfies Definition
     const { controller } = await setupEditor(undefined, definition)
 
-    await input('Existing transition', `${phase}-default`)
+    await graphChoice(`${phase}-default`)
     await click('▸ box')
     await click('opacity')
     await input('Track duration', '200')
@@ -595,7 +630,6 @@ it.each(['enter', 'leave'] as const)(
         value: 'tween(duration: 200, easing: linear)',
       },
     ])
-    expect(host!.querySelector('[aria-label="From state"]')).toBeNull()
     expect(runtime!.runtime.composition.layers.base).toBe(true)
   },
 )
@@ -856,28 +890,22 @@ const compositionDefinition = {
   ],
 } satisfies Definition
 
-it('initializes independent composition selectors and swaps complete selections', async () => {
+it('pins a compound start without changing the live composition', async () => {
   await setupEditor(undefined, compositionDefinition)
 
-  const fromHover = host!.querySelector<HTMLInputElement>('[aria-label="From hover enabled"]')!
-  const toHover = host!.querySelector<HTMLInputElement>('[aria-label="To hover enabled"]')!
-  expect(fromHover.checked).toBe(false)
-  expect(toHover.checked).toBe(false)
-
-  toHover.focus()
+  await click('Set start')
+  button('hover On').focus()
   await userEvent.keyboard(' ')
   await tick()
+  await click('machine active')
+  await click('Done')
+  await click('＋ Add change')
+  await click('hover Off')
 
-  expect(toHover.checked).toBe(true)
-  expect(fromHover.checked).toBe(false)
-
-  await input('To machine state', 'active')
-  await click('Swap')
-
-  expect(fromHover.checked).toBe(true)
-  expect(toHover.checked).toBe(false)
-  expect(selectValue('From machine state')).toBe('active')
-  expect(selectValue('To machine state')).toBe('idle')
+  expect(button('Set start').textContent).toContain('hover')
+  expect(button('Set start').textContent).toContain('machine · active')
+  expect(button('Disable hover')).toBeDefined()
+  expect(button('machine · active → idle')).toBeDefined()
   expect(runtime!.runtime.composition).toEqual({
     layers: { base: true, hover: false },
     states: { machine: 'idle' },
@@ -886,16 +914,15 @@ it('initializes independent composition selectors and swaps complete selections'
 
 it('selects duplicate transitions without changing other layers and clears incompatible selections', async () => {
   await setupEditor(undefined, compositionDefinition)
-  const toHover = host!.querySelector<HTMLInputElement>('[aria-label="To hover enabled"]')!
-  toHover.click()
-  await tick()
+  await click('＋ Add change')
+  await click('hover On')
   const identity = JSON.stringify({ layer: 'machine', index: 1 })
 
-  await input('Existing transition', identity)
+  await graphChoice(identity)
   await input('Playhead', '100')
 
   expect(nativeEffects(runtime!.executor)).toHaveLength(1)
-  expect(toHover.checked).toBe(true)
+  expect(button('Enable hover')).toBeDefined()
 
   const effect = nativeEffects(runtime!.executor)[0].effect
 
@@ -906,21 +933,19 @@ it('selects duplicate transitions without changing other layers and clears incom
   expect(effect.getKeyframes()).toContainEqual(
     expect.objectContaining({ offset: 0.5, scale: '1.7' }),
   )
-  expect(selectValue('From machine state')).toBe('idle')
-  expect(selectValue('To machine state')).toBe('active')
+  expect(button('Set start').textContent).toContain('machine · idle')
+  expect(button('machine · idle → active #2')).toBeDefined()
 
-  await click('Swap')
+  await click('Set end state')
+  await click('machine idle')
+  await click('Confirm')
 
-  expect(selectValue('Existing transition')).toBe('')
-
-  await input('Existing transition', identity)
-  await input('To machine state', 'idle')
-
-  expect(selectValue('Existing transition')).toBe('')
+  expect(button('Enable hover')).toBeDefined()
 })
 
 it('shows all To properties and permits playback for equal compositions without edits', async () => {
   const { controller } = await setupEditor(undefined, compositionDefinition)
+  await click('Remove machine')
   await click('▸ body')
 
   expect(host!.querySelector('[aria-label="Select body.opacity"]')).not.toBeNull()
@@ -961,11 +986,13 @@ it('keeps source unchanged for pointer gestures on composition rows', async () =
 
 it('allows clearing a transition shortcut and changing From independently', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
-  await input('Existing transition', '')
-  await input('From machine state', 'active')
+  await graphChoice(JSON.stringify({ layer: 'machine', index: 0 }))
+  await click('Remove machine')
+  await click('Set start')
+  await click('machine active')
+  await click('Done')
 
-  expect(selectValue('To machine state')).toBe('active')
+  expect(button('machine · active → idle')).toBeDefined()
   expect(button('Play').disabled).toBe(false)
 })
 
@@ -999,18 +1026,15 @@ it('reports invalid selected timing and recovers when the invalid layer is disab
       },
     ],
   })
-  const checkbox = host!.querySelector<HTMLInputElement>('[aria-label="To invalid enabled"]')!
-
-  checkbox.click()
-  await tick()
+  await click('＋ Add change')
+  await click('invalid On')
 
   expect(host!.querySelector('[role="alert"]')?.textContent).toContain('non-negative')
   expect(button('Play').disabled).toBe(true)
   expect(diagnostics.at(-1)?.code).toBe('runtime.inspection')
   expect(diagnostics.at(-1)?.error).toBeInstanceOf(Error)
 
-  checkbox.click()
-  await tick()
+  await click('Remove invalid')
 
   expect(host!.querySelector('[role="alert"]')).toBeNull()
   expect(button('Play').disabled).toBe(false)
@@ -1018,7 +1042,7 @@ it('reports invalid selected timing and recovers when the invalid layer is disab
 
 it('inspects the selected intermediate frame and effective timing without editing', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
+  await graphChoice(JSON.stringify({ layer: 'machine', index: 0 }))
   await click('▸ body')
 
   host!.querySelector<HTMLButtonElement>('[aria-label="body.scale 50%"]')!.click()
@@ -1061,6 +1085,7 @@ it('ignores invalid transition instructions hidden by the effective owner', asyn
       ),
       {
         name: 'cover',
+        when: { kind: 'boolean', value: true },
         targets: [
           {
             name: 'body',
@@ -1079,15 +1104,15 @@ it('ignores invalid transition instructions hidden by the effective owner', asyn
     ],
   }
   const { diagnostics } = await setupEditor(undefined, definition)
-  await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
+  await graphChoice(JSON.stringify({ layer: 'machine', index: 0 }))
   await input('Playhead', '100')
 
   expect(host!.querySelector('[role="alert"]')).toBeNull()
   expect(nativeEffects(runtime!.executor)).toHaveLength(1)
   expect(diagnostics.filter((item) => item.code === 'runtime.inspection')).toEqual([])
 
-  host!.querySelector<HTMLInputElement>('[aria-label="To cover enabled"]')!.click()
-  await tick()
+  await click('＋ Add change')
+  await click('cover Off')
 
   expect(host!.querySelector('[role="alert"]')?.textContent).toContain('non-negative')
   expect(button('Play').disabled).toBe(true)
@@ -1155,7 +1180,7 @@ it.each(['composition', 'enter'] as const)(
     const lifecycle = vi.spyOn(participant.inspection, 'inspectLifecycle')
 
     if (scope === 'enter') {
-      await input('Existing transition', 'enter-default')
+      await graphChoice('enter-default')
     }
 
     expect(host!.querySelector('[aria-label="Playback time"]')!.textContent).toContain('100 ms')
@@ -1249,10 +1274,18 @@ it('inspects the replacement instance and reinitializes its current composition 
 })
 
 it('identifies an external From endpoint on a property without timing', async () => {
-  await setupEditor(undefined, compositionDefinition)
+  await setupEditor(undefined, {
+    ...compositionDefinition,
+    layers: compositionDefinition.layers.map((layer) =>
+      layer.name === 'base' ? { ...layer, when: { kind: 'boolean', value: true } } : layer,
+    ),
+  })
 
-  host!.querySelector<HTMLInputElement>('[aria-label="From base enabled"]')!.click()
-  await tick()
+  await click('Set start')
+  await click('base Off')
+  await click('Done')
+  await click('＋ Add change')
+  await click('base On')
   await click('▸ body')
 
   host!.querySelector<HTMLButtonElement>('[aria-label="body.opacity 0%"]')!.click()
@@ -1576,14 +1609,16 @@ it('clears frame selection after a composition frame is deleted', async () => {
 it('stops looping and resets the playhead when switching to lifecycle tracks', async () => {
   const { controller } = await setupEditor()
 
-  await input('To toggle state', 'on')
+  await click('Set end state')
+  await click('toggle on')
+  await click('Confirm')
   await input('Playhead', '50')
   await click('Loop')
   await click('Play')
 
   expect(button('Pause')).toBeDefined()
 
-  await input('Existing transition', 'leave-default')
+  await graphChoice('leave-default')
 
   await new Promise(requestAnimationFrame)
 
@@ -1594,16 +1629,16 @@ it('stops looping and resets the playhead when switching to lifecycle tracks', a
 
 it('switches between lifecycle and composition editing in the transition selector', async () => {
   await setupEditor(undefined, compositionDefinition)
-  await input('Existing transition', 'leave-default')
+  await graphChoice('leave-default')
 
-  expect(host!.querySelector('[aria-label="Baseline machine state"]')).not.toBeNull()
-  expect(host!.querySelector('[aria-label="From machine state"]')).toBeNull()
+  expect(button('Leave')).toBeDefined()
+  await click('Leave')
+  await click('Undo leave')
 
-  await input('Existing transition', JSON.stringify({ layer: 'machine', index: 0 }))
+  await graphChoice(JSON.stringify({ layer: 'machine', index: 0 }))
 
-  expect(host!.querySelector('[aria-label="Baseline machine state"]')).toBeNull()
-  expect(selectValue('From machine state')).toBe('idle')
-  expect(selectValue('To machine state')).toBe('active')
+  expect(button('Set start').textContent).toContain('machine · idle')
+  expect(button('machine · idle → active #1')).toBeDefined()
 })
 
 it('uses one composition baseline for lifecycle rows and isolated scrub-ready playback', async () => {
@@ -1646,23 +1681,12 @@ it('uses one composition baseline for lifecycle rows and isolated scrub-ready pl
   }
   const { controller } = await setupEditor(undefined, definition)
 
-  await input('Existing transition', 'enter-default')
+  await graphChoice('enter-default')
 
-  expect(host!.querySelector('[aria-label="From base enabled"]')).toBeNull()
-  expect(host!.querySelector('[aria-label="Baseline base enabled"]')).not.toBeNull()
-
-  await input('Baseline machine state', 'active')
-  const hover = host?.querySelector<HTMLInputElement>('[aria-label="Baseline hover enabled"]')
-
-  expect(hover).toBeInstanceOf(HTMLInputElement)
-
-  if (!hover) {
-    throw new Error('Missing baseline hover checkbox')
-  }
-
-  hover.click()
-
-  await tick()
+  await click('Enter')
+  await click('machine active')
+  await click('hover On')
+  await click('Confirm')
 
   await click('▸ body')
   await click('color')
@@ -1711,7 +1735,7 @@ it.each(['enter', 'leave'] as const)(
     }
 
     await setupEditor(undefined, definition)
-    await input('Existing transition', `${phase}-default`)
+    await graphChoice(`${phase}-default`)
     await click('▸ body')
     await click('opacity')
 
@@ -1729,9 +1753,21 @@ it('reports inspection failures when an instance is selected', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
   try {
-    const { controller } = await setupEditor(() => Promise.reject(error))
+    const definition = decodeBundle(JSON.stringify(fixture)).definitions[0]
+    let offline = true
+    const { controller } = await setupEditor(async (request) => {
+      if (offline) {
+        throw error
+      }
+
+      return { hash: 'original', definition, fields: [], sequence: request.sequence }
+    })
     expect(controller.message).toContain(error.message)
     expect(log).toHaveBeenCalledWith('[Liva editor]', error)
+
+    offline = false
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
+    await expect.poll(() => controller.inspection).toBeDefined()
   } finally {
     log.mockRestore()
   }
@@ -1745,15 +1781,15 @@ it('scrolls the application only for offscreen manual selections', async () => {
 
   try {
     bounds.mockReturnValue(undefined)
-    await input('Preview instance', entry.id)
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
 
     const rect = new DOMRect(0, 0, 10, 10)
     bounds.mockReturnValue(rect)
-    await input('Preview instance', entry.id)
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
     expect(scroll).not.toHaveBeenCalled()
 
     rect.y = window.innerHeight
-    await input('Preview instance', entry.id)
+    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
     expect(scroll).toHaveBeenCalledWith(0, (window.innerHeight + rect.height) / 2)
   } finally {
     bounds.mockRestore()
@@ -1765,7 +1801,9 @@ it('pauses and restores the playhead when the application viewport changes', asy
   const { controller } = await setupEditor()
   window.dispatchEvent(new Event('resize'))
 
-  await input('To toggle state', 'on')
+  await click('Set end state')
+  await click('toggle on')
+  await click('Confirm')
   await input('Playhead', '100')
   await click('Play')
   window.dispatchEvent(new Event('resize'))
@@ -1832,4 +1870,322 @@ it('keeps playback running when a descendant emits resize', async () => {
 
   expect(button('Pause')).toBeDefined()
   expect(capture).not.toHaveBeenCalled()
+})
+
+it('tracks live composition until an explicit choice, and restores the latest state', async () => {
+  const { controller } = await setupEditor()
+  const instance = controller.selected!.binding
+  runtime!.runtime.onUpdate = () => controller.observe('update', instance)
+  runtime!.runtime.updateParameters({ mode: 'on' })
+  await tick()
+  expect(button('Set start').textContent).toContain('toggle · on')
+
+  await click('Set start')
+  await click('toggle off')
+  await click('Done')
+  expect(button('Follow app').disabled).toBe(false)
+  await click('Follow app')
+  expect(button('Set start').textContent).toContain('toggle · on')
+
+  await click('Set end state')
+  await click('Confirm')
+  runtime!.runtime.updateParameters({ mode: 'off' })
+  await tick()
+  expect(button('Set start').textContent).toContain('toggle · on')
+  await click('Follow app')
+  expect(button('Set start').textContent).toContain('toggle · off')
+})
+
+it('chooses lifecycle baselines without changing application presence', async () => {
+  const { controller } = await setupEditor(undefined, compositionDefinition)
+  await click('Set start')
+  await click('Mounted')
+  await click('Done')
+  expect(button('Set start').textContent).toContain('Not mounted')
+  await click('Enter')
+  await click('hover On')
+  await click('Confirm')
+  await click('Play')
+  expect(controller.previewActive).toBe(true)
+
+  await click('Follow app')
+  await click('machine · idle → active #1')
+  await click('Leave')
+  expect(button('Leave')).toBeDefined()
+  await click('Set end state')
+  await click('Undo leave')
+  await click('Confirm')
+  expect(button('＋ Add change')).toBeDefined()
+})
+
+it('replaces a single change with a layer handoff, then restores both ends together', async () => {
+  const definition: Definition = {
+    name: 'button',
+    layers: [
+      { name: 'hover', when: { kind: 'boolean', value: true }, targets: [] },
+      { name: 'press', when: { kind: 'boolean', value: false }, targets: [] },
+      {
+        name: 'tone',
+        initialState: 'light',
+        states: [
+          { name: 'light', targets: [] },
+          { name: 'dark', targets: [] },
+        ],
+        targets: [],
+      },
+    ],
+  }
+  await setupEditor(undefined, definition)
+  await click('Set end state')
+  await click('hover → press')
+  await click('Cancel')
+  expect(button('tone · light → dark')).toBeDefined()
+
+  await click('tone · light → dark')
+  await click('hover → press')
+  expect(button('hover → press')).toBeDefined()
+
+  await click('＋ Add change')
+  await click('tone dark')
+  await click('Remove hover')
+  expect(button('tone · light → dark')).toBeDefined()
+  await click('Remove tone')
+  expect(button('＋ Add change')).toBeDefined()
+
+  await click('Set start')
+  await click('hover Off')
+  await click('Done')
+  expect(button('Set start').textContent).toContain('tone · light')
+  await click('tone · light → dark')
+  await click('Go to press On')
+  expect(button('Enable press')).toBeDefined()
+})
+
+it('highlights the hovered motion and picks the smallest containing instance', async () => {
+  const { controller } = await setupEditor()
+  const first = controller.selected!
+  vi.spyOn(first.binding, 'bounds').mockReturnValue(new DOMRect(0, 0, 160, 120))
+  controller.observe('mount', {
+    ...first.binding,
+    label: 'Nested',
+    bounds: () => new DOMRect(20, 20, 40, 40),
+  })
+  await tick()
+  const second = [...controller.entries.values()][1]
+
+  const rows = host!.querySelectorAll<HTMLButtonElement>('.instance li button')
+  rows[0].focus()
+  await userEvent.keyboard('{ArrowUp}{ArrowDown}{ArrowDown}')
+  expect(document.activeElement).toBe(rows[1])
+  await userEvent.keyboard('{ArrowUp}')
+  expect(document.activeElement).toBe(rows[0])
+
+  rows[0].dispatchEvent(new PointerEvent('pointerenter'))
+  await tick()
+  expect(host!.querySelector<HTMLElement>('.highlight')?.style.width).toBe('160px')
+  rows[0].dispatchEvent(new PointerEvent('pointerleave'))
+  await tick()
+  expect(host!.querySelector('.highlight')).toBeNull()
+
+  await click('Pick motion')
+  await userEvent.keyboard('{Escape}')
+  expect(button('Pick motion').getAttribute('aria-pressed')).toBe('false')
+  await click('Pick motion')
+  const picker = button('Select motion under pointer')
+  const bounds = picker.getBoundingClientRect()
+  picker.dispatchEvent(
+    new MouseEvent('click', { clientX: bounds.left + 170, clientY: bounds.top + 150 }),
+  )
+  await tick()
+  expect(controller.selected).toBe(first)
+
+  const point = { clientX: bounds.left + 30, clientY: bounds.top + 30 }
+  picker.dispatchEvent(new PointerEvent('pointermove', point))
+  await tick()
+  expect(host!.querySelector<HTMLElement>('.highlight')?.style.width).toBe('40px')
+
+  picker.dispatchEvent(new MouseEvent('click', point))
+  await tick()
+  expect(controller.selected).toBe(second)
+  expect(rows[1].getAttribute('aria-pressed')).toBe('true')
+  rows[0].focus()
+  await userEvent.keyboard('{Enter}')
+  expect(controller.selected).toBe(first)
+  await click('Pick motion')
+  button('Select motion under pointer').dispatchEvent(new MouseEvent('click', point))
+  await tick()
+  expect(controller.selected).toBe(second)
+
+  controller.observe('unmount', second.binding)
+  await tick()
+  button('Pick motion').focus()
+  await userEvent.keyboard('{Tab}')
+  expect(document.activeElement).toBe(rows[0])
+  expect(rows[0].getAttribute('aria-pressed')).toBe('false')
+})
+
+it('defaults to activating the first conditional layer when no layers are active', async () => {
+  await setupEditor(undefined, {
+    name: 'button',
+    layers: [{ name: 'hover', when: { kind: 'boolean', value: false }, targets: [] }],
+  })
+  expect(button('Set start').textContent).toContain('No active layers')
+  expect(button('Enable hover')).toBeDefined()
+
+  await click('Set start')
+  await click('hover On')
+  await click('Done')
+  expect(button('Disable hover')).toBeDefined()
+})
+
+it('retains the chosen declaration for each machine and removes self transitions', async () => {
+  const machine = {
+    targets: [],
+    initialState: 'idle',
+    states: [
+      { name: 'idle', targets: [] },
+      { name: 'ready', targets: [] },
+    ],
+    transitions: ['ready', 'ready', 'idle'].map((to) => ({
+      from: 'idle',
+      to,
+      when: { kind: 'boolean' as const, value: false },
+      transition: { targets: [] },
+    })),
+  }
+  const { controller } = await setupEditor(undefined, {
+    name: 'controls',
+    layers: ['first', 'second'].map((name) => ({ ...machine, name })),
+  })
+  const preview = vi.spyOn(controller, 'previewComposition')
+  const choices = ['first', 'second'].map((layer) => ({ layer, index: 1 }))
+  for (const choice of choices) {
+    await graphChoice(JSON.stringify(choice))
+  }
+
+  await click('To start')
+  expect(preview.mock.calls.at(-1)![2]).toEqual(choices)
+  expect(button('first · idle → ready #2')).toBeDefined()
+  expect(button('second · idle → ready #2')).toBeDefined()
+
+  await graphChoice(JSON.stringify({ layer: 'second', index: 2 }))
+  await click('Remove second')
+  await click('To start')
+  expect(preview.mock.calls.at(-1)![2]).toEqual([choices[0]])
+})
+
+it('dismisses a stale end graph when the live machine advances', async () => {
+  const { controller } = await setupEditor()
+  const binding = controller.selected!.binding
+  await click('Set end state')
+  runtime!.runtime.updateParameters({ mode: 'on' })
+  controller.observe('update', binding)
+  await tick()
+  expect(button('Set start').textContent).toContain('toggle · on')
+  expect(host!.querySelector(':popover-open')).toBeNull()
+})
+
+it('follows a parameter change in a mixed pointer condition without losing a released hover', async () => {
+  const { controller } = await setupEditor(
+    undefined,
+    {
+      name: 'status',
+      parameters: [{ name: 'open', type: 'boolean' }],
+      letBindings: [
+        {
+          name: 'ui',
+          initializer: {
+            kind: 'call',
+            function: 'interaction',
+            arguments: [{ name: 'target', value: { kind: 'reference', path: ['self'] } }],
+          },
+        },
+      ],
+      layers: [
+        { name: 'base', targets: [] },
+        {
+          name: 'request',
+          targets: [],
+          initialState: 'idle',
+          states: [{ name: 'idle', targets: [] }],
+        },
+        {
+          name: 'visible',
+          when: {
+            kind: 'binary',
+            operator: '||',
+            left: { kind: 'reference', path: ['open'] },
+            right: { kind: 'reference', path: ['ui', 'hover'] },
+          },
+          targets: [{ name: 'self', properties: [] }],
+        },
+      ],
+    },
+    { open: true },
+  )
+  const binding = controller.selected!.binding
+  await click('Set end state')
+  runtime!.runtime.updateParameters({ open: false })
+  controller.observe('update', binding)
+  await tick()
+  expect(button('Set start').textContent).not.toContain('visible')
+  expect(host!.querySelector(':popover-open')).toBeNull()
+
+  const target = host!.querySelector('div')!
+  const matches = vi.spyOn(target, 'matches')
+  matches.mockImplementation((selector) => selector === ':hover')
+  document.dispatchEvent(new PointerEvent('pointerover'))
+  controller.observe('update', binding)
+  await tick()
+  expect(button('Set start').textContent).toContain('visible')
+  matches.mockRestore()
+  document.dispatchEvent(new PointerEvent('pointerout'))
+  controller.observe('update', binding)
+  await tick()
+  expect(button('Follow app')).toBeDefined()
+  await click('Follow app')
+  runtime!.runtime.updateParameters({ open: true })
+  controller.observe('update', binding)
+  await tick()
+  expect(button('Set start').textContent).toContain('visible')
+})
+
+it('anchors above a low trigger and follows it on scroll without offering a fixed layer toggle', async () => {
+  await setupEditor(undefined, compositionDefinition)
+  const trigger = button('Set start')
+  trigger.style.cssText = 'position:fixed;bottom:8px;left:20px;width:180px'
+  await click('Set start')
+  const graph = host!.querySelector<HTMLElement>(':popover-open')!
+  expect(graph.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    trigger.getBoundingClientRect().top,
+  )
+  expect(button('base On').disabled).toBe(true)
+
+  trigger.style.cssText = 'position:fixed;top:4px;left:8px;width:180px'
+  window.dispatchEvent(new Event('scroll'))
+  expect(graph.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    trigger.getBoundingClientRect().bottom,
+  )
+  expect(graph.getBoundingClientRect().left).toBe(trigger.getBoundingClientRect().left)
+  await click('Cancel')
+
+  await click('Remove machine')
+  await click('＋ Add change')
+  expect(button('base On').disabled).toBe(true)
+  await click('hover On')
+  await click('Set end state')
+  expect(button('base On').disabled).toBe(true)
+  await click('Confirm')
+  expect(button('Enable hover')).toBeDefined()
+})
+
+it('replaces the edited chip when choosing a declared route from another layer', async () => {
+  await setupEditor(undefined, compositionDefinition)
+  await click('Remove machine')
+  await click('＋ Add change')
+  await click('hover On')
+  await click('Enable hover')
+  await click('machine: idle → active #2')
+  expect(button('machine · idle → active #2')).toBeDefined()
+  expect(host!.querySelector('[aria-label="Remove hover"]')).toBeNull()
 })

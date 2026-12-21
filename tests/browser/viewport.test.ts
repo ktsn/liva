@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { application } from './editor-page.ts'
+import { chooseDeclaration, application } from './editor-page.ts'
 
 const url = 'http://127.0.0.1:4180/__liva/?url=/tests/pulse-toggle.html'
 
@@ -72,9 +72,7 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   const scaleDuration = 3000
 
   await page.getByLabel('Viewport mode').selectOption('fixed')
-  await page
-    .getByLabel('Existing transition')
-    .selectOption(JSON.stringify({ layer: 'toggle', index: 0 }))
+  await chooseDeclaration(page, 'toggle')
   await page.getByRole('button', { name: 'Toggle thumb tracks' }).click()
   await page.getByRole('button', { name: 'Select thumb.scale', exact: true }).click()
   await page.getByLabel('Track duration', { exact: true }).fill(String(scaleDuration))
@@ -216,6 +214,8 @@ test('recaptures the bottom sheet after the application measures its new frame',
   await page.getByLabel('Viewport mode').selectOption({ label: '390 × 844' })
   await expect(sheet).toBeVisible()
   await expect.poll(() => size(page)).toEqual([390, 844])
+  // Recapture the current half snap without applying a destination snap to the demo's observer.
+  await page.getByRole('button', { name: 'Remove position' }).click()
   await page.getByRole('button', { name: 'To start' }).click()
   await expect.poll(() => frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(true)
 
@@ -249,9 +249,7 @@ test('recaptures the bottom sheet after the application measures its new frame',
 })
 
 test('keeps unapplied inspector edits while resizing', async ({ page }) => {
-  await page
-    .getByLabel('Existing transition')
-    .selectOption(JSON.stringify({ layer: 'toggle', index: 0 }))
+  await chooseDeclaration(page, 'toggle')
   await page.getByRole('button', { name: 'Toggle thumb tracks' }).click()
   await page.getByRole('button', { name: 'thumb.scale 40%', exact: true }).click()
   const value = page.getByLabel('Keyframe source value', { exact: true })

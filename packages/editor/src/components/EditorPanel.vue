@@ -1,15 +1,73 @@
 <script setup lang="ts">
-import AppSelect from './common/AppSelect.vue'
-import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import AppButton from './common/AppButton.vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
 import type { EditorController } from '../controller.ts'
 import EditorForm from './EditorForm.vue'
 
 defineOptions({ inheritAttrs: false })
 
-const { controller } = defineProps<{
+const { controller, scale = 1 } = defineProps<{
   controller: EditorController
+  motionsHost?: HTMLElement | null
+  surface?: HTMLElement | null
+  scale?: number
   timelineHost?: HTMLElement | null
 }>()
+const summary = useTemplateRef<HTMLElement>('summary')
+const instances = useTemplateRef<HTMLUListElement>('instances')
+const picking = ref(false)
+const highlight = ref<{ left: number; top: number; width: number; height: number }>()
+
+function show(id?: string) {
+  const box = id ? controller.entries.get(id)?.binding.bounds() : undefined
+  highlight.value = box && {
+    left: box.left * scale,
+    top: box.top * scale,
+    width: box.width * scale,
+    height: box.height * scale,
+  }
+}
+
+function pick(event: MouseEvent, commit = false) {
+  const x = event.offsetX / scale
+  const y = event.offsetY / scale
+  let hit
+  let area = Infinity
+  for (const entry of controller.entries.values()) {
+    const box = entry.binding.bounds()
+    if (
+      box &&
+      x >= box.left &&
+      x <= box.right &&
+      y >= box.top &&
+      y <= box.bottom &&
+      box.width * box.height < area
+    ) {
+      hit = entry.id
+      area = box.width * box.height
+    }
+  }
+  show(hit)
+  if (commit && hit) {
+    select(hit)
+    const index = state.value.entries.findIndex((entry) => entry.id === hit)
+    instances.value!.children[index].scrollIntoView({ block: 'nearest' })
+    cancelPick()
+  }
+}
+
+function focusRow(index: number) {
+  const button = instances.value!.children[index]?.firstElementChild as
+    | HTMLButtonElement
+    | undefined
+  button?.focus()
+}
+
+function cancelPick() {
+  picking.value = false
+  show()
+}
+
 const inspectionVersion = ref(0)
 
 function snapshot() {
@@ -20,15 +78,22 @@ function snapshot() {
     })),
     selectedId: controller.selected?.id ?? '',
     inspection: controller.inspection,
-    draft: controller.draft,
-    message: controller.message,
     stale: controller.stale,
+    error: controller.errorMessage,
     active: controller.previewActive,
   }
 }
 
 // Keep runtime and DOM objects out of Vue's deep reactive proxies.
 const state = shallowRef(snapshot())
+// The controller keeps a removed selection during remounts. Keep the list reachable in the meantime.
+const tabStop = computed(() =>
+  Math.max(
+    0,
+    state.value.entries.findIndex((entry) => entry.id === state.value.selectedId),
+  ),
+)
+
 const unsubscribe = controller.subscribe(() => {
   const next = snapshot()
 
@@ -45,7 +110,9 @@ const unsubscribe = controller.subscribe(() => {
 })
 
 function select(id: string, reveal = false) {
-  void controller.select(id).catch((error) => controller.report(error))
+  if (controller.selected?.id !== id || (!controller.inspection && controller.errorMessage)) {
+    void controller.select(id).catch((error) => controller.report(error))
+  }
 
   if (reveal) {
     controller.revealSelected()
@@ -56,14 +123,24 @@ function select(id: string, reveal = false) {
 function selectFirst() {
   const first = state.value.entries[0]
 
-  if (!controller.selected && first) {
+  if (first && !controller.entries.has(state.value.selectedId) && !controller.draft.length) {
     select(first.id)
   }
 }
 
-onMounted(selectFirst)
+function escape(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    cancelPick()
+  }
+}
+
+onMounted(() => {
+  selectFirst()
+  window.addEventListener('keydown', escape)
+})
 
 onScopeDispose(() => {
+  window.removeEventListener('keydown', escape)
   controller.endPreview()
   unsubscribe()
 })
@@ -71,23 +148,71 @@ onScopeDispose(() => {
 
 <template>
   <section aria-label="Liva motion editor" class="panel">
-    <div class="top">
-      <AppSelect
-        class="instance"
-        :value="state.selectedId"
-        aria-label="Preview instance"
-        @change="select(($event.target as HTMLSelectElement).value, true)"
-      >
-        <option value="">Choose an instance…</option>
-        <option v-for="entry in state.entries" :key="entry.id" :value="entry.id">
-          {{ entry.label }}
-        </option>
-      </AppSelect>
-    </div>
+    <Teleport :to="motionsHost" :disabled="!motionsHost">
+      <div>
+        <div class="top"><strong>Motions</strong>
+          <AppButton
+            aria-label="Pick motion"
+            compact
+            icon
+            title="Pick motion"
+            :aria-pressed="picking"
+            @click="picking = !picking"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="16"
+              stroke="currentColor"
+              stroke-width="1.4"
+              viewBox="0 0 16 16"
+              width="16"
+            ><path d="M6 13H2V2H13V6M7 7L15 10L12 11L11 15Z" /></svg>
+          </AppButton></div>
+        <ul ref="instances" aria-label="Preview instance" class="instance">
+          <li v-for="(entry, index) in state.entries" :key="entry.id">
+            <AppButton
+              class="motion"
+              :aria-pressed="entry.id === state.selectedId"
+              :tabindex="index === tabStop ? 0 : -1"
+              @pointerenter="show(entry.id)"
+              @pointerleave="show()"
+              @keydown.up.prevent="focusRow(index - 1)"
+              @keydown.down.prevent="focusRow(index + 1)"
+              @click="select(entry.id, true)"
+            >{{ entry.label }}</AppButton>
+          </li>
+        </ul>
+        <div ref="summary" />
+      </div>
+    </Teleport>
+    <Teleport v-if="surface" :to="surface">
+      <button
+        v-if="picking"
+        type="button"
+        aria-label="Select motion under pointer"
+        class="picker"
+        @pointermove="pick($event)"
+        @pointerleave="show()"
+        @click="pick($event, true)"
+      />
+      <div
+        v-if="highlight"
+        class="highlight"
+        :style="{
+          left: highlight.left + 'px',
+          top: highlight.top + 'px',
+          width: highlight.width + 'px',
+          height: highlight.height + 'px',
+        }"
+      />
+    </Teleport>
+    <p v-if="state.error" role="alert">{{ state.error }}</p>
     <EditorForm
       v-if="state.inspection"
       :key="inspectionVersion"
       :inspection="state.inspection"
+      :summary-host="summary"
       :controller="controller"
       :timeline-host="timelineHost"
       :active="state.active"
@@ -102,8 +227,40 @@ onScopeDispose(() => {
   overflow: auto;
 }
 
+.picker,
+.highlight {
+  position: absolute;
+}
+
+.picker {
+  inset: 0;
+  cursor: crosshair;
+  border: 0;
+  background: transparent;
+}
+
+.highlight {
+  pointer-events: none;
+  background: #3181dd26;
+  outline: 2px solid #2470c5;
+  outline-offset: 1px;
+}
+
 .instance {
+  display: grid;
+  row-gap: var(--liva-toolbar-spacing);
+  list-style: none;
+  padding-inline: 7px;
+  padding-block: 0 7px;
+  margin: 0;
+}
+
+.motion {
+  display: block;
   inline-size: 100%;
+  padding: 5px;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .top {

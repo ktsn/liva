@@ -28,6 +28,7 @@ function binding(label: string) {
   const runtime = {
     definition,
     composition: from,
+    environment: { values: () => ({}) },
   }
   const inspection = {
     inspectComposition: vi.fn<NonNullable<InstanceBinding['inspection']>['inspectComposition']>(),

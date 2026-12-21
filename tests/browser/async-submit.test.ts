@@ -131,9 +131,10 @@ for (const outcome of outcomes) {
     await openEditor(page, '/async-submit')
     const button = application(page).getByTestId('submit')
     await expect(page.getByLabel('Playhead')).toBeVisible()
+    await page.getByRole('button', { name: '＋ Add change' }).click()
     await page
-      .getByLabel('Existing transition')
-      .selectOption({ label: `request: pending → ${outcome.value}` })
+      .getByRole('button', { name: `request: pending → ${outcome.value}`, exact: true })
+      .click()
 
     for (const time of times) {
       await setPlayhead(page, time)

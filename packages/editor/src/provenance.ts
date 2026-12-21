@@ -101,7 +101,7 @@ export function trackProvenance(
   inspection: Inspection,
   from: Composition,
   to: Composition,
-  selected: CompositionTransition | undefined,
+  identities: readonly CompositionTransition[],
   target: string,
   property: string,
 ): TrackProvenance {
@@ -118,7 +118,8 @@ export function trackProvenance(
   const after = sources(to)
   const owner = after?.source
   const fromSource = before?.source
-  const transitions = compositionTransitions(definition, to, from, selected ? [selected] : [])
+  const transitions = compositionTransitions(definition, to, from, identities)
+  const selected = identities.find((identity) => identity.layer === owner?.layer.name)
   const transition = owner ? transitions.get(owner.layer.name) : undefined
   const effectiveTransition = transition?.transition
   const transitionPath =
@@ -238,14 +239,7 @@ export function lifecycleProvenance(
   property: string,
 ): TrackProvenance {
   const { fields } = inspection
-  const baselineSource = trackProvenance(
-    inspection,
-    baseline,
-    baseline,
-    undefined,
-    target,
-    property,
-  )
+  const baselineSource = trackProvenance(inspection, baseline, baseline, [], target, property)
   const path = address.lifecycle(inspection.definition.name, phase)
   const destination = address.property(address.target(path, target), property)
   const localTiming = field(fields, address.field(destination, 'timing'))

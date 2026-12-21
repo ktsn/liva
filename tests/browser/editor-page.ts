@@ -40,3 +40,28 @@ export async function setPlayhead(page: Page, time: number) {
     element.dispatchEvent(new Event('input', { bubbles: true }))
   }, time)
 }
+
+/** Select a declaration through its layer's graph shortcut. */
+export async function chooseDeclaration(page: Page, layer: string) {
+  await page.getByRole('button', { name: '＋ Add change' }).click()
+  await page.locator(`[data-layer="${layer}"][data-index="0"]`).click()
+}
+
+/** Enter starts unmounted. Leave starts at the mounted composition. */
+export async function chooseLifecycle(page: Page, phase: string) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Set start').click()
+  const mounted = (await button('Set start').textContent()) !== 'Not mounted'
+  if (mounted === (phase === 'enter-default')) {
+    await button(mounted ? 'Mounted' : 'Not mounted').click()
+  }
+  await button('Done').click()
+  if (phase === 'leave-default') {
+    const staged = await button('Set end state').isVisible()
+    await button(staged ? 'Set end state' : '＋ Add change').click()
+    await button('Leave').click()
+    if (staged) {
+      await button('Confirm').click()
+    }
+  }
+}

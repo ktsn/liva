@@ -97,14 +97,7 @@ describe('composition source provenance', () => {
       expect(timelineOffset(compiled)).toBe(offset)
 
       const received = timelineOffset(transmitted)
-      const provenance = trackProvenance(
-        transmitted,
-        selection,
-        selection,
-        undefined,
-        'self',
-        property,
-      )
+      const provenance = trackProvenance(transmitted, selection, selection, [], 'self', property)
 
       expect(received).toBe(offset === 0 ? 0 : offset)
       assert(provenance.frameDestination)
@@ -128,8 +121,8 @@ describe('composition source provenance', () => {
     const inactive = { layers: { base: true, active: false }, states: {} }
     const active = { layers: { base: true, active: true }, states: {} }
 
-    const entering = trackProvenance(info, inactive, active, undefined, 'self', 'width')
-    const leaving = trackProvenance(info, active, inactive, undefined, 'self', 'width')
+    const entering = trackProvenance(info, inactive, active, [], 'self', 'width')
+    const leaving = trackProvenance(info, active, inactive, [], 'self', 'width')
 
     expect(entering.toDeclarationPath).toBeUndefined()
     expect(entering.to).toBeUndefined()
@@ -151,10 +144,10 @@ describe('composition source provenance', () => {
     const selection = { layers: { base: true }, states: {} }
 
     expect(
-      trackProvenance(info, selection, selection, undefined, 'self', 'opacity').timingSource?.path,
+      trackProvenance(info, selection, selection, [], 'self', 'opacity').timingSource?.path,
     ).toBe('sample/layer/base/timing')
     expect(
-      trackProvenance(info, selection, selection, undefined, 'self', 'scale').timingSource?.path,
+      trackProvenance(info, selection, selection, [], 'self', 'scale').timingSource?.path,
     ).toBe('sample/layer/base/target/self/timing')
     expect(
       lifecycleProvenance(info, 'enter', selection, 'self', 'opacity').timingSource?.path,
@@ -171,7 +164,7 @@ describe('composition source provenance', () => {
   ])('collects motion bindings that shadow timing constants: %s', (source) => {
     const info = inspection(source)
     const selection = { layers: { base: true }, states: {} }
-    const result = trackProvenance(info, selection, selection, undefined, 'body', 'opacity')
+    const result = trackProvenance(info, selection, selection, [], 'body', 'opacity')
 
     expect(result.timingBindings).toContain('instant')
     expect(
@@ -186,7 +179,7 @@ describe('composition source provenance', () => {
     const source = `motion sample { layer machine { ${body} } }`
     const info = inspection(source)
     const selection = { layers: { machine: true }, states: { machine: 'active' } }
-    const result = trackProvenance(info, selection, selection, undefined, 'self', 'opacity')
+    const result = trackProvenance(info, selection, selection, [], 'self', 'opacity')
 
     assert(result.timingDestination)
 
@@ -229,7 +222,7 @@ describe('composition source provenance', () => {
       info,
       from,
       to,
-      { layer: 'machine', index: 0 },
+      [{ layer: 'machine', index: 0 }],
       'self',
       'opacity',
     )
@@ -290,7 +283,7 @@ describe('composition source provenance', () => {
         info,
         beforeSelection,
         afterSelection,
-        selected,
+        [selected],
         'body',
         'opacity',
       )
@@ -306,7 +299,7 @@ describe('composition source provenance', () => {
     const selection = { ...from, states: { machine: 'missing' } }
 
     expect(() =>
-      trackProvenance(inspection(layeredSource), from, selection, undefined, 'body', 'opacity'),
+      trackProvenance(inspection(layeredSource), from, selection, [], 'body', 'opacity'),
     ).toThrow('Unknown current state in layer machine: missing')
   })
 
@@ -316,7 +309,7 @@ describe('composition source provenance', () => {
     }`)
     const composition = { layers: { base: true }, states: {} }
 
-    const result = trackProvenance(info, composition, composition, undefined, 'body', 'opacity')
+    const result = trackProvenance(info, composition, composition, [], 'body', 'opacity')
 
     expect(result.timingSource?.text).toBe('tween(duration: duration)')
   })
@@ -324,7 +317,7 @@ describe('composition source provenance', () => {
   it('has no source destinations when the property comes entirely from external CSS', () => {
     const info = inspection('motion empty { layer base {} }')
     const composition = { layers: { base: true }, states: {} }
-    const result = trackProvenance(info, composition, composition, undefined, 'body', 'opacity')
+    const result = trackProvenance(info, composition, composition, [], 'body', 'opacity')
 
     expect(result.owner).toBe('External CSS')
     expect(result.from).toBeUndefined()
@@ -338,7 +331,7 @@ describe('composition source provenance', () => {
       inspection(layeredSource),
       from,
       { ...from, layers: { base: true, hover: true } },
-      undefined,
+      [],
       'body',
       'opacity',
     )
@@ -355,7 +348,7 @@ describe('composition source provenance', () => {
       inspection(layeredSource),
       from,
       to,
-      { layer: 'machine', index: 1 },
+      [{ layer: 'machine', index: 1 }],
       'body',
       'opacity',
     )
@@ -369,14 +362,7 @@ describe('composition source provenance', () => {
   })
 
   it('does not choose a state style track when no transition is selected', () => {
-    const result = trackProvenance(
-      inspection(layeredSource),
-      from,
-      to,
-      undefined,
-      'body',
-      'opacity',
-    )
+    const result = trackProvenance(inspection(layeredSource), from, to, [], 'body', 'opacity')
 
     expect(result.frameDestination).toBeUndefined()
     expect(result.framesUnavailable).toContain('Select an existing transition')
@@ -384,7 +370,7 @@ describe('composition source provenance', () => {
   })
 
   it('explains when state-shared timing masks a common-property override', () => {
-    const result = trackProvenance(inspection(layeredSource), from, to, undefined, 'body', 'scale')
+    const result = trackProvenance(inspection(layeredSource), from, to, [], 'body', 'scale')
 
     expect(result.sharedValue).toBe(true)
     expect(result.timingSource?.path).toBe('sample/layer/machine/state/active/timing')
@@ -397,7 +383,7 @@ describe('composition source provenance', () => {
       inspection(layeredSource),
       from,
       to,
-      { layer: 'machine', index: 0 },
+      [{ layer: 'machine', index: 0 }],
       'body',
       'scale',
     )
@@ -413,7 +399,7 @@ describe('composition source provenance', () => {
       info,
       { ...from, layers: { base: false, hover: false } },
       from,
-      undefined,
+      [],
       'body',
       'opacity',
     )
@@ -423,14 +409,7 @@ describe('composition source provenance', () => {
   })
 
   it('identifies values shared by both compositions', () => {
-    const shared = trackProvenance(
-      inspection(layeredSource),
-      from,
-      from,
-      undefined,
-      'body',
-      'opacity',
-    )
+    const shared = trackProvenance(inspection(layeredSource), from, from, [], 'body', 'opacity')
 
     expect(shared.sharedValue).toBe(true)
   })
@@ -440,7 +419,7 @@ describe('composition source provenance', () => {
       'motion sample(amount: number) { @tween() layer base { body { opacity ~> { 0%: 0; 100%: ${amount} } } } }',
     )
     const selection = { layers: { base: true }, states: {} }
-    const result = trackProvenance(info, selection, selection, undefined, 'body', 'opacity')
+    const result = trackProvenance(info, selection, selection, [], 'body', 'opacity')
 
     expect(result.to?.path).toBe('sample/layer/base/target/body/property/opacity/frame/1/value')
     expect(result.to?.text).toBe('${amount}')
@@ -587,8 +566,8 @@ it('keeps implicit-root timing local to its property', () => {
     'motion sample { layer base { opacity: 1; scale: 1 @tween(duration: 200) } }',
   )
   const composition = { layers: { base: true }, states: {} }
-  const scale = trackProvenance(source, composition, composition, undefined, 'self', 'scale')
-  const opacity = trackProvenance(source, composition, composition, undefined, 'self', 'opacity')
+  const scale = trackProvenance(source, composition, composition, [], 'self', 'scale')
+  const opacity = trackProvenance(source, composition, composition, [], 'self', 'opacity')
 
   expect(scale.timingSource?.path).toBe('sample/layer/base/target/self/property/scale/timing')
   expect(scale.localTiming).toBeDefined()
@@ -621,11 +600,11 @@ it('resolves grouped and repeated block timing independently through playback an
     () => {},
   )
   for (const target of ['self', 'icon']) {
-    const scale = trackProvenance(info, before, after, undefined, target, 'scale')
+    const scale = trackProvenance(info, before, after, [], target, 'scale')
     expect(scale.owner).toBe('active')
     expect(scale.timingSource?.text).toBe('spring(stiffness: 400)')
     expect(scale.localTiming).toBeUndefined()
-    const opacity = trackProvenance(info, before, after, undefined, target, 'opacity')
+    const opacity = trackProvenance(info, before, after, [], target, 'opacity')
     expect(opacity.timingSource?.text).toBe('tween(duration: 100)')
     expect(lifecycleProvenance(info, 'enter', before, target, 'scale').timingSource?.text).toBe(
       'spring(stiffness: 500)',
@@ -653,10 +632,10 @@ it('keeps a grouped state target default off undeclared common properties', () =
   const selection = { layers: {}, states: { machine: 'active' } }
   for (const target of ['self', 'icon']) {
     expect(
-      trackProvenance(info, selection, selection, undefined, target, 'opacity').timingSource?.text,
+      trackProvenance(info, selection, selection, [], target, 'opacity').timingSource?.text,
     ).toBe('tween(duration: 100)')
     expect(
-      trackProvenance(info, selection, selection, undefined, target, 'scale').timingSource?.text,
+      trackProvenance(info, selection, selection, [], target, 'scale').timingSource?.text,
     ).toBe('spring()')
   }
 })
