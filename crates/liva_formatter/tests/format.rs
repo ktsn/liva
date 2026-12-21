@@ -85,7 +85,6 @@ fn bodyless_transitions_leave_following_items_at_their_original_depth() {
     opacity: 1
 
     transition idle -> on when x  >  0
-
     transition * -> idle
 
     scale: 2
@@ -101,6 +100,25 @@ fn bodyless_transitions_leave_following_items_at_their_original_depth() {
     check(
         "motion a{transition idle -> on;layer b{transition on -> idle}}\r\n",
         "motion a {\r\n  transition idle -> on\r\n\r\n  layer b {\r\n    transition on -> idle\r\n  }\r\n}\r\n",
+    );
+}
+
+#[test]
+fn collapses_blank_lines_in_transition_runs_and_at_parent_edges() {
+    check(
+        "\n\nmotion a{\n\ntransition a -> b\n\n\ntransition b -> c;layer base{\n\ntransition * -> a\n\n}transition c -> a\n\ntransition a -> c\n\n}\n\n",
+        "motion a {
+  transition a -> b
+  transition b -> c
+
+  layer base {
+    transition * -> a
+  }
+
+  transition c -> a
+  transition a -> c
+}
+",
     );
 }
 

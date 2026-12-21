@@ -26,6 +26,8 @@ pub enum SkipReason {
 /// Format a standalone, comment-free motion document with layers, bodyless
 /// transitions and plain CSS declarations. Separate items with newlines instead
 /// of semicolons, preserving header and value interiors.
+/// Consecutive bodyless transitions share a single newline. Separate their
+/// group from other siblings with one blank line.
 /// Preserve final newline presence for nonempty output.
 /// Use LF when the input has no line breaks. No semantic checks are run.
 pub fn format(source: &str) -> Outcome<'_> {
@@ -84,6 +86,13 @@ fn items(
     newline: &str,
     output: &mut String,
 ) -> Result<(), SkipReason> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Item {
+        Block,
+        BodylessTransition,
+        Declaration,
+    }
+
     let mut previous = None;
     for element in parent.children_with_tokens() {
         if let Some(token) = element.as_token() {
@@ -102,18 +111,26 @@ fn items(
             continue;
         }
 
+        let item = match node.kind() {
+            // A bodyless transition has only a header. Even an empty block has braces.
+            Kind::Block if node.children_with_tokens().nth(1).is_none() => Item::BodylessTransition,
+            Kind::Block => Item::Block,
+            Kind::Declaration => Item::Declaration,
+            kind => return Err(SkipReason::Unsupported(kind)),
+        };
+
         if depth > 0 || previous.is_some() {
             output.push_str(newline);
         }
-        if previous.is_some_and(|kind| kind == Kind::Block || node.kind() == Kind::Block) {
+        if previous.is_some_and(|prev| prev != item || item == Item::Block) {
             output.push_str(newline);
         }
-        previous = Some(node.kind());
+        previous = Some(item);
         let indent = "  ".repeat(depth);
         output.push_str(&indent);
 
-        match node.kind() {
-            Kind::Block
+        match item {
+            Item::Block
                 if Motion::cast(node.clone()).is_some() || Layer::cast(node.clone()).is_some() =>
             {
                 let header = node.child::<Header>().unwrap();
@@ -124,16 +141,10 @@ fn items(
                 output.push_str(&indent);
                 output.push('}');
             }
-            Kind::Block => {
+            Item::BodylessTransition => {
                 let transition =
                     Transition::cast(node.clone()).ok_or(SkipReason::Unsupported(Kind::Block))?;
                 let header = transition.header_node().unwrap();
-
-                // A bodyless transition consists solely of its header, even when
-                // an empty braced transition would have the same item count.
-                if node.text_range() != header.syntax().text_range() {
-                    return Err(SkipReason::Unsupported(Kind::Block));
-                }
 
                 // Without the semicolon these keywords can continue the header
                 // across blank lines unless a guard already ended the header.
@@ -147,7 +158,7 @@ fn items(
                 }
                 output.push_str(header.text().trim_end());
             }
-            Kind::Declaration if depth > 0 && LayoutDeclaration::cast(node.clone()).is_none() => {
+            Item::Declaration if depth > 0 && LayoutDeclaration::cast(node.clone()).is_none() => {
                 let property = Property::cast(node).unwrap();
                 if property.is_attachment() {
                     return Err(SkipReason::Unsupported(Kind::Declaration));
@@ -171,7 +182,7 @@ fn items(
                 }
                 output.push_str(&source[range]);
             }
-            kind => return Err(SkipReason::Unsupported(kind)),
+            _ => return Err(SkipReason::Unsupported(node.kind())),
         }
     }
     Ok(())
