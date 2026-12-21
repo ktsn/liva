@@ -367,7 +367,9 @@ test(
       await page.getByRole('button', { name: 'New keyframe at playhead' }).click()
       await page.getByLabel('Keyframe source value', { exact: true }).fill('purple')
       await page.getByRole('button', { name: 'Add keyframe', exact: true }).click()
-      await expectMessage(page, 'Previewing')
+
+      const first = application(page).getByRole('button', { name: 'First', exact: true })
+      await expect(first).toHaveCSS('background-color', 'rgb(128, 0, 128)')
       expect(await readFile(file, 'utf8')).toBe(original)
       await save(page)
 
