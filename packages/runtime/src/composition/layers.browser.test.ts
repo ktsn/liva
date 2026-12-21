@@ -1246,6 +1246,40 @@ function registeredReceiverElements(instance: RuntimeAssembly): HTMLElement[] {
   })
 }
 
+async function captureRetargetedLeave(
+  element: HTMLElement,
+  initial: Animation,
+  previews: readonly Animation[] = [],
+) {
+  const original = keyframeEffect(initial)
+
+  // Resize cancels the original playback, while native completion resolves it.
+  // Observe either handoff before the replacement can finish between polls.
+  await initial.finished.catch((error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      throw error
+    }
+  })
+
+  const replacement = element.getAnimations().find((animation) => !previews.includes(animation))
+
+  if (!replacement) {
+    throw new Error('Expected retargeted live leave')
+  }
+
+  // Manual preview can retain the Animation to preserve composite order.
+  const effect = keyframeEffect(replacement)
+
+  expect(effect).not.toBe(original)
+  expect(effect.target).toBe(element)
+  expect(effect.getKeyframes().at(-1)?.translate).toBe('200px')
+  expect(replacement.playState).toBe('running')
+
+  replacement.pause()
+
+  return replacement
+}
+
 function start(phase: 'enter' | 'leave', instance: RuntimeAssembly, element: HTMLElement) {
   const work = capturePresence(instance, phase, ['body'])
   const session = new PresenceOperation(work, phase)
@@ -1901,13 +1935,12 @@ describe('layer lifecycle composition', () => {
         instance.runtime.dispose()
       }
 
+      const retargeted = captureRetargetedLeave(element, initial)
+
       element.style.width = '200px'
 
-      await expect.poll(() => element.getAnimations()[0]).not.toBe(initial)
+      const replacement = await retargeted
 
-      const replacement = element.getAnimations()[0]
-
-      expect(keyframeEffect(replacement).getKeyframes().at(-1)?.translate).toBe('200px')
       expect(session.isFinished).toBe(false)
 
       replacement.finish()
@@ -2252,28 +2285,15 @@ describe('layer lifecycle composition', () => {
       const translated = getComputedStyle(element).translate
       const inline = element.style.cssText
 
+      const retargeted = captureRetargetedLeave(element, leave, previews)
+
       element.style.width = '200px'
 
       if (trigger === 'native completion') {
         leave.finish()
       }
 
-      await expect
-        .poll(
-          () =>
-            keyframeEffect(
-              element.getAnimations().filter((animation) => !previews.includes(animation))[0],
-            )
-              .getKeyframes()
-              .at(-1)?.translate,
-        )
-        .toBe('200px')
-
-      const replacement = element.getAnimations().find((animation) => !previews.includes(animation))
-
-      if (!replacement) {
-        throw new Error('Expected retargeted live leave')
-      }
+      const replacement = await retargeted
 
       expect(session.isFinished).toBe(false)
       expect(element.style.cssText).toBe(inline.replace('width: 100px', 'width: 200px'))
