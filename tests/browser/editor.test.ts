@@ -604,31 +604,72 @@ test('selection, discard, ending preview and application updates invalidate pend
   await track(page, 'thumb', 'scale')
   await expect(page.getByLabel('Track duration', { exact: true })).toHaveValue('350')
 
+  const frame = application(page)
+  const draft = () => frame.evaluate(() => window.__LIVA_EDITOR__!.draft)
+  const previewActive = () => frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)
+
   for (const action of ['end', 'application'] as const) {
     await page.getByLabel('Track duration', { exact: true }).fill('600')
     await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
     await expectMessage(page, 'Previewing')
-    await page.getByLabel('Track duration', { exact: true }).fill('700')
-    await page.evaluate((operation) => {
-      const target = document.querySelector('iframe')!.contentDocument!
-      const buttons = [...document.querySelectorAll('button')]
-      buttons.find((button) => button.textContent?.trim() === 'Apply timing')!.click()
+    await expect.poll(previewActive).toBe(true)
 
-      if (operation === 'end') {
-        buttons.find((button) => button.textContent?.trim() === 'End preview')!.click()
-      } else {
-        target.querySelector<HTMLButtonElement>('[aria-label="Product updates"]')!.click()
-      }
-    }, action)
-
-    // Allow an in-flight server reply to arrive after cancellation.
-    await page.waitForTimeout(300)
-    expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(
-      false,
-    )
-    expect(await application(page).evaluate(() => window.__LIVA_EDITOR__!.draft)).toContainEqual(
+    const previous = await draft()
+    expect(previous).toContainEqual(
       expect.objectContaining({ op: 'timing', value: 'tween(duration: 600, easing: easeOut)' }),
     )
+
+    await page.getByLabel('Track duration', { exact: true }).fill('700')
+    let release!: () => void
+    const cancelled = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/__liva/editor',
+      async (route) => {
+        const response = await route.fetch()
+        await cancelled
+        await route.fulfill({ response })
+      },
+      { times: 1 },
+    )
+
+    const pending = page.waitForRequest('**/__liva/editor')
+    try {
+      await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
+      const request = (await pending).postDataJSON()
+      expect(request.sequence).toEqual(expect.any(Number))
+      expect(request.action).toBe('preview')
+      expect(request.edits).toEqual([
+        ...previous,
+        expect.objectContaining({ op: 'timing', value: 'tween(duration: 700, easing: easeOut)' }),
+      ])
+
+      if (action === 'end') {
+        await page.getByRole('button', { name: 'End preview' }).click()
+      } else {
+        await frame.getByRole('switch', { name: 'Product updates' }).click()
+        await expectMessage(page, 'Application state superseded')
+      }
+
+      expect(await draft()).toEqual(request.edits)
+    } finally {
+      release()
+    }
+
+    const request = await pending
+    const response = await request.response()
+
+    if (!response) {
+      throw new Error('Missing preview response')
+    }
+
+    expect(response.ok()).toBe(true)
+    expect((await response.json()).sequence).toBe(request.postDataJSON().sequence)
+
+    // The form restores the previous draft only after processing the cancelled preview.
+    await expect.poll(draft).toEqual(previous)
+    expect(await previewActive()).toBe(false)
   }
 })
 
