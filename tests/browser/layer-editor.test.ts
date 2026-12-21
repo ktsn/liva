@@ -163,6 +163,22 @@ saveTest(
     await page.getByLabel('Keyframe easing expression', { exact: true }).fill('stepStart')
     await page.getByRole('button', { name: 'Add keyframe', exact: true }).click()
     await expectMessage(page, 'Previewing')
+
+    // Seeking already shows Previewing. With stepStart the midpoint can show the destination.
+    const track = application(page).getByRole('switch', { name: 'Notifications', exact: true })
+
+    await expect
+      .poll(() =>
+        track.evaluate((element) =>
+          element
+            .getAnimations()
+            .flatMap(({ effect }) =>
+              effect instanceof KeyframeEffect ? effect.getKeyframes() : [],
+            ),
+        ),
+      )
+      .toContainEqual(expect.objectContaining({ offset: 0.5, backgroundColor: 'purple' }))
+
     await save(page)
 
     const saved = await readFile(file, 'utf8')
