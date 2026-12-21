@@ -1,3 +1,4 @@
+import { editorDefinitions, editorSaveTest } from './editor-save.ts'
 import {
   application,
   expectMessage,
@@ -32,12 +33,6 @@ async function open(page: Page, fixture = false, origin = base) {
     .selectOption(JSON.stringify({ layer: fixture ? 'selection' : 'toggle', index: 0 }))
 }
 
-function editorDefinitions(page: Page) {
-  return application(page).evaluate(() =>
-    [...window.__LIVA_EDITOR__!.entries.values()].map((entry) => entry.binding.definition),
-  )
-}
-
 async function restoreEditorToggle(page: Page, source: string) {
   await writeFile(file, source)
 
@@ -45,24 +40,6 @@ async function restoreEditorToggle(page: Page, source: string) {
 
   // Wait for the restored definition's HMR before another test can open this shared fixture.
   await expect.poll(() => editorDefinitions(page)).toContainEqual(expected)
-}
-
-function editorSaveTest(sourceFile: URL, instances: number) {
-  return test.extend<{ fixture: { file: URL; original: string } }>({
-    async fixture({ page, browserName }, use) {
-      test.skip(browserName !== 'chromium', 'Shared source writes run once')
-      const source = await readFile(sourceFile, 'utf8')
-
-      await use({ file: sourceFile, original: source })
-
-      await writeFile(sourceFile, source)
-
-      const expected = compileSfc(source, sourceFile.pathname, false).result.definitions[0]
-
-      // Keep the exclusive lock until every instance has received the restored definition.
-      await expect.poll(() => editorDefinitions(page)).toEqual(Array(instances).fill(expected))
-    },
-  })
 }
 
 async function seek(page: Page, time: number) {
