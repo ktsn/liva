@@ -1449,9 +1449,16 @@ describe('layer lifecycle composition', () => {
     await new Promise(requestAnimationFrame)
     expect(events).toEqual(['opacity'])
 
-    const [replacement] = element.getAnimations()
+    const animations = element.getAnimations()
+    expect(animations).toHaveLength(1)
+
+    const [replacement] = animations
+    expect(keyframeEffect(replacement).getKeyframes().at(-1)?.scale).toBe('1.4')
+
     replacement.finish()
+
     await expect.poll(() => events).toEqual(['opacity', 'scale'])
+    expect(getComputedStyle(element).scale).toBe('1.4')
     expect(errors).toEqual([])
   })
 
