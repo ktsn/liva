@@ -783,5 +783,43 @@ hmrTest(
         ),
       )
       .toContain('350')
+
+    const button = frame.getByRole('button', { name: /^HMR (true|false)$/ })
+    await expect(button).toHaveText('HMR false')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
+    expect(await frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(false)
+
+    // Sample in the app because the animation can finish before click() returns.
+    const observation = await button.evaluateHandle((element) => {
+      const duration = new Promise<Animation[]>((resolve) => {
+        element.addEventListener('click', () => resolve(element.getAnimations()), {
+          capture: true,
+          once: true,
+        })
+      }).then(async (previous) => {
+        await new Promise(requestAnimationFrame)
+
+        const background = element
+          .getAnimations()
+          .find(
+            (animation) =>
+              !previous.includes(animation) &&
+              animation.effect instanceof KeyframeEffect &&
+              animation.effect.getKeyframes().some((keyframe) => 'backgroundColor' in keyframe),
+          )
+
+        return background?.effect?.getComputedTiming().duration
+      })
+
+      return { duration }
+    })
+
+    await button.click()
+    const duration = await observation.evaluate((result) => result.duration)
+    await observation.dispose()
+
+    expect(duration).toBe(350)
+    await expect(button).toHaveText('HMR true')
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
   },
 )
