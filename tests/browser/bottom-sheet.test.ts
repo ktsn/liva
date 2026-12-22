@@ -415,29 +415,39 @@ test.describe('bottom sheet', () => {
     }
   })
 
-  test('projects fast releases far enough to skip the intermediate snap', async ({ page }) => {
-    await openSheet(page)
-    await sheetHandle(page).press('Home')
-    await expectSnap(page, 0)
-
-    for (const [direction, snap] of [
-      [-1, 2],
-      [1, 0],
+  // With 200ms of projection, the final 100px adds 500px at 40ms and about
+  // 286px at 70ms. Both speeds land well clear of the snap midpoints.
+  for (const { interval, up, down } of [
+    { interval: 16, up: 2, down: 0 },
+    { interval: 40, up: 2, down: 0 },
+    { interval: 70, up: 1, down: 1 },
+  ]) {
+    for (const [key, start, direction, snap] of [
+      ['Home', 0, -1, up],
+      ['End', 2, 1, down],
     ] as const) {
-      // Keep the 16ms input interval independent of parallel browser load.
-      await setGestureTime(page, 1000)
+      test(`projects a release from ${names[start]} to ${names[snap]} with a ${interval}ms final move`, async ({
+        page,
+      }) => {
+        await openSheet(page)
+        await sheetHandle(page).press(key)
+        await expectSnap(page, start)
 
-      const point = await grab(page)
+        // Keep the input interval independent of parallel browser load.
+        await setGestureTime(page, 1000)
 
-      await setGestureTime(page, 1010)
-      await page.mouse.move(point.x, point.y + direction * 80)
-      await setGestureTime(page, 1026)
-      await page.mouse.move(point.x, point.y + direction * 180)
-      await page.mouse.up()
+        const point = await grab(page)
 
-      await expectSnap(page, snap)
+        await setGestureTime(page, 1010)
+        await page.mouse.move(point.x, point.y + direction * 80)
+        await setGestureTime(page, 1010 + interval)
+        await page.mouse.move(point.x, point.y + direction * 180)
+        await page.mouse.up()
+
+        await expectSnap(page, snap)
+      })
     }
-  })
+  }
 
   test('allows unrestricted overdrag at both ends and returns to a snap', async ({ page }) => {
     await openSheet(page)
