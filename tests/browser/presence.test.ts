@@ -639,7 +639,9 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
   await expect(face).toBeVisible()
   await page.waitForFunction(() => document.getAnimations().length === 0)
 
-  await releaseTimedSwipe(page, face, [{ time: 1010, offset: 5 }], 1020)
+  const opening = await releaseTimedSwipe(page, face, [{ time: 1010, offset: 5 }], 1020)
+
+  expect(opening).toEqual({ start: 5, end: 96 })
 
   const displayed = await face.evaluate((element) => {
     const animation = element.getAnimations()[0]
@@ -651,6 +653,10 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
     animation.currentTime = 40
     return parseFloat(getComputedStyle(element).translate)
   })
+
+  expect(displayed).toBeGreaterThan(opening.start)
+  expect(displayed).toBeLessThan(opening.end)
+
   const movingBox = (await face.boundingBox())!
 
   await setGestureTime(page, 2000)
@@ -664,10 +670,15 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
 
   await setGestureTime(page, 2010)
   await page.mouse.move(movingBox.x + 20, movingBox.y + 30)
+
+  const reversed = await face.evaluate((element) => parseFloat(getComputedStyle(element).translate))
+
+  expect(reversed).toBeCloseTo(displayed - 10, 4)
+
   await setGestureTime(page, 2020)
   const closing = await releaseSwipe(page, face)
 
-  expect(closing.end).toBe(0)
+  expect(closing).toEqual({ start: reversed, end: 0 })
 })
 
 test('direct target loops, conditionals, visibility and Motion-root removal share lifecycle semantics', async ({
