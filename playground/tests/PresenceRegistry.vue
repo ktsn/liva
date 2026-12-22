@@ -16,6 +16,7 @@ const rowProps = {
   title: 'Authored attributes',
   onVnodeBeforeMount(vnode: VNode) {
     if (vnode.el instanceof HTMLElement) {
+      // oxlint-disable-next-line liva/no-vue-dom-mutation -- Expose authored VNode hook execution to the browser test.
       vnode.el.dataset.authoredMount = 'true'
     }
   },

@@ -5,11 +5,13 @@ const visible = ref(true)
 const countedHooks = {
   onVnodeBeforeMount(vnode: VNode) {
     if (vnode.el instanceof HTMLElement) {
+      // oxlint-disable-next-line liva/no-vue-dom-mutation -- Expose authored VNode hook execution to the browser test.
       vnode.el.dataset.mounts = String(Number(vnode.el.dataset.mounts ?? 0) + 1)
     }
   },
   onVnodeBeforeUpdate(vnode: VNode) {
     if (vnode.el instanceof HTMLElement) {
+      // oxlint-disable-next-line liva/no-vue-dom-mutation -- Expose authored VNode hook execution to the browser test.
       vnode.el.dataset.updates = String(Number(vnode.el.dataset.updates ?? 0) + 1)
     }
   },
@@ -21,6 +23,7 @@ const rows = [
       title: 'Scoped value',
       onVnodeBeforeMount(vnode: VNode) {
         if (vnode.el instanceof HTMLElement) {
+          // oxlint-disable-next-line liva/no-vue-dom-mutation -- Expose authored VNode hook execution to the browser test.
           vnode.el.dataset.authoredMount = 'true'
         }
       },
