@@ -1,5 +1,5 @@
 import type { Definition, MotionFeature, MotionRuntime } from '@liva-ui/runtime'
-import type { ComponentCustomOptions } from 'vue'
+import type { ComponentCustomOptions, ComponentInternalInstance } from 'vue'
 import type { InstanceBinding, LivaOptions } from './compiled.ts'
 
 export interface RootObservation {
@@ -10,6 +10,7 @@ export interface RootObservation {
 
 export type PrepareObservation<Runtime> = (
   component: ComponentCustomOptions,
+  owner: { $?: ComponentInternalInstance },
 ) => (
   runtime: Runtime,
   hooks: readonly MotionFeature[],
@@ -18,9 +19,18 @@ export type PrepareObservation<Runtime> = (
   registered: () => boolean,
 ) => RootObservation | undefined
 
+function componentName(component: unknown) {
+  if ((typeof component !== 'object' && typeof component !== 'function') || component === null) {
+    return undefined
+  }
+
+  const name: unknown = Reflect.get(component, 'name') || Reflect.get(component, '__name')
+  return typeof name === 'string' && name ? name : undefined
+}
+
 /** Connects optional source identities and observers to the manual Vue entry. */
 export function prepareObservation(options: LivaOptions): PrepareObservation<MotionRuntime> {
-  return (component) => {
+  return (component, owner) => {
     const source = options.source?.(component)
 
     return (runtime, hooks, element, definition, registered) => {
@@ -32,8 +42,16 @@ export function prepareObservation(options: LivaOptions): PrepareObservation<Mot
         return undefined
       }
 
+      // A slot or Transition can be the mounted parent. Vue's VNode context
+      // identifies who authored the component use. Retain only the display name.
+      const vnode = owner.$?.vnode
+      const context: unknown = vnode && Reflect.get(vnode, 'ctx')
+      const consumer: unknown =
+        context && typeof context === 'object' && Reflect.get(context, 'type')
+      const name = componentName(consumer) ?? componentName(component)
       const binding = {
         label: definition.name,
+        component: name,
         source,
         runtime,
         ...(inspection && { inspection }),

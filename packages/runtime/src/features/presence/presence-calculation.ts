@@ -12,6 +12,13 @@ import {
 } from '../../execution/presentation-planner.ts'
 import type { PresencePhase } from '../../execution/presence-contracts.ts'
 
+const presencePrefix = '@presence:'
+
+/** An ordinary replacement can still owe completion to a presence operation. */
+export function isPresenceDeclaration(track: ResolvedTrack) {
+  return track.owner?.startsWith(presencePrefix) === true
+}
+
 /** Authored target and canonical property address within one physical receiver. */
 export function presencePropertyKey(receiver: number, target: string, property: string): string {
   return layerPropertyKey(layerPropertyKey(String(receiver), target), property)
@@ -136,7 +143,7 @@ export function normalizePresenceLayers(input: {
       return []
     }
 
-    const owner = `@presence:${input.operation}:${input.index}`
+    const owner = `${presencePrefix}${input.operation}:${input.index}`
 
     return [
       {

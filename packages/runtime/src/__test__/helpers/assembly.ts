@@ -4,7 +4,7 @@ import { installMotionFeatures } from '../../execution/motion-features.ts'
 import { layoutFeature } from '../../features/layout/index.ts'
 import { presenceFeature } from '../../features/presence/index.ts'
 import * as builtins from './builtins.ts'
-import { createPreviewFeature } from '../../features/preview/index.ts'
+import { createPreviewFeature, type PlaybackObserver } from '../../features/preview/index.ts'
 import type { Definition } from '../../model/definition.ts'
 import type { RuntimeDiagnostic } from '../../execution/execution-contracts.ts'
 import type { AppFeature, FeatureAppContext } from '../../execution/feature.ts'
@@ -25,13 +25,14 @@ export function assembleRuntime(
   definition: Definition,
   inputs: Readonly<Record<string, unknown>> = {},
   report: (diagnostic: RuntimeDiagnostic) => void = console.warn,
+  observe?: PlaybackObserver,
 ) {
   const app = testAppContext(report)
   const features = builtins.testMotionFeatures(
     (...args) => builtins.callBuiltin(...args),
     ['resource', 'testSource'],
   )
-  const preview = createPreviewFeature(features)
+  const preview = createPreviewFeature(features, observe)
   const executor = new BrowserExecutor(report)
   const motion = { browser: executor }
   const layout = layoutFeature.setupApp(app).setupMotion(motion)

@@ -27,6 +27,8 @@ export class PreviewExecution implements PresentationSession {
   #snapshotReleases?: (() => void)[]
   mode: PresentationSession['mode'] = 'live'
 
+  beforePlayback?: PresentationSession['beforePlayback']
+
   constructor(host: BrowserExecutor) {
     this.#host = host
   }

@@ -15,6 +15,10 @@ export interface PreviewOperation {
 
 /** Resolves and previews explicit compositions without advancing live Motion state. */
 export interface RuntimeInspection {
+  /** Whether the same ordered receivers are bound and animated targets are visible for history playback. */
+  matchesReceivers?(
+    receivers: readonly { id: number; target: string; animated: boolean }[],
+  ): boolean
   /** Resolves an enter or leave transition against the supplied ordinary composition. */
   inspectLifecycle(
     phase: 'enter' | 'leave',
@@ -37,6 +41,15 @@ export interface RuntimeInspection {
     transitions?: readonly CompositionTransition[],
     definition?: Definition,
     phase?: 'enter' | 'leave',
+    /** Restrict playback to recorded canonical components. Values override even explicit
+     * first frames on interrupted starts. Omit a value to use an edited first frame. */
+    initial?: readonly {
+      target: string
+      component: string
+      property: string
+      value?: string
+      index: number
+    }[],
   ): PreviewOperation
 
   /** Previews an enter or leave transition without participating in host removal. */

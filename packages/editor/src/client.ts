@@ -36,7 +36,7 @@ export function createDevPlugin(token: string, hot: ImportMeta['hot']) {
   window.frameElement?.dispatchEvent(new Event('liva-connect'))
 
   return createCompiledLivaPlugin({
-    features: [createPreviewFeature(standardFeatures)],
+    features: [createPreviewFeature(standardFeatures, controller.record)],
     source: (component) => component.livaSource,
     observe: (event, binding) => {
       /* v8 ignore else -- @preserve: This adapter supplies both the observer and its inspection. */

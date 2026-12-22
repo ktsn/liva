@@ -1375,8 +1375,95 @@ describe('composition and lifecycle previews', () => {
       expect(getComputedStyle(second).opacity).toBe('1')
       expect(errors).toEqual([])
 
+      const composition = assembly.runtime.composition
+      const recorded = assembly.inspection.previewComposition(
+        composition,
+        composition,
+        [],
+        def,
+        phase,
+        [
+          {
+            target: 'body',
+            property: 'opacity',
+            component: 'opacity',
+            index: 1,
+            value: phase === 'enter' ? '0.2' : '1',
+          },
+        ],
+      )
+      recorded.seek(100)
+
+      expect(getComputedStyle(targets.get('body')!).opacity).toBe('1')
+      expect(Number(getComputedStyle(second).opacity)).toBeCloseTo(0.6)
+      recorded.end()
+
       assembly.runtime.dispose()
       expect(() => assembly.inspection.previewLifecycle(phase)).toThrow('mounted')
     },
   )
+})
+
+it('replays a rebased leave from the interrupted sample even with an explicit start', () => {
+  const { inspection, element, runtime } = setup()
+  const composition = runtime.composition
+  const preview = inspection.previewComposition(composition, composition, [], source, 'leave', [
+    { target: 'body', property: 'opacity', component: 'opacity', index: 0, value: '0.6' },
+  ])
+
+  expect(getComputedStyle(element).opacity).toBe('0.6')
+  preview.seek(500)
+  expect(getComputedStyle(element).opacity).toBe('0.3')
+  preview.end()
+})
+
+it('preserves distinct starts in both native and expanded logical shorthands', () => {
+  const definition: Definition = {
+    name: 'offsets',
+    layers: [
+      {
+        name: 'base',
+        timing,
+        targets: [
+          {
+            name: 'body',
+            properties: ['margin-inline', 'inset-inline'].map((name) => ({
+              name,
+              value: { kind: 'literal', value: '0px' },
+            })),
+          },
+        ],
+      },
+    ],
+  }
+  const { inspection, element, runtime } = setup(definition)
+  element.style.position = 'absolute'
+
+  const composition = runtime.composition
+  const preview = inspection.previewComposition(
+    composition,
+    composition,
+    [],
+    definition,
+    undefined,
+    [
+      {
+        target: 'body',
+        property: 'margin-inline',
+        component: 'margin-inline',
+        index: 0,
+        value: '10px 20px',
+      },
+      { target: 'body', property: 'inset-inline', component: 'left', index: 0, value: '12px' },
+      { target: 'body', property: 'inset-inline', component: 'right', index: 0, value: '24px' },
+    ],
+  )
+
+  preview.seek(500)
+  const style = getComputedStyle(element)
+  expect(style.marginLeft).toBe('5px')
+  expect(style.marginRight).toBe('10px')
+  expect(style.left).toBe('6px')
+  expect(style.right).toBe('12px')
+  preview.end()
 })
