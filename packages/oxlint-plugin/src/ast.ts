@@ -1,7 +1,11 @@
 import type { ESTree } from 'vite-plus/lint/plugins'
 
 /** Resolves dot notation and static bracket keys. Dynamic keys have no known method name. */
-export function propertyName(node: ESTree.Node, computed: boolean) {
+export function propertyName(node: ESTree.Node | undefined, computed = true) {
+  if (!node) {
+    return undefined
+  }
+
   if (!computed && node.type === 'Identifier') {
     return node.name
   }

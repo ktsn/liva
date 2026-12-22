@@ -11,6 +11,10 @@ test.afterEach(async ({ page }) => {
   await page.waitForTimeout(250)
 })
 
+function sheetHandle(page: Page) {
+  return page.getByRole('slider', { name: 'Sheet position' })
+}
+
 async function openSheet(page: Page) {
   const errors: string[] = []
 
@@ -22,10 +26,7 @@ async function openSheet(page: Page) {
   })
 
   await page.goto(`${base}/bottom-sheet`)
-  await expect(page.getByRole('slider', { name: 'Sheet position' })).toHaveAttribute(
-    'aria-valuenow',
-    '1',
-  )
+  await expect(sheetHandle(page)).toHaveAttribute('aria-valuenow', '1')
 
   return errors
 }
@@ -33,7 +34,7 @@ async function openSheet(page: Page) {
 async function geometry(page: Page) {
   return page.getByTestId('sheet-frame').evaluate((frame) => {
     const bounds = frame.getBoundingClientRect()
-    const sheet = frame.querySelector('.bottom-sheet')!.getBoundingClientRect()
+    const sheet = frame.querySelector('[data-testid="bottom-sheet"]')!.getBoundingClientRect()
 
     return {
       x: bounds.x,
@@ -46,7 +47,7 @@ async function geometry(page: Page) {
 }
 
 async function expectSnap(page: Page, snap: number) {
-  const handle = page.getByRole('slider', { name: 'Sheet position' })
+  const handle = sheetHandle(page)
 
   await expect(handle).toHaveAttribute('aria-valuenow', String(snap))
   await expect(handle).toHaveAttribute('aria-valuetext', names[snap])
@@ -68,7 +69,7 @@ async function expectSnap(page: Page, snap: number) {
 }
 
 async function grab(page: Page) {
-  const handle = page.getByRole('slider', { name: 'Sheet position' })
+  const handle = sheetHandle(page)
 
   await handle.evaluate((element) => {
     element.removeAttribute('data-before-grab')
@@ -82,7 +83,7 @@ async function grab(page: Page) {
           throw new Error('Expected pointer input')
         }
 
-        const sheet = element.closest('.bottom-sheet')!
+        const sheet = element.closest('[data-testid="bottom-sheet"]')!
 
         element.setAttribute('data-pointer-id', String(event.pointerId))
         element.setAttribute('data-pointer-x', String(event.clientX))
@@ -101,8 +102,8 @@ async function grab(page: Page) {
     element.addEventListener(
       'pointerdown',
       () => {
-        const sheet = element.closest('.bottom-sheet')!
-        const frame = element.closest('.sheet-frame')!
+        const sheet = element.closest('[data-testid="bottom-sheet"]')!
+        const frame = element.closest('[data-testid="sheet-frame"]')!
 
         element.setAttribute('data-after-grab', getComputedStyle(sheet).insetBlockStart)
         element.setAttribute(
@@ -148,9 +149,10 @@ async function grab(page: Page) {
 async function grabExpandingSheet(page: Page, start: () => Promise<void>) {
   // Arm before the input command can return late. Slow the approach from the
   // first running frame so a long frame is less likely to skip to overshoot.
-  const sample = await page.getByRole('slider').evaluateHandle((handle) => {
-    const sheet = handle.closest('.bottom-sheet')!
-    const destination = handle.closest('.sheet-frame')!.getBoundingClientRect().height * 0.1
+  const sample = await sheetHandle(page).evaluateHandle((handle) => {
+    const sheet = handle.closest('[data-testid="bottom-sheet"]')!
+    const destination =
+      handle.closest('[data-testid="sheet-frame"]')!.getBoundingClientRect().height * 0.1
     const result = { sheet, destination, y: 0 }
 
     function observe() {
@@ -220,7 +222,7 @@ test.describe('bottom sheet', () => {
 
     expect(bounds.width).toBe(393)
     expect(bounds.height).toBe(852)
-    await expect(page.getByRole('slider')).toHaveCSS('block-size', '56px')
+    await expect(sheetHandle(page)).toHaveCSS('block-size', '56px')
 
     await page.getByRole('button', { name: 'Save this route' }).click()
 
@@ -235,7 +237,7 @@ test.describe('bottom sheet', () => {
     page,
   }) => {
     const errors = await openSheet(page)
-    const handle = page.getByRole('slider')
+    const handle = sheetHandle(page)
 
     await handle.focus()
 
@@ -272,11 +274,11 @@ test.describe('bottom sheet', () => {
   }) => {
     await openSheet(page)
 
-    const handle = page.getByRole('slider')
+    const handle = sheetHandle(page)
 
     const motion = await handle.evaluateHandle((element) => {
-      const sheet = element.closest('.bottom-sheet')!
-      const height = element.closest('.sheet-frame')!.getBoundingClientRect().height
+      const sheet = element.closest('[data-testid="bottom-sheet"]')!
+      const height = element.closest('[data-testid="sheet-frame"]')!.getBoundingClientRect().height
       const position = () => parseFloat(getComputedStyle(sheet).insetBlockStart)
       const running = () => sheet.getAnimations().find((a) => a.playState === 'running')
       const result = { moving: false, expandingAtHome: false, closing: false }
@@ -387,7 +389,7 @@ test.describe('bottom sheet', () => {
       { position: 213, snap: 2 },
       { position: 212, snap: 2 },
     ]) {
-      const handle = page.getByRole('slider')
+      const handle = sheetHandle(page)
 
       await handle.press('Home')
       await expectSnap(page, 0)
@@ -415,7 +417,7 @@ test.describe('bottom sheet', () => {
 
   test('projects fast releases far enough to skip the intermediate snap', async ({ page }) => {
     await openSheet(page)
-    await page.getByRole('slider').press('Home')
+    await sheetHandle(page).press('Home')
     await expectSnap(page, 0)
 
     for (const [direction, snap] of [
@@ -445,7 +447,7 @@ test.describe('bottom sheet', () => {
       [900, 0],
     ] as const) {
       const point = await grab(page)
-      const handle = page.getByRole('slider')
+      const handle = sheetHandle(page)
 
       await handle.evaluate((element) => {
         element.addEventListener(
@@ -478,10 +480,10 @@ test.describe('bottom sheet', () => {
 
   test('anchors repeated spring regrabs and supports dragging in reverse', async ({ page }) => {
     await openSheet(page)
-    await page.getByRole('slider').press('Home')
+    await sheetHandle(page).press('Home')
     await expectSnap(page, 0)
 
-    let point = await grabExpandingSheet(page, () => page.getByRole('slider').press('End'))
+    let point = await grabExpandingSheet(page, () => sheetHandle(page).press('End'))
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const before = (await geometry(page)).sheetY
@@ -502,7 +504,7 @@ test.describe('bottom sheet', () => {
     test(`returns to the interrupted destination after ${cancellation}`, async ({ page }) => {
       await openSheet(page)
 
-      const handle = page.getByRole('slider')
+      const handle = sheetHandle(page)
 
       await handle.press('Home')
       await expectSnap(page, 0)
@@ -532,7 +534,7 @@ test.describe('bottom sheet', () => {
     await openSheet(page)
 
     const content = page.getByLabel('Places to explore')
-    const handle = page.getByRole('slider')
+    const handle = sheetHandle(page)
 
     await content.hover()
     await page.mouse.wheel(0, 400)
@@ -565,15 +567,15 @@ test.describe('bottom sheet', () => {
     expect(Math.abs(bounds.height / bounds.width - 852 / 393)).toBeLessThan(0.001)
 
     await expectSnap(page, 1)
-    await page.getByRole('slider').press('Home')
+    await sheetHandle(page).press('Home')
     await expectSnap(page, 0)
-    await expect(page.getByRole('slider')).toHaveCSS('block-size', '56px')
+    await expect(sheetHandle(page)).toHaveCSS('block-size', '56px')
     await page.getByRole('button', { name: 'Save this route' }).click()
     await expect(page.getByRole('button', { name: 'Route saved' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    await page.getByRole('slider').press('End')
+    await sheetHandle(page).press('End')
     await expectSnap(page, 2)
     await page.setViewportSize({ width: 400, height: 900 })
     await expectSnap(page, 2)
@@ -631,7 +633,7 @@ test.describe('bottom sheet', () => {
     }
 
     await expectAnimatedSnap(() => page.mouse.up(), 2)
-    await expectAnimatedSnap(() => page.getByRole('slider').press('Home'), 0)
+    await expectAnimatedSnap(() => sheetHandle(page).press('Home'), 0)
   })
 
   test('prevents header drag text selection while preserving native content selection', async ({
@@ -649,7 +651,7 @@ test.describe('bottom sheet', () => {
       expect(await page.evaluate(() => getSelection()?.toString())).toBe('')
     }
 
-    await page.getByRole('slider').press('End')
+    await sheetHandle(page).press('End')
     await expectSnap(page, 2)
     await page.getByText('Make a little room for discovery.').dblclick()
 
@@ -662,7 +664,7 @@ test.describe('bottom sheet', () => {
     await dragTo(page, 180)
     await expectSnap(page, 2)
 
-    await expect(page.getByRole('slider')).toBeFocused()
+    await expect(sheetHandle(page)).toBeFocused()
 
     await page.keyboard.press('ArrowDown')
 
@@ -681,7 +683,7 @@ test.describe('bottom sheet', () => {
     await openSheet(page)
 
     const session = await context.newCDPSession(page)
-    const box = (await page.getByRole('slider').boundingBox())!
+    const box = (await sheetHandle(page).boundingBox())!
     const x = box.x + box.width / 2
     const y = box.y + 28
 

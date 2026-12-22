@@ -374,21 +374,25 @@ test('uses one scroll area for all motion buttons and anchors each transition gr
   await page.setViewportSize({ width: 760, height: 460 })
   await openEditor(page, '/layout-animation')
   const list = page.getByRole('list', { name: 'Preview instance' })
-  const rows = list.getByRole('button')
+  await expect(list.getByRole('button')).toHaveCount(4)
+  const rows = list.getByRole('button', { name: / · topic(Order)?$/ })
   await expect(rows).toHaveCount(4)
   await expect(list).toHaveCSS('overflow-y', 'visible')
-  const motions = page.locator('.motions')
+  const motions = page.getByTestId('motions')
   await expect.poll(() => motions.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
 
   await rows.nth(2).press('ArrowDown')
   await expect(rows.last()).toBeFocused()
   await page.keyboard.press('Space')
-  await expect(list.getByRole('button', { pressed: true })).toContainText('topicOrder')
+  await expect(list.getByRole('button', { pressed: true })).toHaveCount(1)
+  await expect(list.getByRole('button', { name: /topicOrder$/, pressed: true })).toContainText(
+    'topicOrder',
+  )
 
   await openEditor(page, '/interactive-button')
   await page.getByRole('button', { name: '＋ Add change' }).click()
   await page.getByRole('button', { name: 'selected On', exact: true }).click()
-  const graph = page.locator('.graph')
+  const graph = page.getByRole('region', { name: / graph$/ })
   for (const name of ['Enable hover', 'Enable selected', '＋ Add change', 'Set end state']) {
     const trigger = page.getByRole('button', { name, exact: true })
     await trigger.press('Enter')
@@ -441,5 +445,5 @@ test('uses one scroll area for all motion buttons and anchors each transition gr
   await expect(end).toBeFocused()
 
   await add.press('Enter')
-  await expect.poll(() => graph.locator('.map').evaluate((el) => el.scrollTop)).toBe(0)
+  await expect(graph.getByRole('button', { name: 'base On', exact: true })).toBeInViewport()
 })

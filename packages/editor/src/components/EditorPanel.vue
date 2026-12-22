@@ -16,6 +16,7 @@ const { controller, scale = 1 } = defineProps<{
 const summary = useTemplateRef<HTMLElement>('summary')
 const instances = useTemplateRef<HTMLUListElement>('instances')
 const picking = ref(false)
+const disconnectHistory = controller.connectHistory()
 const highlight = ref<{ left: number; top: number; width: number; height: number }>()
 
 function show(id?: string) {
@@ -76,7 +77,8 @@ function snapshot() {
       id: entry.id,
       label: `${entry.label} · ${entry.binding.definition.name}`,
     })),
-    selectedId: controller.selected?.id ?? '',
+    history: controller.history,
+    selectedId: controller.historical?.id ?? controller.selected?.id ?? '',
     inspection: controller.inspection,
     stale: controller.stale,
     error: controller.errorMessage,
@@ -123,14 +125,23 @@ function select(id: string, reveal = false) {
 function selectFirst() {
   const first = state.value.entries[0]
 
-  if (first && !controller.entries.has(state.value.selectedId) && !controller.draft.length) {
+  if (
+    first &&
+    !controller.historical &&
+    !controller.entries.has(state.value.selectedId) &&
+    !controller.draft.length
+  ) {
     select(first.id)
   }
 }
 
 function escape(event: KeyboardEvent) {
   if (event.key === 'Escape') {
-    cancelPick()
+    if (picking.value) {
+      cancelPick()
+    } else if (controller.historical && !controller.draft.length) {
+      select('')
+    }
   }
 }
 
@@ -143,6 +154,7 @@ onScopeDispose(() => {
   window.removeEventListener('keydown', escape)
   controller.endPreview()
   unsubscribe()
+  disconnectHistory()
 })
 </script>
 
@@ -150,7 +162,7 @@ onScopeDispose(() => {
   <section aria-label="Liva motion editor" class="panel">
     <Teleport :to="motionsHost" :disabled="!motionsHost">
       <div>
-        <div class="top"><strong>Motions</strong>
+        <div class="top" data-testid="motions-header"><strong>Motions</strong>
           <AppButton
             aria-label="Pick motion"
             compact
@@ -184,6 +196,21 @@ onScopeDispose(() => {
           </li>
         </ul>
         <div ref="summary" />
+        <section aria-label="History" class="history">
+          <strong class="history-title">History</strong>
+          <ul class="instance">
+            <li v-for="item in state.history" :key="item.id">
+              <AppButton
+                class="motion"
+                :aria-pressed="item.id === state.selectedId"
+                @click="select(item.id === state.selectedId ? '' : item.id)"
+              >
+                {{ item.name }}
+                <span class="component-name">{{ item.label }}</span>
+              </AppButton>
+            </li>
+          </ul>
+        </section>
       </div>
     </Teleport>
     <Teleport v-if="surface" :to="surface">
@@ -199,6 +226,7 @@ onScopeDispose(() => {
       <div
         v-if="highlight"
         class="highlight"
+        data-testid="motion-highlight"
         :style="{
           left: highlight.left + 'px',
           top: highlight.top + 'px',
@@ -261,6 +289,20 @@ onScopeDispose(() => {
   padding: 5px;
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+.history {
+  border-block-start: 1px solid var(--liva-border-panel);
+}
+
+.history-title {
+  display: block;
+  padding: 10px 12px;
+}
+
+.component-name {
+  display: block;
+  color: var(--liva-text-muted);
 }
 
 .top {

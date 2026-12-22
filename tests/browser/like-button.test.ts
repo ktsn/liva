@@ -62,12 +62,12 @@ async function expectCelebration(
 
   expect(
     await button
-      .locator('.spark')
+      .getByTestId('spark')
       .first()
       .evaluate((spark) => Number(getComputedStyle(spark).opacity)),
   ).toBeGreaterThan(0)
   expect(
-    await button.locator('.heart').evaluate((heart) => Number(getComputedStyle(heart).scale)),
+    await button.getByTestId('heart').evaluate((heart) => Number(getComputedStyle(heart).scale)),
   ).toBeGreaterThan(1)
 
   if (interrupt) {
@@ -100,8 +100,8 @@ test.describe('like button', () => {
     const errors = await openLikeDemo(page)
 
     const button = page.getByRole('button', { name: 'Like', exact: true })
-    const heart = button.locator('.heart')
-    const particles = button.locator('.spark')
+    const heart = button.getByTestId('heart')
+    const particles = button.getByTestId('spark')
 
     await expect(button).toHaveAttribute('aria-pressed', 'false')
 
@@ -131,16 +131,16 @@ test.describe('like button', () => {
     await expectCelebration(button, pressSpace, true)
     await expectCelebration(button, pressSpace)
 
-    await expect(button.locator('.heart')).toHaveCSS('color', 'rgb(213, 75, 112)')
+    await expect(button.getByTestId('heart')).toHaveCSS('color', 'rgb(213, 75, 112)')
 
     await pressAndExpectLiked(page, 'Space', false)
 
-    await expect(button.locator('.heart')).toHaveCSS('color', 'rgb(123, 137, 129)')
+    await expect(button.getByTestId('heart')).toHaveCSS('color', 'rgb(123, 137, 129)')
 
     await expect
       .poll(() => button.evaluate((element) => element.getAnimations({ subtree: true }).length))
       .toBe(0)
-    await expect(button.locator('.spark').first()).toHaveCSS('opacity', '0')
+    await expect(button.getByTestId('spark').first()).toHaveCSS('opacity', '0')
     expect(errors).toEqual([])
   })
 })

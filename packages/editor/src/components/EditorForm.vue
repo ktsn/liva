@@ -53,9 +53,11 @@ const selectedBinding = props.controller.selected!.binding
 const selectedInspection = shallowRef(selectedBinding.inspection)
 // Read the selected instance's accepted interaction values. Window events also
 // fire for unrelated components and may coincide with a persistent input change.
-const interactions = (selectedBinding.definition.letBindings ?? []).filter(
-  ({ initializer }) => initializer.kind === 'call' && initializer.function === 'interaction',
-)
+const interactions = props.controller.historical
+  ? []
+  : (selectedBinding.definition.letBindings ?? []).filter(
+      ({ initializer }) => initializer.kind === 'call' && initializer.function === 'interaction',
+    )
 
 function pointerSnapshot() {
   const values = selectedBinding.runtime.environment.values()
@@ -66,16 +68,17 @@ function pointerSnapshot() {
 }
 
 let pointer = pointerSnapshot()
-const initialComposition = selectedBinding.runtime.composition
+const recording = props.controller.historical
+const initialComposition = recording?.from ?? selectedBinding.runtime.composition
 const compositionFrom = shallowRef(copyComposition(initialComposition))
 const live = shallowRef(copyComposition(initialComposition))
-const following = ref(true)
-const compositionTo = shallowRef(destination(model.value, initialComposition))
-const chosen = shallowRef<CompositionTransition[]>([])
+const following = ref(!recording)
+const compositionTo = shallowRef(recording?.to ?? destination(model.value, initialComposition))
+const chosen = shallowRef<CompositionTransition[]>(recording?.transitions ?? [])
 const identities = computed(() =>
   routes(model.value, compositionFrom.value, compositionTo.value, chosen.value),
 )
-const phase = ref<LifecyclePhase>()
+const phase = ref<LifecyclePhase | undefined>(recording?.phase)
 const expanded = ref<string[]>([])
 const selected = ref<{ target: string; property: string; offset?: number; pending?: boolean }>()
 const busy = ref(false)
@@ -108,7 +111,16 @@ const timelineResult = computed(() => {
     return { tracks: [], error }
   }
 })
-const tracks = computed(() => timelineResult.value.tracks)
+const tracks = computed(() => {
+  const all = timelineResult.value.tracks
+  return recording
+    ? all.filter((track) =>
+        recording.initial.some(
+          (item) => item.target === track.target && item.property === track.property,
+        ),
+      )
+    : all
+})
 
 const duration = computed(() => Math.max(0, ...tracks.value.map((track) => track.duration)))
 const { time, playing, speed, loop, stop, seek, play, setPreferences } = usePlayback(
@@ -285,7 +297,8 @@ async function prepare() {
     }
 
     if (current !== generation || !props.controller.previewActive) {
-      return false
+      // Dismissing history while validation is in flight must not discard typed edits.
+      return recording ? undefined : false
     }
 
     props.controller.seek(time.value)
@@ -309,7 +322,7 @@ async function editComposition(edits: Edit[]) {
   props.controller.setDraft(candidate)
   const succeeded = await prepare()
 
-  if (!succeeded && props.controller.draft === candidate) {
+  if (succeeded === false && props.controller.draft === candidate) {
     props.controller.setDraft(previous)
   }
 
@@ -481,6 +494,7 @@ onScopeDispose(() => {
   <Teleport :to="timelineHost" :disabled="!timelineHost">
     <div class="playback">
       <CompositionSelectors
+        v-if="!recording"
         :layers="layers"
         :from="compositionFrom"
         :to="compositionTo"

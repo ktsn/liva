@@ -1,4 +1,4 @@
-import { propertyName } from '../property-name.ts'
+import { propertyName } from '../ast.ts'
 import { defineRule, type ESTree, type Scope } from 'vite-plus/lint/plugins'
 
 const restrictedMethods = new Set([

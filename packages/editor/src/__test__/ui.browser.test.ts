@@ -1766,7 +1766,7 @@ it('reports inspection failures when an instance is selected', async () => {
     expect(log).toHaveBeenCalledWith('[Liva editor]', error)
 
     offline = false
-    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
+    button('Test motion · toggle').click()
     await expect.poll(() => controller.inspection).toBeDefined()
   } finally {
     log.mockRestore()
@@ -1781,15 +1781,15 @@ it('scrolls the application only for offscreen manual selections', async () => {
 
   try {
     bounds.mockReturnValue(undefined)
-    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
+    button('Test motion · toggle').click()
 
     const rect = new DOMRect(0, 0, 10, 10)
     bounds.mockReturnValue(rect)
-    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
+    button('Test motion · toggle').click()
     expect(scroll).not.toHaveBeenCalled()
 
     rect.y = window.innerHeight
-    host!.querySelector<HTMLButtonElement>('.instance button')!.click()
+    button('Test motion · toggle').click()
     expect(scroll).toHaveBeenCalledWith(0, (window.innerHeight + rect.height) / 2)
   } finally {
     bounds.mockRestore()
@@ -1973,7 +1973,7 @@ it('highlights the hovered motion and picks the smallest containing instance', a
   await tick()
   const second = [...controller.entries.values()][1]
 
-  const rows = host!.querySelectorAll<HTMLButtonElement>('.instance li button')
+  const rows = host!.querySelectorAll<HTMLButtonElement>('[aria-label="Preview instance"] button')
   rows[0].focus()
   await userEvent.keyboard('{ArrowUp}{ArrowDown}{ArrowDown}')
   expect(document.activeElement).toBe(rows[1])
@@ -1982,10 +1982,12 @@ it('highlights the hovered motion and picks the smallest containing instance', a
 
   rows[0].dispatchEvent(new PointerEvent('pointerenter'))
   await tick()
-  expect(host!.querySelector<HTMLElement>('.highlight')?.style.width).toBe('160px')
+  expect(host!.querySelector<HTMLElement>('[data-testid="motion-highlight"]')?.style.width).toBe(
+    '160px',
+  )
   rows[0].dispatchEvent(new PointerEvent('pointerleave'))
   await tick()
-  expect(host!.querySelector('.highlight')).toBeNull()
+  expect(host!.querySelector('[data-testid="motion-highlight"]')).toBeNull()
 
   await click('Pick motion')
   await userEvent.keyboard('{Escape}')
@@ -2002,7 +2004,9 @@ it('highlights the hovered motion and picks the smallest containing instance', a
   const point = { clientX: bounds.left + 30, clientY: bounds.top + 30 }
   picker.dispatchEvent(new PointerEvent('pointermove', point))
   await tick()
-  expect(host!.querySelector<HTMLElement>('.highlight')?.style.width).toBe('40px')
+  expect(host!.querySelector<HTMLElement>('[data-testid="motion-highlight"]')?.style.width).toBe(
+    '40px',
+  )
 
   picker.dispatchEvent(new MouseEvent('click', point))
   await tick()

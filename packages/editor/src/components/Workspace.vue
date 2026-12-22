@@ -180,10 +180,10 @@ onScopeDispose(disconnect)
         <option v-for="zoom in zooms" :key="zoom" :value="zoom">{{ zoom }}%</option>
       </AppSelect>
     </header>
-    <div ref="motions" class="motions" />
+    <div ref="motions" class="motions" data-testid="motions" />
     <ResizeHandle aria-label="Resize motions" axis="x" @start="begin" @move="resizeMotions" />
     <div ref="stage" class="stage">
-      <div class="scroll">
+      <div class="scroll" data-testid="preview-scroll">
         <!-- Round the clipping surface outwards to contain fractional transformed edges. -->
         <div
           class="sheet"
