@@ -20,7 +20,7 @@ export type PrepareObservation<Runtime> = (
 ) => RootObservation | undefined
 
 function componentName(component: unknown) {
-  if (!component || (typeof component !== 'object' && typeof component !== 'function')) {
+  if ((typeof component !== 'object' && typeof component !== 'function') || component === null) {
     return undefined
   }
 

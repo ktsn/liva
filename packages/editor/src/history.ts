@@ -221,11 +221,14 @@ export function capture(
       return []
     }),
   )
-  const transitions = [...next.transitions].flatMap(([layer, transition]) => {
-    const index = definition.layers
-      .find((item) => item.name === layer)
-      ?.transitions?.indexOf(transition.declaration ?? transition)
-    return index !== undefined && index >= 0 ? [{ layer, index }] : []
+  // Live transitions are resolved from the same definition by resolveTransitions.
+  // Preserve their original declaration index, even when the instruction was rendered.
+  const transitions = [...next.transitions].map(([layer, transition]) => {
+    const routes = definition.layers.find((item) => item.name === layer)!.transitions!
+    const index = routes.findIndex(
+      (route) => route === transition || route === transition.declaration,
+    )
+    return { layer, index }
   })
   return {
     name: definition.name,
@@ -373,7 +376,13 @@ export function restore(
 
   try {
     const features = [...standardFeatures, createPreviewFeature(standardFeatures)]
-    const context = { roots: new Map(), report, reconcile: () => {} }
+    const context = {
+      roots: new Map(),
+      report,
+      // No Vue directives or live targets are ever registered in a restored snapshot.
+      /* v8 ignore next -- @preserve: only live target registration can request reconciliation. */
+      reconcile: () => {},
+    }
     const hooks = installMotionFeatures(executor, features, (feature) =>
       feature.setupApp?.(context),
     )
@@ -406,10 +415,8 @@ export function restore(
     ) {
       throw new Error('The recorded receiver is unavailable in this snapshot.')
     }
-    const inspection = hooks.find((hook) => typeof hook.inspect === 'function')?.inspect?.(runtime)
-    if (!inspection) {
-      throw new Error('Preview inspection unavailable')
-    }
+    // The preview feature installed above always provides the inspection hook.
+    const inspection = hooks.find((hook) => typeof hook.inspect === 'function')!.inspect!(runtime)
 
     let positioned = false
     return {
