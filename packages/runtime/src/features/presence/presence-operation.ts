@@ -80,7 +80,7 @@ export class PresenceOperation implements EffectOwner {
   }
 
   readonly #phase: PresencePhase
-  private readonly report: (error: unknown) => void
+  readonly #report: (error: unknown) => void
 
   constructor(
     captures: readonly PresenceCapture[],
@@ -88,7 +88,7 @@ export class PresenceOperation implements EffectOwner {
     report: (error: unknown) => void = console.error,
   ) {
     this.#phase = phase
-    this.report = report
+    this.#report = report
 
     const seen = new Set<PresenceCapture>()
 
@@ -160,7 +160,7 @@ export class PresenceOperation implements EffectOwner {
 
     this.#ended = true
     this.#effects.clear()
-    this.complete(result)
+    this.#complete(result)
   }
 
   #check() {
@@ -233,19 +233,19 @@ export class PresenceOperation implements EffectOwner {
     }
 
     this.end('failed')
-    this.report(error)
+    this.#report(error)
   }
 
   cancel(reason: 'superseded' | 'owner-teardown') {
     this.end(reason)
   }
 
-  private complete(result: PresenceResult) {
+  #complete(result: PresenceResult) {
     for (const [participant, captures] of this.#participants) {
       try {
         participant.end(this, result, captures)
       } catch (error) {
-        this.report(error)
+        this.#report(error)
       }
     }
 

@@ -10,12 +10,12 @@ export class CompletionGroup<Result extends string> {
   #ended = false
   #scheduled = false
 
-  private readonly completed: Result
-  private readonly settle: (result: Result) => void
+  readonly #completed: Result
+  readonly #settle: (result: Result) => void
 
   constructor(completed: Result, settle: (result: Result) => void) {
-    this.completed = completed
-    this.settle = settle
+    this.#completed = completed
+    this.#settle = settle
   }
 
   get isFinished() {
@@ -50,7 +50,7 @@ export class CompletionGroup<Result extends string> {
 
     this.#ended = true
     this.#effects.clear()
-    this.settle(result)
+    this.#settle(result)
   }
 
   #check() {
@@ -64,7 +64,7 @@ export class CompletionGroup<Result extends string> {
       this.#scheduled = false
 
       if (!this.#ended && this.#effects.size === 0) {
-        this.end(this.completed)
+        this.end(this.#completed)
       }
     })
   }

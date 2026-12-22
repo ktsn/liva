@@ -718,6 +718,7 @@ describe('Executor temporary layout ownership', () => {
     'notification',
     'combined',
   ] as const)('finishes independent final Runtime cleanup after a %s failure', (failure) => {
+    const requestedFrame = vi.spyOn(window, 'requestAnimationFrame')
     const cancelledFrame = vi.spyOn(window, 'cancelAnimationFrame')
     const definition = layoutDefinition()
     const source: PropertyIRDefinition = {
@@ -748,7 +749,7 @@ describe('Executor temporary layout ownership', () => {
     independent.currentTime = 333
     assembly.runtime.updateParameters({ active: true })
     const ordinary = [...nativeEffects(assembly.executor)]
-    const frame: unknown = Reflect.get(assembly.executor, 'referenceFrame')
+    const frame = requestedFrame.mock.results.at(-1)?.value
     assembly.layout.layoutTransform(root, 'scale(.5)')
     const output = root
       .getAnimations()
@@ -847,6 +848,7 @@ describe('Executor temporary layout ownership', () => {
       restore.mockRestore()
       assembly.layout.layoutCleanup()
       independent.cancel()
+      requestedFrame.mockRestore()
       cancelledFrame.mockRestore()
     }
   })
