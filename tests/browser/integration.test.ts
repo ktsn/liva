@@ -789,37 +789,46 @@ hmrTest(
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     expect(await frame.evaluate(() => window.__LIVA_EDITOR__!.previewActive)).toBe(false)
 
-    // Sample in the app because the animation can finish before click() returns.
-    const observation = await button.evaluateHandle((element) => {
-      const duration = new Promise<Animation[]>((resolve) => {
-        element.addEventListener('click', () => resolve(element.getAnimations()), {
-          capture: true,
-          once: true,
+    async function clickAndReadDuration() {
+      // Sample in the app because the animation can finish before click() returns.
+      const observation = await button.evaluateHandle((element) => {
+        const duration = new Promise<Animation[]>((resolve) => {
+          element.addEventListener('click', () => resolve(element.getAnimations()), {
+            capture: true,
+            once: true,
+          })
+        }).then(async (previous) => {
+          await new Promise(requestAnimationFrame)
+
+          const background = element
+            .getAnimations()
+            .find(
+              (animation) =>
+                !previous.includes(animation) &&
+                animation.effect instanceof KeyframeEffect &&
+                animation.effect.getKeyframes().some((keyframe) => 'backgroundColor' in keyframe),
+            )
+
+          return background?.effect?.getComputedTiming().duration
         })
-      }).then(async (previous) => {
-        await new Promise(requestAnimationFrame)
 
-        const background = element
-          .getAnimations()
-          .find(
-            (animation) =>
-              !previous.includes(animation) &&
-              animation.effect instanceof KeyframeEffect &&
-              animation.effect.getKeyframes().some((keyframe) => 'backgroundColor' in keyframe),
-          )
-
-        return background?.effect?.getComputedTiming().duration
+        return { duration }
       })
 
-      return { duration }
-    })
+      await button.click()
+      const duration = await observation.evaluate((result) => result.duration)
+      await observation.dispose()
 
-    await button.click()
-    const duration = await observation.evaluate((result) => result.duration)
-    await observation.dispose()
+      return duration
+    }
 
-    expect(duration).toBe(350)
+    expect(await clickAndReadDuration()).toBe(350)
     await expect(button).toHaveText('HMR true')
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
+    await expect.poll(() => button.evaluate((element) => element.getAnimations().length)).toBe(0)
+
+    expect(await clickAndReadDuration()).toBe(50)
+    await expect(button).toHaveText('HMR false')
+    await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
   },
 )
