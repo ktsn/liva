@@ -136,7 +136,9 @@ test.describe('interactive button', () => {
     await expect(button).toBeEnabled()
 
     // Hold the hover tween before a slow round trip to Playwright can let it finish.
-    await button.evaluate((element) => {
+    const hover = await button.evaluateHandle((element) => {
+      const sample: { animation?: Animation; outcome?: Promise<string> } = {}
+
       element.addEventListener(
         'pointerover',
         () => {
@@ -149,23 +151,30 @@ test.describe('interactive button', () => {
               ) {
                 animation.pause()
                 animation.currentTime = Number(effect.getTiming().duration) / 2
+                sample.animation = animation
+                sample.outcome = animation.finished.then(
+                  () => 'finished',
+                  (error) => error.name,
+                )
               }
             }
           })
         },
         { once: true },
       )
+
+      return sample
     })
     await button.hover()
 
-    const entry = await button.evaluate(async (element) => {
+    const entry = await button.evaluate(async (element, sample) => {
       await new Promise(requestAnimationFrame)
 
       return {
         scale: parseFloat(getComputedStyle(element).scale),
-        paused: element.getAnimations().some((animation) => animation.playState === 'paused'),
+        paused: sample.animation?.playState === 'paused',
       }
-    })
+    }, hover)
 
     expect(entry.paused).toBe(true)
     expect(entry.scale).toBeGreaterThan(1)
@@ -173,8 +182,9 @@ test.describe('interactive button', () => {
 
     await page.mouse.move(0, 0)
 
-    await expectBrowserScale(button)
+    await expect(button).toHaveCSS('scale', '1')
     await expect.poll(() => button.evaluate((element) => element.getAnimations().length)).toBe(0)
+    expect(await hover.evaluate(({ outcome }) => outcome)).toBe('AbortError')
   })
 })
 
