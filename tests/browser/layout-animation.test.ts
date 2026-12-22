@@ -32,7 +32,7 @@ async function settled(page: Page) {
             list.getAnimations({ subtree: true }).length === 0 &&
             [
               ...list.querySelectorAll<HTMLElement>(
-                '[data-topic], .topic-card, .topic-content, .topic-details',
+                '[data-topic], [data-testid="topic-card"], [data-testid="topic-content"], [id^="topic-details-"]',
               ),
             ].every((element) => element.style.transform === ''),
         ),
@@ -134,7 +134,7 @@ test.describe('layout transitions consumer', () => {
 
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
-    const card = page.locator('[data-topic="garden"] .topic-card')
+    const card = page.locator('[data-topic="garden"] [data-testid="topic-card"]')
     const details = page.locator('#topic-details-garden')
     const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
 
@@ -236,7 +236,7 @@ test.describe('layout transitions consumer', () => {
 
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
-    const card = page.locator('[data-topic="garden"] .topic-card')
+    const card = page.locator('[data-topic="garden"] [data-testid="topic-card"]')
     const details = page.locator('#topic-details-garden')
     const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
 
@@ -246,7 +246,9 @@ test.describe('layout transitions consumer', () => {
     await page.clock.runFor(64)
 
     const interruption = await card.evaluateHandle(async (node) => {
-      const trigger = node.querySelector<HTMLButtonElement>('.topic-toggle')
+      const trigger = node.querySelector<HTMLButtonElement>(
+        '[aria-controls="topic-details-garden"]',
+      )
       const content = node.querySelector('#topic-details-garden')
 
       if (!(node instanceof HTMLElement) || !trigger || !content) {
@@ -330,7 +332,11 @@ test.describe('layout transitions consumer', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await expect(toggle).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await expect(page.locator('#topic-details-garden').getByRole('link')).toHaveAttribute(
+    await expect(
+      page
+        .locator('#topic-details-garden')
+        .getByRole('link', { name: 'Read about natural CSS layout' }),
+    ).toHaveAttribute(
       'href',
       'https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_display/Flow_layout',
     )
@@ -353,7 +359,9 @@ test.describe('layout transitions consumer', () => {
     const errors = await openDemo(page)
     const toggle = page.getByRole('button', { name: garden, exact: true })
     const link = page.getByRole('link', { name: 'Toggle', exact: true })
-    const card = await page.locator('[data-topic="garden"] .topic-card').elementHandle()
+    const card = await page
+      .locator('[data-topic="garden"] [data-testid="topic-card"]')
+      .elementHandle()
     const closed = await card.evaluate((node) => node.getBoundingClientRect().height)
 
     // Hold layout between frames across the router click. Native tweens can finish independently.
@@ -427,7 +435,9 @@ test.describe('layout transitions consumer', () => {
     }
 
     const lastMove = page.getByRole('button', { name: `Move ${last} down`, exact: true })
-    const reference = page.locator('#topic-details-table').getByRole('link')
+    const reference = page
+      .locator('#topic-details-table')
+      .getByRole('link', { name: 'Read about natural CSS layout' })
     await lastMove.focus()
     // WebKit's native default skips links with plain Tab; Option-Tab includes them.
     await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')

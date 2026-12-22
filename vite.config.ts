@@ -23,6 +23,16 @@ const config = defineViteConfig({
 
     overrides: [
       {
+        files: [
+          'tests/browser/**/*.ts',
+          'scripts/test-production*.ts',
+          'fixtures/consumer/check.ts',
+          '**/*.test.ts',
+          '**/{__test__,__tests__}/**/*.ts',
+        ],
+        rules: { 'liva/require-role-name': 'error', 'liva/no-css-class-in-ui-tests': 'error' },
+      },
+      {
         files: ['packages/runtime/src/**/*.ts'],
         excludeFiles: [
           '**/*.{test,spec}.ts',

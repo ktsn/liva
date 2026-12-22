@@ -150,7 +150,7 @@ onScopeDispose(() => {
   <section aria-label="Liva motion editor" class="panel">
     <Teleport :to="motionsHost" :disabled="!motionsHost">
       <div>
-        <div class="top"><strong>Motions</strong>
+        <div class="top" data-testid="motions-header"><strong>Motions</strong>
           <AppButton
             aria-label="Pick motion"
             compact
@@ -199,6 +199,7 @@ onScopeDispose(() => {
       <div
         v-if="highlight"
         class="highlight"
+        data-testid="motion-highlight"
         :style="{
           left: highlight.left + 'px',
           top: highlight.top + 'px',

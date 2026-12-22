@@ -76,7 +76,7 @@ test('docked timeline scrubs both ways, isolates instances, and yields to applic
     'false',
   )
   await track(page, 'thumb', 'scale')
-  await expect(page.locator('[data-track="thumb.scale"] .key')).toHaveCount(4)
+  await expect(page.locator('[data-track="thumb.scale"]').getByRole('button')).toHaveCount(4)
 
   await seek(page, 350)
   await expect(first).toHaveCSS('background-color', 'rgb(52, 178, 123)')
@@ -135,7 +135,7 @@ test('duration edits preserve frame offsets and spring editing uses typed expres
 
   const thumb = application(page)
     .getByRole('switch', { name: 'Notifications', exact: true })
-    .locator('.thumb')
+    .getByTestId('thumb')
   await expect
     .poll(() =>
       thumb.evaluate((element) => {
@@ -200,7 +200,7 @@ test('playback pauses and End preview releases preview effects while retaining d
 
   const thumb = application(page)
     .getByRole('switch', { name: 'Notifications', exact: true })
-    .locator('.thumb')
+    .getByTestId('thumb')
   const duration = await thumb.evaluate((element) => {
     const scale = element
       .getAnimations()
@@ -352,7 +352,10 @@ test('playback preferences survive form remounts and reset on reload', async ({ 
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 
-  await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
+  await page
+    .getByLabel('Preview instance')
+    .getByRole('button', { name: 'Product updates · toggle', exact: true })
+    .click()
   await expect(page.getByRole('combobox', { name: 'Speed', exact: true })).toHaveValue('0.25')
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
 
@@ -747,7 +750,10 @@ test('selection, discard, ending preview and application updates invalidate pend
 
       if (remount) {
         if (action === 'select') {
-          await page.getByLabel('Preview instance').getByRole('button').nth(1).click()
+          await page
+            .getByLabel('Preview instance')
+            .getByRole('button', { name: 'Product updates · toggle', exact: true })
+            .click()
         } else {
           await discard.click()
         }
@@ -1118,7 +1124,10 @@ editorHmrTest.describe('editor source HMR', () => {
         await page.getByRole('button', { name: 'Apply timing', exact: true }).click()
         await expectMessage(page, 'Previewing')
 
-        const selected = await page.locator('.instance [aria-pressed=true]').innerText()
+        const selectedInstance = page
+          .getByRole('list', { name: /^(Preview|Choose) instance$/ })
+          .locator('[aria-pressed=true]')
+        const selected = await selectedInstance.innerText()
         const draft = await application(page).evaluate(() =>
           JSON.stringify(window.__LIVA_EDITOR__!.draft),
         )
@@ -1133,7 +1142,10 @@ editorHmrTest.describe('editor source HMR', () => {
           await expect(page.getByLabel('Playhead')).toBeVisible()
         } else {
           if (entry.name === 'styles') {
-            await expect(page.locator('.top')).toHaveCSS('padding-inline-start', '21px')
+            await expect(page.getByTestId('motions-header')).toHaveCSS(
+              'padding-inline-start',
+              '21px',
+            )
           } else {
             await expect(page.getByRole('button', { name: 'Toggle thumb tracks' })).toHaveAttribute(
               'aria-expanded',
@@ -1142,7 +1154,7 @@ editorHmrTest.describe('editor source HMR', () => {
           }
         }
 
-        await expect(page.locator('.instance [aria-pressed=true]')).toHaveText(selected)
+        await expect(selectedInstance).toHaveText(selected)
         expect(
           await application(page).evaluate(() => JSON.stringify(window.__LIVA_EDITOR__!.draft)),
         ).toBe(draft)

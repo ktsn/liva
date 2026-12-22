@@ -5,6 +5,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "postcss-selector-parser": "7.2.1",
     "vite-plus": "1.11.1"
   }
 }

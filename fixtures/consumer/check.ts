@@ -37,10 +37,11 @@ async function exercise(server: ViteDevServer | PreviewServer, dev: boolean) {
     if (dev) {
       await page.goto(url + '__liva/')
       await expect(page.getByLabel('Application URL')).toBeVisible()
-      await expect(page.frameLocator('iframe[data-liva-preview]').getByRole('button')).toHaveCSS(
-        'opacity',
-        '0.5',
-      )
+      await expect(
+        page
+          .frameLocator('iframe[data-liva-preview]')
+          .getByRole('button', { name: 'Toggle opacity' }),
+      ).toHaveCSS('opacity', '0.5')
     }
     await page.close()
   } finally {

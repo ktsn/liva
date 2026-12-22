@@ -51,7 +51,7 @@ function layoutReady(expanded: boolean) {
     list.getAnimations({ subtree: true }).length === 0 &&
     [
       ...list.querySelectorAll<HTMLElement>(
-        '[data-topic], .topic-card, .topic-content, .topic-details',
+        '[data-topic], [data-testid="topic-card"], [data-testid="topic-content"], [id^="topic-details-"]',
       ),
     ].every((element) => element.style.transform === '')
   )
@@ -72,7 +72,7 @@ async function layoutPlayback(page: Page) {
   await page.goto(`${base}/layout-animation`)
   const list = page.getByRole('list', { name: 'Topics' })
   const garden = page.getByRole('button', { name: 'A garden in a small space', exact: true })
-  const gardenCard = page.locator('[data-topic="garden"] .topic-card')
+  const gardenCard = page.locator('[data-topic="garden"] [data-testid="topic-card"]')
   await garden.waitFor()
   await settledLayout(page, false)
   const receivers = await page.locator('[data-topic]').elementHandles()
@@ -108,7 +108,9 @@ async function layoutPlayback(page: Page) {
 
   await garden.click()
   await page.waitForFunction(
-    () => document.querySelector<HTMLElement>('[data-topic="garden"] .topic-card')?.style.transform,
+    () =>
+      document.querySelector<HTMLElement>('[data-topic="garden"] [data-testid="topic-card"]')?.style
+        .transform,
   )
   await garden.click()
   await settledLayout(page, false)
@@ -315,7 +317,7 @@ for (const mode of ['production', 'development']) {
     const toggle = page.getByRole('switch', { name: 'Notifications' })
     await toggle.click()
     await page.waitForFunction(() => {
-      const thumb = document.querySelector('.thumb')
+      const thumb = document.querySelector('[data-testid="thumb"]')
       return (
         thumb &&
         parseFloat(getComputedStyle(thumb).translate) === 24 &&

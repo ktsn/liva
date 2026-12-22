@@ -16,7 +16,7 @@ const checked = ref(initialChecked)
     class="switch"
     @click="checked = !checked"
   >
-    <span v-liva-target:thumb class="thumb" />
+    <span v-liva-target:thumb class="thumb" data-testid="thumb" />
   </button>
 </template>
 

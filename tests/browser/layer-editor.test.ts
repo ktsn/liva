@@ -12,9 +12,10 @@ async function openToggleInstance(page: Page) {
   const instances = page.getByLabel('Preview instance', { exact: true })
 
   await instances.getByRole('button', { name: 'Notifications · toggle' }).click()
-  await expect(instances.getByRole('button', { pressed: true })).toHaveText(
-    'Notifications · toggle',
-  )
+  await expect(instances.getByRole('button', { pressed: true })).toHaveCount(1)
+  await expect(
+    instances.getByRole('button', { name: 'Notifications · toggle', pressed: true }),
+  ).toHaveText('Notifications · toggle')
 }
 
 async function openProperty(page: Page) {
@@ -271,7 +272,7 @@ saveTest(
     await expectMessage(page, 'Previewing')
     const first = application(page).getByRole('switch', { name: 'Notifications', exact: true })
     await expect(first).toHaveCSS('opacity', '1')
-    await expect(first.locator('.thumb')).toHaveCSS('opacity', '0.6')
+    await expect(first.getByTestId('thumb')).toHaveCSS('opacity', '0.6')
     expect(await readFile(file, 'utf8')).toBe(grouped)
     await save(page)
     const saved = await readFile(file, 'utf8')
@@ -280,6 +281,6 @@ saveTest(
     expect(saved).toContain('opacity: 0.6')
     expect(saved.match(/@tween\(duration: 100\)/g)).toHaveLength(2)
     await expect(first).toHaveCSS('opacity', '1')
-    await expect(first.locator('.thumb')).toHaveCSS('opacity', '0.6')
+    await expect(first.getByTestId('thumb')).toHaveCSS('opacity', '0.6')
   },
 )
