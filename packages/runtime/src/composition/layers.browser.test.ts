@@ -308,31 +308,56 @@ describe('reactive layer instances', () => {
       }
       const { instance, element, errors } = setup(source)
       instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
-      const obsolete = [...nativeEffects(instance.executor)]
+      const initial = nativeEffects(instance.executor)
 
-      expect(obsolete).toHaveLength(2)
+      expect(initial).toHaveLength(2)
+
+      const [scale, opacity] = initial
+      const { duration, easing } = keyframeEffect(scale).getTiming()
 
       instance.runtime.updateParameters({ hover: true, press: true, size: 1.4 })
 
       expect(getComputedStyle(element).scale).toBe('1.4')
       expect(nativeEffects(instance.executor)).toHaveLength(1)
-      expect(nativeEffects(instance.executor)[0]).toBe(obsolete[1])
-      expect(obsolete[0].playState).toBe('idle')
+      expect(nativeEffects(instance.executor)[0]).toBe(opacity)
+      expect(scale.playState).toBe('idle')
+
+      // Keep opacity running even if the next frame arrives after its duration.
+      opacity.playbackRate = 0
 
       await new Promise(requestAnimationFrame)
+      opacity.playbackRate = 1
 
       expect(getComputedStyle(element).scale).toBe('1.4')
 
       instance.runtime.updateParameters({ hover: true, press: false, size: 1.4 })
 
-      expect(nativeEffects(instance.executor)).toHaveLength(2)
-      const returning = nativeEffects(instance.executor).find(
-        (animation) => animation !== obsolete[1],
-      )
+      const active = nativeEffects(instance.executor)
 
-      expect(returning).toBeDefined()
-      returning!.finish()
-      await returning!.finished
+      expect(active).toHaveLength(2)
+      expect(active).toContain(opacity)
+      expect(opacity.playState).toBe('running')
+
+      const returning = active.find((animation) => animation !== opacity)
+
+      if (!returning) {
+        throw new Error('Expected scale to animate on release')
+      }
+
+      const checkTiming = {
+        tween() {
+          expect(keyframeEffect(returning).getTiming()).toMatchObject({ duration, easing })
+        },
+        spring() {
+          // Momentum can change the duration. Sample the default spring's first overshoot.
+          returning.currentTime = 400
+          expect(Number(getComputedStyle(element).scale)).toBeLessThan(1.2)
+        },
+      }
+
+      checkTiming[kind]()
+      returning.finish()
+      await returning.finished
       await Promise.resolve()
 
       expect(getComputedStyle(element).scale).toBe('1.2')
