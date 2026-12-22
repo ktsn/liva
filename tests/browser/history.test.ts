@@ -178,15 +178,26 @@ test('keeps an edited selection within the last fifty slots during a burst', asy
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Save to source' })).toBeEnabled()
 
-  await toggle.evaluate(async (element) => {
+  const burst = await toggle.evaluate(async (element) => {
     if (!(element instanceof HTMLElement)) {
       throw new Error('Missing toggle')
     }
+
+    const editor = window.__LIVA_EDITOR__!
+    const pinned = editor.historical?.id
+    const starts: string[] = []
+
     for (let i = 0; i < 52; i++) {
       element.click()
       await new Promise(requestAnimationFrame)
+      starts.unshift(editor.history[0].id)
     }
+
+    return { pinned, starts, retained: editor.history.map((entry) => entry.id) }
   })
+
+  expect(new Set([burst.pinned, ...burst.starts]).size).toBe(53)
+  expect(burst.retained).toEqual([...burst.starts.slice(0, 49), burst.pinned])
 
   await expect(rows).toHaveCount(50)
   await expect(rows.last()).toHaveAttribute('aria-pressed', 'true')
