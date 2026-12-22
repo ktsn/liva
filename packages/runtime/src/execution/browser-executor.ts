@@ -221,7 +221,7 @@ export class BrowserExecutor {
       // teardown. Final disposal also retains failed restoration for an explicit
       // Executor retry; other live terminal failures have no later owner.
       if (this.presentationMode === 'live' && !this.disposed) {
-        this.owned.delete(receiver.element)
+        this.#owned.delete(receiver.element)
         this.dirtyProperties.delete(receiver.element)
       }
     }
@@ -252,9 +252,9 @@ export class BrowserExecutor {
   }
 
   readonly dirtyProperties = new Map<HTMLElement, Set<string>>()
-  private referenceFrame?: number
+  #referenceFrame?: number
 
-  private readonly owned = new Map<HTMLElement, OwnedElement>()
+  readonly #owned = new Map<HTMLElement, OwnedElement>()
   #presentationSession?: PresentationSession
 
   get presentationMode(): PresentationMode {
@@ -731,11 +731,11 @@ export class BrowserExecutor {
   }
 
   clearReferenceFrame() {
-    if (this.referenceFrame !== undefined) {
-      cancelAnimationFrame(this.referenceFrame)
+    if (this.#referenceFrame !== undefined) {
+      cancelAnimationFrame(this.#referenceFrame)
     }
 
-    this.referenceFrame = undefined
+    this.#referenceFrame = undefined
   }
 
   #refreshReferences = () => {
@@ -789,13 +789,13 @@ export class BrowserExecutor {
 
   #scheduleReferences() {
     if (
-      this.referenceFrame !== undefined ||
+      this.#referenceFrame !== undefined ||
       !this.active.some((entry) => !entry.preview && entry.reference !== undefined)
     ) {
       return
     }
 
-    this.referenceFrame = requestAnimationFrame(this.#refreshReferences)
+    this.#referenceFrame = requestAnimationFrame(this.#refreshReferences)
   }
 
   cancel(cancelEnter = true, preserveControllerSnapshot = false) {
@@ -840,7 +840,7 @@ export class BrowserExecutor {
 
       this.#hooks.beforeStyleWrite?.(element, property)
 
-      writeOwnedStyle(this.owned, element, property, value, priority)
+      writeOwnedStyle(this.#owned, element, property, value, priority)
 
       getOrAdd(this.dirtyProperties, element, () => new Set<string>()).add(property)
     }
@@ -881,7 +881,7 @@ export class BrowserExecutor {
   restore(preserveLifecycle = false, elements?: ReadonlySet<HTMLElement>) {
     const resume = this.#hooks.beforeStyleRestore?.(elements)
 
-    const owned = [...this.owned].filter(([element]) => !elements || elements.has(element))
+    const owned = [...this.#owned].filter(([element]) => !elements || elements.has(element))
     const protectedValues = preserveLifecycle
       ? owned.flatMap(([element, { written }]) =>
           [...written.keys()]
@@ -914,8 +914,8 @@ export class BrowserExecutor {
     // Rebase retained ownership on the restored baseline. Retired declarations no
     // longer retain old originals when another session continues on the element.
     for (const [element, entry] of owned) {
-      if (this.owned.get(element) === entry) {
-        this.owned.delete(element)
+      if (this.#owned.get(element) === entry) {
+        this.#owned.delete(element)
       }
     }
 
@@ -1158,7 +1158,7 @@ export class BrowserExecutor {
         // Each inline owner is independent, so one CSSOM failure cannot skip the
         // remaining receivers. Failed entries stay retained for an Executor retry.
         releaseResources(
-          [...this.owned.keys()].map(
+          [...this.#owned.keys()].map(
             (element) => () => this.restore(this.#hasRetainedPresentation(), new Set([element])),
           ),
         )

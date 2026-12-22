@@ -54,8 +54,8 @@ interface PreviewCapabilities {
 export class PreviewInspection implements RuntimeInspection {
   readonly #runtime: ResolvedMotionRuntime
   readonly #execution: InspectionExecutionPort
-  private readonly preview: PreviewPort
-  private readonly report: (diagnostic: RuntimeDiagnostic) => void
+  readonly #preview: PreviewPort
+  readonly #report: (diagnostic: RuntimeDiagnostic) => void
 
   readonly #capabilities: PreviewCapabilities
 
@@ -68,9 +68,9 @@ export class PreviewInspection implements RuntimeInspection {
   ) {
     this.#runtime = runtime
     this.#execution = execution
-    this.report = report
+    this.#report = report
     this.#capabilities = capabilities
-    this.preview = preview
+    this.#preview = preview
   }
 
   matchesReceivers(receivers: readonly { id: number; target: string; animated: boolean }[]) {
@@ -90,7 +90,7 @@ export class PreviewInspection implements RuntimeInspection {
     )
   }
 
-  private evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
+  #evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
     return evaluateCandidate(
       this.#runtime,
       this.#capabilities.features,
@@ -196,7 +196,7 @@ export class PreviewInspection implements RuntimeInspection {
     composition: Composition,
     definition = this.#runtime.definition,
   ) {
-    return this.evaluateCandidate(definition, (values) => ({
+    return this.#evaluateCandidate(definition, (values) => ({
       presentation: this.#resolveComposition(definition, values, composition).presentation,
       transition: captureLifecycleDefinition(definition, phase, values),
     }))
@@ -210,7 +210,7 @@ export class PreviewInspection implements RuntimeInspection {
     definition = this.#runtime.definition,
   ): LayerResolution {
     try {
-      return this.evaluateCandidate(definition, (values) => {
+      return this.#evaluateCandidate(definition, (values) => {
         const resolution = this.#resolveComposition(
           definition,
           values,
@@ -265,7 +265,7 @@ export class PreviewInspection implements RuntimeInspection {
         }
       })
     } catch (error) {
-      this.report({ code: 'runtime.inspection', message: String(error), error })
+      this.#report({ code: 'runtime.inspection', message: String(error), error })
       throw error
     }
   }
@@ -288,10 +288,10 @@ export class PreviewInspection implements RuntimeInspection {
       throw new Error('Composition preview requires a mounted layer instance')
     }
 
-    const preview = this.preview
+    const preview = this.#preview
 
     try {
-      const candidate = this.evaluateCandidate(definition, (values) => {
+      const candidate = this.#evaluateCandidate(definition, (values) => {
         const previous = this.#resolveComposition(definition, values, from)
         const next = this.#resolveComposition(definition, values, to, from, transitions)
         const lifecycle = phase ? captureLifecycleDefinition(definition, phase, values) : undefined
@@ -320,7 +320,7 @@ export class PreviewInspection implements RuntimeInspection {
                   previous,
                   targetResolution,
                   values,
-                  (message) => this.report({ code: 'runtime.endpoint', message }),
+                  (message) => this.#report({ code: 'runtime.endpoint', message }),
                   () => true,
                 ),
               ]
@@ -391,10 +391,10 @@ export class PreviewInspection implements RuntimeInspection {
       try {
         preview.abortPreview()
       } catch (error) {
-        this.report({ code: 'runtime.preview-cleanup', message: String(error), error })
+        this.#report({ code: 'runtime.preview-cleanup', message: String(error), error })
       }
       const error = new Error('Could not prepare composition preview', { cause })
-      this.report({ code: 'runtime.preview', message: error.message, error })
+      this.#report({ code: 'runtime.preview', message: error.message, error })
 
       throw error
     }

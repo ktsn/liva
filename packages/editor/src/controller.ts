@@ -38,11 +38,11 @@ export class EditorController {
   readonly entries = new Map<string, Entry>()
   history: Recording[] = []
   historical?: Recording
-  private overlay?: ReturnType<typeof restore>
-  private identities = new WeakMap<RuntimeInspection, Identity>()
+  #overlay?: ReturnType<typeof restore>
+  #identities = new WeakMap<RuntimeInspection, Identity>()
 
   readonly record: PlaybackObserver = (inspection, browser, previous, effects, phase) => {
-    if (!this.connected) {
+    if (!this.#connected) {
       return
     }
 
@@ -52,10 +52,10 @@ export class EditorController {
     }
 
     // A presence enter can play before Vue's mounted hook publishes its source identity.
-    const generation = this.historyGeneration
+    const generation = this.#historyGeneration
     queueMicrotask(() => {
-      const identity = this.identities.get(inspection)
-      if (!identity || generation !== this.historyGeneration) {
+      const identity = this.#identities.get(inspection)
+      if (!identity || generation !== this.#historyGeneration) {
         return
       }
 
@@ -69,7 +69,7 @@ export class EditorController {
       }
       item.bytes = JSON.stringify(item).length * 2
       // Keep an in-progress edit inside both budgets, even during a burst of new starts.
-      const pinned = this.draft.length || this.saving ? this.historical : undefined
+      const pinned = this.draft.length || this.#saving ? this.historical : undefined
       let remaining = 16 * 1024 * 1024 - (pinned?.bytes ?? 0)
       if (item.bytes > remaining) {
         return
@@ -86,14 +86,14 @@ export class EditorController {
       if (this.historical && !this.history.includes(this.historical)) {
         void this.select('')
       }
-      this.notify()
+      this.#notify()
     })
   }
 
-  private historyGeneration = 0
-  private connected = false
+  #historyGeneration = 0
+  #connected = false
   connectHistory() {
-    this.connected = true
+    this.#connected = true
     const dismiss = () => {
       if (this.historical && this.inspection) {
         this.endPreview()
@@ -104,21 +104,21 @@ export class EditorController {
       window.addEventListener(event, dismiss, true)
     }
     return () => {
-      this.connected = false
+      this.#connected = false
       for (const event of events) {
         window.removeEventListener(event, dismiss, true)
       }
-      this.clearHistory()
+      this.#clearHistory()
     }
   }
 
-  private clearHistory() {
-    this.historyGeneration++
+  #clearHistory() {
+    this.#historyGeneration++
     this.history = []
     if (this.historical) {
       void this.select('')
     } else {
-      this.notify()
+      this.#notify()
     }
   }
 
@@ -131,19 +131,23 @@ export class EditorController {
   playbackSpeed = 1
   playbackLoop = false
   previewActive = false
-  private preview?: {
+  #preview?: {
     composition: string
     operation: PreviewOperation
     create: () => PreviewOperation
   }
-  private recaptureResize?: () => boolean
-  private sequence = 0
-  private revision = 0
-  private saving = false
-  private pendingCommit?: { signature: string; id: string }
-  private listeners = new Set<() => void>()
+  #recaptureResize?: () => boolean
+  #sequence = 0
+  #revision = 0
+  #saving = false
+  #pendingCommit?: { signature: string; id: string }
+  #listeners = new Set<() => void>()
 
-  constructor(private readonly send: (request: EditorRequest) => Promise<EditorReply>) {}
+  readonly #send: (request: EditorRequest) => Promise<EditorReply>
+
+  constructor(send: (request: EditorRequest) => Promise<EditorReply>) {
+    this.#send = send
+  }
 
   setPlaybackPreferences(speed: number, loop: boolean) {
     this.playbackSpeed = speed
@@ -151,13 +155,13 @@ export class EditorController {
   }
 
   subscribe(callback: () => void) {
-    this.listeners.add(callback)
-    return () => this.listeners.delete(callback)
+    this.#listeners.add(callback)
+    return () => this.#listeners.delete(callback)
   }
-  private notify() {
-    this.listeners.forEach((listener) => listener())
+  #notify() {
+    this.#listeners.forEach((listener) => listener())
   }
-  private active(entry: Entry) {
+  #active(entry: Entry) {
     return this.entries.get(entry.id) === entry || this.historical?.id === entry.id
   }
 
@@ -176,7 +180,7 @@ export class EditorController {
         binding,
       }
       this.entries.set(entry.id, entry)
-      this.identities.set(binding.inspection, {
+      this.#identities.set(binding.inspection, {
         id: entry.id,
         sourceId,
         label: binding.component ?? binding.definition.name,
@@ -185,13 +189,13 @@ export class EditorController {
       // Vue's created directive hook runs before attributes and children are set.
       // Resolve identity after that synchronous DOM setup, before reconnecting HMR.
       queueMicrotask(() => {
-        if (!this.active(entry)) {
+        if (!this.#active(entry)) {
           return
         }
 
         if (
           this.selected &&
-          !this.active(this.selected) &&
+          !this.#active(this.selected) &&
           this.selected.sourceId === sourceId &&
           this.selected.label === entry.label
         ) {
@@ -202,7 +206,7 @@ export class EditorController {
           }
         }
 
-        this.notify()
+        this.#notify()
       })
 
       return
@@ -214,39 +218,39 @@ export class EditorController {
       }
 
       if (this.historical?.instanceId === entry.id && this.previewActive) {
-        this.sequence++
-        this.restoreSelected()
+        this.#sequence++
+        this.#restoreSelected()
       }
       if (event === 'unmount') {
         this.entries.delete(entry.id)
         if (this.selected === entry) {
-          this.sequence++
+          this.#sequence++
           this.previewActive = false
-          this.preview?.operation.end()
-          this.preview = undefined
+          this.#preview?.operation.end()
+          this.#preview = undefined
         }
       } else if (this.selected === entry && this.inspection) {
         // A real state transition supersedes the preview even during a resize.
         if (
-          this.preview &&
-          this.recaptureResize &&
-          this.preview.composition === JSON.stringify(entry.binding.runtime.composition) &&
-          this.recaptureResize()
+          this.#preview &&
+          this.#recaptureResize &&
+          this.#preview.composition === JSON.stringify(entry.binding.runtime.composition) &&
+          this.#recaptureResize()
         ) {
           return
         }
 
         // Input updates invalidate a preview, but a pending source inspection
         // still describes this binding and must be allowed to finish.
-        this.preview?.operation.end()
-        this.preview = undefined
+        this.#preview?.operation.end()
+        this.#preview = undefined
         this.previewActive = false
-        this.sequence++
+        this.#sequence++
         this.message = 'Application state superseded the preview. Your draft is retained.'
       }
     }
 
-    this.notify()
+    this.#notify()
   }
 
   /** Reveal a manually selected target in the application's own viewport. */
@@ -260,32 +264,32 @@ export class EditorController {
 
   async select(id: string) {
     this.errorMessage = ''
-    this.revision++
-    this.sequence++
-    this.restoreSelected()
-    this.overlay?.dispose()
-    this.overlay = undefined
+    this.#revision++
+    this.#sequence++
+    this.#restoreSelected()
+    this.#overlay?.dispose()
+    this.#overlay = undefined
     this.historical = this.history.find((item) => item.id === id)
     this.selected = this.entries.get(id)
     this.inspection = undefined
     this.draft = []
-    this.pendingCommit = undefined
+    this.#pendingCommit = undefined
     this.stale = false
     const record = this.historical
-    const sequence = this.sequence
+    const sequence = this.#sequence
     if (record) {
-      this.notify()
-      const inspection = await this.send({
+      this.#notify()
+      const inspection = await this.#send({
         action: 'inspect',
         sourceId: record.sourceId,
         definition: record.name,
       })
-      if (sequence !== this.sequence) {
+      if (sequence !== this.#sequence) {
         return
       }
       const { definition } = inspection
       checkCandidate(record, definition)
-      this.overlay = restore(record, definition, (diagnostic) => this.report(diagnostic.message))
+      this.#overlay = restore(record, definition, (diagnostic) => this.report(diagnostic.message))
       this.selected = {
         id,
         sourceId: record.sourceId,
@@ -295,42 +299,42 @@ export class EditorController {
           label: record.label,
           source: record.sourceId,
           bounds: () => undefined,
-          runtime: this.overlay.runtime,
-          inspection: this.overlay.inspection,
+          runtime: this.#overlay.runtime,
+          inspection: this.#overlay.inspection,
         },
       }
       this.inspection = inspection
-      this.notify()
+      this.#notify()
       return
     }
     const selected = this.selected
     if (!selected) {
-      this.notify()
+      this.#notify()
       return
     }
     this.message = 'Loading source…'
-    this.notify()
-    const inspection = await this.send({
+    this.#notify()
+    const inspection = await this.#send({
       action: 'inspect',
       sourceId: selected.sourceId,
       definition: selected.binding.definition.name,
     })
 
-    if (this.selected !== selected || sequence !== this.sequence) {
+    if (this.selected !== selected || sequence !== this.#sequence) {
       return
     }
 
     this.inspection = inspection
     this.message = 'Preview affects this instance. Saving updates the shared source.'
-    this.notify()
+    this.#notify()
   }
 
   setDraft(edits: Edit[]) {
-    this.revision++
-    this.sequence++
+    this.#revision++
+    this.#sequence++
     this.draft = edits
-    this.pendingCommit = undefined
-    this.notify()
+    this.#pendingCommit = undefined
+    this.#notify()
   }
 
   seek(time: number) {
@@ -338,7 +342,7 @@ export class EditorController {
       return
     }
 
-    this.preview?.operation.seek(time)
+    this.#preview?.operation.seek(time)
   }
 
   /** Listen in the application window. CSS zoom never resizes this viewport. */
@@ -349,7 +353,7 @@ export class EditorController {
 
     // Application ResizeObservers can update inputs on either side of the
     // resize event. Compare against the last completed rendering step.
-    this.recaptureResize = () => {
+    this.#recaptureResize = () => {
       if (width === window.innerWidth && height === window.innerHeight) {
         return false
       }
@@ -378,13 +382,13 @@ export class EditorController {
     return () => {
       window.removeEventListener('resize', resize)
       window.clearTimeout(timer)
-      this.recaptureResize = undefined
+      this.#recaptureResize = undefined
     }
   }
 
   /** Recapture layout from the last compiled candidate without resubmitting the draft. */
   refreshPreview(time: number) {
-    if (!this.previewActive || !this.preview) {
+    if (!this.previewActive || !this.#preview) {
       return
     }
 
@@ -392,10 +396,10 @@ export class EditorController {
       // Responsive CSS can switch history between live and reconstructed receivers.
       // Those inspection sessions cannot supersede each other's paused effects.
       if (this.historical) {
-        this.preview.operation.end()
-        this.overlay?.hide()
+        this.#preview.operation.end()
+        this.#overlay?.hide()
       }
-      this.preview.operation = this.preview.create()
+      this.#preview.operation = this.#preview.create()
       this.seek(time)
     } catch (error) {
       this.endPreview()
@@ -412,12 +416,12 @@ export class EditorController {
     const selected = this.selected
     const inspection = this.inspection
 
-    if (!selected || !inspection || !this.active(selected)) {
+    if (!selected || !inspection || !this.#active(selected)) {
       throw new Error('Select a mounted instance')
     }
 
-    const sequence = ++this.sequence
-    const reply = await this.send({
+    const sequence = ++this.#sequence
+    const reply = await this.#send({
       action: 'preview',
       sourceId: selected.sourceId,
       definition: selected.binding.definition.name,
@@ -428,9 +432,9 @@ export class EditorController {
     })
 
     if (
-      sequence !== this.sequence ||
+      sequence !== this.#sequence ||
       this.selected !== selected ||
-      !this.active(selected) ||
+      !this.#active(selected) ||
       reply.sequence !== sequence ||
       this.stale
     ) {
@@ -453,7 +457,7 @@ export class EditorController {
         )
       const preview = useLive ? live.binding.inspection : selected.binding.inspection
       if (!useLive) {
-        this.overlay?.show()
+        this.#overlay?.show()
       }
       try {
         if (record) {
@@ -470,11 +474,11 @@ export class EditorController {
           ? preview.previewLifecycle(phase, to, reply.definition)
           : preview.previewComposition(from, to, transitions, reply.definition)
       } catch (error) {
-        this.overlay?.hide()
+        this.#overlay?.hide()
         throw error
       }
     }
-    this.preview = {
+    this.#preview = {
       composition: JSON.stringify(selected.binding.runtime.composition),
       operation: create(),
       create,
@@ -482,29 +486,29 @@ export class EditorController {
     this.previewActive = true
     this.errorMessage = ''
     this.message = 'Previewing this instance only. Source is unchanged.'
-    this.notify()
+    this.#notify()
 
     return reply
   }
 
   endPreview() {
-    this.sequence++
-    this.restoreSelected()
-    this.notify()
+    this.#sequence++
+    this.#restoreSelected()
+    this.#notify()
   }
 
-  private restoreSelected() {
-    this.overlay?.hide()
+  #restoreSelected() {
+    this.#overlay?.hide()
     this.previewActive = false
-    this.preview?.operation.end()
-    this.preview = undefined
+    this.#preview?.operation.end()
+    this.#preview = undefined
   }
 
   async cancel() {
-    this.revision++
+    this.#revision++
     const id = this.selected?.id
-    this.sequence++
-    this.restoreSelected()
+    this.#sequence++
+    this.#restoreSelected()
     this.draft = []
     this.stale = false
 
@@ -512,7 +516,7 @@ export class EditorController {
       await this.select(id)
     } else {
       this.inspection = undefined
-      this.notify()
+      this.#notify()
     }
   }
 
@@ -529,28 +533,28 @@ export class EditorController {
       return
     }
 
-    this.sequence++
+    this.#sequence++
     this.stale = true
-    this.restoreSelected()
+    this.#restoreSelected()
 
-    if (this.historical && !this.saving && !this.draft.length) {
+    if (this.historical && !this.#saving && !this.draft.length) {
       void this.select(this.historical.id).catch((error) => this.report(error))
       return
     }
 
-    if (!this.saving) {
+    if (!this.#saving) {
       this.message = 'Source changed. Draft retained; cancel to inspect the current revision.'
     }
 
-    this.notify()
+    this.#notify()
   }
 
   async commit() {
-    if (this.saving) {
+    if (this.#saving) {
       throw new Error('A save is already in progress')
     }
 
-    const revision = this.revision
+    const revision = this.#revision
     const selected = this.selected
     const inspection = this.inspection
 
@@ -564,23 +568,23 @@ export class EditorController {
       baseHash: inspection.hash,
       edits: this.draft,
     })
-    this.pendingCommit ??= { signature, id: crypto.randomUUID() }
+    this.#pendingCommit ??= { signature, id: crypto.randomUUID() }
 
-    if (this.pendingCommit.signature !== signature) {
-      this.pendingCommit = { signature, id: crypto.randomUUID() }
+    if (this.#pendingCommit.signature !== signature) {
+      this.#pendingCommit = { signature, id: crypto.randomUUID() }
     }
 
-    this.saving = true
-    this.sequence++
+    this.#saving = true
+    this.#sequence++
 
     try {
-      const reply = await this.send({
+      const reply = await this.#send({
         action: 'commit',
         sourceId: selected.sourceId,
         definition: selected.binding.definition.name,
         baseHash: inspection.hash,
         edits: this.draft,
-        requestId: this.pendingCommit.id,
+        requestId: this.#pendingCommit.id,
       })
 
       const savedDefinition = JSON.stringify(reply.definition)
@@ -612,7 +616,7 @@ export class EditorController {
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
 
-      const current = await this.send({
+      const current = await this.#send({
         action: 'inspect',
         sourceId: selected.sourceId,
         definition: selected.binding.definition.name,
@@ -624,20 +628,20 @@ export class EditorController {
         )
       }
 
-      if (revision !== this.revision) {
+      if (revision !== this.#revision) {
         return
       }
 
       this.inspection = current
       this.draft = []
-      this.pendingCommit = undefined
+      this.#pendingCommit = undefined
       this.stale = false
-      this.restoreSelected()
+      this.#restoreSelected()
       this.errorMessage = ''
       this.message = 'Saved to source. All shared instances are synchronized.'
-      this.notify()
+      this.#notify()
     } finally {
-      this.saving = false
+      this.#saving = false
     }
   }
 
@@ -645,6 +649,6 @@ export class EditorController {
     console.error('[Liva editor]', error)
     this.message = String(error)
     this.errorMessage = this.message
-    this.notify()
+    this.#notify()
   }
 }
