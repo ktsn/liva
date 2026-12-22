@@ -25,12 +25,30 @@ async function pressAndExpectLiked(page: Page, key: string, liked: boolean) {
   )
 }
 
+async function measureSparks(button: Locator) {
+  return button.getByTestId('spark').evaluateAll((sparks) =>
+    sparks.map((spark) => {
+      // Scaling changes the bounds, but leaves the center in place.
+      const { x, y, width, height } = spark.getBoundingClientRect()
+
+      return {
+        x: x + width / 2,
+        y: y + height / 2,
+        opacity: Number(getComputedStyle(spark).opacity),
+      }
+    }),
+  )
+}
+
 // Capture the effects before the input round trip can outlast the celebration.
 async function expectCelebration(
   button: Locator,
   activate: () => Promise<void>,
   interrupt = false,
 ) {
+  const start = await measureSparks(button)
+  expect(start).toHaveLength(3)
+
   const celebration = await button.evaluateHandle((element) => {
     const started = new Promise<Animation[]>((resolve) => {
       const observer = new MutationObserver(() => {
@@ -60,12 +78,22 @@ async function expectCelebration(
     outcomes: Promise.allSettled(effects.map((effect) => effect.finished)),
   }))
 
-  expect(
-    await button
-      .getByTestId('spark')
-      .first()
-      .evaluate((spark) => Number(getComputedStyle(spark).opacity)),
-  ).toBeGreaterThan(0)
+  const peak = await measureSparks(button)
+  expect(peak).toHaveLength(3)
+
+  // Ignore subpixel rounding when comparing centers at different scales.
+  const displacements = peak.map((spark, index) => {
+    expect(spark.opacity).toBeGreaterThan(0)
+    expect(spark.y).toBeLessThan(start[index].y - 0.5)
+
+    return { startX: start[index].x, dx: spark.x - start[index].x }
+  })
+
+  const [left, top, right] = displacements.toSorted((a, b) => a.startX - b.startX)
+  expect(left.dx).toBeLessThan(-0.5)
+  expect(Math.abs(top.dx)).toBeLessThan(0.5)
+  expect(right.dx).toBeGreaterThan(0.5)
+
   expect(
     await button.getByTestId('heart').evaluate((heart) => Number(getComputedStyle(heart).scale)),
   ).toBeGreaterThan(1)
@@ -93,6 +121,10 @@ async function expectCelebration(
   await expect
     .poll(() => button.evaluate((element) => element.getAnimations({ subtree: true }).length))
     .toBe(0)
+
+  for (const spark of await button.getByTestId('spark').all()) {
+    await expect(spark).toHaveCSS('opacity', '0')
+  }
 }
 
 test.describe('like button', () => {
@@ -101,7 +133,6 @@ test.describe('like button', () => {
 
     const button = page.getByRole('button', { name: 'Like', exact: true })
     const heart = button.getByTestId('heart')
-    const particles = button.getByTestId('spark')
 
     await expect(button).toHaveAttribute('aria-pressed', 'false')
 
@@ -110,10 +141,6 @@ test.describe('like button', () => {
     await expect(heart).toHaveCSS('scale', '1')
     await expect(heart).toHaveCSS('color', 'rgb(213, 75, 112)')
     await expect(button).toHaveAttribute('aria-pressed', 'true')
-
-    for (const particle of await particles.all()) {
-      await expect(particle).toHaveCSS('opacity', '0')
-    }
 
     expect(errors).toEqual([])
   })
