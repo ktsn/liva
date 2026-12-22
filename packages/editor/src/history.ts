@@ -379,9 +379,7 @@ export function restore(
     const context = {
       roots: new Map(),
       report,
-      // No Vue directives or live targets are ever registered in a restored snapshot.
-      /* v8 ignore next -- @preserve: only live target registration can request reconciliation. */
-      reconcile: () => {},
+      reconcile: () => executor.bind(entries),
     }
     const hooks = installMotionFeatures(executor, features, (feature) =>
       feature.setupApp?.(context),
@@ -405,7 +403,7 @@ export function restore(
     }
     runtime = new MotionRuntime(executor, baseline, record.inputs, report, features, hooks)
     executor.attach(runtime.environment)
-    executor.bind(entries)
+    context.reconcile()
     if (
       record.initial.some(
         ({ target }) =>

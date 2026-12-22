@@ -34,7 +34,7 @@ const motion: Definition = {
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const release of cleanup.splice(0).reverse()) {
+  for (const release of cleanup.splice(0).toReversed()) {
     release()
   }
 })

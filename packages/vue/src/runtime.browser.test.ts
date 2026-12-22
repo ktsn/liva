@@ -1318,28 +1318,35 @@ describe('compiled and full Vue integration', () => {
   })
 })
 
-it.each(['Screen', 'Inner'])('observes the named consumer or root %s of a motion', (name) => {
-  const names: (string | undefined)[] = []
-  const child = defineComponent({
-    name: 'Inner',
-    livaDefinitions: [definition],
-    setup() {
-      const motion = resolveDirective('liva')!
-      return () => withDirectives(h('div'), [[motion, { mode: 'off' }, 'toggle']])
-    },
-  })
-  const host = document.createElement('div')
-  hosts.push(host)
-  const app = createApp(name === 'Screen' ? { name: 'Screen', render: () => h(child) } : child).use(
-    createTestLivaPlugin({
-      observe(event, binding) {
-        if (event === 'mount') {
-          names.push(binding.component)
-        }
+it.each(['Screen', 'Inner', 'Wrapper'])(
+  'observes the named consumer or root %s of a motion',
+  (name) => {
+    const names: (string | undefined)[] = []
+    const child = defineComponent({
+      name: 'Inner',
+      livaDefinitions: [definition],
+      setup() {
+        const motion = resolveDirective('liva')!
+        return () => withDirectives(h('div'), [[motion, { mode: 'off' }, 'toggle']])
       },
-    }),
-  )
-  apps.push(app)
-  app.mount(host)
-  expect(names).toEqual([name])
-})
+    })
+    const host = document.createElement('div')
+    hosts.push(host)
+    function Wrapper() {
+      return h(child)
+    }
+    const component = name === 'Screen' ? { name: 'Screen', render: () => h(child) } : child
+    const app = createApp(name === 'Wrapper' ? Wrapper : component).use(
+      createTestLivaPlugin({
+        observe(event, binding) {
+          if (event === 'mount') {
+            names.push(binding.component)
+          }
+        },
+      }),
+    )
+    apps.push(app)
+    app.mount(host)
+    expect(names).toEqual([name])
+  },
+)
