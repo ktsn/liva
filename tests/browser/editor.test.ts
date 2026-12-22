@@ -344,6 +344,10 @@ test('ending loop playback cancels future frames and releases effects', async ({
 
 test('playback preferences survive form remounts and reset on reload', async ({ page }) => {
   await open(page)
+  const instances = page.getByLabel('Preview instance')
+  const selected = instances.getByRole('button', { name: / · toggle$/, pressed: true })
+  await expect(selected).toHaveText('Notifications · toggle')
+
   await page.getByRole('combobox', { name: 'Speed', exact: true }).selectOption('0.25')
   const loop = page.getByRole('button', { name: 'Loop', exact: true })
   await loop.focus()
@@ -352,10 +356,9 @@ test('playback preferences survive form remounts and reset on reload', async ({ 
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 
-  await page
-    .getByLabel('Preview instance')
-    .getByRole('button', { name: 'Product updates · toggle', exact: true })
-    .click()
+  await instances.getByRole('button', { name: 'Product updates · toggle', exact: true }).click()
+
+  await expect(selected).toHaveText('Product updates · toggle')
   await expect(page.getByRole('combobox', { name: 'Speed', exact: true })).toHaveValue('0.25')
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
 
