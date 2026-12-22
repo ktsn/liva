@@ -237,36 +237,77 @@ test('releases the previous history presentation when responsive CSS switches re
   })
   await toggle.click()
   const row = history(page).getByRole('button', { name: 'toggle toggle', exact: true }).first()
-  await row.click()
-  await expect(row).toHaveAttribute('aria-pressed', 'true')
+
+  // The reconstructed effects are inside a closed shadow tree created on selection.
+  await using snapshot = await app.evaluateHandle(() => {
+    // eslint-disable-next-line typescript/unbound-method -- Forward the original host and restore after selection.
+    const attach = Element.prototype.attachShadow
+    let root: ShadowRoot
+
+    Element.prototype.attachShadow = function (options) {
+      root = attach.call(this, options)
+      return root
+    }
+
+    return {
+      restore() {
+        Element.prototype.attachShadow = attach
+      },
+      ready: () => !!root,
+      animations: () => root.getAnimations(),
+    }
+  })
+
+  try {
+    await row.click()
+    await expect(row).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => snapshot.evaluate((capture) => capture.ready())).toBe(true)
+  } finally {
+    await snapshot.evaluate((capture) => capture.restore())
+  }
+
   await setPlayhead(page, 100)
   const overlay = app.locator('body > [inert]')
   // The role locator excludes the hidden control while the media query applies.
-  const paused = () =>
-    app
-      .locator('[aria-label="Notifications"]')
-      .evaluate((element) =>
-        element
-          .getAnimations({ subtree: true })
-          .some((animation) => animation.playState === 'paused'),
-      )
-  await expect.poll(paused).toBe(true)
+  const live = app.locator('[aria-label="Notifications"]')
+  const pausedTimes = () =>
+    live.evaluate((element, capture) => {
+      // eslint-disable-next-line unicorn/consistent-function-scoping -- Playwright serializes this callback into the application frame.
+      const times = (animations: Animation[]) => [
+        ...new Set(
+          animations
+            .filter((effect) => effect.playState === 'paused')
+            .map((effect) => effect.currentTime),
+        ),
+      ]
+
+      return {
+        live: times(element.getAnimations({ subtree: true })),
+        reconstructed: times(capture.animations()),
+      }
+    }, snapshot)
+
+  const onLive = { live: [100], reconstructed: [] }
+  const onSnapshot = { live: [], reconstructed: [100] }
+  await expect.poll(pausedTimes).toEqual(onLive)
 
   await mode.selectOption({ label: '390 × 844' })
   await expect(overlay).toHaveCount(1)
-  await expect.poll(paused).toBe(false)
+  await expect.poll(pausedTimes).toEqual(onSnapshot)
 
   await mode.selectOption({ label: '768 × 1024' })
   await expect(overlay).toHaveCount(0)
-  await expect.poll(paused).toBe(true)
+  await expect.poll(pausedTimes).toEqual(onLive)
 
   await mode.selectOption({ label: '390 × 844' })
   await expect(overlay).toHaveCount(1)
+  await expect.poll(pausedTimes).toEqual(onSnapshot)
+
   await row.click()
   await mode.selectOption({ label: '768 × 1024' })
   await expect(toggle).toBeVisible()
   await expect(overlay).toHaveCount(0)
-  await expect.poll(paused).toBe(false)
+  await expect.poll(pausedTimes).toEqual({ live: [], reconstructed: [] })
 })
 
 async function clickAndCheckAnimation(button: Locator, selector: string, pauseAt?: number) {
