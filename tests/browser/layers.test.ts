@@ -376,6 +376,7 @@ test('uses one scroll area for all motion buttons and anchors each transition gr
   const list = page.getByRole('list', { name: 'Preview instance' })
   await expect(list.getByRole('button')).toHaveCount(4)
   const rows = list.getByRole('button', { name: / · topic(Order)?$/ })
+  await expect(rows).toHaveCount(4)
   await expect(list).toHaveCSS('overflow-y', 'visible')
   const motions = page.getByTestId('motions')
   await expect.poll(() => motions.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
