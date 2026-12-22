@@ -76,8 +76,8 @@ export class ResolvedMotionRuntime {
   readonly definition: Definition
   onUpdate?: () => void
   onEvent?: (name: string) => void
-  private values: VariableValues
-  private readonly graph: LetBindingGraph
+  #values: VariableValues
+  readonly #graph: LetBindingGraph
   readonly #evaluation?: MotionEvaluation
   #resolution: LayerResolution
   #transitions = new Map<string, TransitionScope>()
@@ -93,7 +93,7 @@ export class ResolvedMotionRuntime {
     },
   }
   #scheduled = false
-  private disposed = false
+  #disposed = false
   readonly #queue: {
     values: VariableValues
     notification?: ReactiveNotification
@@ -101,7 +101,7 @@ export class ResolvedMotionRuntime {
   }[] = []
 
   readonly #execution: ExecutionPort
-  private readonly report: (diagnostic: RuntimeDiagnostic) => void
+  readonly #report: (diagnostic: RuntimeDiagnostic) => void
 
   readonly #derive: ReturnType<typeof deriveLayers>
   readonly #controllerFallbacks: MotionFeature['controllerFallbacks']
@@ -123,18 +123,18 @@ export class ResolvedMotionRuntime {
       hooks.flatMap((hook) => hook.resolvePresentation ?? []),
     )
     this.#execution = execution
-    this.report = report
+    this.#report = report
 
     const variables = parameterValues(definition.parameters ?? [], targetValues(definition), inputs)
     const mode = definitionEvaluation(definition) ?? fallbackMode
     const localSources = hooks.find((hook) => hook.localSources)?.localSources
-    this.graph = new LetBindingGraph(definition.letBindings ?? [], scope, mode, localSources)
+    this.#graph = new LetBindingGraph(definition.letBindings ?? [], scope, mode, localSources)
     const evaluation = hooks.find((hook) => typeof hook.createEvaluation === 'function')
-    this.#evaluation = evaluation?.createEvaluation?.({ graph: this.graph, scope })
+    this.#evaluation = evaluation?.createEvaluation?.({ graph: this.#graph, scope })
 
     try {
       let initial: LayerResolution | undefined
-      this.values = this.#evaluateValues(variables, (values) => {
+      this.#values = this.#evaluateValues(variables, (values) => {
         initial = this.#resolveLayers(definition, values)
 
         for (const event of definition.events ?? []) {
@@ -142,7 +142,7 @@ export class ResolvedMotionRuntime {
         }
       })
       this.definition = definition
-      execution.configureFeatures(definition, this.values)
+      execution.configureFeatures(definition, this.#values)
       this.#evaluateEvents(false)
       // Graph evaluation and validation complete synchronously before publication.
       this.#resolution = initial!
@@ -151,7 +151,7 @@ export class ResolvedMotionRuntime {
       try {
         this.#evaluation?.dispose()
       } catch (cleanupError) {
-        this.report(runtimeError('initialization-cleanup', cleanupError))
+        this.#report(runtimeError('initialization-cleanup', cleanupError))
       }
 
       throw error
@@ -159,7 +159,7 @@ export class ResolvedMotionRuntime {
   }
 
   get isDisposed(): boolean {
-    return this.disposed
+    return this.#disposed
   }
 
   get composition() {
@@ -171,11 +171,11 @@ export class ResolvedMotionRuntime {
   }
 
   readonly environment = {
-    notify: (notification: ReactiveNotification) => this.#applyValues(this.values, notification),
+    notify: (notification: ReactiveNotification) => this.#applyValues(this.#values, notification),
     playbackEvaluation: (graph: LetBindingGraph, targets: ReadonlyMap<string, HTMLElement>) =>
       this.#evaluation?.playback(graph, targets),
     definition: () => this.definition,
-    values: () => this.values,
+    values: () => this.#values,
     invalidateBinding: () => this.#invalidateBinding(),
     clearBindings: () => this.#clearBindings(),
     acceptPresentation: (resolution: LayerResolution) => {
@@ -208,7 +208,7 @@ export class ResolvedMotionRuntime {
     return this.#resolveFeaturePresentation({
       definition: this.definition,
       resolution,
-      values: this.values,
+      values: this.#values,
       time,
     })
   }
@@ -227,7 +227,7 @@ export class ResolvedMotionRuntime {
 
     return this.#evaluation
       ? this.#evaluation.evaluate(variables, validate, notification, owner)
-      : this.graph.evaluate(variables, undefined, validate)
+      : this.#graph.evaluate(variables, undefined, validate)
   }
 
   #acceptCalls() {
@@ -245,12 +245,12 @@ export class ResolvedMotionRuntime {
     // Input spreads omit non-enumerable locals. Include only scopes that
     // still own bindings, excluding the exit and event snapshots kept for tracks.
     const snapshot = () => {
-      const inputs = { ...this.values }
+      const inputs = { ...this.#values }
 
       // resolveLayers retains its selected scopes on the live resolution.
       for (const { layer, state } of this.#resolution.selection!) {
         for (const { name } of [...(layer.letBindings ?? []), ...(state?.letBindings ?? [])]) {
-          inputs[name] = this.values[name]
+          inputs[name] = this.#values[name]
         }
       }
 
@@ -262,11 +262,11 @@ export class ResolvedMotionRuntime {
     this.#evaluation?.unbind()
 
     try {
-      this.values = this.#evaluateValues(this.values, (values) => {
+      this.#values = this.#evaluateValues(this.#values, (values) => {
         this.#resolveLayers(this.definition, values, this.#resolution.states, false)
       })
     } catch (error) {
-      this.report(runtimeError('expression', error))
+      this.#report(runtimeError('expression', error))
     }
 
     const changed = !sameSnapshot(previousInputs, snapshot())
@@ -283,7 +283,7 @@ export class ResolvedMotionRuntime {
     } else {
       this.#resolution = this.#resolveLayers(
         this.definition,
-        this.values,
+        this.#values,
         this.#resolution.states,
         false,
       )
@@ -300,7 +300,7 @@ export class ResolvedMotionRuntime {
   // motion-level calls, even when receiver changes trigger the evaluation.
   #resampleLayers(advance: boolean) {
     let resolution: LayerResolution | undefined
-    this.values = this.#evaluateValues(this.values, (values) => {
+    this.#values = this.#evaluateValues(this.#values, (values) => {
       resolution = this.#resolveLayers(this.definition, values, this.#resolution.states, advance)
     })
     this.#resolution = resolution!
@@ -314,7 +314,7 @@ export class ResolvedMotionRuntime {
       return
     }
 
-    this.#evaluation.bind((notification) => this.#applyValues(this.values, notification))
+    this.#evaluation.bind((notification) => this.#applyValues(this.#values, notification))
     this.#resampleLayers(false)
     this.#evaluateEvents(false)
     this.#resolution = this.#resolvePresentation(this.#resolution, performance.now())
@@ -322,14 +322,14 @@ export class ResolvedMotionRuntime {
   }
 
   updateParameters(inputs: Readonly<Record<string, unknown>>) {
-    if (this.disposed) {
+    if (this.#disposed) {
       return
     }
 
     try {
-      this.#applyValues(parameterValues(this.definition.parameters ?? [], this.values, inputs))
+      this.#applyValues(parameterValues(this.definition.parameters ?? [], this.#values, inputs))
     } catch (error) {
-      this.report(runtimeError('parameter', error))
+      this.#report(runtimeError('parameter', error))
     }
   }
 
@@ -337,7 +337,7 @@ export class ResolvedMotionRuntime {
     const pending: string[] = []
 
     for (const event of this.definition.events ?? []) {
-      const next = evaluate(event.when, this.values) === true
+      const next = evaluate(event.when, this.#values) === true
 
       if (emit && next && this.#events.get(event.name) === false) {
         pending.push(event.name)
@@ -352,7 +352,7 @@ export class ResolvedMotionRuntime {
   }
 
   #applyValues(values: VariableValues, notification?: ReactiveNotification) {
-    if (this.disposed) {
+    if (this.#disposed) {
       return
     }
 
@@ -380,7 +380,7 @@ export class ResolvedMotionRuntime {
 
       if (notification?.event !== undefined && ++chain.count > maxImmediateEvents) {
         if (chain.count === maxImmediateEvents + 1) {
-          this.report({
+          this.#report({
             code: 'runtime.event-limit',
             message: `Stopped a chain of more than ${maxImmediateEvents} immediate events`,
           })
@@ -402,7 +402,7 @@ export class ResolvedMotionRuntime {
 
           if (next) {
             this.#runUpdate(
-              next.notification ? this.values : next.values,
+              next.notification ? this.#values : next.values,
               next.notification,
               next.chain,
             )
@@ -430,13 +430,13 @@ export class ResolvedMotionRuntime {
 
       // Only declarations with evaluated local bindings are retained.
       this.#evaluation?.release(
-        localProgram(this.values, scope.declaration.transition.letBindings!).calls,
+        localProgram(this.#values, scope.declaration.transition.letBindings!).calls,
       )
     }
   }
 
   #applyTransaction(values: VariableValues, notification?: ReactiveNotification) {
-    const previous = this.values
+    const previous = this.#values
     const bindingRevision = this.#bindingRevision
     let outgoing: readonly string[] | undefined
 
@@ -468,10 +468,10 @@ export class ResolvedMotionRuntime {
         notification,
         this.#inputOwner,
       )
-      this.values = values
+      this.#values = values
       this.#evaluateEvents()
 
-      if (this.disposed || bindingRevision !== this.#bindingRevision) {
+      if (this.#disposed || bindingRevision !== this.#bindingRevision) {
         return
       }
 
@@ -484,7 +484,7 @@ export class ResolvedMotionRuntime {
       this.#reconcileTransitions()
       outgoing = next.outgoing
     } catch (error) {
-      this.values = previous
+      this.#values = previous
       const calls = this.#pendingCalls
       this.#pendingCalls = undefined
       try {
@@ -498,7 +498,7 @@ export class ResolvedMotionRuntime {
           this.#execution.preparePresentation(time)
         }
       } finally {
-        this.report(runtimeError('expression', error))
+        this.#report(runtimeError('expression', error))
       }
 
       return
@@ -507,7 +507,7 @@ export class ResolvedMotionRuntime {
     // Listener failures cannot roll back a completed presentation. Rebinding or
     // disposal from a listener invalidates all remaining messages in this batch.
     for (const name of outgoing ?? []) {
-      if (this.disposed || bindingRevision !== this.#bindingRevision) {
+      if (this.#disposed || bindingRevision !== this.#bindingRevision) {
         return
       }
 
@@ -523,7 +523,7 @@ export class ResolvedMotionRuntime {
     this.#pendingInputResolution = next
 
     try {
-      this.#execution.present(previous, next, this.values)
+      this.#execution.present(previous, next, this.#values)
     } finally {
       this.#pendingInputResolution = undefined
     }
@@ -537,7 +537,7 @@ export class ResolvedMotionRuntime {
 
     const resolution = this.#resolveLayers(
       this.definition,
-      this.values,
+      this.#values,
       this.#resolution.states,
       false,
     )
@@ -560,11 +560,11 @@ export class ResolvedMotionRuntime {
    * Further disposal/parameter updates are inert.
    */
   dispose() {
-    if (this.disposed) {
+    if (this.#disposed) {
       return
     }
 
-    this.disposed = true
+    this.#disposed = true
     this.#transitions.clear()
     this.#queue.length = 0
 

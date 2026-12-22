@@ -55,6 +55,7 @@ const config = defineViteConfig({
       'eslint/no-underscore-dangle': ['error', { allow: ['__LIVA_EDITOR__'] }],
       'liva/no-inline-pick-or-omit': 'error',
       'liva/no-vue-dom-query': 'error',
+      'liva/prefer-native-private': 'error',
     },
 
     options: {

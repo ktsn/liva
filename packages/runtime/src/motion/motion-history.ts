@@ -77,7 +77,7 @@ export class MotionHistory {
    * Replaces prior velocity history and effect references; unreadable values are ignored.
    */
   beginControl(element: HTMLElement, property: string, time: number) {
-    this.controlledSample(element, property, time)
+    this.#controlledSample(element, property, time)
   }
 
   /**
@@ -95,10 +95,10 @@ export class MotionHistory {
     time: number,
     velocityTimes?: readonly number[],
   ) {
-    this.controlledSample(element, property, time, velocity, velocityTimes)
+    this.#controlledSample(element, property, time, velocity, velocityTimes)
   }
 
-  private controlledSample(
+  #controlledSample(
     element: HTMLElement,
     property: string,
     time: number,

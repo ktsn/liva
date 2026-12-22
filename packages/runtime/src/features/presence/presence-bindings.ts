@@ -21,18 +21,18 @@ function sameKey(a: readonly unknown[], b: readonly unknown[]) {
 /** Associates compiled routes with their physical root and retains departing target snapshots. */
 export class PresenceBindings {
   readonly #captures = new WeakMap<FeatureRoot, PresenceExecution['capturePresence']>()
-  private readonly targets = new Map<HTMLElement, Target>()
+  readonly #targets = new Map<HTMLElement, Target>()
 
-  private readonly roots: FeatureAppContext['roots']
+  readonly #roots: FeatureAppContext['roots']
   readonly #reconcile: () => void
 
   constructor(roots: FeatureAppContext['roots'], reconcile: () => void) {
-    this.roots = roots
+    this.#roots = roots
     this.#reconcile = reconcile
   }
 
   #findRoot(target: Owner) {
-    return [...this.roots.values()].find(
+    return [...this.#roots.values()].find(
       (root) =>
         this.#captures.has(root) &&
         root.owner === target.owner &&
@@ -42,7 +42,7 @@ export class PresenceBindings {
   }
 
   resolveRoot(element: HTMLElement) {
-    const target = this.targets.get(element)
+    const target = this.#targets.get(element)
     return target && { root: this.#findRoot(target) }
   }
 
@@ -58,7 +58,7 @@ export class PresenceBindings {
       return undefined
     }
 
-    const existing = this.targets.get(element)
+    const existing = this.#targets.get(element)
 
     const target: Target = existing ?? {
       owner,
@@ -83,7 +83,7 @@ export class PresenceBindings {
     target.names.set(alias, name)
 
     if (!existing) {
-      this.targets.set(element, target)
+      this.#targets.set(element, target)
 
       for (const entry of target.entries) {
         entry.targets.add(target.registration)
@@ -97,7 +97,7 @@ export class PresenceBindings {
         return
       }
 
-      this.targets.delete(element)
+      this.#targets.delete(element)
 
       for (const entry of target.entries) {
         entry.targets.delete(target.registration)
@@ -106,7 +106,7 @@ export class PresenceBindings {
   }
 
   departingTargets(root: FeatureRoot) {
-    return [...this.targets]
+    return [...this.#targets]
       .filter(([element]) => this.resolveRoot(element)?.root === root)
       .map(
         ([element]) =>
@@ -116,7 +116,7 @@ export class PresenceBindings {
   }
 
   snapshotTarget(element: HTMLElement) {
-    const target = this.targets.get(element)
+    const target = this.#targets.get(element)
 
     if (!target) {
       return

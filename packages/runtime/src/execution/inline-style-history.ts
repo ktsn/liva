@@ -99,7 +99,7 @@ export class InlineStyleHistory {
     return this.#declarations(style)
   }
 
-  private change(beforeCss: string, afterCss: string, written: InlineValues | undefined) {
+  #change(beforeCss: string, afterCss: string, written: InlineValues | undefined) {
     // Build separately so a failed CSSOM operation leaves the baseline available for retry.
     const source = this.#parse(this.#source.cssText)
     const before = this.#parse(beforeCss)
@@ -198,9 +198,9 @@ export class InlineStyleHistory {
     if (current !== this.#last) {
       if (this.#exclusive) {
         // DOM edits can update unrelated declarations while projection owns its slots.
-        this.change(this.#withoutOwned(this.#last), this.#withoutOwned(current), undefined)
+        this.#change(this.#withoutOwned(this.#last), this.#withoutOwned(current), undefined)
       } else {
-        this.change(this.#last, current, this.#written)
+        this.#change(this.#last, current, this.#written)
       }
 
       this.#last = current
@@ -214,7 +214,7 @@ export class InlineStyleHistory {
     this.current()
 
     if (before !== after) {
-      this.change(before, after, undefined)
+      this.#change(before, after, undefined)
     }
   }
 

@@ -177,10 +177,7 @@ class Link implements ReactiveCall, PropertyController {
   }
 
   /** Projects input deltas from a captured origin, preserving unselected physical axes. */
-  private projection(
-    config: Configuration,
-    session = this.#session,
-  ): readonly number[] | undefined {
+  #projection(config: Configuration, session = this.#session): readonly number[] | undefined {
     if (!session) {
       return undefined
     }
@@ -232,7 +229,7 @@ class Link implements ReactiveCall, PropertyController {
     projectInput = false,
   ): RuntimeValue {
     const actual = this.#actual()
-    const projected = actual && projectInput ? this.projection(config, session) : undefined
+    const projected = actual && projectInput ? this.#projection(config, session) : undefined
     const input = mapped(config)
     const velocity = this.#inputVelocity(
       input,
@@ -270,7 +267,7 @@ class Link implements ReactiveCall, PropertyController {
       this.#session && next.sensitivity !== this.#current.sensitivity && actual
         ? { origin: actual.values, input: next.input }
         : this.#session
-    const projected = actual ? this.projection(next, session) : undefined
+    const projected = actual ? this.#projection(next, session) : undefined
 
     if (
       projected &&
@@ -385,7 +382,7 @@ class Link implements ReactiveCall, PropertyController {
   control() {
     this.#diagnose()
     const actual = this.#actual()
-    const values = actual ? this.projection(this.#current) : undefined
+    const values = actual ? this.#projection(this.#current) : undefined
 
     if (!actual) {
       this.#session = undefined
