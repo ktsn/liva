@@ -543,10 +543,10 @@ hmrTest(
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     const moduleCode = () => hmrLoaderCode(page, hmr.componentUrl)
 
-    async function clickAndCheckDuration(expected: number) {
+    async function clickAndCheckMotion(expected: number, dominant: 'red' | 'blue') {
       // Playwright can return from click after the effect has already been removed.
       const observation = await button.evaluateHandle((element) => {
-        const duration = new Promise<Animation[]>((resolve) => {
+        const sample = new Promise<Animation[]>((resolve) => {
           element.addEventListener('click', () => resolve(element.getAnimations()), {
             capture: true,
             once: true,
@@ -562,22 +562,43 @@ hmrTest(
                 candidate.effect instanceof KeyframeEffect &&
                 candidate.effect.getKeyframes().some((frame) => 'backgroundColor' in frame),
             )
-          return animation?.effect?.getComputedTiming().duration
+
+          if (!animation?.effect) {
+            throw new Error('Expected a new background color animation')
+          }
+
+          const duration = animation.effect.getComputedTiming().duration
+          const time = animation.currentTime
+
+          // At one fifth of the duration this spring has crossed halfway, while ease has not.
+          animation.currentTime = Number(duration) / 5
+          const color = getComputedStyle(element).backgroundColor
+          animation.currentTime = time
+
+          return { duration, color }
         })
 
-        return { duration }
+        return { sample }
       })
 
       await button.click()
-      const duration = await observation.evaluate((result) => result.duration)
+      const { duration, color } = await observation.evaluate((result) => result.sample)
       await observation.dispose()
 
       expect(duration).toBe(expected)
+
+      const channels = /^rgb\((\d+), 0, (\d+)\)$/.exec(color)
+      const red = Number(channels?.[1])
+      const blue = Number(channels?.[2])
+      const [stronger, weaker] = dominant === 'red' ? [red, blue] : [blue, red]
+
+      expect(weaker, color).toBeGreaterThan(0)
+      expect(stronger, color).toBeGreaterThan(weaker)
     }
 
     await updateHmrComponent(page, hmr, spring)
     await expect.poll(moduleCode).toContain('springFeature')
-    await clickAndCheckDuration(600)
+    await clickAndCheckMotion(600, 'blue')
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
 
     await updateHmrComponent(page, hmr, invalid)
@@ -588,7 +609,7 @@ hmrTest(
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
 
     const wasActive = (await button.textContent())?.includes('true')
-    await clickAndCheckDuration(600)
+    await clickAndCheckMotion(600, wasActive ? 'red' : 'blue')
     await expect(button).toHaveText(`HMR ${!wasActive}`)
     await expect(button).toHaveCSS(
       'background-color',
@@ -599,7 +620,7 @@ hmrTest(
     await expect.poll(moduleCode).not.toContain('springFeature')
     await expect(button).toHaveText('HMR false')
 
-    await clickAndCheckDuration(250)
+    await clickAndCheckMotion(250, 'red')
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
   },
 )
