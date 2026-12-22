@@ -302,7 +302,11 @@ test('loop carries elapsed time, preserves speed, and stops after the current pa
   await expectPlayhead(page, 100)
   await expectPreviewEffectsAtPlayhead(page)
 
-  await page.clock.runFor(duration * 4)
+  await page.clock.runFor(duration * 3)
+  await expectPlayhead(page, 100 + duration / 2)
+  await expectPreviewEffectsAtPlayhead(page)
+
+  await page.clock.runFor(duration)
   await expectPlayhead(page, 100)
   await expectPreviewEffectsAtPlayhead(page)
   await expect(loop).toHaveAttribute('aria-pressed', 'true')
@@ -321,8 +325,15 @@ test('loop carries elapsed time, preserves speed, and stops after the current pa
 
 test('ending loop playback cancels future frames and releases effects', async ({ page }) => {
   await controlledPlayback(page)
+  const duration = await timelineDuration(page)
   await page.getByRole('button', { name: 'Loop', exact: true }).click({ force: true })
   await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
+  await page.clock.runFor(duration + 100)
+
+  await expectPlayhead(page, 100)
+  await expectPreviewEffectsAtPlayhead(page)
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+
   await page.getByRole('button', { name: 'End preview', exact: true }).click({ force: true })
   const ended = await playhead(page)
   await page.clock.runFor(1000)
