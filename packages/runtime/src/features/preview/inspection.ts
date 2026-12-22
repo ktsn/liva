@@ -73,6 +73,23 @@ export class PreviewInspection implements RuntimeInspection {
     this.preview = preview
   }
 
+  matchesReceivers(receivers: readonly { id: number; target: string; animated: boolean }[]) {
+    const facts = this.#execution.presentationFacts()
+    return (
+      !this.#runtime.isDisposed &&
+      !facts.suspended &&
+      facts.receivers.length === receivers.length &&
+      facts.receivers.every(
+        ({ id, target }, index) =>
+          id === receivers[index].id &&
+          target === receivers[index].target &&
+          // A v-show leave retains the binding even when an ancestor now hides it.
+          (!receivers[index].animated ||
+            this.#execution.receiver(id).element.checkVisibility({ visibilityProperty: true })),
+      )
+    )
+  }
+
   private evaluateCandidate<T>(definition: Definition, transform: (values: VariableValues) => T) {
     return evaluateCandidate(
       this.#runtime,
@@ -119,10 +136,47 @@ export class PreviewInspection implements RuntimeInspection {
     }[],
     facts: PresentationFacts,
     fill: TrackPlan['fill'],
+    initial?: Parameters<RuntimeInspection['previewComposition']>[5],
   ) {
     const { playback } = this.#capabilities
     const timings = new Map(sources.map(({ source }) => [source, trackTiming(source, playback)]))
-    const candidates = this.#execution.expandTracks(sources)
+    const expanded = this.#execution.expandTracks(sources)
+    // A shorthand can have a different displayed start on each physical component.
+    // Resolve the recorded ordinal only within its logical target, after expansion.
+    const candidates = initial
+      ? expanded.flatMap((candidate) => {
+          const { track, source, receiver } = candidate
+          const start = initial.find(
+            (item) =>
+              item.target === track.target &&
+              item.property === source.property &&
+              item.component === track.property &&
+              facts.receivers.filter((entry) => entry.target === item.target)[item.index]?.id ===
+                receiver,
+          )
+          if (!start) {
+            return []
+          }
+          const value = start.value
+          if (value === undefined) {
+            return [candidate]
+          }
+          return [
+            {
+              ...candidate,
+              track: {
+                ...track,
+                keyframes: track.keyframes.map((frame, index) =>
+                  index === 0 ? { ...frame, value } : frame,
+                ),
+              },
+            },
+          ]
+        })
+      : expanded
+    if (initial && candidates.length !== initial.length) {
+      throw new Error('The recorded properties are unavailable in this definition.')
+    }
     const observations = planTrackObservations(candidates, facts.active, false)
     const snapshots = this.#execution.observeTracks(observations.requests)
     const start: TrackPlan[] = []
@@ -228,6 +282,7 @@ export class PreviewInspection implements RuntimeInspection {
     transitions: readonly CompositionTransition[] = [],
     definition = this.#runtime.definition,
     phase?: 'enter' | 'leave',
+    initial?: Parameters<RuntimeInspection['previewComposition']>[5],
   ): PreviewOperation {
     if (this.#runtime.isDisposed || this.#execution.bindingFacts.suspended) {
       throw new Error('Composition preview requires a mounted layer instance')
@@ -310,7 +365,7 @@ export class PreviewInspection implements RuntimeInspection {
 
         return tracks.map((source) => ({
           receiver: receiver.id,
-          source: phase ? { ...source, implicitStart: false } : source,
+          source: phase || initial ? { ...source, implicitStart: false } : source,
         }))
       })
       // Lifecycle declarations have their own ownership. Ordinary previews share the application cascade.
@@ -327,6 +382,7 @@ export class PreviewInspection implements RuntimeInspection {
         })),
         facts,
         phase === 'leave' ? 'both' : 'backwards',
+        initial,
       )
       preview.apply(planPreviewPresentation(next, facts.receivers, tracks.start))
 

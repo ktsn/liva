@@ -97,6 +97,7 @@ export interface PresentationSession {
   end(): void
   reset(): void
   releaseSnapshots(): void
+  beforePlayback?(previous: LayerResolution, effects: readonly ActiveTrack[]): void
   retarget(effects: readonly ActiveTrack[]): void
 }
 
@@ -522,7 +523,13 @@ export class BrowserExecutor {
     const plan = planPresentation(next, facts, changes)
 
     this.applyPlan(plan, () => contribution?.accept?.(), {
-      afterWrites: (prepared) => this.#selectPlayback(prepared, batch),
+      afterWrites: (prepared) => {
+        const moving = this.#selectPlayback(prepared, batch)
+        if (moving.length && !retargets.size) {
+          this.#presentationSession?.beforePlayback?.(previous, moving)
+        }
+        return moving
+      },
     })
     this.presented.clear()
 

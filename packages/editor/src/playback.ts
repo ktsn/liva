@@ -8,7 +8,7 @@ import type { EditorController } from './controller.ts'
 export function usePlayback(
   controller: EditorController,
   duration: ComputedRef<number>,
-  prepare: () => Promise<boolean>,
+  prepare: () => Promise<boolean | undefined>,
 ) {
   const time = ref(0)
   const playing = ref(false)

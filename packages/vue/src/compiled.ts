@@ -60,6 +60,8 @@ export interface InstanceBounds {
 
 /** Editor/integration capabilities; target elements and native execution remain private to Vue. */
 export interface InstanceBinding {
+  /** Name of the consuming Vue component, falling back to the motion owner at the root. */
+  readonly component?: string
   readonly label: string
   /** Optional opaque source identity supplied by the integration, never a filesystem path. */
   readonly source?: string
@@ -464,7 +466,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         element: HTMLElement,
         binding: DirectiveBinding,
         vnode: VNode,
-        owner: object,
+        owner: NonNullable<DirectiveBinding['instance']>,
         component: ComponentCustomOptions,
         definition: Definition,
         inputs: Record<string, unknown>,
@@ -474,7 +476,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         let runtime: ResolvedMotionRuntime | undefined
 
         try {
-          const observe = prepare?.(component)
+          const observe = prepare?.(component, owner)
           const selected = features.root(component, definition.name)
           const hooks = features.installFeatures(executor, selected, installFeature)
           const instance = new features.Runtime(

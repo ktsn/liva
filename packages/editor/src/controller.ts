@@ -1,3 +1,5 @@
+import type { PlaybackObserver } from '@liva-ui/runtime/features/preview'
+import { capture, checkCandidate, recordedStarts, restore, type Recording } from './history.ts'
 import type { InstanceBinding } from '@liva-ui/vue'
 import type {
   Composition,
@@ -7,7 +9,10 @@ import type {
 } from '@liva-ui/runtime'
 import type { EditorReply, EditorRequest, Edit, Inspection } from './communication/protocol.ts'
 
-type EditorInstanceDetails = Pick<InstanceBinding, 'source' | 'definition' | 'label' | 'bounds'>
+type EditorInstanceDetails = Pick<
+  InstanceBinding,
+  'component' | 'source' | 'definition' | 'label' | 'bounds'
+>
 type EditorRuntimeState = Pick<InstanceBinding['runtime'], 'definition' | 'composition'>
 type EditorEnvironment = Pick<InstanceBinding['runtime']['environment'], 'values'>
 type EditorRuntime = EditorRuntimeState & {
@@ -19,15 +24,104 @@ export type EditorBinding = EditorInstanceDetails & {
   readonly inspection: RuntimeInspection
 }
 
-export interface Entry {
+interface Identity {
   id: string
   sourceId: string
   label: string
+}
+
+export interface Entry extends Identity {
   binding: EditorBinding
 }
 
 export class EditorController {
   readonly entries = new Map<string, Entry>()
+  history: Recording[] = []
+  historical?: Recording
+  private overlay?: ReturnType<typeof restore>
+  private identities = new WeakMap<RuntimeInspection, Identity>()
+
+  readonly record: PlaybackObserver = (inspection, browser, previous, effects, phase) => {
+    if (!this.connected) {
+      return
+    }
+
+    const snapshot = capture(browser, previous, effects, phase)
+    if (!snapshot) {
+      return
+    }
+
+    // A presence enter can play before Vue's mounted hook publishes its source identity.
+    const generation = this.historyGeneration
+    queueMicrotask(() => {
+      const identity = this.identities.get(inspection)
+      if (!identity || generation !== this.historyGeneration) {
+        return
+      }
+
+      const item = {
+        ...snapshot,
+        id: crypto.randomUUID(),
+        instanceId: identity.id,
+        sourceId: identity.sourceId,
+        label: identity.label,
+        bytes: 0,
+      }
+      item.bytes = JSON.stringify(item).length * 2
+      // Keep an in-progress edit inside both budgets, even during a burst of new starts.
+      const pinned = this.draft.length || this.saving ? this.historical : undefined
+      let remaining = 16 * 1024 * 1024 - (pinned?.bytes ?? 0)
+      if (item.bytes > remaining) {
+        return
+      }
+
+      let slots = pinned ? 49 : 50
+      this.history = [item, ...this.history].filter((entry) => {
+        if (entry === pinned) {
+          return true
+        }
+        remaining -= entry.bytes
+        return slots-- > 0 && remaining >= 0
+      })
+      if (this.historical && !this.history.includes(this.historical)) {
+        void this.select('')
+      }
+      this.notify()
+    })
+  }
+
+  private historyGeneration = 0
+  private connected = false
+  connectHistory() {
+    this.connected = true
+    const dismiss = () => {
+      if (this.historical && this.inspection) {
+        this.endPreview()
+      }
+    }
+    const events = ['pointerdown', 'keydown', 'wheel', 'input']
+    for (const event of events) {
+      window.addEventListener(event, dismiss, true)
+    }
+    return () => {
+      this.connected = false
+      for (const event of events) {
+        window.removeEventListener(event, dismiss, true)
+      }
+      this.clearHistory()
+    }
+  }
+
+  private clearHistory() {
+    this.historyGeneration++
+    this.history = []
+    if (this.historical) {
+      void this.select('')
+    } else {
+      this.notify()
+    }
+  }
+
   selected?: Entry
   inspection?: Inspection
   draft: Edit[] = []
@@ -64,7 +158,7 @@ export class EditorController {
     this.listeners.forEach((listener) => listener())
   }
   private active(entry: Entry) {
-    return this.entries.get(entry.id) === entry
+    return this.entries.get(entry.id) === entry || this.historical?.id === entry.id
   }
 
   observe(event: 'mount' | 'update' | 'unmount', binding: EditorBinding) {
@@ -82,6 +176,11 @@ export class EditorController {
         binding,
       }
       this.entries.set(entry.id, entry)
+      this.identities.set(binding.inspection, {
+        id: entry.id,
+        sourceId,
+        label: binding.component ?? binding.definition.name,
+      })
 
       // Vue's created directive hook runs before attributes and children are set.
       // Resolve identity after that synchronous DOM setup, before reconnecting HMR.
@@ -114,6 +213,10 @@ export class EditorController {
         return
       }
 
+      if (this.historical?.instanceId === entry.id && this.previewActive) {
+        this.sequence++
+        this.restoreSelected()
+      }
       if (event === 'unmount') {
         this.entries.delete(entry.id)
         if (this.selected === entry) {
@@ -160,13 +263,47 @@ export class EditorController {
     this.revision++
     this.sequence++
     this.restoreSelected()
+    this.overlay?.dispose()
+    this.overlay = undefined
+    this.historical = this.history.find((item) => item.id === id)
     this.selected = this.entries.get(id)
     this.inspection = undefined
     this.draft = []
     this.pendingCommit = undefined
     this.stale = false
-    const selected = this.selected
+    const record = this.historical
     const sequence = this.sequence
+    if (record) {
+      this.notify()
+      const inspection = await this.send({
+        action: 'inspect',
+        sourceId: record.sourceId,
+        definition: record.name,
+      })
+      if (sequence !== this.sequence) {
+        return
+      }
+      const { definition } = inspection
+      checkCandidate(record, definition)
+      this.overlay = restore(record, definition, (diagnostic) => this.report(diagnostic.message))
+      this.selected = {
+        id,
+        sourceId: record.sourceId,
+        label: record.label,
+        binding: {
+          definition,
+          label: record.label,
+          source: record.sourceId,
+          bounds: () => undefined,
+          runtime: this.overlay.runtime,
+          inspection: this.overlay.inspection,
+        },
+      }
+      this.inspection = inspection
+      this.notify()
+      return
+    }
+    const selected = this.selected
     if (!selected) {
       this.notify()
       return
@@ -252,6 +389,12 @@ export class EditorController {
     }
 
     try {
+      // Responsive CSS can switch history between live and reconstructed receivers.
+      // Those inspection sessions cannot supersede each other's paused effects.
+      if (this.historical) {
+        this.preview.operation.end()
+        this.overlay?.hide()
+      }
       this.preview.operation = this.preview.create()
       this.seek(time)
     } catch (error) {
@@ -295,10 +438,42 @@ export class EditorController {
     }
 
     this.previewActive = false
-    const create = () =>
-      phase
-        ? selected.binding.inspection.previewLifecycle(phase, to, reply.definition)
-        : selected.binding.inspection.previewComposition(from, to, transitions, reply.definition)
+    const create = () => {
+      const record = this.historical
+      if (record) {
+        checkCandidate(record, reply.definition)
+      }
+      const live = record && this.entries.get(record.instanceId)
+      const useLive =
+        record &&
+        live &&
+        live.binding.inspection.matchesReceivers?.(record.receivers) &&
+        Object.entries(record.inputs).every(
+          ([key, value]) => live.binding.runtime.environment.values()[key] === value,
+        )
+      const preview = useLive ? live.binding.inspection : selected.binding.inspection
+      if (!useLive) {
+        this.overlay?.show()
+      }
+      try {
+        if (record) {
+          return preview.previewComposition(
+            from,
+            to,
+            transitions,
+            reply.definition,
+            phase,
+            recordedStarts(record, reply.definition),
+          )
+        }
+        return phase
+          ? preview.previewLifecycle(phase, to, reply.definition)
+          : preview.previewComposition(from, to, transitions, reply.definition)
+      } catch (error) {
+        this.overlay?.hide()
+        throw error
+      }
+    }
     this.preview = {
       composition: JSON.stringify(selected.binding.runtime.composition),
       operation: create(),
@@ -319,6 +494,7 @@ export class EditorController {
   }
 
   private restoreSelected() {
+    this.overlay?.hide()
     this.previewActive = false
     this.preview?.operation.end()
     this.preview = undefined
@@ -332,7 +508,7 @@ export class EditorController {
     this.draft = []
     this.stale = false
 
-    if (id && this.entries.has(id)) {
+    if (id && (this.entries.has(id) || this.historical)) {
       await this.select(id)
     } else {
       this.inspection = undefined
@@ -356,6 +532,11 @@ export class EditorController {
     this.sequence++
     this.stale = true
     this.restoreSelected()
+
+    if (this.historical && !this.saving && !this.draft.length) {
+      void this.select(this.historical.id).catch((error) => this.report(error))
+      return
+    }
 
     if (!this.saving) {
       this.message = 'Source changed. Draft retained; cancel to inspect the current revision.'
@@ -422,7 +603,7 @@ export class EditorController {
           found = true
         }
 
-        return found
+        return found || this.historical?.id === selected.id
       }
 
       const deadline = Date.now() + 5000
