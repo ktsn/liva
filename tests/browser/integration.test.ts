@@ -183,11 +183,17 @@ test.describe('toggle demo', () => {
       ),
     }))
 
-    // Allow the inherited velocity to turn around before sampling the return.
-    await holdSpring(120)
+    // Inherited velocity carries the thumb farther right before it turns back.
+    await holdSpring(30)
     await first.click()
 
     expect(await opening.evaluate(({ outcome }) => outcome)).toBe('AbortError')
+    expect(await position()).toBeGreaterThan(intermediate)
+
+    await thumb.evaluate((element) => {
+      element.getAnimations()[0].currentTime = 120
+    })
+
     const returning = await position()
     expect(returning).toBeGreaterThan(0)
     expect(returning).toBeLessThan(intermediate)
