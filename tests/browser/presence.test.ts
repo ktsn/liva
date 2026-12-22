@@ -802,10 +802,29 @@ test('enter initializes before paint and cancelled WAAPI leave still completes r
 test('reduced motion completes lifecycle barriers without lingering effects', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(base + '/swipe')
-  await page.getByTestId('swipe-1').getByRole('button', { name: 'Dismiss', exact: true }).click()
+  const card = page.getByTestId('swipe-1')
+  const dismiss = card.getByRole('button', { name: 'Dismiss', exact: true })
 
-  await expect(page.getByTestId('swipe-1')).toHaveCount(0)
+  await using leaves = await holdLeaves(dismiss, [
+    '[data-testid="swipe-1"]',
+    '[data-testid="swipe-1"] [data-testid="swipe-face"]',
+  ])
+
+  expect(await leaves.evaluate((state) => state.active())).toBe(true)
   await expect(page.getByTestId('item-count')).toHaveText('2 items')
+
+  const retained = await leaves.evaluate(({ elements, effects }) =>
+    Promise.all(
+      effects.map(async (effect) => {
+        effect.play()
+        await effect.finished
+        return elements.every((element) => element.isConnected)
+      }),
+    ),
+  )
+
+  expect(retained).toEqual([true, true, true])
+  await expect(card).toHaveCount(0)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
