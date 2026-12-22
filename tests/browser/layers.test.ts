@@ -402,6 +402,12 @@ test('uses one scroll area for all motion buttons and anchors each transition gr
     'topicOrder',
   )
 
+  await expect
+    .poll(() =>
+      application(page).evaluate(() => window.__LIVA_EDITOR__!.inspection?.definition.name),
+    )
+    .toBe('topicOrder')
+
   await openEditor(page, '/interactive-button')
   await page.getByRole('button', { name: '＋ Add change' }).click()
   await page.getByRole('button', { name: 'selected On', exact: true }).click()
