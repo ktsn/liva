@@ -12,6 +12,7 @@ export default defineComponent({
   directives: {
     livaEntry: {
       mounted(element: HTMLElement) {
+        // oxlint-disable-next-line liva/no-vue-dom-mutation -- Record that the authored directive ran.
         element.dataset.authored = 'true'
       },
     },
@@ -29,6 +30,7 @@ const LivaCompiledPresenceBoundary = defineComponent({
 })
 const vLivaCompiledEntry = {
   mounted(element: HTMLElement) {
+    // oxlint-disable-next-line liva/no-vue-dom-mutation -- Record that the authored directive ran.
     element.dataset.authored = 'true'
   },
 }

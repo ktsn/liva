@@ -401,7 +401,8 @@ test('uses one scroll area for all motion buttons and anchors each transition gr
           panel &&
           anchor &&
           panel.y >= 0 &&
-          panel.y + panel.height <= anchor.y &&
+          panel.y + panel.height <= 460 &&
+          (panel.y + panel.height <= anchor.y || panel.y >= anchor.y + anchor.height) &&
           panel.x <= anchor.x &&
           panel.x + panel.width >= anchor.x + anchor.width &&
           panel.x + panel.width <= 760
@@ -411,4 +412,34 @@ test('uses one scroll area for all motion buttons and anchors each transition gr
     await page.keyboard.press('Escape')
     await expect(trigger).toBeFocused()
   }
+
+  const add = page.getByRole('button', { name: '＋ Add change' })
+  const end = page.getByRole('button', { name: 'Set end state' })
+  await add.click()
+  await end.click()
+  await expect(graph).toHaveAccessibleName('Set end state graph')
+
+  await page.setViewportSize({ width: 360, height: 320 })
+  await expect
+    .poll(async () => {
+      const panel = await graph.boundingBox()
+      const trigger = await end.boundingBox()
+      return (
+        panel &&
+        trigger &&
+        panel.x === (360 - panel.width) / 2 &&
+        panel.y >= 0 &&
+        panel.y + panel.height <= trigger.y
+      )
+    })
+    .toBe(true)
+
+  const last = graph.getByRole('button', { name: 'disabled On', exact: true })
+  await last.click()
+  await expect(last).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(end).toBeFocused()
+
+  await add.press('Enter')
+  await expect.poll(() => graph.locator('.map').evaluate((el) => el.scrollTop)).toBe(0)
 })

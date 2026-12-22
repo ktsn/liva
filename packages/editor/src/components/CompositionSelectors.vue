@@ -54,51 +54,6 @@ watch(
   () => graph.value!.hidePopover(),
 )
 
-const toolbar = useTemplateRef<HTMLElement>('toolbar')
-const anchor = shallowRef<HTMLElement>()
-watch(anchor, (button, _, cleanup) => {
-  if (!button) {
-    return
-  }
-  const trigger = button
-  const panel = graph.value!
-  function place() {
-    const rect = trigger.getBoundingClientRect()
-    const below = window.innerHeight - rect.bottom - 12
-    const above = rect.top - 12
-    const up =
-      below < panel.scrollHeight + map.value!.scrollHeight - map.value!.clientHeight + 2 &&
-      above > below
-    panel.style.insetInline =
-      Math.max(8, Math.min(rect.left, window.innerWidth - panel.offsetWidth - 8)) + 'px auto'
-    panel.style.insetBlock = up
-      ? 'auto ' + (window.innerHeight - rect.top + 4) + 'px'
-      : rect.bottom + 4 + 'px auto'
-    panel.style.maxBlockSize = Math.max(0, up ? above : below) + 'px'
-  }
-  // The motion list can push the trigger down without resizing it.
-  const observer = new ResizeObserver(place)
-  observer.observe(props.summaryHost!.parentElement!)
-  observer.observe(toolbar.value!)
-  observer.observe(button)
-  observer.observe(panel)
-  window.addEventListener('scroll', place, true)
-  window.addEventListener('resize', place)
-  place()
-  cleanup(() => {
-    observer.disconnect()
-    window.removeEventListener('scroll', place, true)
-    window.removeEventListener('resize', place)
-    panel.removeAttribute('style')
-  })
-})
-
-function closeAnchor(event: ToggleEvent) {
-  if (event.newState === 'closed') {
-    anchor.value = undefined
-  }
-}
-
 const map = useTemplateRef<HTMLElement>('map')
 type Mode = 'Set start' | 'Choose destination' | 'Add change' | 'Set end state'
 const mode = ref<Mode>('Set start')
@@ -149,12 +104,14 @@ const chips = computed(() => {
 const replacing = shallowRef<Layer[]>([])
 
 function open(event: MouseEvent, next: Mode, layers: Layer[] = []) {
-  anchor.value = event.currentTarget as HTMLElement
   mode.value = next
   replacing.value = layers
   draft.value = next === 'Set start' || props.phase === 'leave' ? props.from : props.to
   present.value = next === 'Set start' ? props.mounted : props.phase !== 'leave'
-  graph.value!.showPopover()
+  // WebKit does not focus clicked buttons. Popover restores the previously focused element.
+  const source = event.currentTarget as HTMLElement
+  source.focus({ preventScroll: true })
+  graph.value!.showPopover({ source })
   map.value!.scrollTo(0, 0)
   graph.value!.focus({ preventScroll: true })
 }
@@ -247,7 +204,7 @@ function chip(layers: Layer[]) {
       }}</AppButton>
     </section>
   </Teleport>
-  <section ref="toolbar" aria-label="Composition selection" class="composition-selectors">
+  <section aria-label="Composition selection" class="composition-selectors">
     <strong>Transition</strong>
     <AppButton v-if="phase" class="chip" compact @click="open($event, 'Choose destination')">{{
       phase === 'enter' ? 'Enter' : 'Leave'
@@ -286,14 +243,7 @@ function chip(layers: Layer[]) {
     >Set end state</AppButton>
 
   </section>
-  <section
-    ref="graph"
-    class="graph"
-    popover="auto"
-    tabindex="-1"
-    :aria-label="mode + ' graph'"
-    @beforetoggle="closeAnchor"
-  >
+  <section ref="graph" class="graph" popover="auto" tabindex="-1" :aria-label="mode + ' graph'">
     <div class="heading"><strong>{{ mode }}</strong><AppButton
         aria-label="Close graph"
         compact
@@ -415,12 +365,44 @@ function chip(layers: Layer[]) {
   border-block-end: 1px solid var(--liva-border-panel);
 }
 
+/* A wrapped summary can leave too little space on either side. */
+@position-try --liva-graph-center {
+  inset: 0;
+  margin: auto;
+}
+
 .graph {
+  --width: min(520px, 100vw - 32px);
+
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-block-size: calc(100dvh - 16px);
+
+  @media (height >= 300px) {
+    @supports (inset-block-start: anchor(bottom)) and (position-try-fallbacks: flip-block) {
+      position-anchor: auto;
+      inset: auto;
+      inset-inline-start: clamp(8px, anchor(left, calc(50vw - var(--width) / 2)), 100vw - var(--width) - 8px);
+      inset-block-start: calc(anchor(bottom, 25dvh) + 4px);
+      margin: 0;
+      align-self: start;
+
+      /* Reserve half a 40px trigger, the 4px gap and 8px at the viewport edge. */
+      max-block-size: calc(50dvh - 32px);
+      position-try-fallbacks: flip-block, --liva-graph-center;
+
+      @media (width < 552px) {
+        inset-inline-start: 16px;
+      }
+    }
+  }
+
   border: 1px solid var(--liva-border-control);
   border-radius: 10px;
   box-shadow: 0 8px 30px #0002;
-  inline-size: min(520px,100vw - 32px);
-  margin: 0;
+  inline-size: var(--width);
 
   &:popover-open {
     display: flex;

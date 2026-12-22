@@ -1,3 +1,4 @@
+import { propertyName } from '../property-name.ts'
 import { defineRule, type ESTree, type Scope } from 'vite-plus/lint/plugins'
 
 const restrictedMethods = new Set([
@@ -18,23 +19,6 @@ const domQueryMessage =
 const browserGlobalObjects = new Set(['window', 'self', 'globalThis'])
 const documentNames = new Set(['document'])
 const xpathEvaluatorNames = new Set(['XPathEvaluator'])
-
-/** Resolves dot notation and static bracket keys. Dynamic keys have no known method name. */
-function propertyName(node: ESTree.Node, computed: boolean) {
-  if (!computed && node.type === 'Identifier') {
-    return node.name
-  }
-
-  if (node.type === 'Literal' && typeof node.value === 'string') {
-    return node.value
-  }
-
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    return node.quasis[0]?.value.cooked ?? undefined
-  }
-
-  return undefined
-}
 
 export const noVueDomQuery = defineRule({
   meta: { messages: { domQuery: domQueryMessage } },

@@ -2150,23 +2150,20 @@ it('follows a parameter change in a mixed pointer condition without losing a rel
   expect(button('Set start').textContent).toContain('visible')
 })
 
-it('anchors above a low trigger and follows it on scroll without offering a fixed layer toggle', async () => {
+it('flips with a repositioned trigger without offering a fixed layer toggle', async () => {
   await setupEditor(undefined, compositionDefinition)
   const trigger = button('Set start')
   trigger.style.cssText = 'position:fixed;bottom:8px;left:20px;width:180px'
   await click('Set start')
+
   const graph = host!.querySelector<HTMLElement>(':popover-open')!
-  expect(graph.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-    trigger.getBoundingClientRect().top,
-  )
+  expect(graph.getBoundingClientRect().bottom).toBe(trigger.getBoundingClientRect().top - 4)
   expect(button('base On').disabled).toBe(true)
 
   trigger.style.cssText = 'position:fixed;top:4px;left:8px;width:180px'
-  window.dispatchEvent(new Event('scroll'))
-  expect(graph.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-    trigger.getBoundingClientRect().bottom,
-  )
-  expect(graph.getBoundingClientRect().left).toBe(trigger.getBoundingClientRect().left)
+  const panel = graph.getBoundingClientRect()
+  expect(panel.top).toBe(trigger.getBoundingClientRect().bottom + 4)
+  expect(panel.left).toBe((window.innerWidth - panel.width) / 2)
   await click('Cancel')
 
   await click('Remove machine')
