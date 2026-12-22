@@ -1,7 +1,7 @@
 use liva_syntax::{
     Diagnostic, Kind, SyntaxNode,
     ast::{
-        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
+        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property, State,
         Transition,
     },
     parse,
@@ -26,6 +26,8 @@ pub enum SkipReason {
 /// Format a standalone, comment-free motion document with layers, bodyless
 /// transitions and plain CSS declarations. Separate items with newlines instead
 /// of semicolons, preserving header and value interiors.
+/// Layers may contain unguarded states (including initial states) with only
+/// plain CSS declarations or an empty body.
 /// Consecutive bodyless transitions share a single newline. Separate their
 /// group from other siblings with one blank line.
 /// Preserve final newline presence for nonempty output.
@@ -131,7 +133,9 @@ fn items(
 
         match item {
             Item::Block
-                if Motion::cast(node.clone()).is_some() || Layer::cast(node.clone()).is_some() =>
+                if Motion::cast(node.clone()).is_some()
+                    || Layer::cast(node.clone()).is_some()
+                    || (depth == 2 && is_simple_state(&node)) =>
             {
                 let header = node.child::<Header>().unwrap();
                 output.push_str(header.text().trim_end());
@@ -186,4 +190,11 @@ fn items(
         }
     }
     Ok(())
+}
+
+fn is_simple_state(node: &SyntaxNode) -> bool {
+    State::cast(node.clone()).is_some_and(|state| state.condition().is_none())
+        && node
+            .children()
+            .all(|child| matches!(child.kind(), Kind::Header | Kind::Declaration))
 }
