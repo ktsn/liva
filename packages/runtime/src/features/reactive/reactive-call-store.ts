@@ -66,7 +66,7 @@ export class ReactiveCallStore {
   #borrowed = false
   #deferred?: (() => void)[]
   #evaluating = false
-  private disposed = false
+  #disposed = false
   #notificationPending = false
   #notificationQueued = false
   #eventNotificationQueued = false
@@ -76,19 +76,19 @@ export class ReactiveCallStore {
   }[] = []
 
   #notify = (notification?: ReactiveNotification) => {
-    if (!this.binding) {
+    if (!this.#binding) {
       return
     }
 
     if (!this.#evaluating && !this.#eventNotificationQueued) {
-      this.binding.update(notification)
+      this.#binding.update(notification)
       return
     }
 
     // Binding and commit may publish synchronously. Reentry here would expose only
     // part of the candidate state, so wait until the store leaves the current phase.
     if (notification?.event) {
-      this.#eventNotifications.push({ binding: this.binding, notification })
+      this.#eventNotifications.push({ binding: this.#binding, notification })
     } else {
       this.#notificationPending = true
     }
@@ -106,7 +106,7 @@ export class ReactiveCallStore {
           // Keep the queue owned through delivery. Synchronous publications made
           // after scheduling or during a callback must follow this entire batch.
           for (const { binding, notification } of pending) {
-            if (this.binding === binding) {
+            if (this.#binding === binding) {
               binding.update(notification)
             }
           }
@@ -137,7 +137,7 @@ export class ReactiveCallStore {
     })
   }
 
-  private binding?: SubscriptionBinding
+  #binding?: SubscriptionBinding
 
   readonly #builtins: ReactiveBuiltins | ReactiveDispatcher
 
@@ -181,7 +181,7 @@ export class ReactiveCallStore {
     notification?: ReactiveNotification,
     parent?: EvaluationOwner,
   ): T {
-    if (this.disposed) {
+    if (this.#disposed) {
       throw new Error('Cannot evaluate a disposed let graph')
     }
 
@@ -291,16 +291,16 @@ export class ReactiveCallStore {
    * Further evaluation throws; queued notifications no longer reach the binding.
    */
   dispose(retained?: ReactiveCallStore) {
-    if (this.disposed) {
+    if (this.#disposed) {
       return
     }
 
-    this.disposed = true
+    this.#disposed = true
 
     // Invalidate identity before cleanup: queued or disposer-time publications
     // cannot reach a binding whose owner has already begun teardown.
-    const binding = this.binding
-    this.binding = undefined
+    const binding = this.#binding
+    this.#binding = undefined
     const cleanups = [...(binding?.connections.values() ?? [])]
     binding?.connections.clear()
     const owned = callResults(this.#calls)
@@ -352,7 +352,7 @@ export class ReactiveCallStore {
     subscription: ReactiveSubscription,
     added: Map<ReactiveSubscription, SubscriptionConnection>,
   ) {
-    const binding = this.binding
+    const binding = this.#binding
 
     if (!binding || binding.connections.has(subscription) || added.has(subscription)) {
       return
@@ -364,7 +364,7 @@ export class ReactiveCallStore {
     try {
       cleanup = binding.connect(subscription, (value, notification) => {
         // Ignore callbacks retained by a removed subscription or an older binding.
-        if (!subscribed || this.binding !== binding) {
+        if (!subscribed || this.#binding !== binding) {
           return
         }
 
@@ -428,7 +428,7 @@ export class ReactiveCallStore {
     results: ReadonlySet<FunctionResult>,
     added: Map<ReactiveSubscription, SubscriptionConnection>,
   ) {
-    const binding = this.binding
+    const binding = this.#binding
 
     if (!binding) {
       return
@@ -485,7 +485,7 @@ export class ReactiveCallStore {
     connect: SourceConnection,
     update: (notification?: ReactiveNotification) => void,
   ): (() => void)[] {
-    const previous = this.binding
+    const previous = this.#binding
     const pendingEvents = this.#eventNotifications.length
     const pendingNotification = this.#notificationPending
     const binding = {
@@ -493,7 +493,7 @@ export class ReactiveCallStore {
       update,
       connections: new Map<ReactiveSubscription, SubscriptionConnection>(),
     }
-    this.binding = binding
+    this.#binding = binding
 
     // Initial source connection may notify immediately. Use the evaluation guard until every
     // subscription has bound so the consumer cannot observe a partially bound store.
@@ -509,7 +509,7 @@ export class ReactiveCallStore {
         // publications too, without erasing occurrences accepted before this bind.
         this.#eventNotifications.length = pendingEvents
         this.#notificationPending = pendingNotification
-        this.binding = previous
+        this.#binding = previous
       }
 
       this.#evaluating = false
@@ -518,8 +518,8 @@ export class ReactiveCallStore {
 
     return [
       () => {
-        if (this.binding === binding) {
-          this.binding = undefined
+        if (this.#binding === binding) {
+          this.#binding = undefined
         }
 
         const cleanups = [...binding.connections.values()]

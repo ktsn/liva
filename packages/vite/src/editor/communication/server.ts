@@ -27,9 +27,9 @@ function checkSignature(previous: string, signature: string) {
 
 /** Serialize writes per canonical file while reserving request IDs across all files in the session. */
 class CommitQueue {
-  private locks = new Map<string, Promise<void>>()
-  private inFlight = new Map<string, { signature: string; promise: Promise<EditorReply> }>()
-  private saved = new Map<string, { signature: string; reply: EditorReply }>()
+  #locks = new Map<string, Promise<void>>()
+  #inFlight = new Map<string, { signature: string; promise: Promise<EditorReply> }>()
+  #saved = new Map<string, { signature: string; reply: EditorReply }>()
 
   async enqueue(
     file: string,
@@ -43,7 +43,7 @@ class CommitQueue {
     }
 
     const signature = hash(JSON.stringify(request))
-    const pending = this.inFlight.get(requestId)
+    const pending = this.#inFlight.get(requestId)
 
     if (pending) {
       checkSignature(pending.signature, signature)
@@ -51,11 +51,11 @@ class CommitQueue {
       return pending.promise
     }
 
-    const previous = this.locks.get(file) ?? Promise.resolve()
+    const previous = this.#locks.get(file) ?? Promise.resolve()
 
     const next = previous.then(async () => {
       // Check history at the front of the queue, since earlier saves can evict old replies.
-      const saved = this.saved.get(requestId)
+      const saved = this.#saved.get(requestId)
 
       if (saved) {
         checkSignature(saved.signature, signature)
@@ -65,31 +65,31 @@ class CommitQueue {
 
       const reply = await save()
 
-      this.saved.set(requestId, { signature, reply })
+      this.#saved.set(requestId, { signature, reply })
 
-      if (this.saved.size > 512) {
-        this.saved.delete(this.saved.keys().next().value!)
+      if (this.#saved.size > 512) {
+        this.#saved.delete(this.#saved.keys().next().value!)
       }
 
       return reply
     })
 
-    this.inFlight.set(requestId, { signature, promise: next })
+    this.#inFlight.set(requestId, { signature, promise: next })
 
     // Only the caller observes a failure. Later saves still get their turn.
     const barrier = next.then(
       () => undefined,
       () => undefined,
     )
-    this.locks.set(file, barrier)
+    this.#locks.set(file, barrier)
 
     try {
       return await next
     } finally {
-      this.inFlight.delete(requestId)
+      this.#inFlight.delete(requestId)
 
-      if (this.locks.get(file) === barrier) {
-        this.locks.delete(file)
+      if (this.#locks.get(file) === barrier) {
+        this.#locks.delete(file)
       }
     }
   }
@@ -97,17 +97,18 @@ class CommitQueue {
 
 export class EditorService {
   readonly token = randomUUID()
-  private paths = new Map<string, string>()
+  #paths = new Map<string, string>()
+  // oxlint-disable-next-line liva/prefer-native-private -- The eviction test fills the queue directly to avoid hundreds of file writes.
   private commits = new CommitQueue()
-  private root: Promise<string>
+  #root: Promise<string>
 
   constructor(root: string) {
-    this.root = realpath(root)
+    this.#root = realpath(root)
   }
 
-  private async contained(file: string): Promise<string> {
+  async #contained(file: string): Promise<string> {
     const canonical = await realpath(file)
-    const local = relative(await this.root, canonical)
+    const local = relative(await this.#root, canonical)
     if (!local || local.startsWith('..') || isAbsolute(local) || !canonical.endsWith('.vue')) {
       throw new EditorError(403, 'Source is outside the editable project root')
     }
@@ -115,21 +116,21 @@ export class EditorService {
   }
 
   async register(file: string): Promise<string> {
-    const canonical = await this.contained(file)
+    const canonical = await this.#contained(file)
     const id = hash(canonical)
-    this.paths.set(id, canonical)
+    this.#paths.set(id, canonical)
     return id
   }
 
-  private async snapshot(id: string): Promise<{ file: string; snapshot: SourceSnapshot }> {
-    const known = this.paths.get(id)
+  async #snapshot(id: string): Promise<{ file: string; snapshot: SourceSnapshot }> {
+    const known = this.#paths.get(id)
 
     /* v8 ignore if -- @preserve: request validates this identity and registered paths are never removed. */
     if (!known) {
       throw new EditorError(404, 'Unknown source identity')
     }
 
-    const file = await this.contained(known)
+    const file = await this.#contained(known)
 
     if (file !== known) {
       throw new EditorError(409, 'Source identity changed')
@@ -144,7 +145,7 @@ export class EditorService {
     return { file, snapshot }
   }
 
-  private inspection(snapshot: SourceSnapshot, name: string): Inspection {
+  #inspection(snapshot: SourceSnapshot, name: string): Inspection {
     const definition = snapshot.result.definitions.find((d) => d.name === name)
 
     if (!definition) {
@@ -170,7 +171,7 @@ export class EditorService {
     return { hash: snapshot.hash, definition, fields }
   }
 
-  private candidate(snapshot: SourceSnapshot, request: EditorRequest): SourceSnapshot {
+  #candidate(snapshot: SourceSnapshot, request: EditorRequest): SourceSnapshot {
     if (!Array.isArray(request.edits) || request.edits.length > 100) {
       throw new EditorError(400, 'Invalid edit list')
     }
@@ -219,22 +220,22 @@ export class EditorService {
       throw new EditorError(400, 'Invalid editor request')
     }
 
-    const known = this.paths.get(request.sourceId)
+    const known = this.#paths.get(request.sourceId)
 
     if (!known) {
       throw new EditorError(404, 'Unknown source identity')
     }
 
     if (request.action === 'commit') {
-      return this.commits.enqueue(known, request, () => this.execute(request))
+      return this.commits.enqueue(known, request, () => this.#execute(request))
     }
 
-    return this.execute(request)
+    return this.#execute(request)
   }
 
-  private async execute(request: EditorRequest): Promise<EditorReply> {
-    const { file, snapshot } = await this.snapshot(request.sourceId)
-    const original = this.inspection(snapshot, request.definition)
+  async #execute(request: EditorRequest): Promise<EditorReply> {
+    const { file, snapshot } = await this.#snapshot(request.sourceId)
+    const original = this.#inspection(snapshot, request.definition)
 
     if (request.action === 'inspect') {
       return original
@@ -244,8 +245,8 @@ export class EditorService {
       throw new EditorError(409, 'Source changed; inspect the latest revision before saving')
     }
 
-    const candidate = this.candidate(snapshot, request)
-    const reply = this.inspection(candidate, request.definition)
+    const candidate = this.#candidate(snapshot, request)
+    const reply = this.#inspection(candidate, request.definition)
 
     if (request.action === 'preview') {
       if (
@@ -261,7 +262,7 @@ export class EditorService {
     }
 
     const temporary = resolve(dirname(file), `.${basename(file)}.${randomUUID()}.liva.tmp`)
-    const backups = resolve(await this.root, '.liva-backups')
+    const backups = resolve(await this.#root, '.liva-backups')
     try {
       await mkdir(backups, { recursive: true })
 
@@ -289,7 +290,7 @@ export class EditorService {
       await writeFile(temporary, candidate.source, { flag: 'wx', mode: metadata.mode })
 
       if (
-        (await this.contained(file)) !== file ||
+        (await this.#contained(file)) !== file ||
         hash(await readFile(file, 'utf8')) !== snapshot.hash
       ) {
         throw new EditorError(409, 'Source changed while preparing the save')
@@ -310,7 +311,7 @@ export class EditorService {
 
   install(server: ViteDevServer) {
     server.middlewares.use('/__liva/editor', (request, response) => {
-      void this.handle(request, response, server).catch((error: unknown) => {
+      void this.#handle(request, response, server).catch((error: unknown) => {
         response.statusCode = error instanceof EditorError ? error.status : 500
         response.setHeader('Content-Type', 'application/json')
         response.end(
@@ -325,7 +326,7 @@ export class EditorService {
     })
   }
 
-  private async handle(request: IncomingMessage, response: ServerResponse, server: ViteDevServer) {
+  async #handle(request: IncomingMessage, response: ServerResponse, server: ViteDevServer) {
     response.setHeader('Cache-Control', 'no-store')
 
     if (request.method !== 'POST') {

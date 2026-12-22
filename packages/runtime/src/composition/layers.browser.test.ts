@@ -2375,12 +2375,14 @@ describe('layer lifecycle composition', () => {
       }
 
       const failure = new Error('restoration failed')
-      const restore =
-        ending === 'restoration failure'
-          ? vi.spyOn(element.style, 'cssText', 'set').mockImplementationOnce(() => {
-              throw failure
-            })
-          : undefined
+      const restore = vi.spyOn(element.style, 'cssText', 'set')
+
+      if (ending === 'restoration failure') {
+        restore.mockImplementationOnce(() => {
+          throw failure
+        })
+      }
+
       // Session completion must still release executor resources when restoration throws.
       try {
         if (ending.endsWith('completion')) {
@@ -2406,15 +2408,15 @@ describe('layer lifecycle composition', () => {
 
         expect(registered()).toEqual([replacement])
         expect(element.getAnimations()).toEqual([])
-        expect(Reflect.get(instance, 'executor')).toEqual(
-          expect.objectContaining({
-            owned: expect.not.arrayContaining([expect.objectContaining({ element })]),
-          }),
-        )
 
-        expect(report.mock.calls).toEqual(restore ? [[failure]] : [])
+        // Restoring current styles must leave the retired receiver alone.
+        restore.mockClear()
+        instance.executor.restore()
+        expect(restore).not.toHaveBeenCalled()
+
+        expect(report.mock.calls).toEqual(ending === 'restoration failure' ? [[failure]] : [])
       } finally {
-        restore?.mockRestore()
+        restore.mockRestore()
       }
     },
   )

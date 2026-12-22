@@ -66,7 +66,7 @@ export class LayoutExecution {
     this.onLayoutChange?.()
   }
 
-  private write(element: HTMLElement, property: string, value: string) {
+  #write(element: HTMLElement, property: string, value: string) {
     writeOwnedStyle(this.#layoutOwned, element, property, value, 'important', {
       exclusive: true,
       reorder: property !== 'transform',
@@ -367,16 +367,16 @@ export class LayoutExecution {
       // the inline path still overrides author-important declarations. Both paths
       // carry the identical numeric output and have one Executor-owned lifetime.
       output.effect.setKeyframes(projectionFrames(transform, constraints, correction))
-      this.write(element, 'transform', transform)
+      this.#write(element, 'transform', transform)
 
       if (sizingChanged) {
         for (const [property, value] of constraints ?? []) {
-          this.write(element, property, value)
+          this.#write(element, property, value)
         }
       }
 
       for (const [property, value] of correction) {
-        this.write(element, property, value)
+        this.#write(element, property, value)
       }
 
       if (sizingChanged) {
