@@ -468,7 +468,18 @@ hmrTest(
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
 
+    // Vue can replace the button during HMR. A page reload would also start green.
+    const originalDocument = await page.evaluateHandle(() => document)
     await writeFile(hmr.file, original.replace('background-color: red', 'background-color: green'))
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 128, 0)')
+    await expect.poll(() => button.evaluate((e) => e.getAnimations().length)).toBe(0)
+    expect(await originalDocument.evaluate((previous) => previous === document)).toBe(true)
+    await originalDocument.dispose()
+
+    await button.click()
+    await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
+
+    await button.click()
     await expect(button).toHaveCSS('background-color', 'rgb(0, 128, 0)')
     await expect.poll(() => button.evaluate((e) => e.getAnimations().length)).toBe(0)
   },
