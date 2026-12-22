@@ -78,6 +78,48 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
 }
 
 #[test]
+fn formats_layer_states_without_indenting_following_siblings() {
+    let source = "motion a{layer base{state off initial{\n\n}state on{ opacity:.75;translate:1px  2px;}transition off -> on when true;transition on -> off when false;state other{}scale:1;}layer next{color:red}}";
+    let expected = "motion a {
+  layer base {
+    state off initial {
+    }
+
+    state on {
+      opacity: .75
+      translate: 1px  2px
+    }
+
+    transition off -> on when true
+    transition on -> off when false
+
+    state other {
+    }
+
+    scale: 1
+  }
+
+  layer next {
+    color: red
+  }
+}";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    check(source, expected);
+    check(
+        "motion a{layer b{state idle initial{opacity:0;}}}\r\n",
+        "motion a {\r\n  layer b {\r\n    state idle initial {\r\n      opacity: 0\r\n    }\r\n  }\r\n}\r\n",
+    );
+}
+
+#[test]
 fn bodyless_transitions_leave_following_items_at_their_original_depth() {
     let source = "motion slide(x: number){layer base{opacity:1;transition idle -> on when x  >  0  ;transition * -> idle;scale:2;--a:fn(a;b)}layer next{color:red}}";
     let expected = "motion slide(x: number) {
@@ -173,7 +215,18 @@ fn skips_the_entire_document_with_a_reason() {
         ),
         ("motion a{\r\nlayer b{}\n}", "mixed"),
         ("motion a{} motion b{let x = 1}", "unsupported"),
-        ("motion a{layer b{state off initial{}}}", "unsupported"),
+        ("motion a{state off{}}", "unsupported"),
+        ("motion a{layer b{state off when true{}}}", "unsupported"),
+        (
+            "motion a{layer b{state off{icon{opacity:0}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{state off{transition -> on}}}",
+            "unsupported",
+        ),
+        ("motion a{layer b{state off{/* keep */}}}", "comment"),
+        ("motion a{layer b{state off initial{}}", "syntax"),
         ("motion a{layer b{transition idle -> on{}}}", "unsupported"),
         (
             "motion a{layer b{transition idle -> on /* note */}}",
