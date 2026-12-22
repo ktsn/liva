@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Frame, type Locator, type Page } from '@playwright/test'
 import { application, openEditor, setPlayhead } from './editor-page.ts'
 
 function history(page: Page) {
@@ -207,6 +207,37 @@ test('keeps an edited selection within the last fifty slots during a burst', asy
   await expect(rows).toHaveCount(0)
 })
 
+async function selectHistoryRow(app: Frame, row: Locator) {
+  // The reconstructed effects are inside a closed shadow tree created on selection.
+  await using snapshot = await app.evaluateHandle(() => {
+    // eslint-disable-next-line typescript/unbound-method -- Forward the original host and restore after selection.
+    const attach = Element.prototype.attachShadow
+    let root: ShadowRoot
+
+    Element.prototype.attachShadow = function (options) {
+      root = attach.call(this, options)
+      return root
+    }
+
+    return {
+      restore() {
+        Element.prototype.attachShadow = attach
+      },
+      ready: () => !!root,
+      root: () => root,
+    }
+  })
+
+  try {
+    await row.click()
+    await expect(row).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => snapshot.evaluate((capture) => capture.ready())).toBe(true)
+    return await snapshot.evaluateHandle((capture) => capture.root())
+  } finally {
+    await snapshot.evaluate((capture) => capture.restore())
+  }
+}
+
 test('restores leave targets hidden by v-show on the receiver or its ancestor', async ({
   page,
 }) => {
@@ -221,11 +252,44 @@ test('restores leave targets hidden by v-show on the receiver or its ancestor', 
 
   const seen: string[] = []
   for (const row of await rows.all()) {
-    await row.click()
+    await using snapshot = await selectHistoryRow(app, row)
     const target = page.getByRole('button', { name: /^Toggle .* tracks$/ })
-    seen.push((await target.getAttribute('aria-label')) ?? '')
+    const label = (await target.getAttribute('aria-label')) ?? ''
+    seen.push(label)
+
     await setPlayhead(page, 150)
     await expect(app.locator('body > [inert]')).toHaveCount(1)
+
+    await expect
+      .poll(() =>
+        snapshot.evaluate((root) =>
+          root.getAnimations().map(({ effect, currentTime, playState }) => {
+            if (!(effect instanceof KeyframeEffect) || !effect.target) {
+              throw new Error('Expected a reconstructed leave target')
+            }
+
+            const element = effect.target
+            return {
+              text: element.textContent?.trim(),
+              visible: element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+              opacity: Number(getComputedStyle(element).opacity),
+              currentTime,
+              playState,
+            }
+          }),
+        ),
+      )
+      .toEqual([
+        {
+          text: label === 'Toggle directVisibility tracks' ? 'Direct visibility' : 'Visibility',
+          visible: true,
+          // The default ease curve has progressed about 80% halfway through the leave.
+          opacity: expect.closeTo(0.198, 3),
+          currentTime: 150,
+          playState: 'paused',
+        },
+      ])
+
     await expect(app.locator('#direct-visibility')).toBeHidden()
     await expect(app.locator('#visibility')).toBeHidden()
     await row.click()
@@ -249,33 +313,7 @@ test('releases the previous history presentation when responsive CSS switches re
   await toggle.click()
   const row = history(page).getByRole('button', { name: 'toggle toggle', exact: true }).first()
 
-  // The reconstructed effects are inside a closed shadow tree created on selection.
-  await using snapshot = await app.evaluateHandle(() => {
-    // eslint-disable-next-line typescript/unbound-method -- Forward the original host and restore after selection.
-    const attach = Element.prototype.attachShadow
-    let root: ShadowRoot
-
-    Element.prototype.attachShadow = function (options) {
-      root = attach.call(this, options)
-      return root
-    }
-
-    return {
-      restore() {
-        Element.prototype.attachShadow = attach
-      },
-      ready: () => !!root,
-      animations: () => root.getAnimations(),
-    }
-  })
-
-  try {
-    await row.click()
-    await expect(row).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(() => snapshot.evaluate((capture) => capture.ready())).toBe(true)
-  } finally {
-    await snapshot.evaluate((capture) => capture.restore())
-  }
+  await using snapshot = await selectHistoryRow(app, row)
 
   await setPlayhead(page, 100)
   const overlay = app.locator('body > [inert]')
@@ -294,7 +332,7 @@ test('releases the previous history presentation when responsive CSS switches re
 
       return {
         live: times(element.getAnimations({ subtree: true })),
-        reconstructed: times(capture.animations()),
+        reconstructed: times(capture.getAnimations()),
       }
     }, snapshot)
 
