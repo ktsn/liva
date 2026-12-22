@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { application, openEditor, setPlayhead } from './editor-page.ts'
 
 function history(page: Page) {
@@ -269,15 +269,50 @@ test('releases the previous history presentation when responsive CSS switches re
   await expect.poll(paused).toBe(false)
 })
 
+async function clickAndCheckAnimation(button: Locator, selector: string, pauseAt?: number) {
+  // Vue flushes before the next native click listener. A Playwright round trip can outlast the effect.
+  await using observation = await button.evaluateHandle(
+    (element, options) => {
+      const controller = new AbortController()
+      const result = { controller, count: 0 }
+
+      element.addEventListener(
+        'click',
+        () => {
+          const animations = document.querySelector(options.selector)?.getAnimations() ?? []
+          result.count = animations.length
+
+          if (options.pauseAt !== undefined && animations.length === 1) {
+            animations[0].pause()
+            animations[0].currentTime = options.pauseAt
+          }
+        },
+        { once: true, signal: controller.signal },
+      )
+
+      return result
+    },
+    { selector, pauseAt },
+  )
+
+  try {
+    await button.click()
+    expect(await observation.evaluate(({ count }) => count)).toBe(1)
+  } finally {
+    await observation.evaluate(({ controller }) => controller.abort())
+  }
+}
+
 test('keeps ordinary timing when a state update interrupts an enter', async ({ page }) => {
   await openEditor(page, '/tests/editor-history.html')
   const app = application(page)
-  await app.getByRole('button', { name: 'Start enter' }).click()
-  await app.locator('#enter-probe').evaluate((element) => {
-    const animation = element.getAnimations()[0]
-    animation.pause()
-    animation.currentTime = 400
-  })
+
+  await clickAndCheckAnimation(
+    app.getByRole('button', { name: 'Start enter' }),
+    '#enter-probe',
+    400,
+  )
+  await expect(app.locator('#enter-probe')).toHaveCSS('scale', '0.7')
   await app.getByRole('button', { name: 'Interrupt enter' }).click()
 
   const rows = history(page).getByRole('button', {
@@ -303,10 +338,12 @@ test('does not retain initial values of sensitive custom properties', async ({ p
     child.style.setProperty('--secret', 'unrelated-value')
     child.style.setProperty('--distance', 'var(--secret)')
   })
-  await app.getByRole('button', { name: 'Change private value' }).click()
-  await expect
-    .poll(() => app.locator('#private-probe').evaluate((element) => element.getAnimations().length))
-    .toBe(1)
+
+  await clickAndCheckAnimation(
+    app.getByRole('button', { name: 'Change private value' }),
+    '#private-probe',
+  )
+
   await expect(
     history(page).getByRole('button', { name: 'privateValue EditorHistory', exact: true }),
   ).toHaveCount(0)
