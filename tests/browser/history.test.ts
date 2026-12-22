@@ -96,41 +96,45 @@ test('replays a removed leave without recreating controls or recording playback'
     /sensitive test input|custom content|event attribute|sensitive form result|example-key|example-secret/,
   )
 
-  const bounds = await app.evaluateHandle(() => {
-    // eslint-disable-next-line typescript/unbound-method -- Call with the original host and restore the method immediately.
-    const attach = Element.prototype.attachShadow
-    let overlay: ShadowRoot
-    Element.prototype.attachShadow = function (options) {
-      overlay = attach.call(this, options)
-      Element.prototype.attachShadow = attach
-      return overlay
-    }
-    return () => {
-      const restoredRoot = overlay.firstElementChild
-      if (!restoredRoot) {
-        throw new Error('Missing restored motion root')
-      }
-      return restoredRoot.getBoundingClientRect()
-    }
-  })
-  await rows.click()
+  await using snapshot = await selectHistoryRow(app, rows)
   await expect(page.getByRole('timer')).toContainText('400 ms')
+
   await setPlayhead(page, 200)
   const overlay = app.locator('body > [inert][aria-hidden=true]')
   await expect(overlay).toHaveCount(1)
-  const restored = await bounds.evaluate((read) => {
-    const { left, top } = read()
+  const playback = () =>
+    snapshot.evaluate((shadow) =>
+      shadow.getAnimations().map(({ playState, currentTime }) => ({ playState, currentTime })),
+    )
+  await expect.poll(playback).toEqual([{ playState: 'paused', currentTime: 200 }])
+
+  const restored = await snapshot.evaluate((shadow) => {
+    const restoredRoot = shadow.firstElementChild
+    if (!restoredRoot) {
+      throw new Error('Missing restored motion root')
+    }
+
+    const { left, top } = restoredRoot.getBoundingClientRect()
     return { left, top }
   })
   expect(restored.left).toBeCloseTo(original.left, 1)
   expect(restored.top).toBeCloseTo(original.top, 1)
   await expect(root).toHaveCount(0)
+
   await page.getByRole('button', { name: 'To start' }).click()
+  await expect.poll(playback).toEqual([{ playState: 'paused', currentTime: 0 }])
   await expect(rows).toHaveCount(1)
 
+  // Detached targets can disappear from getAnimations() even without cancellation.
+  await using animations = await snapshot.evaluateHandle((shadow) => shadow.getAnimations())
   await app.locator('#root-toggle').click()
   await expect(overlay).toHaveCount(0)
   await expect(root).toBeVisible()
+  expect(
+    await animations.evaluate((effects) =>
+      effects.map(({ playState, currentTime }) => ({ playState, currentTime })),
+    ),
+  ).toEqual([{ playState: 'idle', currentTime: null }])
 })
 
 test('isolates a repeated leave and excludes private targets', async ({ page }) => {
