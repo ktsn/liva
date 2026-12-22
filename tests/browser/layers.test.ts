@@ -318,6 +318,9 @@ test('composition selectors preview independently and restore application presen
   await expect(page.getByRole('button', { name: 'Save to source' })).toBeDisabled()
 
   await page.getByRole('button', { name: 'Play', exact: true }).click()
+
+  // Play is also visible while the editor prepares the preview.
+  await expect(page.getByLabel('Playback time')).toHaveText(/^([1-9]\d*) \/ \1 ms$/)
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 
   await expect(button).toHaveAttribute('aria-checked', 'false')
