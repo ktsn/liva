@@ -443,24 +443,22 @@ test('short swipes preserve data, outside interaction closes, and repeated remov
   await page.goto(base + '/swipe')
   const card = page.getByTestId('swipe-1')
   await expect(card).toBeVisible()
+  const face = card.getByTestId('swipe-face')
   const box = (await card.boundingBox())!
 
+  await setGestureTime(page, 1000)
   await page.mouse.move(box.x + 30, box.y + 30)
   await page.mouse.down()
+  await setGestureTime(page, 1010)
   await page.mouse.move(box.x + 100, box.y + 30)
-  await page.waitForTimeout(100)
+  await setGestureTime(page, 1110)
   await page.mouse.up()
 
+  await expect(face).toHaveCSS('translate', '96px')
   await expect(page.getByTestId('item-count')).toHaveText('3 items')
 
   await page.getByRole('heading', { name: 'Swipe actions' }).click()
-  await expect
-    .poll(() =>
-      card
-        .getByTestId('swipe-face')
-        .evaluate((element) => parseFloat(getComputedStyle(element).translate)),
-    )
-    .toBe(0)
+  await expect(face).toHaveCSS('translate', '0px')
 
   await page.evaluate(() => {
     document
