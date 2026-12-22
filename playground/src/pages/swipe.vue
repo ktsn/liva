@@ -57,7 +57,7 @@ function removeItem(id: number) {
           Delete
         </button>
 
-        <div v-liva-target:body class="swipe-face">
+        <div v-liva-target:body class="swipe-face" data-testid="swipe-face">
           {{ item.title }}
           <button @click="removeItem(item.id)" @pointerdown.stop>Dismiss</button>
         </div>

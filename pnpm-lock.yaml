@@ -267,6 +267,9 @@ importers:
 
   packages/oxlint-plugin:
     dependencies:
+      postcss-selector-parser:
+        specifier: 7.2.1
+        version: 7.2.1
       vite-plus:
         specifier: 1.11.1
         version: 1.11.1(@arethetypeswrong/core@0.18.5)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.66.1)(publint@0.3.25)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12))(vitest@5.1.2)

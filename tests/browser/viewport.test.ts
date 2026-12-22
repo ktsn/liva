@@ -89,7 +89,7 @@ test('zoom and fixed panel changes leave playback running while a real resize pa
   const head = page.getByLabel('Playhead')
   await expect(head).not.toHaveValue('0')
   const preview = application(page).getByRole('switch', { name: 'Notifications', exact: true })
-  const thumb = preview.locator('.thumb')
+  const thumb = preview.getByTestId('thumb')
   // Shorter tracks can leave getAnimations() and reappear as the playhead loops.
   // The edited scale track spans the entire loop.
   const effects = await thumb.evaluateHandle(
@@ -162,7 +162,7 @@ test('centers Fit without enlarging and keeps each edge reachable at 200%', asyn
   await page.setViewportSize({ width: 960, height: 640 })
   await expect.poll(() => size(page)).toEqual([initial[0] - 320, initial[1] - 80])
   const frame = page.locator('iframe')
-  const scroll = page.locator('.scroll')
+  const scroll = page.getByTestId('preview-scroll')
   const width = page.getByLabel('Viewport width', { exact: true })
   const height = page.getByLabel('Viewport height', { exact: true })
 

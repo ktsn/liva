@@ -34,8 +34,13 @@ async function move(direction: -1 | 1, event: MouseEvent) {
 </script>
 
 <template>
-  <div v-liva:topic="{ expanded }" class="topic-card" :class="{ 'is-collapsed': !expanded }">
-    <div v-liva-target:content class="topic-content">
+  <div
+    v-liva:topic="{ expanded }"
+    class="topic-card"
+    data-testid="topic-card"
+    :class="{ 'is-collapsed': !expanded }"
+  >
+    <div v-liva-target:content class="topic-content" data-testid="topic-content">
       <header class="topic-header">
         <div class="topic-introduction">
           <p class="topic-category">{{ topic.category }}</p>

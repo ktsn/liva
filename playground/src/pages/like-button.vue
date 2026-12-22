@@ -15,10 +15,17 @@ const liked = ref(false)
       class="like-button"
       @click="liked = !liked"
     >
-      <span v-liva-target:heart aria-hidden="true" class="heart">♥</span>
-      <span v-liva-target:sparkLeft aria-hidden="true" class="spark spark-left">✦</span>
-      <span v-liva-target:sparkTop aria-hidden="true" class="spark spark-top">✦</span>
-      <span v-liva-target:sparkRight aria-hidden="true" class="spark spark-right">✦</span>
+      <span v-liva-target:heart aria-hidden="true" class="heart" data-testid="heart">♥</span>
+      <span v-liva-target:sparkLeft aria-hidden="true" class="spark spark-left" data-testid="spark"
+      >✦</span>
+      <span v-liva-target:sparkTop aria-hidden="true" class="spark spark-top" data-testid="spark"
+      >✦</span>
+      <span
+        v-liva-target:sparkRight
+        aria-hidden="true"
+        class="spark spark-right"
+        data-testid="spark"
+      >✦</span>
     </button>
   </section>
 </template>

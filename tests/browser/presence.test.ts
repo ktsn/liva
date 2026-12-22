@@ -457,19 +457,19 @@ test('short swipes preserve data, outside interaction closes, and repeated remov
   await expect
     .poll(() =>
       card
-        .locator('.swipe-face')
+        .getByTestId('swipe-face')
         .evaluate((element) => parseFloat(getComputedStyle(element).translate)),
     )
     .toBe(0)
 
   await page.evaluate(() => {
     document
-      .querySelectorAll<HTMLButtonElement>('.swipe-face button')
+      .querySelectorAll<HTMLButtonElement>('[data-testid="swipe-face"] button')
       .forEach((button) => button.click())
   })
 
   await expect(page.getByTestId('item-count')).toHaveText('0 items')
-  await expect(page.locator('.swipe-card')).toHaveCount(0)
+  await expect(page.locator('li[data-testid^="swipe-"]')).toHaveCount(0)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
@@ -482,7 +482,7 @@ test('swipe rows retain independent snap state and animate opening and outside c
   await expect(first).toBeVisible()
   await page.waitForFunction(() => document.getAnimations().length === 0)
   const firstBox = (await first.boundingBox())!
-  const firstFace = first.locator('.swipe-face')
+  const firstFace = first.getByTestId('swipe-face')
 
   async function checkSpring(minimum: number) {
     const sample = await firstFace.evaluate((element) => {
@@ -540,7 +540,7 @@ test('swipe rows retain independent snap state and animate opening and outside c
   await expect
     .poll(() =>
       second
-        .locator('.swipe-face')
+        .getByTestId('swipe-face')
         .evaluate((element) => parseFloat(getComputedStyle(element).translate)),
     )
     .toBe(96)
@@ -611,7 +611,7 @@ for (const sample of [
     const card = page.getByTestId('swipe-1')
     await expect(card).toBeVisible()
     await page.waitForFunction(() => document.getAnimations().length === 0)
-    const face = card.locator('.swipe-face')
+    const face = card.getByTestId('swipe-face')
 
     const handoff = await releaseTimedSwipe(page, face, sample.moves, sample.releaseTime)
 
@@ -637,7 +637,7 @@ test('swipe regrabs a moving spring without jumping and releases in the reverse 
   page,
 }) => {
   await page.goto(base + '/swipe')
-  const face = page.getByTestId('swipe-1').locator('.swipe-face')
+  const face = page.getByTestId('swipe-1').getByTestId('swipe-face')
   await expect(face).toBeVisible()
   await page.waitForFunction(() => document.getAnimations().length === 0)
 
@@ -802,12 +802,12 @@ test('reduced motion completes lifecycle barriers without lingering effects', as
 
 test('reset restores only removed cards and preserves remaining elements', async ({ page }) => {
   await page.goto(base + '/swipe')
-  await expect(page.locator('.swipe-card')).toHaveCount(3)
+  await expect(page.locator('li[data-testid^="swipe-"]')).toHaveCount(3)
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
 
   const reset = page.getByRole('button', { name: 'Reset cards' })
   await using cards = await reset.evaluateHandle((button) => {
-    const [original, ...survivors] = document.querySelectorAll('.swipe-card')
+    const [original, ...survivors] = document.querySelectorAll('li[data-testid^="swipe-"]')
 
     // The old row may still be leaving when Reset is clicked.
     const restored = new Promise<void>((resolve) => {
@@ -847,7 +847,7 @@ test('reset restores only removed cards and preserves remaining elements', async
   await expect(page.getByTestId('item-count')).toHaveText('2 items')
   await reset.click()
 
-  await expect(page.locator('.swipe-card')).toHaveCount(3)
+  await expect(page.locator('li[data-testid^="swipe-"]')).toHaveCount(3)
   await expect(page.getByTestId('item-count')).toHaveText('3 items')
   expect(await cards.evaluate((state) => state.restored)).toEqual({
     entering: true,
@@ -856,7 +856,7 @@ test('reset restores only removed cards and preserves remaining elements', async
 
   await expect(page.getByTestId('swipe-1')).toHaveCSS('opacity', '1')
   await reset.click()
-  await expect(page.locator('.swipe-card')).toHaveCount(3)
+  await expect(page.locator('li[data-testid^="swipe-"]')).toHaveCount(3)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 

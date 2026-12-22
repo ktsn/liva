@@ -127,8 +127,8 @@ test.describe('toggle demo', () => {
     await expect(second).toHaveAttribute('aria-checked', 'true')
     await expect(first).toHaveCSS('background-color', 'rgb(136, 136, 136)')
     await expect(second).toHaveCSS('background-color', 'rgb(52, 178, 123)')
-    await expect(first.locator('.thumb')).toHaveCSS('translate', '0px')
-    await expect(second.locator('.thumb')).toHaveCSS('translate', '24px')
+    await expect(first.getByTestId('thumb')).toHaveCSS('translate', '0px')
+    await expect(second.getByTestId('thumb')).toHaveCSS('translate', '24px')
 
     const layout = await page.getByRole('switch').evaluateAll((elements) =>
       elements.map((element) => ({
@@ -140,14 +140,14 @@ test.describe('toggle demo', () => {
 
     expect(layout[1].x).toBeGreaterThan(layout[0].x)
     expect(layout[1].y).toBe(layout[0].y)
-    await expect(page.locator('.demo-content')).toHaveText('')
+    await expect(page.getByRole('main')).toHaveText('')
   })
 
   test('animates both directions and retargets an interrupted thumb movement', async ({ page }) => {
     await page.goto(base)
 
     const first = page.getByRole('switch', { name: 'Notifications' })
-    const thumb = first.locator('.thumb')
+    const thumb = first.getByTestId('thumb')
 
     // Hold each spring before the click round trip can outlast it.
     async function holdSpring(sampleTime: number) {
@@ -252,8 +252,8 @@ test.describe('toggle demo', () => {
     await expect
       .poll(() => first.evaluate((element) => element.getAnimations({ subtree: true }).length))
       .toBe(0)
-    await expect(first.locator('.thumb')).toHaveCSS('translate', '0px')
-    await expect(second.locator('.thumb')).toHaveCSS('translate', '24px')
+    await expect(first.getByTestId('thumb')).toHaveCSS('translate', '0px')
+    await expect(second.getByTestId('thumb')).toHaveCSS('translate', '24px')
 
     await second.focus()
     await page.keyboard.press('Enter')
@@ -449,7 +449,7 @@ hmrTest(
     const original = await readFile(hmr.file, 'utf8')
 
     await page.goto(hmr.pageUrl)
-    const button = page.getByRole('button')
+    const button = page.getByRole('button', { name: /^HMR (true|false)$/ })
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
 
     await updateHmrComponent(page, hmr, original.replace('duration: 50', 'duration: invalid'))
@@ -533,7 +533,7 @@ hmrTest(
     const tween = original.replace('duration: 50', 'duration: 250')
 
     await page.goto(hmr.pageUrl)
-    const button = page.getByRole('button')
+    const button = page.getByRole('button', { name: /^HMR (true|false)$/ })
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     const moduleCode = () => hmrLoaderCode(page, hmr.componentUrl)
 
@@ -613,7 +613,7 @@ hmrTest(
     const corrected = conflict.replace('<Transition>', '').replace('</Transition>', '')
 
     await page.goto(hmr.pageUrl)
-    const button = page.getByRole('button')
+    const button = page.getByRole('button', { name: /^HMR (true|false)$/ })
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)')
     await button.click()
     await expect(button).toHaveCSS('background-color', 'rgb(0, 0, 255)')
@@ -660,7 +660,7 @@ hmrTest(
   'packaged editor isolates normal pages and reconnects after navigation',
   async ({ page, hmr }) => {
     await page.goto(hmr.pageUrl)
-    await expect(page.getByRole('button')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^HMR (true|false)$/ })).toBeVisible()
     expect(await page.evaluate(() => Object.hasOwn(window, '__LIVA_EDITOR__'))).toBe(false)
 
     await openEditor(page, '/hmr.html', hmr.pageUrl)
@@ -673,7 +673,9 @@ hmrTest(
     const reloaded = page.waitForEvent('framenavigated', (target) => target === frame)
     await frame.evaluate(() => location.reload())
     await reloaded
-    await expect(application(page).getByRole('button')).toBeVisible()
+    await expect(
+      application(page).getByRole('button', { name: /^HMR (true|false)$/ }),
+    ).toBeVisible()
     await expect(timeline).toBeVisible()
 
     const preview = page.locator('iframe[data-liva-preview]')
