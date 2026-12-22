@@ -1,6 +1,6 @@
 import toggle from '../../../../fixtures/toggle.json'
 import { expect, it, afterEach, vi } from 'vite-plus/test'
-import { createApp, nextTick } from 'vue'
+import { createApp, nextTick, type App } from 'vue'
 import {
   decodeBundle,
   ROOT_TARGET,
@@ -71,21 +71,44 @@ async function mount(
   }
   executor.bind([[ROOT_TARGET, root]])
   controller.observe('mount', binding)
-  const app = createApp(EditorPanel, { controller })
-  app.mount(panel)
+  let app: App | undefined
+
+  function mountPanel() {
+    app = createApp(EditorPanel, { controller })
+    app.mount(panel)
+  }
+
+  function unmountPanel() {
+    app?.unmount()
+    app = undefined
+  }
+
   cleanup.push(() => {
-    app.unmount()
+    unmountPanel()
     runtime.dispose()
     root.remove()
     panel.remove()
   })
+
+  mountPanel()
   await nextTick()
+
   const change = async (active = true) => {
     runtime.updateParameters({ ...inputs, active })
     await nextTick()
     await nextTick()
   }
-  return { controller, root, panel, binding, assembly, change, diagnostics }
+  return {
+    controller,
+    root,
+    panel,
+    binding,
+    assembly,
+    change,
+    diagnostics,
+    mountPanel,
+    unmountPanel,
+  }
 }
 
 it('replays a live run, switches to a snapshot on resize and releases on dismissal', async () => {
@@ -251,14 +274,37 @@ it('reports snapshot failures without breaking the animation', async () => {
   expect(root.getAnimations()).toHaveLength(1)
 })
 
-it('ignores custom elements and stops capturing on disconnect', async () => {
+it('ignores custom elements', async () => {
   const { controller, change } = await mount(motion, {}, document.createElement('custom-box'))
   await change()
   expect(controller.history).toHaveLength(0)
-  const disconnect = controller.connectHistory()
-  disconnect()
-  await change(false)
+})
+
+it('records transitions only while the editor panel is mounted', async () => {
+  const { controller, change, root, mountPanel, unmountPanel } = await mount()
+
+  async function transition(active: boolean) {
+    await change(active)
+    const animations = root.getAnimations()
+    expect(animations).toHaveLength(1)
+
+    // Finish at the destination so reversing cannot collapse into a no-op.
+    animations[0].finish()
+    await animations[0].finished
+  }
+
+  await transition(true)
+  expect(controller.history.map((record) => record.inputs)).toEqual([{ active: true }])
+
+  unmountPanel()
   expect(controller.history).toHaveLength(0)
+
+  await transition(false)
+  expect(controller.history).toHaveLength(0)
+
+  mountPanel()
+  await transition(true)
+  expect(controller.history.map((record) => record.inputs)).toEqual([{ active: true }])
 })
 
 it('captures guarded state changes, allows edited keyframes and rejects removed tracks', async () => {
@@ -326,11 +372,16 @@ it('captures guarded state changes, allows edited keyframes and rejects removed 
   ).toThrow('Could not prepare')
 })
 
-it('does not restore an inspection that disconnects before capture is published', async () => {
-  const { controller, assembly } = await mount()
-  const disconnect = controller.connectHistory()
+it.each([false, true])('discards a queued capture on unmount (remount: %s)', async (remount) => {
+  const { controller, assembly, mountPanel, unmountPanel } = await mount()
+
   assembly.runtime.updateParameters({ active: true })
-  disconnect()
+  unmountPanel()
+
+  if (remount) {
+    mountPanel()
+  }
+
   await nextTick()
   expect(controller.history).toHaveLength(0)
 })
