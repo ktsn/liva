@@ -120,6 +120,48 @@ fn formats_layer_states_without_indenting_following_siblings() {
 }
 
 #[test]
+fn formats_guarded_layer_transition_blocks_between_siblings() {
+    let source = "motion a(x: number){layer base{state off initial{opacity:0;scale:1}state on{}transition off -> on when x  >  0{ opacity:.75;scale:${x  +  1}  2;}transition on -> off when x < 0{ }transition * -> off when false;scale:1;}layer next{color:red}}";
+    let expected = "motion a(x: number) {
+  layer base {
+    state off initial {
+      opacity: 0
+      scale: 1
+    }
+
+    state on {
+    }
+
+    transition off -> on when x  >  0 {
+      opacity: .75
+      scale: ${x  +  1}  2
+    }
+
+    transition on -> off when x < 0 {
+    }
+
+    transition * -> off when false
+
+    scale: 1
+  }
+
+  layer next {
+    color: red
+  }
+}";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    check(source, expected);
+}
+
+#[test]
 fn bodyless_transitions_leave_following_items_at_their_original_depth() {
     let source = "motion slide(x: number){layer base{opacity:1;transition idle -> on when x  >  0  ;transition * -> idle;scale:2;--a:fn(a;b)}layer next{color:red}}";
     let expected = "motion slide(x: number) {
@@ -228,6 +270,19 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{state off{/* keep */}}}", "comment"),
         ("motion a{layer b{state off initial{}}", "syntax"),
         ("motion a{layer b{transition idle -> on{}}}", "unsupported"),
+        ("motion a{transition idle -> on when true{}}", "syntax"),
+        (
+            "motion a{layer b{transition idle -> on when true{scale ~> {}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{icon{opacity:1}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{/* keep */}}}",
+            "comment",
+        ),
         (
             "motion a{layer b{transition idle -> on /* note */}}",
             "comment",
