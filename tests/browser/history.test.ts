@@ -56,11 +56,35 @@ test('keeps the consumer name and playable history after the child component unm
   await app.getByRole('button', { name: 'Toggle component' }).click()
   await expect(app.locator('#parameter-binding')).toHaveCount(0)
 
-  await row.click()
+  await using snapshot = await selectHistoryRow(app, row)
   await expect(page.getByRole('timer')).toContainText('100 ms')
   await setPlayhead(page, 50)
   await expect(app.locator('body > [inert]')).toHaveCount(1)
   await expect(row).toHaveAttribute('aria-pressed', 'true')
+
+  await expect
+    .poll(() =>
+      snapshot.evaluate((root) =>
+        root.getAnimations().map(({ effect, currentTime, playState }) => {
+          if (!(effect instanceof KeyframeEffect) || !effect.target) {
+            throw new Error('Expected a reconstructed enter target')
+          }
+
+          const element = effect.target
+          const opacity = Number(getComputedStyle(element).opacity)
+          return {
+            text: element.textContent?.trim(),
+            visible: element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            fadingIn: opacity > 0 && opacity < 1,
+            currentTime,
+            playState,
+          }
+        }),
+      ),
+    )
+    .toEqual([
+      { text: 'Parameters', visible: true, fadingIn: true, currentTime: 50, playState: 'paused' },
+    ])
 })
 
 test('replays a removed leave without recreating controls or recording playback', async ({
