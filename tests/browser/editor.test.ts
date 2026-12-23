@@ -318,7 +318,13 @@ test('loop carries elapsed time, preserves speed, and stops after the current pa
 
   await page.getByRole('button', { name: 'Play', exact: true }).click({ force: true })
   await loop.click({ force: true })
-  await page.clock.runFor(duration * 2)
+  await expect(loop).toHaveAttribute('aria-pressed', 'false')
+
+  await page.clock.runFor(duration)
+  await expectPlayhead(page, paused + duration / 2)
+  await expectPreviewEffectsAtPlayhead(page)
+
+  await page.clock.runFor(duration)
   await expect(page.getByLabel('Playback time')).toHaveText(`${duration} / ${duration} ms`)
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
 })
