@@ -1,8 +1,8 @@
 use liva_syntax::{
     Diagnostic, Kind, SyntaxNode,
     ast::{
-        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property, State,
-        Transition, TransitionSelector,
+        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
+        PropertyBlock, State, Transition, TransitionSelector,
     },
     parse,
 };
@@ -27,8 +27,8 @@ pub enum SkipReason {
 /// transitions and plain CSS declarations. Separate items with newlines instead
 /// of semicolons, preserving header and value interiors.
 /// Layers may contain unguarded states (including initial states) and guarded
-/// directional transition blocks. Both accept only plain CSS declarations
-/// or an empty body.
+/// directional transition blocks. Both accept plain CSS declarations or an
+/// empty body. These transitions also accept empty CSS property tracks.
 /// Consecutive bodyless transitions share a single newline. Separate their
 /// group from other siblings with one blank line.
 /// Preserve final newline presence for nonempty output.
@@ -132,16 +132,22 @@ fn items(
         let indent = "  ".repeat(depth);
         output.push_str(&indent);
 
+        let empty_track = depth == 3 && is_empty_css_track(&node);
         match item {
             Item::Block
                 if Motion::cast(node.clone()).is_some()
                     || Layer::cast(node.clone()).is_some()
-                    || (depth == 2 && is_simple_layer_block(&node)) =>
+                    || (depth == 2 && is_simple_layer_block(&node))
+                    || empty_track =>
             {
                 let header = node.child::<Header>().unwrap();
                 output.push_str(header.text().trim_end());
-                output.push_str(" {");
-                items(source, &node, depth + 1, newline, output)?;
+                if empty_track {
+                    output.push_str(" ~> {");
+                } else {
+                    output.push_str(" {");
+                    items(source, &node, depth + 1, newline, output)?;
+                }
                 output.push_str(newline);
                 output.push_str(&indent);
                 output.push('}');
@@ -194,17 +200,31 @@ fn items(
 }
 
 fn is_simple_layer_block(node: &SyntaxNode) -> bool {
-    let supported = State::cast(node.clone()).is_some_and(|state| state.condition().is_none())
-        || Transition::cast(node.clone()).is_some_and(|transition| {
-            transition.condition().is_some()
-                && matches!(
-                    transition.selector(),
-                    Some(TransitionSelector::Directional { .. })
-                )
-        });
+    let transition = Transition::cast(node.clone()).is_some_and(|transition| {
+        transition.condition().is_some()
+            && matches!(
+                transition.selector(),
+                Some(TransitionSelector::Directional { .. })
+            )
+    });
 
-    supported
-        && node
-            .children()
-            .all(|child| matches!(child.kind(), Kind::Header | Kind::Declaration))
+    (transition || State::cast(node.clone()).is_some_and(|state| state.condition().is_none()))
+        && node.children().all(|child| {
+            matches!(child.kind(), Kind::Header | Kind::Declaration)
+                || (transition && child.kind() == Kind::Block)
+        })
+}
+
+fn is_empty_css_track(node: &SyntaxNode) -> bool {
+    PropertyBlock::cast(node.clone()).is_some_and(|track| {
+        track
+            .header()
+            .is_some_and(|name| liva_syntax::is_property(&name))
+            && node.children_with_tokens().all(|part| {
+                matches!(part.kind(), Kind::Header | Kind::Trivia)
+                    || part
+                        .as_token()
+                        .is_some_and(|t| matches!(t.text(), "~>" | "{" | "}"))
+            })
+    })
 }
