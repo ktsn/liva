@@ -28,7 +28,7 @@
     "@types/node": "26.6.12",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "@vizejs/vite-plugin": "0.926.0",
+    "@vizejs/vite-plugin": "0.928.0",
     "postcss-html": "2.0.1",
     "publint": "0.3.25",
     "stylelint": "18.2.0",
