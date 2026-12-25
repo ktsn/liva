@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { notesSince } from './notes.ts'
 import { affectsPackages, nextVersion, plan } from './plan.ts'
 import { assertOwner, pendingRelease } from './candidate.ts'
 import { archivePath, publishAll } from './publish.ts'
@@ -24,7 +25,7 @@ await test('channel transitions and 0.x version rules', () => {
   assert.equal(nextVersion('v0.1.1', true, 'stable'), '0.2.0')
 })
 
-await test('skip unchanged releases and retain intervening subjects and migrations', () => {
+await test('skip unchanged releases and group user-facing changes without losing migrations', () => {
   const cwd = process.cwd()
   const repo = mkdtempSync(join(tmpdir(), 'liva-log-'))
   const git = (...args: string[]) =>
@@ -59,11 +60,81 @@ await test('skip unchanged releases and retain intervening subjects and migratio
     const candidate = plan()
     assert(candidate)
     assert.equal(candidate.version, '0.1.0-alpha.3')
-    assert.match(candidate.notes, /Use the new import\.[\s\S]*show example/)
+    assert.equal(
+      candidate.notes,
+      '## Features\n\n- rename (#2)\n  - **Breaking change:** Use the new import.',
+    )
+
+    git('commit', '--allow-empty', '-m', 'perf(vue-3): reduce allocations (#3)')
+    git('commit', '--allow-empty', '-m', 'fix: restore focus (#4)')
+    git('commit', '--allow-empty', '-m', 'feat(editor): select transitions (#5)')
+
+    assert.equal(
+      plan()?.notes,
+      `## Features
+
+- **editor**: select transitions (#5)
+- rename (#2)
+  - **Breaking change:** Use the new import.
+
+## Bug Fixes
+
+- restore focus (#4)
+
+## Performance Improvements
+
+- **vue-3**: reduce allocations (#3)`,
+    )
+
     git('tag', 'v0.1.0-alpha.3')
     git('mv', 'package.json', 'sample.json')
     git('commit', '-m', 'build: move manifest')
-    assert.equal(plan()?.version, '0.1.0-alpha.4')
+    for (const subject of [
+      'test: cover playback',
+      'refactor: simplify parsing',
+      'chore: clean up',
+      'fix(deps): update vite-plus (#6)',
+      'fix(deps-dev): update types',
+      'unclassified change',
+    ]) {
+      git('commit', '--allow-empty', '-m', subject)
+    }
+
+    assert.deepEqual(plan(), {
+      version: '0.1.0-alpha.4',
+      notes: 'No features, bug fixes, or performance improvements.',
+    })
+    assert.equal(notesSince('v0.1.0-alpha.3').minor, false)
+
+    git(
+      'commit',
+      '--allow-empty',
+      '-m',
+      'refactor(vue)!: remove alias (#42)',
+      '-m',
+      'BREAKING CHANGE: Use v-liva.',
+    )
+    assert.deepEqual(notesSince('v0.1.0-alpha.3'), {
+      minor: true,
+      markdown:
+        'No features, bug fixes, or performance improvements.\n\n**Breaking change in vue** (#42): Use v-liva.',
+    })
+
+    git(
+      'commit',
+      '--allow-empty',
+      '-m',
+      'fix(runtime)!: change timing (#43)',
+      '-m',
+      'BREAKING CHANGE: Set the duration.',
+    )
+    assert.equal(
+      plan()?.notes,
+      '## Bug Fixes\n\n- **runtime**: change timing (#43)\n  - **Breaking change:** Set the duration.\n\n**Breaking change in vue** (#42): Use v-liva.',
+    )
+
+    git('commit', '--allow-empty', '-m', 'fix(runtime)!: change timing')
+    assert.throws(() => plan(), /Missing migration guidance/)
   } finally {
     process.chdir(cwd)
     rmSync(repo, { recursive: true, force: true })

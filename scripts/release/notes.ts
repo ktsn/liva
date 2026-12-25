@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 
 const title =
-  /^(feat|fix|build|chore|ci|docs|perf|refactor|revert|style|test)(?:\([a-z0-9-]+\))?(!)?: [a-z][^\r\n]*$/
+  /^(feat|fix|build|chore|ci|docs|perf|refactor|revert|style|test)(?:\(([a-z0-9-]+)\))?(!)?: ([a-z][^\r\n]*)$/
 
 function migrationLine(body: string) {
   const lines = body.split(/\r?\n/).filter((line) => line.startsWith('BREAKING CHANGE:'))
@@ -20,11 +20,12 @@ export function validateTitle(subject: string, body: string) {
   if (!match || subject.endsWith('.') || subject !== subject.trim()) {
     throw new Error('Use a Conventional Commit PR title as described in CONTRIBUTING.md')
   }
-  if (Boolean(match[2]) !== Boolean(migrationLine(body))) {
+  if (Boolean(match[3]) !== Boolean(migrationLine(body))) {
     throw new Error('Breaking changes require both ! and a BREAKING CHANGE: migration line')
   }
 }
 
+/** Version selection includes features and migrations even when omitted from the notes. */
 export function notesSince(tag: string | undefined) {
   if (!tag) {
     return { minor: false, markdown: 'Initial public release of Liva for Vue 3 and Vite.' }
@@ -36,32 +37,50 @@ export function notesSince(tag: string | undefined) {
   )
     .trim()
     .split('\0')
-  const breaking = []
-  const changes = []
+  const migrations = []
+  const changes: Record<'feat' | 'fix' | 'perf', string[]> = { feat: [], fix: [], perf: [] }
   let minor = false
   for (let i = 0; i < log.length - 1; i += 2) {
     const subject = log[i].trim()
     const migration = migrationLine(log[i + 1])
-    const match = title.exec(subject)
-    if (match?.[2] || migration) {
-      if (!migration) {
-        throw new Error('Missing migration guidance for ' + subject)
-      }
-      breaking.push('- ' + subject + '\n  - ' + migration)
+    const [, type, scope, breaking, summary] = title.exec(subject) ?? []
+    if (breaking && !migration) {
+      throw new Error('Missing migration guidance for ' + subject)
+    }
+    if (type === 'feat' || migration) {
       minor = true
-    } else {
-      changes.push('- ' + subject)
-      if (match?.[1] === 'feat') {
-        minor = true
-      }
+    }
+
+    if (
+      (type === 'feat' || type === 'fix' || type === 'perf') &&
+      scope !== 'deps' &&
+      scope !== 'deps-dev'
+    ) {
+      const component = scope ? '**' + scope + '**: ' : ''
+      const guidance = migration ? '\n  - **Breaking change:** ' + migration : ''
+      changes[type].push('- ' + component + summary + guidance)
+    } else if (migration) {
+      const component = scope ? ' in ' + scope : ''
+      const reference = subject.match(/ \(#\d+\)$/)?.[0] ?? ''
+      migrations.push('**Breaking change' + component + '**' + reference + ': ' + migration)
     }
   }
-  const markdown = [
-    ...(breaking.length ? ['## Breaking changes and migration', ...breaking, ''] : []),
-    '## Changes',
-    ...changes,
-  ].join('\n')
-  return { minor, markdown }
+
+  const sections: string[] = []
+  function section(heading: string, items: string[]) {
+    if (items.length) {
+      sections.push('## ' + heading + '\n\n' + items.join('\n'))
+    }
+  }
+
+  section('Features', changes.feat)
+  section('Bug Fixes', changes.fix)
+  section('Performance Improvements', changes.perf)
+  if (!sections.length) {
+    sections.push('No features, bug fixes, or performance improvements.')
+  }
+
+  return { minor, markdown: [...sections, ...migrations].join('\n\n') }
 }
 
 if (process.argv[2] === 'check-title') {

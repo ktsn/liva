@@ -20,9 +20,13 @@ For example, `fix(runtime): preserve playback speed after a pause` and
 `docs: explain how to run browser tests` both follow the convention.
 
 Squash each pull request with its title as the commit subject and its description
-as the body. Release notes use these subjects. For a breaking change, add `!`
-before the colon and include a single line starting with `BREAKING CHANGE: ` in
-the description. Explain how to migrate on that line. Preserve it when merging.
+as the body. Release notes group `feat`, `fix`, and `perf` subjects by type, excluding
+the dependency update scopes `deps` and `deps-dev`. Migration guidance is included
+even for changes outside these groups.
+
+For a breaking change, add `!` before the colon and include a single line
+starting with `BREAKING CHANGE: ` in the description. Explain how to migrate
+on that line. Preserve it when merging.
 
 ```text
 feat(vue)!: rename the motion directive
