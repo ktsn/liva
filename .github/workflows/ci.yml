@@ -189,7 +189,7 @@ jobs:
         manager: [npm]
         vue: ['3']
         # Hosted arm64 capacity has left required macOS jobs unassigned until GitHub abandoned them.
-        include: ${{ fromJSON(inputs.version && '[{"os":"ubuntu-latest","node":22,"vite":"7","manager":"npm","vue":"3.5.0"},{"os":"ubuntu-latest","node":24,"vite":"plus","manager":"pnpm","vue":"3"},{"os":"macos-26-intel","node":24,"vite":"8","manager":"yarn","vue":"3"},{"os":"windows-latest","node":26,"vite":"8","manager":"npm","vue":"3"}]' || (github.head_ref == 'fix-release-ci-gate' && '[{"os":"macos-26-intel","node":24,"vite":"8","manager":"yarn","vue":"3"}]' || '[]')) }}
+        include: ${{ fromJSON(inputs.version && '[{"os":"ubuntu-latest","node":22,"vite":"7","manager":"npm","vue":"3.5.0"},{"os":"ubuntu-latest","node":24,"vite":"plus","manager":"pnpm","vue":"3"},{"os":"macos-26-intel","node":24,"vite":"8","manager":"yarn","vue":"3"},{"os":"windows-latest","node":26,"vite":"8","manager":"npm","vue":"3"}]' || '[]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
