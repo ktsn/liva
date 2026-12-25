@@ -17,7 +17,12 @@ fn syntax(source: &str, omit_separators: bool) -> Vec<(Kind, String)> {
         .root
         .syntax()
         .descendants_with_tokens()
-        .filter(|element| element.kind() != Kind::Trivia)
+        .filter(|element| {
+            element.kind() != Kind::Trivia
+                || element
+                    .as_token()
+                    .is_some_and(|t| !t.text().trim().is_empty())
+        })
         .filter(|element| {
             !omit_separators
                 || !element.as_token().is_some_and(|token| {
@@ -74,6 +79,42 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
     check(
         "motion a{opacity:1;layer only{}scale:2; color:red;}",
         "motion a {\n  opacity: 1\n\n  layer only {\n  }\n\n  scale: 2\n  color: red\n}",
+    );
+}
+
+#[test]
+fn indents_one_standalone_line_comment_with_its_layer_declaration() {
+    let source = "motion a{layer base{state idle initial{}\n\t// 位置  ; }  \n translate:1px  2px;state on{}}}";
+    let expected = "motion a {
+  layer base {
+    state idle initial {
+    }
+
+    // 位置  ; }  \n    translate: 1px  2px
+
+    state on {
+    }
+  }
+}";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    check(
+        "motion a{layer b{opacity:1;\n// size\nscale:2;}}",
+        "motion a {\n  layer b {\n    opacity: 1\n    // size\n    scale: 2\n  }\n}",
     );
 }
 
@@ -305,6 +346,22 @@ fn skips_the_entire_document_with_a_reason() {
     for (source, reason) in [
         ("motion a{layer base{opacity:1}", "syntax"),
         ("motion a{} // note", "comment"),
+        ("motion a{layer b{ // inline\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n/* note */\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// note\n\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// note\n;opacity:1}}", "comment"),
+        ("motion a{layer b{\n// note\nstate on{}}}", "comment"),
+        ("motion a{layer b{\n// note\n}}", "comment"),
+        ("motion a{\n// note\nopacity:1}", "comment"),
+        (
+            "motion a{layer b{state on{\n// note\nopacity:1}}}",
+            "comment",
+        ),
+        (
+            "motion a{layer b{\n// a\nopacity:1;\n// b\nscale:2}}",
+            "comment",
+        ),
+        ("motion a{layer b{\n// note\nopacity:1}", "syntax"),
         ("motion a{layer base{color:/* note */red}}", "comment"),
         (
             r#"motion a{layer base{content:"${1 /* note */}"}}"#,

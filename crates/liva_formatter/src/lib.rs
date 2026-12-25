@@ -23,7 +23,7 @@ pub enum SkipReason {
     Unsupported(Kind),
 }
 
-/// Format a standalone, comment-free motion document with layers, bodyless
+/// Format a standalone motion document with layers, bodyless
 /// transitions and plain CSS declarations. Separate items with newlines instead
 /// of semicolons, preserving header and value interiors.
 /// Layers may contain unguarded states (including initial states) and guarded
@@ -31,6 +31,8 @@ pub enum SkipReason {
 /// empty body. These transitions also accept empty CSS property tracks.
 /// Consecutive bodyless transitions share a single newline. Separate their
 /// group from other siblings with one blank line.
+/// Allow one standalone `//` comment immediately above a plain declaration
+/// directly inside a layer. Preserve its text at the declaration's indentation.
 /// Preserve final newline presence for nonempty output.
 /// Use LF when the input has no line breaks. No semantic checks are run.
 pub fn format(source: &str) -> Outcome<'_> {
@@ -46,7 +48,14 @@ fn render(source: &str) -> Result<String, SkipReason> {
         return Err(SkipReason::Syntax(parsed.diagnostics));
     }
 
+    let newline = match source.find(['\r', '\n']) {
+        Some(i) if source[i..].starts_with("\r\n") => "\r\n",
+        Some(i) if source[i..].starts_with('\r') => "\r",
+        _ => "\n",
+    };
+
     let root = parsed.root.syntax();
+    let mut comment = None;
     // Trivia inside a quoted interpolation is invisible to a top-level lexer scan.
     for element in root.descendants_with_tokens() {
         match element.kind() {
@@ -55,18 +64,40 @@ fn render(source: &str) -> Result<String, SkipReason> {
                     .as_token()
                     .is_some_and(|t| !t.text().trim().is_empty()) =>
             {
-                return Err(SkipReason::Comment);
+                let token = element.as_token().unwrap();
+                let range = token.text_range();
+                let start = usize::from(range.start());
+                let end = usize::from(range.end());
+                if comment.is_some()
+                    || !token.text().starts_with("//")
+                    || !source[..start]
+                        .trim_end_matches([' ', '\t'])
+                        .ends_with(newline)
+                {
+                    return Err(SkipReason::Comment);
+                }
+
+                let layer = token
+                    .parent()
+                    .and_then(Layer::cast)
+                    .ok_or(SkipReason::Comment)?;
+                let declaration = layer
+                    .syntax()
+                    .children()
+                    .find(|child| child.text_range().start() >= range.end())
+                    .filter(|child| child.kind() == Kind::Declaration)
+                    .ok_or(SkipReason::Comment)?;
+                let offset = usize::from(declaration.text_range().start());
+                if source[end..offset].trim_end_matches([' ', '\t']) != newline {
+                    return Err(SkipReason::Comment);
+                }
+                comment = Some((offset, &source[range]));
             }
             Kind::Decorator | Kind::Error => return Err(SkipReason::Unsupported(element.kind())),
             _ => {}
         }
     }
 
-    let newline = match source.find(['\r', '\n']) {
-        Some(i) if source[i..].starts_with("\r\n") => "\r\n",
-        Some(i) if source[i..].starts_with('\r') => "\r",
-        _ => "\n",
-    };
     if source
         .split(newline)
         .any(|part| part.contains(['\r', '\n']))
@@ -75,7 +106,7 @@ fn render(source: &str) -> Result<String, SkipReason> {
     }
 
     let mut output = String::with_capacity(source.len());
-    items(source, root, 0, newline, &mut output)?;
+    items(source, root, 0, newline, comment, &mut output)?;
     if !output.is_empty() && source.ends_with(newline) {
         output.push_str(newline);
     }
@@ -87,6 +118,7 @@ fn items(
     parent: &SyntaxNode,
     depth: usize,
     newline: &str,
+    comment: Option<(usize, &str)>,
     output: &mut String,
 ) -> Result<(), SkipReason> {
     #[derive(Clone, Copy, PartialEq)]
@@ -146,7 +178,7 @@ fn items(
                     output.push_str(" ~> {");
                 } else {
                     output.push_str(" {");
-                    items(source, &node, depth + 1, newline, output)?;
+                    items(source, &node, depth + 1, newline, comment, output)?;
                 }
                 output.push_str(newline);
                 output.push_str(&indent);
@@ -170,6 +202,13 @@ fn items(
                 output.push_str(header.text().trim_end());
             }
             Item::Declaration if depth > 0 && LayoutDeclaration::cast(node.clone()).is_none() => {
+                if let Some((offset, text)) = comment
+                    && offset == usize::from(node.text_range().start())
+                {
+                    output.push_str(text);
+                    output.push_str(newline);
+                    output.push_str(&indent);
+                }
                 let property = Property::cast(node).unwrap();
                 if property.is_attachment() {
                     return Err(SkipReason::Unsupported(Kind::Declaration));
