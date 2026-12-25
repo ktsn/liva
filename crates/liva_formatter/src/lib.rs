@@ -23,18 +23,6 @@ pub enum SkipReason {
     Unsupported(Kind),
 }
 
-/// Format a standalone motion document with layers, bodyless
-/// transitions and plain CSS declarations. Separate items with newlines instead
-/// of semicolons, preserving header and value interiors.
-/// Layers may contain unguarded states (including initial states) and guarded
-/// directional transition blocks. Both accept plain CSS declarations or an
-/// empty body. These transitions also accept empty CSS property tracks.
-/// Consecutive bodyless transitions share a single newline. Separate their
-/// group from other siblings with one blank line.
-/// Allow one standalone `//` comment immediately above a plain declaration
-/// directly inside a layer. Preserve its text at the declaration's indentation.
-/// Preserve final newline presence for nonempty output.
-/// Use LF when the input has no line breaks. No semantic checks are run.
 pub fn format(source: &str) -> Outcome<'_> {
     match render(source) {
         Ok(text) => Outcome::Formatted(text),
