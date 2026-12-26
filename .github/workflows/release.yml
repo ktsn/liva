@@ -44,6 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      baseline: ${{ steps.plan.outputs.baseline }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -80,12 +81,14 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ needs.plan.outputs.version }}
+      baseline: ${{ needs.plan.outputs.baseline }}
 
   reserve:
     needs: [pending, plan, verify]
     if: >-
       ${{ !cancelled() && !inputs.dry_run && vars.NPM_RELEASE_ENABLED == 'true' &&
-      (needs.verify.result == 'success' || needs.pending.outputs.run == github.run_id) }}
+      ((needs.verify.result == 'success' && needs.verify.outputs.changed == 'true') ||
+      needs.pending.outputs.run == github.run_id) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,6 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
+          BASELINE: ${{ needs.plan.outputs.baseline }}
         run: |
           test -n "$VERSION"
           test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
@@ -118,6 +122,7 @@ jobs:
           fi
           node scripts/release/plan.ts plan
           grep -Fx "version=$VERSION" "$GITHUB_OUTPUT"
+          grep -Fx "baseline=$BASELINE" "$GITHUB_OUTPUT"
           jq -n --arg tag "v$VERSION" --arg sha "$GITHUB_SHA" --arg name "npm-candidate-$GITHUB_RUN_ID" --rawfile body notes.md \
             '{tag_name:$tag,target_commitish:$sha,name:$name,body:$body,draft:true,prerelease:($tag|contains("-"))}' |
             gh api "repos/$GITHUB_REPOSITORY/releases" --input - --jq '"id=" + (.id|tostring)' >> "$GITHUB_OUTPUT"

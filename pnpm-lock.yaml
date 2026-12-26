@@ -197,6 +197,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@types/tar-stream':
+        specifier: 3.1.5
+        version: 3.1.5
       '@vitest/browser-playwright':
         specifier: 5.1.2
         version: 5.1.2(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.66.1)(vite@8.4.4(@types/node@26.6.12))(vitest@5.1.2)
@@ -230,6 +233,9 @@ importers:
       stylelint-config-standard-vue:
         specifier: 2.0.0
         version: 2.0.0(postcss-html@2.0.1(postcss@8.5.35))(stylelint-config-html@2.0.0(postcss-html@2.0.1(postcss@8.5.35))(stylelint@18.3.0))(stylelint-config-recommended-vue@2.0.0(postcss-html@2.0.1(postcss@8.5.35))(stylelint-config-html@2.0.0(postcss-html@2.0.1(postcss@8.5.35))(stylelint@18.3.0))(stylelint-config-recommended@19.1.0(stylelint@18.3.0))(stylelint@18.3.0))(stylelint-config-standard@41.1.0(stylelint@18.3.0))(stylelint@18.3.0)
+      tar-stream:
+        specifier: 3.2.2
+        version: 3.2.2(bare-buffer@3.7.4)
       typescript:
         specifier: 7.1.2
         version: 7.1.2
@@ -1080,6 +1086,9 @@ packages:
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
+
+  '@types/tar-stream@3.1.5':
+    resolution: {integrity: sha512-zCUA6CSDw0t2cpQiZixpyzfubpeuVZmBr5wztvuCG4bhy7reX/9wGXdZxEzz2CjMFLQ32UPR/01jzUUSRJeCeQ==}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
@@ -3876,6 +3885,10 @@ snapshots:
   '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
+
+  '@types/tar-stream@3.1.5':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
