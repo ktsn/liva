@@ -24,6 +24,11 @@ Compared with `@vue/compiler-sfc` 3.5.48 on a template followed by custom blocks
 - The compatibility splitter can skip a closing script tag after a JS
   line comment or miss a form feed before the closing `>`. The native
   container parser matches Vue's raw block boundaries in both cases.
+- Vue can end a raw body at `</liva x>` while Vize continues into a
+  subsequent block. Strict extraction rejects this ambiguous range.
+  Vize can also reject slashes in unquoted attribute values such as
+  `<docs src=./foo.md>`. Quote those paths to keep the boundary unambiguous.
+  Before writing, consumers must check that Vue agrees on the body range.
 
 ## Release Wasm measurement
 
@@ -35,10 +40,10 @@ result of `liva_sfc::inline` (errors mapped to messages). Both used
 
 | Measurement              | Existing compiler | With strict extraction |
 | ------------------------ | ----------------: | ---------------------: |
-| Wasm bytes               |         1,092,537 |              1,150,599 |
-| Node gzip bytes          |           301,325 |                320,527 |
-| Wasm glue load (ms)      |              1.54 |                   1.58 |
-| Toggle.vue analysis (µs) |             19.57 |                   2.55 |
+| Wasm bytes               |         1,092,537 |              1,151,300 |
+| Node gzip bytes          |           301,325 |                320,356 |
+| Wasm glue load (ms)      |              1.79 |                   1.57 |
+| Toggle.vue analysis (µs) |             18.71 |                   2.77 |
 
 Load is the median time inside 21 fresh processes to require the Node glue.
 Analysis is the median of 11 batches of 500 calls after 200 warmups on

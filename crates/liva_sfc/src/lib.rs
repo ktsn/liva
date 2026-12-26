@@ -75,9 +75,28 @@ pub fn inline(source: &str) -> Result<Option<Range<usize>>, Error> {
         });
     }
 
-    Ok(Some(
-        block.content.start as usize..block.content.end as usize,
-    ))
+    let body = block.content.start as usize..block.content.end as usize;
+    // Vue accepts trailing attributes on a raw closing tag. Vize may
+    // instead pick a later closing tag inside another custom block.
+    for (index, _) in source[body.clone()].match_indices("</") {
+        let tail = &source[body.start + index + 2..body.end];
+        if tail
+            .as_bytes()
+            .get(..4)
+            .is_some_and(|name| name.eq_ignore_ascii_case(b"liva"))
+            && tail
+                .as_bytes()
+                .get(4)
+                .is_some_and(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>'))
+        {
+            return Err(Error {
+                offset: body.start + index,
+                message: "Ambiguous </liva> closing tag".into(),
+            });
+        }
+    }
+
+    Ok(Some(body))
 }
 
 #[test]
@@ -102,6 +121,8 @@ fn strict_extraction_rejects_ambiguous_or_incomplete_documents() {
         "<liva></liva><liva>motion a {}</liva>",
         "<liva>unfinished",
         "<liva>motion a {}</liva><style>",
+        "<template/><liva>body</liva x><docs>example </liva></docs>",
+        "<template/><liva>body</LiVa /><docs>example </liva></docs>",
         "<template>{{ unfinished</template><liva>motion a {}</liva>",
     ] {
         assert!(inline(source).is_err(), "{source}");
