@@ -83,14 +83,14 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
 }
 
 #[test]
-fn indents_one_standalone_line_comment_with_its_layer_declaration() {
-    let source = "motion a{layer base{state idle initial{}\n\t// 位置  ; }  \n translate:1px  2px;state on{}}}";
+fn indents_standalone_line_comments_with_their_layer_declaration() {
+    let source = "motion a{layer base{state idle initial{}\n\t// 位置  ; }  \n//\n  // x and y\t\n translate:1px  2px;state on{}}}";
     let expected = "motion a {
   layer base {
     state idle initial {
     }
 
-    // 位置  ; }  \n    translate: 1px  2px
+    // 位置  ; }  \n    //\n    // x and y\t\n    translate: 1px  2px
 
     state on {
     }
@@ -115,6 +115,11 @@ fn indents_one_standalone_line_comment_with_its_layer_declaration() {
     check(
         "motion a{layer b{opacity:1;\n// size\nscale:2;}}",
         "motion a {\n  layer b {\n    opacity: 1\n    // size\n    scale: 2\n  }\n}",
+    );
+
+    check(
+        "motion a{layer b{\n// size\n\t// factor\nscale:2;opacity:1;}}\n",
+        "motion a {\n  layer b {\n    // size\n    // factor\n    scale: 2\n    opacity: 1\n  }\n}\n",
     );
 }
 
@@ -349,6 +354,15 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{ // inline\nopacity:1}}", "comment"),
         ("motion a{layer b{\n/* note */\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// note\n\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n \n// b\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n// b\n\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n/* b */\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n// b\nopacity:1}}\r\n", "mixed"),
+        (
+            "motion a{layer b{\n// a\n// b\nopacity:1}layer c{\n// c\nscale:2}}",
+            "comment",
+        ),
+        ("motion a{layer b{\n// a\n// b\nopacity:1}", "syntax"),
         ("motion a{layer b{\n// note\n;opacity:1}}", "comment"),
         ("motion a{layer b{\n// note\nstate on{}}}", "comment"),
         ("motion a{layer b{\n// note\n}}", "comment"),
