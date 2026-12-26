@@ -10,21 +10,23 @@ const run = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: 'inherit' })
 const checksums = []
 const archives = readdirSync('artifacts').filter((name) => name.endsWith('.tgz'))
-assert.equal(archives.length, 5)
+assert.equal(archives.length, 6)
 const version = JSON.parse(readFileSync('packages/runtime/package.json', 'utf8')).version
 
-for (const name of ['runtime', 'vue', 'editor', 'compiler', 'vite']) {
+for (const name of ['runtime', 'vue', 'editor', 'compiler', 'vite', 'cli']) {
   const file = 'liva-ui-' + name + '-' + version + '.tgz'
   const archive = join('artifacts', file)
   run('publint', archive, '--strict')
-  // Browser entries are URLs loaded by Vite. Only the protocol is imported as TypeScript.
-  run(
-    'attw',
-    archive,
-    '--profile',
-    'esm-only',
-    ...(name === 'editor' ? ['--entrypoints', './protocol'] : []),
-  )
+  // The CLI only ships an executable. The editor's other entries are browser URLs.
+  if (name !== 'cli') {
+    run(
+      'attw',
+      archive,
+      '--profile',
+      'esm-only',
+      ...(name === 'editor' ? ['--entrypoints', './protocol'] : []),
+    )
+  }
 
   const tmp = mkdtempSync(join(tmpdir(), 'liva-pack-'))
   try {
@@ -35,7 +37,8 @@ for (const name of ['runtime', 'vue', 'editor', 'compiler', 'vite']) {
       name: string
       version: string
       dependencies?: Record<string, string>
-      exports: Record<string, string | Record<string, string>>
+      exports?: Record<string, string | Record<string, string>>
+      bin?: Record<string, string>
     } = JSON.parse(read('package.json'))
     assert.equal(manifest.name, '@liva-ui/' + name)
     assert.equal(manifest.version, version)
@@ -48,12 +51,18 @@ for (const name of ['runtime', 'vue', 'editor', 'compiler', 'vite']) {
       }
     }
     if (name === 'editor') {
-      const css = manifest.exports['./workspace.css']
+      const css = manifest.exports?.['./workspace.css']
       assert(typeof css === 'string' && read(css).trim())
     }
-    for (const entry of Object.values(manifest.exports)) {
-      for (const path of typeof entry === 'string' ? [entry] : Object.values(entry)) {
-        assert(read(path).length > 0, path)
+    if (name === 'cli') {
+      assert(manifest.bin?.liva)
+      assert(read(manifest.bin.liva).startsWith('#!/usr/bin/env node\n'))
+    } else {
+      assert(manifest.exports)
+      for (const entry of Object.values(manifest.exports)) {
+        for (const path of typeof entry === 'string' ? [entry] : Object.values(entry)) {
+          assert(read(path).length > 0, path)
+        }
       }
     }
 

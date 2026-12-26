@@ -13,7 +13,7 @@
     "test:browser": "playwright test",
     "verify": "sh scripts/verify.sh",
     "build": "pnpm build:packages && pnpm --dir playground build",
-    "build:packages": "vp run -t @liva-ui/vite#build",
+    "build:packages": "vp run -F @liva-ui/vite... -F @liva-ui/cli build",
     "package": "node scripts/package.ts",
     "validate": "node scripts/validate.ts",
     "consumer": "node scripts/consumer.ts",

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 
 const run = (...args: string[]) => execFileSync('pnpm', args, { stdio: 'inherit' })
-const packages = ['runtime', 'vue', 'editor', 'compiler', 'vite']
+const packages = ['runtime', 'vue', 'editor', 'compiler', 'vite', 'cli']
 
 for (const path of [
   'artifacts',

@@ -1,0 +1,37 @@
+{
+  "name": "@liva-ui/cli",
+  "version": "0.1.0-alpha.0",
+  "description": "Format and check Liva source and Vue components",
+  "homepage": "https://github.com/ktsn/liva#readme",
+  "bugs": "https://github.com/ktsn/liva/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ktsn/liva.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "liva": "./dist/index.js"
+  },
+  "files": [
+    "dist/index.js",
+    "dist/index.js.map"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack"
+  },
+  "dependencies": {
+    "@liva-ui/compiler": "workspace:*",
+    "ignore": "7.0.18"
+  },
+  "devDependencies": {
+    "vite-plus": "1.11.1"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  }
+}
