@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
-import { compile } from '../../vite/src/compiler.ts'
+import { compile } from '@liva-ui/compiler/internal'
 import * as address from './source-address.ts'
 
 type Input = (

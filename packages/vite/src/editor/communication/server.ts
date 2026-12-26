@@ -5,7 +5,13 @@ import { readFile, realpath, lstat, stat, writeFile, rename, unlink, mkdir } fro
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ViteDevServer } from 'vite'
-import { applyEdits, compileSfc, hash, hasErrors, type SourceSnapshot } from '../../compiler.ts'
+import {
+  applyEdits,
+  compileSfc,
+  hash,
+  hasErrors,
+  type SourceSnapshot,
+} from '@liva-ui/compiler/internal'
 import type { EditorRequest, EditorReply, Inspection } from '@liva-ui/editor/protocol'
 
 export class EditorError extends Error {

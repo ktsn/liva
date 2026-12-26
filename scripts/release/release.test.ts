@@ -12,6 +12,8 @@ import { archivePath, publishAll } from './publish.ts'
 
 await test('packaging and version planning scripts affect releases', () => {
   assert(affectsPackages('scripts/package.ts'))
+  assert(affectsPackages('packages/compiler/src/index.ts'))
+  assert(affectsPackages('crates/liva_sfc/src/lib.rs'))
   assert(affectsPackages('scripts/release/plan.ts'))
   assert(!affectsPackages('scripts/release/release.test.ts'))
 })
@@ -180,7 +182,10 @@ await test('npm publish reads the release tarball without invoking Git', () => {
 
 const version = '0.1.0-alpha.0'
 const archives = Object.fromEntries(
-  ['runtime', 'vue', 'editor', 'vite'].map((name) => [name, { file: name, integrity: name }]),
+  ['runtime', 'vue', 'editor', 'compiler', 'vite'].map((name) => [
+    name,
+    { file: name, integrity: name },
+  ]),
 )
 
 await test('a delayed publication blocks the next upload without resending', async (t) => {
@@ -200,7 +205,7 @@ await test('a delayed publication blocks the next upload without resending', asy
     t.mock.timers.tick(10_000)
   }
   await result
-  assert.deepEqual(sent, ['runtime', 'vue', 'editor', 'vite'])
+  assert.deepEqual(sent, ['runtime', 'vue', 'editor', 'compiler', 'vite'])
 })
 
 await test('an accepted upload that stays invisible times out without resending', async (t) => {
@@ -289,7 +294,7 @@ await test('resume verified publications in order and stop on registry mismatche
   assert.equal(published.size, 2)
   vue.integrity = 'vue'
   await publishAll(version, archives, inspect, send)
-  assert.deepEqual([...published.keys()], ['runtime', 'vue', 'editor', 'vite'])
+  assert.deepEqual([...published.keys()], ['runtime', 'vue', 'editor', 'compiler', 'vite'])
 })
 
 await test('a full rerun resumes only its own draft and a stale failed job cannot replace it', () => {

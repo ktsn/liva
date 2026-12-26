@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 
 const run = (...args: string[]) => execFileSync('pnpm', args, { stdio: 'inherit' })
-const packages = ['runtime', 'vue', 'editor', 'vite']
+const packages = ['runtime', 'vue', 'editor', 'compiler', 'vite']
 
 for (const path of [
   'artifacts',
-  'packages/vite/wasm',
+  'packages/compiler/wasm',
   ...packages.map((name) => 'packages/' + name + '/dist'),
 ]) {
   rmSync(path, { recursive: true, force: true })

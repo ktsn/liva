@@ -8,7 +8,6 @@ export default defineConfig(
       format: 'esm',
       sourcemap: true,
       fixedExtension: false,
-      deps: { neverBundle: ['../wasm/liva_wasm.js'] },
       vue: { tsconfig: 'tsconfig.build.json' },
     },
   },

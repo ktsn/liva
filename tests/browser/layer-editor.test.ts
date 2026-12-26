@@ -2,7 +2,7 @@ import { editorDefinitions, editorSaveTest } from './editor-save.ts'
 import { application, expectMessage, openEditor, setPlayhead } from './editor-page.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { compileSfc } from '../../packages/vite/src/compiler.ts'
+import { compileSfc } from '@liva-ui/compiler/internal'
 
 // Saving shared sources also affects pages that only read them through the dev server.
 test.describe.configure({ mode: 'serial', lock: '-exclusive-' })

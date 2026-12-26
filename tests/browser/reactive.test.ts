@@ -1,7 +1,7 @@
 import { application, openEditor } from './editor-page.ts'
 import type { RuntimeAssembly } from '../../packages/runtime/src/__test__/helpers/assembly.ts'
 import { test, expect } from '@playwright/test'
-import { compile } from '../../packages/vite/wasm/liva_wasm.js'
+import { compile } from '../../packages/compiler/wasm/liva_wasm.js'
 import { decodeBundle } from '../../packages/runtime/src/model/definition.ts'
 import type { RuntimeDiagnostic } from '../../packages/runtime/src/execution/execution-contracts.ts'
 import derivedFixture from '../../fixtures/derived.json' with { type: 'json' }

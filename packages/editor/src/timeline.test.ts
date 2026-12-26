@@ -2,7 +2,7 @@ import { builtinValues } from '../../runtime/src/full-resolution.ts'
 import { resolveComposition, type Definition } from '@liva-ui/runtime'
 import { renderTransition as render } from '../../runtime/src/evaluation/expression.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { compile } from '../../vite/src/compiler.ts'
+import { compile } from '@liva-ui/compiler/internal'
 import { readFileSync } from 'node:fs'
 import {
   compositionTimelineTracks,

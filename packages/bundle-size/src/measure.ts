@@ -221,6 +221,12 @@ export async function measure(
     const vueRequire = createRequire(join(target, 'packages/vue/package.json'))
 
     const manifest = object(JSON.parse(await readFile(join(target, 'package.json'), 'utf8')))
+    // The comparison base can predate extraction of the compiler package.
+    const pluginManifest = object(
+      JSON.parse(await readFile(join(target, 'packages/vite/package.json'), 'utf8')),
+    )
+    const wasmOwner =
+      '@liva-ui/compiler' in object(pluginManifest.dependencies) ? 'compiler' : 'vite'
     const dependencies = Object.fromEntries(
       await Promise.all(
         [...Object.keys(object(manifest.devDependencies)), 'vue'].map(
@@ -260,7 +266,7 @@ export async function measure(
       dependencies,
       lockfile: digest(await readFile(join(target, 'pnpm-lock.yaml'))),
       cargoLockfile: digest(await readFile(join(target, 'Cargo.lock'))),
-      wasm: digest(await readFile(join(target, 'packages/vite/wasm/liva_wasm_bg.wasm'))),
+      wasm: digest(await readFile(join(target, 'packages', wasmOwner, 'wasm/liva_wasm_bg.wasm'))),
     }
     const measurement = { sha, bytes: sizes(bytes, definition), bundle: digest(bytes), metadata }
 

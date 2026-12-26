@@ -41,6 +41,16 @@ describe('SFC compiler boundary', () => {
 })
 
 describe('SFC validation', () => {
+  it('keeps Vue build validation independent of empty block discovery', () => {
+    const source =
+      '<template/><script setup></script><script src="./foo.ts"></script>' +
+      '<liva>motion fade { layer base { opacity: 1 } }</liva>'
+
+    const snapshot = compileSfc(source, 'External.vue', false)
+
+    expect(snapshot.result.definitions[0].name).toBe('fade')
+  })
+
   it('rejects malformed Vue markup and missing motion blocks', () => {
     expect(() => compileSfc('<template><div></template>', 'Invalid.vue', false)).toThrow(
       'Invalid Vue SFC',

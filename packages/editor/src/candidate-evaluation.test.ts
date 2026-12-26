@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { BrowserExecutor, MotionRuntime } from '@liva-ui/runtime'
 import { evaluateCandidate } from '@liva-ui/runtime/features/preview'
 import { standardFeatures } from '@liva-ui/runtime/internal'
-import { compile } from '../../vite/src/compiler.ts'
+import { compile } from '@liva-ui/compiler/internal'
 
 function evaluate(source: string) {
   const result = compile(source, true)
