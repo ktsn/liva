@@ -32,7 +32,8 @@ indentation as standalone source. It preserves line endings and leaves
 surrounding tags, scripts, templates and styles intact. External, multiple
 and ambiguous blocks are rejected.
 
-The formatter currently skips decorators, mixed line endings, most comment
+The formatter skips mixed line endings within a standalone file or the
+body of a Vue `<liva>` block. It also skips decorators, most comment
 placements and some block forms. A valid animation can pass `check` and
 still fail `fmt --check`. Both invalid and unsupported inputs stay intact.
 Use the reported reason to distinguish a language error from an unsupported
