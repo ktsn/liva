@@ -356,6 +356,7 @@ name = "liva_wasm"
 version = "0.1.0"
 dependencies = [
  "liva_compiler",
+ "liva_formatter",
  "liva_sfc",
  "serde_json",
  "wasm-bindgen",
