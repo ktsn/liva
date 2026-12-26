@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { compile } from '../../packages/vite/wasm/liva_wasm.js'
+import { compile } from '../../packages/compiler/wasm/liva_wasm.js'
 import { decodeBundle } from '../../packages/runtime/src/model/definition.ts'
 
 function walk() {

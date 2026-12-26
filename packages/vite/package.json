@@ -13,10 +13,7 @@
   "files": [
     "dist/index.js",
     "dist/index.js.map",
-    "dist/index.d.ts",
-    "wasm/package.json",
-    "wasm/liva_wasm.js",
-    "wasm/liva_wasm_bg.wasm"
+    "dist/index.d.ts"
   ],
   "type": "module",
   "exports": {
@@ -32,6 +29,7 @@
     "build": "vp pack"
   },
   "dependencies": {
+    "@liva-ui/compiler": "workspace:*",
     "@liva-ui/editor": "workspace:*",
     "@liva-ui/runtime": "workspace:*",
     "@liva-ui/vue": "workspace:*",

@@ -21,5 +21,5 @@
     "playground/vite.config.ts",
     "packages/**/*.vue"
   ],
-  "exclude": ["packages/vite/wasm", "packages/*/dist"]
+  "exclude": ["packages/compiler/wasm", "packages/*/dist"]
 }

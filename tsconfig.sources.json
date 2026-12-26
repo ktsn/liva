@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
     "paths": {
+      "@liva-ui/compiler": ["./packages/compiler/src/index.ts"],
+      "@liva-ui/compiler/internal": ["./packages/compiler/src/compiler.ts"],
       "@liva-ui/editor/protocol": ["./packages/editor/src/communication/protocol.ts"],
       "@liva-ui/runtime": ["./packages/runtime/src/index.ts"],
       "@liva-ui/runtime/features/controller": [

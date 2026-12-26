@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import timers from 'node:timers/promises'
 
-const order = ['runtime', 'vue', 'editor', 'vite']
+const order = ['runtime', 'vue', 'editor', 'compiler', 'vite']
 
 interface Published {
   integrity: string

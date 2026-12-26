@@ -27,7 +27,7 @@ import {
 import { installMotionFeatures } from '@liva-ui/runtime'
 import { evaluateCandidate } from '@liva-ui/runtime/features/preview'
 import { emitFeatures } from './features.ts'
-import { compile } from './compiler.ts'
+import { compile } from '@liva-ui/compiler/internal'
 import { emitLayerProgram } from './layer-program.ts'
 import { staticTiming } from './static-timing.ts'
 

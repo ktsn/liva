@@ -37,7 +37,10 @@ export interface SourceSnapshot extends SourceCoordinates {
   result: Compilation
 }
 
-export function compile(source: string, development: boolean): Compilation {
+/** Compile a standalone Liva body. Development output includes editor mappings.
+ * All ranges are half-open UTF-8 byte offsets relative to the supplied body.
+ */
+export function compile(source: string, development = false): Compilation {
   const result: unknown = JSON.parse(wasm.compile(source, development))
 
   /* v8 ignore if -- @preserve: The bundled Rust compiler produces this schema; invalid output requires mocking its ABI. */
@@ -52,27 +55,57 @@ export function hash(source: string): string {
   return createHash('sha256').update(source).digest('hex')
 }
 
-export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
-  const { descriptor, errors } = parse(source, { filename })
+/** Require Vue and Vize to agree before handing a range to a writer. Only
+ * Vite passes a filename to request full SFC validation during builds.
+ */
+export function inlineBlock(source: string, filename?: string) {
+  const range: SourceRange | Diagnostic | null = JSON.parse(wasm.inlineBlock(source))
+  const { descriptor, errors } = parse(source, { filename, ignoreEmpty: false, sourceMap: false })
 
-  if (errors.length) {
+  if (filename && errors.length) {
     throw new Error(`Invalid Vue SFC: ${errors.map(String).join('\n')}`)
   }
 
-  const blocks = descriptor.customBlocks.filter((block) => block.type === 'liva')
+  if (range && 'code' in range) {
+    return range
+  }
 
-  if (blocks.length !== 1 || blocks[0].src) {
-    throw new Error('Expected exactly one inline <liva> block')
+  const blocks = descriptor.customBlocks.filter((block) => block.type === 'liva')
+  if (!range && !blocks.length) {
+    return null
   }
 
   const block = blocks[0]
-  const blockStart = Buffer.byteLength(source.slice(0, block.loc.start.offset))
+  if (
+    !range ||
+    blocks.length !== 1 ||
+    'src' in block.attrs ||
+    range.start !== Buffer.byteLength(source.slice(0, block.loc.start.offset)) ||
+    range.end !== Buffer.byteLength(source.slice(0, block.loc.end.offset))
+  ) {
+    const offset = range?.start ?? Buffer.byteLength(source.slice(0, block.loc.start.offset))
+    return {
+      code: 'sfc.boundary',
+      severity: 'error',
+      message: 'Vue and Vize disagree on the inline <liva> block',
+      range: { start: offset, end: offset },
+    } satisfies Diagnostic
+  }
+
+  return { block: block.content, blockStart: range.start }
+}
+
+export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
+  const body = inlineBlock(source, filename)
+  if (!body || 'code' in body) {
+    throw new Error(body?.message ?? 'Expected exactly one inline <liva> block')
+  }
+
   return {
     source,
-    block: block.content,
-    blockStart,
+    ...body,
     hash: hash(source),
-    result: compile(block.content, development),
+    result: compile(body.block, development),
   }
 }
 

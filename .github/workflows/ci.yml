@@ -124,7 +124,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: browser-test-wasm
-          path: packages/vite/wasm/
+          path: packages/compiler/wasm/
           if-no-files-found: error
           retention-days: 1
 
@@ -154,7 +154,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: browser-test-wasm
-          path: packages/vite/wasm/
+          path: packages/compiler/wasm/
 
       - name: Build JavaScript packages
         run: pnpm build:packages

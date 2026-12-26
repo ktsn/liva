@@ -10,10 +10,10 @@ const run = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: 'inherit' })
 const checksums = []
 const archives = readdirSync('artifacts').filter((name) => name.endsWith('.tgz'))
-assert.equal(archives.length, 4)
+assert.equal(archives.length, 5)
 const version = JSON.parse(readFileSync('packages/runtime/package.json', 'utf8')).version
 
-for (const name of ['runtime', 'vue', 'editor', 'vite']) {
+for (const name of ['runtime', 'vue', 'editor', 'compiler', 'vite']) {
   const file = 'liva-ui-' + name + '-' + version + '.tgz'
   const archive = join('artifacts', file)
   run('publint', archive, '--strict')
@@ -95,7 +95,7 @@ for (const name of ['runtime', 'vue', 'editor', 'vite']) {
         assert(read(relative + '.map'))
       }
     }
-    if (name === 'vite') {
+    if (name === 'compiler') {
       const wasm = await import(pathToFileURL(join(root, 'wasm/liva_wasm.js')).href)
       JSON.parse(wasm.compile('', false))
     }

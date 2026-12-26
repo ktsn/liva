@@ -188,6 +188,9 @@ importers:
       '@arethetypeswrong/cli':
         specifier: 0.18.6
         version: 0.18.6
+      '@liva-ui/compiler':
+        specifier: workspace:*
+        version: link:packages/compiler
       '@liva-ui/oxlint-plugin':
         specifier: workspace:*
         version: link:packages/oxlint-plugin
@@ -252,6 +255,19 @@ importers:
         specifier: 3.5.48
         version: 3.5.48(typescript@7.1.2)
 
+  packages/compiler:
+    dependencies:
+      '@liva-ui/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@vue/compiler-sfc':
+        specifier: ^3.5.44
+        version: 3.5.48
+    devDependencies:
+      vite-plus:
+        specifier: 1.11.1
+        version: 1.11.1(@arethetypeswrong/core@0.18.5)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(playwright@1.66.1)(publint@0.3.25)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12))(vitest@5.1.2)
+
   packages/editor:
     dependencies:
       '@liva-ui/runtime':
@@ -261,6 +277,9 @@ importers:
         specifier: workspace:*
         version: link:../vue
     devDependencies:
+      '@liva-ui/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       vue:
         specifier: 3.5.48
         version: 3.5.48(typescript@7.1.2)
@@ -278,6 +297,9 @@ importers:
 
   packages/vite:
     dependencies:
+      '@liva-ui/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       '@liva-ui/editor':
         specifier: workspace:*
         version: link:../editor

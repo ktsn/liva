@@ -1,7 +1,7 @@
 import { application } from './editor-page.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { compileSfc } from '../../packages/vite/src/compiler.ts'
+import { compileSfc } from '@liva-ui/compiler/internal'
 
 /** Read the bound definitions, excluding unsaved runtime previews. */
 export function editorDefinitions(page: Page) {

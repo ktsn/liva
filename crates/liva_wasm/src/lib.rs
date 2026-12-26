@@ -17,3 +17,19 @@ pub fn apply_edits(source: &str, edits: &str) -> String {
         Err(error) => serde_json::json!({ "error": error }).to_string(),
     }
 }
+
+/// Return an original UTF-8 body range, null for unrelated components,
+/// or a boundary diagnostic that prevents safe compilation and writes.
+#[wasm_bindgen(js_name = inlineBlock)]
+pub fn inline_block(source: &str) -> String {
+    match liva_sfc::inline(source) {
+        Ok(range) => serde_json::to_string(&range).unwrap(),
+        Err(error) => serde_json::json!({
+            "code": "sfc.boundary",
+            "severity": "error",
+            "message": error.message,
+            "range": { "start": error.offset, "end": error.offset }
+        })
+        .to_string(),
+    }
+}

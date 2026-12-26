@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServer } from 'vite-plus'
-import { compileSfc } from '../../packages/vite/src/compiler.ts'
+import { compileSfc } from '@liva-ui/compiler/internal'
 import { configurePlayground } from '../../playground/vite.config.ts'
 
 const base = 'http://127.0.0.1:4180'

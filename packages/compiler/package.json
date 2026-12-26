@@ -1,0 +1,46 @@
+{
+  "name": "@liva-ui/compiler",
+  "version": "0.1.0-alpha.0",
+  "description": "Compile and check Liva animations in Node.js",
+  "homepage": "https://github.com/ktsn/liva#readme",
+  "bugs": "https://github.com/ktsn/liva/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ktsn/liva.git",
+    "directory": "packages/compiler"
+  },
+  "files": [
+    "dist",
+    "wasm/package.json",
+    "wasm/liva_wasm.js",
+    "wasm/liva_wasm_bg.wasm"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./internal": {
+      "types": "./dist/compiler.d.ts",
+      "default": "./dist/compiler.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack"
+  },
+  "dependencies": {
+    "@liva-ui/runtime": "workspace:*",
+    "@vue/compiler-sfc": "^3.5.44"
+  },
+  "devDependencies": {
+    "vite-plus": "1.11.1"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  }
+}
