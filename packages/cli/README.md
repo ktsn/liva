@@ -1,0 +1,78 @@
+# @liva-ui/cli
+
+Check standalone `.liv` files and Vue components before starting Vite.
+Use Node.js 22.13+ on the 22.x line or Node.js 24+. The CLI includes the
+compiler through `@liva-ui/compiler` and needs no Rust installation, Vite
+plugin or editor.
+
+```sh
+npm install --save-dev @liva-ui/cli
+npx liva check src
+npx liva fmt --check src
+```
+
+## Format files
+
+**`fmt` writes files in place by default.** Check your working tree first.
+The command continues after a failed file, so it can change other files even
+when it exits with an error.
+
+```sh
+npx liva fmt src/Button.vue animations/fade.liv
+npx liva fmt - < animations/fade.liv
+```
+
+With `-`, supply a single standalone document on stdin. The CLI emits the
+result on stdout, including the original source if it skips formatting.
+Use `--check` to print paths that need changes without writing.
+
+For Vue components, only the body of a single paired inline `<liva>` block
+can change. The formatter puts the body on its own lines with the same
+indentation as standalone source. It preserves line endings and leaves
+surrounding tags, scripts, templates and styles intact. External, multiple
+and ambiguous blocks are rejected.
+
+The formatter currently skips decorators, mixed line endings, most comment
+placements and some block forms. A valid animation can pass `check` and
+still fail `fmt --check`. Both invalid and unsupported inputs stay intact.
+Use the reported reason to distinguish a language error from an unsupported
+formatting feature.
+
+## Select files
+
+Pass files, directories or both. Omitting paths selects the current directory.
+Directory discovery skips unrelated Vue components, symbolic links,
+`node_modules`, `.git` and `.liva-backups`. In Git worktrees, keep Git on
+`PATH`. The CLI uses `git check-ignore --no-index` so ignore rules also
+apply to tracked paths. Outside a repository it reads nested `.gitignore`
+files. An explicitly named regular file bypasses ignore rules.
+
+## Run checks in CI
+
+After installing dependencies, run both commands on paths containing Liva.
+
+```sh
+npx liva fmt --check .
+npx liva check .
+```
+
+`check` reports syntax, semantic and Vue integration errors, including static
+Presence ownership constraints. It skips unrelated Vue diagnostics. Keep
+your Vue and TypeScript checks for the rest of the application.
+
+Use `npx liva check --json src/` for a single JSON object on stdout.
+`files` counts applicable files, `diagnostics` contains language and Vue
+diagnostics, and `errors` records I/O failures or an empty selection.
+Each diagnostic includes a path, code, severity, message, one-based line
+and UTF-16 column. The original file's UTF-8 byte ranges are zero-based
+with an exclusive end. An input BOM counts toward byte offsets and is
+excluded from the displayed column.
+
+| Exit | Meaning                                                                       |
+| ---- | ----------------------------------------------------------------------------- |
+| 0    | All applicable files succeeded.                                               |
+| 1    | A check failed, formatting was incomplete, or no applicable files were found. |
+| 2    | Invalid usage or an I/O error, including a failed Git lookup.                 |
+
+Use `npx liva --help` for command syntax and `npx liva --version` to check
+the installed version.
