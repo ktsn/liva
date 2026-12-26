@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
   mkdirSync,
@@ -23,6 +24,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
   rmSync(root, { recursive: true, force: true })
 })
@@ -64,8 +66,6 @@ it('explains usage and refuses incompatible options before modifying files', () 
 })
 
 it('honors parent ignores, nested exceptions, ignored directories and symlinks', () => {
-  mkdirSync(join(root, '.git', 'info'), { recursive: true })
-  file('.git/info/exclude', 'local.vue\n')
   mkdirSync(join(root, 'src'))
   mkdirSync(join(root, 'src', 'nested'))
   mkdirSync(join(root, 'src', 'generated'))
@@ -75,7 +75,6 @@ it('honors parent ignores, nested exceptions, ignored directories and symlinks',
   const keep = file('src/keep.liv', source)
   const skip = file('src/drop.liv', source)
   file('src/nested/view.vue', '<template/>')
-  file('src/local.vue', '<liva>invalid</liva>')
   file('src/generated/view.vue', '<liva>invalid</liva>')
   file('src/node_modules/view.vue', '<liva>invalid</liva>')
   symlinkSync(skip, join(root, 'src/nested/keep.liv'))
@@ -86,6 +85,58 @@ it('honors parent ignores, nested exceptions, ignored directories and symlinks',
 
   expect(run(['fmt', skip])).toBe(0)
   expect(readFileSync(skip, 'utf8')).toBe(formatted)
+})
+
+it('uses Git case folding and shared excludes in a linked worktree', () => {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+  git('init', '-q')
+  git('config', 'core.ignoreCase', 'true')
+  git('config', 'core.excludesFile', file('excludes', 'global.liv\n'))
+  git(
+    '-c',
+    'user.name=test',
+    '-c',
+    'user.email=test@example.org',
+    '-c',
+    'commit.gpgSign=false',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'initial',
+  )
+  git('worktree', 'add', '-q', '--detach', 'linked')
+
+  file('.git/info/exclude', 'local.liv\n')
+  file('linked/.gitignore', 'dist/\n')
+  mkdirSync(join(root, 'linked/Dist'))
+  mkdirSync(join(root, 'linked/sub'))
+  const skipped = ['Dist/view.liv', 'global.liv', 'local.liv'].map((name) =>
+    file('linked/' + name, source),
+  )
+  const included = file('linked/sub/keep.liv', source)
+
+  expect(run(['fmt', join(root, 'linked')])).toBe(0)
+  expect(readFileSync(included, 'utf8')).toBe(formatted)
+  for (const path of skipped) {
+    expect(readFileSync(path, 'utf8')).toBe(source)
+  }
+})
+
+it('refuses to format a worktree when Git cannot resolve its excludes', () => {
+  file('.git', 'gitdir: /nonexistent/liva-worktree')
+  const path = file('sample.liv', source)
+  expect(run(['fmt', root])).toBe(2)
+  expect(readFileSync(path, 'utf8')).toBe(source)
+})
+
+it('leaves a nested repository intact when Git is unavailable', () => {
+  mkdirSync(join(root, 'project/.git'), { recursive: true })
+  const path = file('project/file.liv', source)
+  vi.stubEnv('PATH', root)
+
+  expect(run(['fmt', root])).toBe(2)
+  expect(readFileSync(path, 'utf8')).toBe(source)
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining('ENOENT'))
 })
 
 it('checks the current directory by default, and fails for zero applicable inputs', () => {

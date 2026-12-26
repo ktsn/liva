@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, lstatSync, readFileSync, readdirSync, type Dirent } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import ignore from 'ignore'
 
@@ -9,7 +10,8 @@ interface Rules {
 
 const applicable = (path: string) => path.endsWith('.liv') || path.endsWith('.vue')
 
-function rules(root: string, inherited: Rules[], file = join(root, '.gitignore')) {
+function rules(root: string, inherited: Rules[]) {
+  const file = join(root, '.gitignore')
   if (!existsSync(file)) {
     return inherited
   }
@@ -24,16 +26,38 @@ function rules(root: string, inherited: Rules[], file = join(root, '.gitignore')
   }
 }
 
-function parents(path: string): Rules[] {
+// In a worktree only Git knows all effective excludes, including global
+// settings, case folding and the common directory of linked worktrees.
+function parents(path: string): Rules[] | null {
   const parent = dirname(path)
   if (parent === path) {
     return []
   }
   if (existsSync(join(path, '.git'))) {
-    return rules(path, [], join(path, '.git', 'info', 'exclude'))
+    return null
   }
 
-  return rules(parent, parents(parent))
+  const inherited = parents(parent)
+  return inherited && rules(parent, inherited)
+}
+
+function gitPath(entry: Dirent) {
+  return entry.name + (entry.isDirectory() ? '/' : '')
+}
+
+function gitExcludes(root: string, entries: Dirent[]) {
+  const result = spawnSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], {
+    cwd: root,
+    input: entries.map(gitPath).join('\0'),
+    encoding: 'utf8',
+  })
+  // Status 1 means no matches. A failed lookup must never enable writes.
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(`${root}: Git ignore lookup failed: ${result.stderr || result.error}`, {
+      cause: result.error,
+    })
+  }
+  return new Set(result.stdout.split('\0'))
 }
 
 function ignored(path: string, directory: boolean, contexts: Rules[]) {
@@ -54,13 +78,15 @@ function ignored(path: string, directory: boolean, contexts: Rules[]) {
  */
 export function discover(paths: string[], errors: string[]) {
   const files = new Set<string>()
-  function walk(root: string, inherited: Rules[]) {
-    const contexts = rules(root, inherited)
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
+  function walk(root: string, inherited: Rules[] | null) {
+    const entries = readdirSync(root, { withFileTypes: true })
+    const contexts = inherited && !existsSync(join(root, '.git')) ? rules(root, inherited) : null
+    const exclusions = contexts ? null : gitExcludes(root, entries)
+    for (const entry of entries) {
       const file = join(root, entry.name)
       if (
         ['.git', 'node_modules', '.liva-backups'].includes(entry.name) ||
-        ignored(file, entry.isDirectory(), contexts)
+        (contexts ? ignored(file, entry.isDirectory(), contexts) : exclusions!.has(gitPath(entry)))
       ) {
         continue
       }
