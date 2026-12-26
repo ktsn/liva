@@ -55,16 +55,10 @@ export function hash(source: string): string {
   return createHash('sha256').update(source).digest('hex')
 }
 
-/** Require Vue and Vize to agree before handing a range to a writer. Only
- * Vite passes a filename to request full SFC validation during builds.
- */
-export function inlineBlock(source: string, filename?: string) {
+/** Require Vue and Vize to agree before handing a range to a writer. */
+export function inlineBlock(source: string) {
   const range: SourceRange | Diagnostic | null = JSON.parse(wasm.inlineBlock(source))
-  const { descriptor, errors } = parse(source, { filename, ignoreEmpty: false, sourceMap: false })
-
-  if (filename && errors.length) {
-    throw new Error(`Invalid Vue SFC: ${errors.map(String).join('\n')}`)
-  }
+  const { descriptor } = parse(source, { ignoreEmpty: false, sourceMap: false })
 
   if (range && 'code' in range) {
     return range
@@ -96,7 +90,14 @@ export function inlineBlock(source: string, filename?: string) {
 }
 
 export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
-  const body = inlineBlock(source, filename)
+  // Vue ignores empty scripts during builds. Retaining empty custom blocks
+  // for range verification must not change script validation.
+  const { errors } = parse(source, { filename })
+  if (errors.length) {
+    throw new Error(`Invalid Vue SFC: ${errors.map(String).join('\n')}`)
+  }
+
+  const body = inlineBlock(source)
   if (!body || 'code' in body) {
     throw new Error(body?.message ?? 'Expected exactly one inline <liva> block')
   }
