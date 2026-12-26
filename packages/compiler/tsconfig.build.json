@@ -4,5 +4,5 @@
     "rootDir": "src",
     "paths": {}
   },
-  "include": ["src/index.ts", "src/compiler.ts"]
+  "include": ["src/index.ts", "src/compiler.ts", "src/presence.ts"]
 }

@@ -31,3 +31,28 @@ it('refuses ambiguous ranges even when only one parser sees a block', () => {
     expect(check(source, 'vue')).toMatchObject([{ code: 'sfc.boundary', severity: 'error' }])
   }
 })
+
+it('reports lifecycle ownership at the original Vue element and accepts its keyed form', () => {
+  const source =
+    '<template>日本😀\r\n<button v-for="x in xs" v-liva:fade /></template>' +
+    '<liva>motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }</liva>'
+  const start = Buffer.from(source).indexOf('<button')
+
+  expect(check(source, 'vue')).toMatchObject([
+    {
+      code: 'vue.presence',
+      message: expect.stringContaining('explicit :key'),
+      range: { start, end: start },
+    },
+  ])
+
+  expect(check(source.replace('<button', '<button :key="x"'), 'vue')).toEqual([])
+})
+
+it('validates ownership of named targets without a lifecycle', () => {
+  const source =
+    '<template><span v-liva-target:orphan /></template><liva>motion a {layer b {opacity:1}}</liva>'
+  expect(check(source, 'vue')).toMatchObject([
+    { code: 'vue.presence', message: expect.stringContaining('Motion root') },
+  ])
+})

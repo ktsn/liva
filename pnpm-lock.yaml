@@ -260,6 +260,9 @@ importers:
       '@liva-ui/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@vue/compiler-core':
+        specifier: ^3.5.44
+        version: 3.5.48
       '@vue/compiler-sfc':
         specifier: ^3.5.44
         version: 3.5.48
