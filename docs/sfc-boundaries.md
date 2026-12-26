@@ -18,8 +18,12 @@ Compared with `@vue/compiler-sfc` 3.5.48 on a template followed by custom blocks
   at that opening tag, retaining previous complete blocks.
 - With `<template>{{ unfinished</template>` before a block, Vize's splitter
   can recover the block where Vue reports a missing interpolation end.
-  Strict extraction checks the template with Vize's Vue component parser
-  before trusting that boundary. Full Vue validation remains with Vue.
+  Strict extraction uses Vize's native container parser, which reports
+  uncertain interpolation boundaries. This can also reject literal
+  unclosed `{{` inside `v-pre`. Full Vue validation remains with Vue.
+- The compatibility splitter can skip a closing script tag after a JS
+  line comment or miss a form feed before the closing `>`. The native
+  container parser matches Vue's raw block boundaries in both cases.
 
 ## Release Wasm measurement
 
@@ -31,10 +35,10 @@ result of `liva_sfc::inline` (errors mapped to messages). Both used
 
 | Measurement              | Existing compiler | With strict extraction |
 | ------------------------ | ----------------: | ---------------------: |
-| Wasm bytes               |         1,092,537 |              1,361,312 |
-| Node gzip bytes          |           301,325 |                400,416 |
-| Wasm glue load (ms)      |              1.59 |                   1.89 |
-| Toggle.vue analysis (µs) |             22.13 |                   3.51 |
+| Wasm bytes               |         1,092,537 |              1,150,599 |
+| Node gzip bytes          |           301,325 |                320,527 |
+| Wasm glue load (ms)      |              1.54 |                   1.58 |
+| Toggle.vue analysis (µs) |             19.57 |                   2.55 |
 
 Load is the median time inside 21 fresh processes to require the Node glue.
 Analysis is the median of 11 batches of 500 calls after 200 warmups on

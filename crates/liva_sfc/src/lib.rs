@@ -1,7 +1,7 @@
 //! Vue custom block boundaries in original UTF-8 byte offsets.
 use std::ops::Range;
-use vize_l0::{Allocator, ErrorCode};
-use vize_l1::{container::vue::boundary::split_blocks, markup::parse_component};
+use vize_l0::Allocator;
+use vize_l1::container::{ContainerErrorCode, ContainerFormat, Vue, vue::boundary::split_blocks};
 
 /// A boundary failure at an original UTF-8 byte offset.
 #[derive(Debug)]
@@ -29,77 +29,68 @@ pub fn blocks(source: &str) -> Vec<Range<usize>> {
 /// Locate one paired inline block for compilation or rewriting. Unrelated
 /// components return None. Ambiguous or incomplete boundaries fail closed.
 pub fn inline(source: &str) -> Result<Option<Range<usize>>, Error> {
-    let mut body = None;
-    let mut invalid = None;
-    let mut templates = Vec::new();
-    let result = split_blocks(source, |block| {
-        let loc = block.location;
-        match block.tag_name {
-            b"liva" => {
-                if body.is_some() || block.attrs.contains_key("src") || loc.end == loc.tag_end {
-                    invalid.get_or_insert(loc.tag_start);
-                }
-                body = Some(loc.start..loc.end);
-            }
-            b"template" if block.attrs.get("lang").is_none_or(|lang| lang == "html") => {
-                templates.push(loc.start..loc.end);
-            }
-            _ => {}
+    // The compatibility splitter used for incomplete edits follows JS comments
+    // inside scripts. Vue ends raw blocks at the first HTML closing tag.
+    let arena = Allocator::default();
+    let document = Vue.split(&arena, source);
+    let mut blocks = document.blocks.iter().filter(|block| block.name == "liva");
+    let first = blocks.next();
+
+    for error in &document.errors {
+        let offset = error.offset as usize;
+        if first.is_none()
+            && !source[offset..].split("<liva").skip(1).any(|tail| {
+                tail.is_empty() || tail.starts_with([' ', '\r', '\n', '\t', '\x0c', '/', '>'])
+            })
+        {
+            continue;
         }
 
-        true
-    });
+        let message = match error.code {
+            ContainerErrorCode::DuplicateBlock => continue,
+            ContainerErrorCode::UncertainInterpolation => "Unclosed Vue interpolation",
+            ContainerErrorCode::UnterminatedOpenTag => "Unterminated opening tag",
+            ContainerErrorCode::MissingCloseTag => "Missing closing tag",
+            ContainerErrorCode::SourceTooLarge => "Component exceeds the Vue parser size limit",
+        };
 
-    if let Err(error) = result
-        && (body.is_some()
-            || source[error.location.tag_start..]
-                .split("<liva")
-                .skip(1)
-                .any(|tail| {
-                    tail.is_empty() || tail.starts_with([' ', '\r', '\n', '\t', '\x0c', '/', '>'])
-                }))
-    {
         return Err(Error {
-            offset: error.location.tag_start,
-            message: error.message.to_string(),
+            offset,
+            message: message.into(),
         });
     }
 
-    if let Some(offset) = invalid {
+    let Some(block) = first else {
+        return Ok(None);
+    };
+
+    let second = blocks.next();
+    if block.close_tag.is_none_or(|tag| tag.start == tag.end)
+        || block.attr("src").is_some()
+        || second.is_some()
+    {
         return Err(Error {
-            offset,
+            offset: second.unwrap_or(block).open_tag.start as usize,
             message: "Expected exactly one inline <liva> block".into(),
         });
     }
 
-    // Vize's boundary scanner can recover a closing template tag inside
-    // an unfinished interpolation where Vue would consume the following block.
-    if let Some(range) = &body {
-        for template in templates.into_iter().filter(|t| t.end < range.start) {
-            let text = &source[template.clone()];
-            if !text.contains("{{") {
-                continue;
-            }
+    Ok(Some(
+        block.content.start as usize..block.content.end as usize,
+    ))
+}
 
-            let arena = Allocator::default();
-            let parsed = parse_component(&arena, text).map_err(|_| Error {
-                offset: template.start,
-                message: "Template exceeds the Vue parser size limit".into(),
-            })?;
-            if let Some(error) = parsed
-                .errors
-                .iter()
-                .find(|e| e.code == ErrorCode::MissingInterpolationEnd)
-            {
-                return Err(Error {
-                    offset: template.start + error.offset as usize,
-                    message: error.message(text).to_string(),
-                });
-            }
-        }
-    }
+#[test]
+fn raw_boundaries_follow_html_even_in_script_comments_and_custom_blocks() {
+    let script = "<script setup>const x = 1 // comment</script>\n";
+    let commented = format!("{script}<!-- </script><liva>motion a {{}}</liva> -->");
+    assert!(inline(&commented).unwrap().is_none());
 
-    Ok(body)
+    let source = "<template/><liva>body</liva\x0c><docs>example </liva></docs>";
+    assert_eq!(&source[inline(source).unwrap().unwrap()], "body");
+
+    let unclosed = "<template lang=''>{{ unfinished</template><liva>motion a {}</liva>";
+    assert!(inline(unclosed).is_err());
 }
 
 #[test]
