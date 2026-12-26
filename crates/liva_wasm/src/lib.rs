@@ -33,3 +33,14 @@ pub fn inline_block(source: &str) -> String {
         .to_string(),
     }
 }
+
+/// Plan lifecycle ownership from the compiler's normalized Vue element list.
+#[wasm_bindgen(js_name = analyzePresence)]
+pub fn analyze_presence(input: &str) -> Result<String, String> {
+    let template = serde_json::from_str(input).map_err(|error| error.to_string())?;
+    match liva_sfc::presence::analyze(template) {
+        Ok(plan) => serde_json::to_string(&plan),
+        Err(diagnostic) => serde_json::to_string(&diagnostic),
+    }
+    .map_err(|error| error.to_string())
+}

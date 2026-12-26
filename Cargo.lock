@@ -338,6 +338,7 @@ dependencies = [
 name = "liva_sfc"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "vize_l0",
  "vize_l1",
 ]

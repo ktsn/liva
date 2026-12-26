@@ -1,4 +1,5 @@
 import { compile, inlineBlock, type Diagnostic, type SourceRange } from './compiler.js'
+import { analyzePresence } from './presence.js'
 
 export { compile, type Compilation, type Diagnostic, type SourceRange } from './compiler.js'
 
@@ -23,9 +24,25 @@ export function check(source: string, kind: 'liv' | 'vue' = 'liv'): Diagnostic[]
     start: start + body.blockStart,
     end: end + body.blockStart,
   })
-  return compile(body.block).diagnostics.map((diagnostic) => ({
+  const result = compile(body.block)
+  const diagnostics: Diagnostic[] = result.diagnostics.map((diagnostic) => ({
     ...diagnostic,
     range: absolute(diagnostic.range),
     related: diagnostic.related?.map(absolute),
   }))
+
+  if (!diagnostics.some((item) => item.severity === 'error')) {
+    const plan = analyzePresence(source, result.definitions)
+    if (plan.message !== undefined) {
+      const start = Buffer.byteLength(source.slice(0, plan.loc.offset))
+      diagnostics.push({
+        code: 'vue.presence',
+        severity: 'error',
+        message: plan.message,
+        range: { start, end: start },
+      })
+    }
+  }
+
+  return diagnostics
 }
