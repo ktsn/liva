@@ -43,7 +43,7 @@ fn render(source: &str) -> Result<String, SkipReason> {
     };
 
     let root = parsed.root.syntax();
-    let mut comment = None;
+    let mut comment_group = None;
     // Trivia inside a quoted interpolation is invisible to a top-level lexer scan.
     for element in root.descendants_with_tokens() {
         match element.kind() {
@@ -56,11 +56,21 @@ fn render(source: &str) -> Result<String, SkipReason> {
                 let range = token.text_range();
                 let start = usize::from(range.start());
                 let end = usize::from(range.end());
-                if comment.is_some()
-                    || !token.text().starts_with("//")
-                    || !source[..start]
-                        .trim_end_matches([' ', '\t'])
-                        .ends_with(newline)
+                if !token.text().starts_with("//") {
+                    return Err(SkipReason::Comment);
+                }
+
+                if let Some((offset, first, previous_end)) = comment_group {
+                    if source[previous_end..start].trim_end_matches([' ', '\t']) != newline {
+                        return Err(SkipReason::Comment);
+                    }
+                    comment_group = Some((offset, first, end));
+                    continue;
+                }
+
+                if !source[..start]
+                    .trim_end_matches([' ', '\t'])
+                    .ends_with(newline)
                 {
                     return Err(SkipReason::Comment);
                 }
@@ -76,15 +86,21 @@ fn render(source: &str) -> Result<String, SkipReason> {
                     .filter(|child| child.kind() == Kind::Declaration)
                     .ok_or(SkipReason::Comment)?;
                 let offset = usize::from(declaration.text_range().start());
-                if source[end..offset].trim_end_matches([' ', '\t']) != newline {
-                    return Err(SkipReason::Comment);
-                }
-                comment = Some((offset, &source[range]));
+                comment_group = Some((offset, start, end));
             }
             Kind::Decorator | Kind::Error => return Err(SkipReason::Unsupported(element.kind())),
             _ => {}
         }
     }
+
+    let comment = if let Some((offset, start, end)) = comment_group {
+        if source[end..offset].trim_end_matches([' ', '\t']) != newline {
+            return Err(SkipReason::Comment);
+        }
+        Some((offset, &source[start..end]))
+    } else {
+        None
+    };
 
     if source
         .split(newline)
@@ -193,9 +209,11 @@ fn items(
                 if let Some((offset, text)) = comment
                     && offset == usize::from(node.text_range().start())
                 {
-                    output.push_str(text);
-                    output.push_str(newline);
-                    output.push_str(&indent);
+                    for line in text.split(newline) {
+                        output.push_str(line.trim_start_matches([' ', '\t']));
+                        output.push_str(newline);
+                        output.push_str(&indent);
+                    }
                 }
                 let property = Property::cast(node).unwrap();
                 if property.is_attachment() {
