@@ -257,10 +257,14 @@ fn validate(elements: &[Element], path: &[usize], position: usize) -> Result<(),
             "Liva cannot delay removal across a child component. Keep the structural operation and targets in native elements in this SFC.",
         );
     }
-    if [node.repeated, node.conditional, node.shown]
-        .into_iter()
-        .filter(|active| *active)
-        .count()
+    if [
+        node.repeated,
+        node.conditional || node.alternative,
+        node.shown,
+    ]
+    .into_iter()
+    .filter(|active| *active)
+    .count()
         > 1
     {
         return fail(

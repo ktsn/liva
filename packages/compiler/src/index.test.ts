@@ -56,3 +56,13 @@ it('validates ownership of named targets without a lifecycle', () => {
     { code: 'vue.presence', message: expect.stringContaining('Motion root') },
   ])
 })
+
+it.each(['v-else', 'v-else-if="ready"'])('rejects a repeated %s lifecycle branch', (branch) => {
+  const source =
+    `<template><i v-if="ok"/><button ${branch} v-for="x in xs" :key="x" v-liva:fade /></template>` +
+    '<liva>motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }</liva>'
+
+  expect(check(source, 'vue')).toMatchObject([
+    { code: 'vue.presence', message: expect.stringContaining('Separate combined') },
+  ])
+})
