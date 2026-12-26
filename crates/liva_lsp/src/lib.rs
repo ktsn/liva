@@ -1,5 +1,3 @@
-mod vue;
-
 use liva_compiler::analysis::{self, Hover};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde::Deserialize;
@@ -101,7 +99,7 @@ struct Document {
 impl Document {
     fn new(text: String, version: i64, uri: &str) -> Self {
         let blocks = if uri.ends_with(".vue") {
-            vue::blocks(&text)
+            liva_sfc::blocks(&text)
         } else {
             std::iter::once(0..text.len()).collect()
         };
@@ -670,7 +668,7 @@ mod tests {
         let text = "<script setup>const s = '<liva>fake</liva>'</script>\r\n<template><div title=\">\"><liva>html</liva></div></template>\r\n<!-- <liva>ignored</liva> -->\r\n<liva lang=\"liva\">\r\nmotion a(value: number) {\r\n let wrong = value + true\r\n layer idle { body { opacity: ${value} } }\r\n}\r\n</liva>\r\n<liva>motion b(value: string) { layer idle { body { content: ${value} } } }</liva>";
         let document = Document::new(text.into(), 1, "file:///test.vue");
 
-        assert_eq!(vue::blocks(text).len(), 2);
+        assert_eq!(liva_sfc::blocks(text).len(), 2);
         assert!(
             document
                 .diagnostics
