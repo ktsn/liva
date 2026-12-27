@@ -14,6 +14,7 @@ await test('packaging and version planning scripts affect releases', () => {
   assert(affectsPackages('scripts/package.ts'))
   assert(affectsPackages('packages/compiler/src/index.ts'))
   assert(affectsPackages('crates/liva_sfc/src/lib.rs'))
+  assert(affectsPackages('crates/liva_formatter/src/lib.rs'))
   assert(affectsPackages('scripts/release/plan.ts'))
   assert(!affectsPackages('scripts/release/release.test.ts'))
 })

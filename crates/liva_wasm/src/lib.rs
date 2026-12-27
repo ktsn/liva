@@ -44,3 +44,21 @@ pub fn analyze_presence(input: &str) -> Result<String, String> {
     }
     .map_err(|error| error.to_string())
 }
+
+/// Format one standalone body. Every skip preserves the original bytes and
+/// distinguishes syntax errors from valid constructs the formatter cannot print.
+#[wasm_bindgen]
+pub fn format(source: &str) -> String {
+    use liva_formatter::{Outcome, SkipReason};
+    use serde_json::json;
+
+    match liva_formatter::format(source) {
+        Outcome::Formatted(text) => json!({ "source": text }),
+        Outcome::Skipped { source, reason } => match reason {
+            SkipReason::Syntax(diagnostics) => json!({ "source": source, "diagnostics": diagnostics }),
+            SkipReason::Comment => json!({ "source": source, "reason": "Unsupported comment placement" }),
+            SkipReason::MixedLineEndings => json!({ "source": source, "reason": "Mixed line endings" }),
+            SkipReason::Unsupported(kind) => json!({ "source": source, "reason": format!("Unsupported formatting for {kind:?}") }),
+        },
+    }.to_string()
+}
