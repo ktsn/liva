@@ -10,9 +10,7 @@ const help = `Usage:
   liva --help | --version
 
 Paths default to the current directory. fmt writes .liv and .vue files in place.
-Use --check to report differences without writing, or - for standalone stdin.
-Both fmt modes leave valid unsupported inputs unchanged and report skips on
-stderr. Skips alone succeed. Errors, no inputs and --check differences fail.`
+Use --check to report differences without writing, or - for standalone stdin.`
 
 function locate(path: string, bytes: Buffer, diagnostic: Diagnostic, bom: number) {
   const { start, end } = diagnostic.range

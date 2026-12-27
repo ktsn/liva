@@ -135,14 +135,6 @@ or `vp run fmt` to format. Preserve `<liva>` block contents when formatting Vue 
 Use `pnpm fmt:liva` to rewrite standalone files and inline Liva bodies.
 Keep the root Vize/Vite+ configuration wrapper for browser test initialization.
 
-All three Liva scripts run the built CLI recursively over `fixtures`,
-`packages` and `playground`. This keeps the intentionally invalid Zed
-highlight fixture under `editors` outside the check. The CLI ignores Vue
-files without Liva. Both formatting modes report valid inputs they cannot
-format and leave them unchanged. Diagnostics still cover these files, and
-formatting checks apply automatically as the formatter gains support.
-The installed CLI tests also use the formatted examples in `fixtures/cli`.
-
 Place browser compatibility tests alongside the implementation as
 `*.cross-browser.test.ts`. The root test configuration runs these files in Chromium,
 Firefox and WebKit; `*.browser.test.ts` runs in Chromium, and other `*.test.ts` files

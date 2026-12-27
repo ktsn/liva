@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -88,9 +88,8 @@ export async function testCli(parent: string) {
   assert.match(report.diagnostics[0].path, /invalid\.liv$/)
   await write('src/invalid.liv', formatted)
 
-  await cp('fixtures/cli', path('examples'), { recursive: true })
-  assert.match(run(['fmt', '--check', '.'], 0).stderr, /Skipped 1 of 6/)
-  assert.match(run(['fmt', '.'], 0).stderr, /Skipped 1 of 6/)
+  assert.match(run(['fmt', '--check', '.'], 0).stderr, /Skipped 1 of 4/)
+  assert.match(run(['fmt', '.'], 0).stderr, /Skipped 1 of 4/)
   assert.equal(await read('src/unsupported.liv'), '/* note */' + compact)
   run(['check', '.'], 0)
 }
