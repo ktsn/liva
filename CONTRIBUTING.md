@@ -109,8 +109,11 @@ sh scripts/verify.sh
 On Linux, install browser system dependencies with
 `pnpm exec playwright install --with-deps`. Ports 4179–4181 must be available.
 
-To run `pnpm check`, Playwright, or the production verification on its own,
-build the compiler WASM and run `pnpm build:packages` first.
+After installing dependencies and wasm-bindgen as above, run `pnpm wasm`
+then `pnpm build:packages` before running individual checks. This builds the
+workspace CLI and its compiler. Rebuild after changing their sources.
+CI builds both during `pnpm run package` and runs both read-only Liva checks
+through `pnpm check`.
 
 | Check                             | Command                                                          |
 | --------------------------------- | ---------------------------------------------------------------- |
@@ -119,6 +122,8 @@ build the compiler WASM and run `pnpm build:packages` first.
 | Rust tests                        | `cargo test --workspace --locked`                                |
 | WASM serialization contract       | `node scripts/test-wasm.ts`                                      |
 | Types, lint and formatting        | `pnpm check`                                                     |
+| Liva diagnostics                  | `pnpm check:liva`                                                |
+| Liva formatting (read-only)       | `pnpm fmt:liva:check`                                            |
 | Unit and component tests          | `pnpm test`                                                      |
 | Browser integration               | `pnpm exec playwright test`                                      |
 | Production isolation and playback | `node scripts/test-production.ts`                                |
@@ -127,6 +132,7 @@ Run browser checks for interpolation, interruption and lifecycle changes; DOM mo
 cannot verify Web Animations behavior. Update `fixtures/` with serialization changes.
 Use `pnpm typecheck`, `vp run lint` and `vp run fmt:check` for separate static checks,
 or `vp run fmt` to format. Preserve `<liva>` block contents when formatting Vue files.
+Use `pnpm fmt:liva` to rewrite standalone files and inline Liva bodies.
 Keep the root Vize/Vite+ configuration wrapper for browser test initialization.
 
 Place browser compatibility tests alongside the implementation as

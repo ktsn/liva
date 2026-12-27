@@ -87,7 +87,9 @@ npx liva fmt --check .
 
 Use `npx liva fmt src/Button.vue` to write changes in place. The formatter
 currently skips some valid features, including the `@tween` decorator in
-the example above. Skipped files stay unchanged and produce a nonzero exit.
+the example above. Both formatting modes leave these files unchanged and
+report how many they skipped. Skips alone succeed. Invalid inputs and
+formatting differences in supported files still fail the read-only checks.
 
 ## Open the editor
 

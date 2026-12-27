@@ -31,7 +31,8 @@ function locate(path: string, bytes: Buffer, diagnostic: Diagnostic, bom: number
   }
 }
 
-/** Run one invocation. Return 1 for incomplete checks, 2 for usage or I/O
+/** Valid unsupported files count as inputs and succeed unchanged.
+ * Return 1 for diagnostics, drift or no inputs, 2 for usage or I/O
  * failures. stdin is a file descriptor or path to a standalone Liva input.
  */
 export function run(argv: string[], stdin: number | string = 0) {
@@ -63,6 +64,7 @@ export function run(argv: string[], stdin: number | string = 0) {
   const diagnostics: ReturnType<typeof locate>[] = []
   const files = pipe ? ['-'] : discover(paths.length ? paths : ['.'], errors)
   let count = 0
+  let skipped = 0
   let failed = false
 
   for (const file of files) {
@@ -106,7 +108,7 @@ export function run(argv: string[], stdin: number | string = 0) {
       count++
       if (result.status === 'unsupported') {
         console.error(`${path}: skipped: ${result.reason}`)
-        failed = true
+        skipped++
       }
     }
 
@@ -124,6 +126,10 @@ export function run(argv: string[], stdin: number | string = 0) {
         errors.push(String(error))
       }
     }
+  }
+
+  if (skipped) {
+    console.error(`Skipped ${skipped} of ${count} Liva inputs.`)
   }
 
   const ioFailure = errors.length > 0

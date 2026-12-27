@@ -34,10 +34,15 @@ and ambiguous blocks are rejected.
 
 The formatter skips mixed line endings within a standalone file or the
 body of a Vue `<liva>` block. It also skips decorators, most comment
-placements and some block forms. A valid animation can pass `check` and
-still fail `fmt --check`. Both invalid and unsupported inputs stay intact.
-Use the reported reason to distinguish a language error from an unsupported
-formatting feature.
+placements and some block forms. The formatter works on a whole document
+at a time. If it cannot safely format the entire body, it preserves the
+whole file, including any otherwise formattable motions. Both modes report
+each skipped path and reason and the skip count on stderr. A run with only
+valid unsupported inputs succeeds.
+
+Invalid inputs stay intact and fail both modes. In a mixed selection,
+`fmt` still writes supported files and `fmt --check` fails if any of them
+would change. Internal failures also produce a nonzero exit.
 
 ## Select files
 
@@ -69,11 +74,11 @@ and UTF-16 column. The original file's UTF-8 byte ranges are zero-based
 with an exclusive end. An input BOM counts toward byte offsets and is
 excluded from the displayed column.
 
-| Exit | Meaning                                                                       |
-| ---- | ----------------------------------------------------------------------------- |
-| 0    | All applicable files succeeded.                                               |
-| 1    | A check failed, formatting was incomplete, or no applicable files were found. |
-| 2    | Invalid usage or an I/O error, including a failed Git lookup.                 |
+| Exit | Meaning                                                                  |
+| ---- | ------------------------------------------------------------------------ |
+| 0    | All applicable files succeeded, including valid formatting skips.        |
+| 1    | A check failed, formatting differed in check mode, or no inputs applied. |
+| 2    | Invalid usage or an I/O error, including a failed Git lookup.            |
 
 Use `npx liva --help` for command syntax and `npx liva --version` to check
 the installed version.
