@@ -41,7 +41,7 @@ export function affectsPackages(path: string) {
   ) {
     return false
   }
-  return /^(?:packages\/(?:runtime|vite|vue|editor)\/|crates\/(?:liva_compiler|liva_syntax|liva_wasm)\/|scripts\/(?:build-wasm.sh|package\.ts|release\/plan\.ts)$|(?:LICENSE|Cargo.lock|Cargo.toml|rust-toolchain.toml|pnpm-lock.yaml|pnpm-workspace.yaml|package.json|\.node-version|tsconfig.json)$)/.test(
+  return /^(?:packages\/(?:runtime|vite|vue|editor|compiler)\/|crates\/(?:liva_compiler|liva_sfc|liva_syntax|liva_wasm)\/|scripts\/(?:build-wasm.sh|package\.ts|release\/plan\.ts)$|(?:LICENSE|Cargo.lock|Cargo.toml|rust-toolchain.toml|pnpm-lock.yaml|pnpm-workspace.yaml|package.json|\.node-version|tsconfig.json)$)/.test(
     path,
   )
 }

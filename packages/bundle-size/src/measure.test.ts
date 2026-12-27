@@ -35,12 +35,16 @@ beforeEach(() => {
       JSON.stringify({ devDependencies: { typescript: '7.1.0' }, packageManager: 'pnpm@12.21.0' }),
     ],
     [join(target, 'packages/runtime/package.json'), '{"name":"@liva-ui/runtime","exports":{}}'],
+    [
+      join(target, 'packages/vite/package.json'),
+      '{"dependencies":{"@liva-ui/compiler":"workspace:*"}}',
+    ],
     [join(target, 'node_modules/typescript/package.json'), '{"version":"7.1.0"}'],
     [join(target, 'vue/package.json'), '{"version":"3.5.45"}'],
     [join(target, 'crates/liva_wasm/Cargo.toml'), 'wasm-bindgen = "=0.2.130"'],
     [join(target, 'pnpm-lock.yaml'), Buffer.from('dependencies')],
     [join(target, 'Cargo.lock'), Buffer.from('compiler dependencies')],
-    [join(target, 'packages/vite/wasm/liva_wasm_bg.wasm'), Buffer.from('wasm')],
+    [join(target, 'packages/compiler/wasm/liva_wasm_bg.wasm'), Buffer.from('wasm')],
     [join(tools, 'oxc/package.json'), '{"version":"0.157.0"}'],
   ])
 
@@ -143,6 +147,15 @@ describe('production measurement', () => {
     expect(text(modules?.[1])).not.toContain(target)
     expect(text(modules?.[1])).not.toContain('/unused.ts')
     expect(rm).toHaveBeenCalledWith('/fixture', { recursive: true, force: true })
+  })
+
+  it('measures the plugin-owned Wasm in revisions before compiler extraction', async () => {
+    files.set(join(target, 'packages/vite/package.json'), '{"dependencies":{}}')
+    files.set(join(target, 'packages/vite/wasm/liva_wasm_bg.wasm'), Buffer.from('base compiler'))
+
+    const result = await measure(target, sha)
+
+    expect(result.metadata.wasm).toBe(digest(Buffer.from('base compiler')))
   })
 
   it('measures the prebuilt runtime and Vue paths when the target exports JavaScript', async () => {

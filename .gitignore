@@ -5,7 +5,7 @@ playwright-report/
 test-results/
 coverage/
 .vitest/
-packages/vite/wasm/
+packages/compiler/wasm/
 **/.liva-backups/
 **/*.liva.tmp
 

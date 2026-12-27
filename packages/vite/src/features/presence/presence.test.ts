@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { compileSfc } from '../../compiler.ts'
+import { compileSfc } from '@liva-ui/compiler'
 import { planPresence, PresenceError } from './index.ts'
 import { presenceBoundaryReference, presenceEntryReference } from './presence-reference.ts'
 

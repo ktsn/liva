@@ -37,7 +37,10 @@ export interface SourceSnapshot extends SourceCoordinates {
   result: Compilation
 }
 
-export function compile(source: string, development: boolean): Compilation {
+/** Compile a standalone Liva body. Development output includes editor mappings.
+ * All ranges are half-open UTF-8 byte offsets relative to the supplied body.
+ */
+export function compile(source: string, development = false): Compilation {
   const result: unknown = JSON.parse(wasm.compile(source, development))
 
   /* v8 ignore if -- @preserve: The bundled Rust compiler produces this schema; invalid output requires mocking its ABI. */
@@ -48,34 +51,70 @@ export function compile(source: string, development: boolean): Compilation {
   return result
 }
 
+/** SHA-256 hex digest used to detect changes to a source snapshot. */
 export function hash(source: string): string {
   return createHash('sha256').update(source).digest('hex')
 }
 
-export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
-  const { descriptor, errors } = parse(source, { filename })
+/** Require Vue and Vize to agree before handing a range to a writer. */
+export function inlineBlock(source: string) {
+  const range: SourceRange | Diagnostic | null = JSON.parse(wasm.inlineBlock(source))
+  const { descriptor } = parse(source, { ignoreEmpty: false, sourceMap: false })
 
+  if (range && 'code' in range) {
+    return range
+  }
+
+  const blocks = descriptor.customBlocks.filter((block) => block.type === 'liva')
+  if (!range && !blocks.length) {
+    return null
+  }
+
+  const block = blocks[0]
+  if (
+    !range ||
+    blocks.length !== 1 ||
+    'src' in block.attrs ||
+    range.start !== Buffer.byteLength(source.slice(0, block.loc.start.offset)) ||
+    range.end !== Buffer.byteLength(source.slice(0, block.loc.end.offset))
+  ) {
+    const offset = range?.start ?? Buffer.byteLength(source.slice(0, block.loc.start.offset))
+    return {
+      code: 'sfc.boundary',
+      severity: 'error',
+      message: 'Vue and Vize disagree on the inline <liva> block',
+      range: { start: offset, end: offset },
+    } satisfies Diagnostic
+  }
+
+  return { block: block.content, blockStart: range.start }
+}
+
+/** Compile one inline block. Invalid Vue structure or ambiguous boundaries
+ * throw. Liva diagnostics in the snapshot are relative to the block body.
+ */
+export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
+  // Vue ignores empty scripts during builds. Retaining empty custom blocks
+  // for range verification must not change script validation.
+  const { errors } = parse(source, { filename })
   if (errors.length) {
     throw new Error(`Invalid Vue SFC: ${errors.map(String).join('\n')}`)
   }
 
-  const blocks = descriptor.customBlocks.filter((block) => block.type === 'liva')
-
-  if (blocks.length !== 1 || blocks[0].src) {
-    throw new Error('Expected exactly one inline <liva> block')
+  const body = inlineBlock(source)
+  if (!body || 'code' in body) {
+    throw new Error(body?.message ?? 'Expected exactly one inline <liva> block')
   }
 
-  const block = blocks[0]
-  const blockStart = Buffer.byteLength(source.slice(0, block.loc.start.offset))
   return {
     source,
-    block: block.content,
-    blockStart,
+    ...body,
     hash: hash(source),
-    result: compile(block.content, development),
+    result: compile(body.block, development),
   }
 }
 
+/** Map a body diagnostic to a one-based SFC line and zero-based UTF-16 column. */
 export function diagnosticLocation(snapshot: SourceCoordinates, diagnostic: Diagnostic) {
   const before = Buffer.from(snapshot.source)
     .subarray(0, snapshot.blockStart + diagnostic.range.start)
@@ -84,14 +123,17 @@ export function diagnosticLocation(snapshot: SourceCoordinates, diagnostic: Diag
   return { line: lines.length, column: lines.at(-1)!.length }
 }
 
+/** Whether compilation reported at least one error. */
 export function hasErrors(snapshot: SourceSnapshot): boolean {
   return snapshot.result.diagnostics.some((d) => d.severity === 'error')
 }
 
+/** Detect a Vue custom block for build discovery without validating its contents. */
 export function hasLivaBlock(source: string, filename: string): boolean {
   return parse(source, { filename }).descriptor.customBlocks.some((block) => block.type === 'liva')
 }
 
+/** Apply editor operations to a standalone body in memory. Invalid edits throw. */
 export function applyEdits(
   source: string,
   edits: unknown,

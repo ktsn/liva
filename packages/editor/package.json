@@ -37,6 +37,7 @@
     "@liva-ui/vue": "workspace:*"
   },
   "devDependencies": {
+    "@liva-ui/compiler": "workspace:*",
     "vue": "3.5.48"
   },
   "peerDependencies": {
