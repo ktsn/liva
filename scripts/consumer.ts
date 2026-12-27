@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { runServer } from 'verdaccio'
+import { testCli } from './test-cli.ts'
 
 // Windows TEMP can use an 8.3 alias while Vite serves the client from the long path.
 const cwd = await mkdtemp(join(await realpath(tmpdir()), 'liva-consumer-'))
@@ -59,6 +60,7 @@ try {
       await run('npm', 'publish', archive, '--registry=' + url, '--tag=latest', '--ignore-scripts')
     }
   }
+  await testCli(cwd)
   await cp('fixtures/consumer', cwd, { recursive: true })
   await cp('fixtures/consumer/vite.config.ts.in', join(cwd, 'vite.config.ts'))
   await cp('packages/bundle-size/fixture/Button.vue', join(cwd, 'Button.vue'))
