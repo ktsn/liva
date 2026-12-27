@@ -85,6 +85,18 @@ await test('first releases and new public packages need no prior publication', a
   await assert.rejects(changed([added, ...packs], next, baseline, unavailable), /unavailable/)
 })
 
+await test('verify the previous publication even when a package was removed', async () => {
+  const remaining = [packs[0]]
+  assert(await changed(remaining, next, baseline, load))
+
+  await assert.rejects(
+    changed(remaining, next, baseline, (name, version) =>
+      name === vue ? unavailable() : load(name, version),
+    ),
+    /unavailable/,
+  )
+})
+
 await test('reject missing, mismatched and corrupt registry archives', async (t) => {
   await assert.rejects(
     changed(packs, next, baseline, async () => packs[0]),

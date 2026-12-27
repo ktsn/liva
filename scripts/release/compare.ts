@@ -60,18 +60,21 @@ export async function changed(
     return true
   }
 
-  const remaining = new Set(baseline.packages)
-  let different = false
-  for (const archive of archives) {
-    const current = await unpack(archive, version)
-    const { name } = current.manifest
-    if (!remaining.delete(name)) {
+  const packs = await Promise.all(archives.map((archive) => unpack(archive, version)))
+  const candidates = new Map(packs.map((pack) => [pack.manifest.name, pack]))
+  assert.equal(candidates.size, packs.length, 'Duplicate release package')
+
+  let different = candidates.size !== baseline.packages.length
+  for (const name of baseline.packages) {
+    const previous = await unpack(await load(name, baseline.version), baseline.version)
+    assert.equal(previous.manifest.name, name)
+
+    const current = candidates.get(name)
+    if (!current) {
       different = true
       continue
     }
 
-    const previous = await unpack(await load(name, baseline.version), baseline.version)
-    assert.equal(previous.manifest.name, name)
     previous.manifest.version = version
     for (const id of baseline.packages) {
       if (
@@ -93,7 +96,7 @@ export async function changed(
     }
   }
 
-  return different || remaining.size > 0
+  return different
 }
 
 if (process.argv[2] === 'compare') {
