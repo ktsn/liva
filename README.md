@@ -73,6 +73,22 @@ motion fade(active: boolean) {
 See the [language reference](https://github.com/ktsn/liva/blob/main/docs/language/README.md)
 for layers, transitions and more examples.
 
+## Check and format animations
+
+The [Liva CLI](https://github.com/ktsn/liva/blob/main/packages/cli/README.md)
+checks standalone `.liv` files and Vue components without starting Vite.
+Run these read-only checks locally or in CI.
+
+```sh
+npm install --save-dev @liva-ui/cli
+npx liva check .
+npx liva fmt --check .
+```
+
+Use `npx liva fmt src/Button.vue` to write changes in place. The formatter
+currently skips some valid features, including the `@tween` decorator in
+the example above. Skipped files stay unchanged and produce a nonzero exit.
+
 ## Open the editor
 
 Run your development server on `127.0.0.1` and open `/__liva/` on the same

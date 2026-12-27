@@ -42,22 +42,29 @@ rustfmt and Clippy. Run from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
 sh scripts/build-wasm.sh
 pnpm --dir playground dev --host 127.0.0.1
 ```
 
 Open the URL printed in the terminal. Rebuild WASM after Rust compiler changes and
 before dependent tests or builds. The `wasm-bindgen-cli` version must match
-`crates/liva_wasm/Cargo.toml`; the generated artifact targets Node.js.
+`crates/liva_wasm/Cargo.toml`. The Node.js artifact lives in
+`packages/compiler/wasm` and is shared by Vite and the CLI.
 
 The Playground dev server loads the Liva packages from their TypeScript sources
 and watches the editor's Vue components and styles for HMR. Restart the dev
 server after changing the Vite plugin or the runtime code it uses to compile
 motions.
 
-For distribution, `pnpm build:packages` runs `vp pack` in dependency order to emit
-JavaScript and TypeScript declarations for each package.
+For distribution, `pnpm build:packages` runs `vp pack` in dependency order.
+After building, try the CLI directly from the checkout without installing it
+globally. Use a standalone input to exercise the formatter.
+
+```sh
+node packages/cli/dist/index.js check playground/src/components/Toggle.vue
+printf 'motion fade{layer base{opacity:1}}' | node packages/cli/dist/index.js fmt -
+```
 
 Open the **Liva editor** URL printed by the dev server (`/__liva/`). Enter a
 same-origin path in the address bar or bookmark a page such as
@@ -80,9 +87,10 @@ vp preview --host 127.0.0.1
 
 Run `pnpm run package` for a clean build and `pnpm run validate` to check the
 archives in `artifacts/`. After installing Chromium, run `pnpm run consumer`
-to install the archives through a temporary local Verdaccio registry and
-exercise a standalone Vue app. This check uses network access for third-party
-dependencies.
+to install the archives through a temporary local Verdaccio registry. It
+first installs the CLI in isolation, exercises its executable and both CI
+commands, then tests a standalone Vue app. This check uses network access
+for third-party dependencies.
 
 Before reserving a release, the workflow compares the validated archives with
 the exact npm versions from the previous release tag. It skips publication when
