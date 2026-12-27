@@ -202,7 +202,8 @@ it('propagates internal formatter errors without rewriting the input', () => {
 it('reports drift without writes, then formats valid files alongside failed inputs', () => {
   const path = file('valid.liv', '\uFEFF' + source)
   const vue = file('view.vue', '<template/><liva>' + source + '</liva>')
-  const invalid = file('broken.liv', 'motion {')
+  const broken = '/* note */motion {'
+  const invalid = file('broken.liv', broken)
   const skipped = file('unsupported.liv', '/* hello */' + source)
 
   expect(run(['fmt', '--check', root])).toBe(1)
@@ -212,11 +213,12 @@ it('reports drift without writes, then formats valid files alongside failed inpu
   expect(run(['fmt', root])).toBe(1)
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining('syntax.'))
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Unsupported comment'))
-  expect(readFileSync(invalid, 'utf8')).toBe('motion {')
+  expect(readFileSync(invalid, 'utf8')).toBe(broken)
   expect(readFileSync(skipped, 'utf8')).toBe('/* hello */' + source)
   expect(readFileSync(path, 'utf8')).toBe('\uFEFF' + formatted)
   expect(readFileSync(vue, 'utf8')).toBe('<template/><liva>\n' + formatted + '\n</liva>')
   expect(run(['fmt', '--check', path, vue])).toBe(0)
+  expect(run(['fmt', '--check', root])).toBe(1)
   expect(run(['fmt', path])).toBe(0)
 })
 
@@ -256,6 +258,7 @@ it('continues after unreadable inputs, invalid encodings and write errors', () =
   chmodSync(readonly, 0o444)
   mkdirSync(join(root, 'broken', '.gitignore'), { recursive: true })
 
+  expect(run(['fmt', '--check', invalid])).toBe(2)
   expect(run(['fmt', root, join(root, 'missing'), file('notes.txt', '')])).toBe(2)
   expect(readFileSync(invalid)).toEqual(Buffer.from([255]))
   expect(readFileSync(valid, 'utf8')).toBe(formatted)
