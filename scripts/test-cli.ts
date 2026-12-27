@@ -52,6 +52,8 @@ export async function testCli(parent: string) {
   run(['fmt', '--write'], 2)
   run(['check', 'missing.liv'], 2)
   run(['check'], 1)
+  run(['fmt'], 1)
+  run(['fmt', '--check'], 1)
 
   const compact = 'motion card{layer base{opacity:1}}'
   const formatted = run(['fmt', '-'], 0, compact).stdout
@@ -85,9 +87,10 @@ export async function testCli(parent: string) {
   assert.equal(report.files, 4)
   assert.match(report.diagnostics[0].path, /invalid\.liv$/)
   await write('src/invalid.liv', formatted)
-  await write('src/unsupported.liv', formatted)
 
   await cp('fixtures/cli', path('examples'), { recursive: true })
-  run(['fmt', '--check', '.'], 0)
+  assert.match(run(['fmt', '--check', '.'], 0).stderr, /Skipped 1 of 6/)
+  assert.match(run(['fmt', '.'], 0).stderr, /Skipped 1 of 6/)
+  assert.equal(await read('src/unsupported.liv'), '/* note */' + compact)
   run(['check', '.'], 0)
 }

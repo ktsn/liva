@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as compiler from '@liva-ui/compiler'
 import { run } from './run.ts'
 
 const source = 'motion a{layer base{opacity:1}}'
@@ -144,9 +145,58 @@ it('checks the current directory by default, and fails for zero applicable input
   vi.spyOn(process, 'cwd').mockReturnValue(root)
 
   expect(run(['check'])).toBe(1)
+  expect(run(['fmt'])).toBe(1)
+  expect(run(['fmt', '--check'])).toBe(1)
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining('No applicable'))
   file('test.liv', source)
   expect(run(['check'])).toBe(0)
+})
+
+it('counts unsupported inputs without masking drift or rewriting skipped documents', () => {
+  const body = 'motion b{layer base{opacity:1 @tween()}}'
+  const text = '\uFEFF' + source + '\r\n' + body
+  const component = '<template>雪</template>\r\n<liva>' + body + '</liva>\r\n<style/>'
+  const standalone = file('mixed.liv', text)
+  const vue = file('view.vue', component)
+
+  expect(run(['fmt', '--check', root])).toBe(0)
+  expect(console.error).toHaveBeenCalledWith('Skipped 2 of 2 Liva inputs.')
+  expect(console.log).not.toHaveBeenCalled()
+  expect(run(['fmt', root])).toBe(0)
+
+  const drift = file('drift.liv', source)
+  expect(run(['fmt', '--check', root])).toBe(1)
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining('drift.liv'))
+  expect(readFileSync(drift, 'utf8')).toBe(source)
+
+  expect(run(['fmt', root])).toBe(0)
+  expect(console.error).toHaveBeenCalledWith('Skipped 2 of 3 Liva inputs.')
+  expect(readFileSync(drift, 'utf8')).toBe(formatted)
+  expect(readFileSync(standalone, 'utf8')).toBe(text)
+  expect(readFileSync(vue, 'utf8')).toBe(component)
+  expect(run(['fmt', '--check', root])).toBe(0)
+})
+
+it('keeps skip reports off the stdout source stream', () => {
+  const text = '\uFEFF/* note */' + source
+  const input = file('input.liv', text)
+  const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+
+  expect(run(['fmt', '-'], input)).toBe(0)
+  expect(stdout).toHaveBeenCalledExactlyOnceWith(text)
+  expect(console.error).toHaveBeenCalledWith('Skipped 1 of 1 Liva inputs.')
+})
+
+it('propagates internal formatter errors without rewriting the input', () => {
+  const path = file('valid.liv', source)
+  const failure = new Error('formatter failed')
+  vi.spyOn(compiler, 'format').mockImplementation(() => {
+    throw failure
+  })
+
+  expect(() => run(['fmt', path])).toThrow(failure)
+  expect(() => run(['fmt', '--check', path])).toThrow(failure)
+  expect(readFileSync(path, 'utf8')).toBe(source)
 })
 
 it('reports drift without writes, then formats valid files alongside failed inputs', () => {
