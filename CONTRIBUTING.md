@@ -84,6 +84,13 @@ to install the archives through a temporary local Verdaccio registry and
 exercise a standalone Vue app. This check uses network access for third-party
 dependencies.
 
+Before reserving a release, the workflow compares the validated archives with
+the exact npm versions from the previous release tag. It skips publication when
+only the package versions and matching internal dependency pins changed. A new
+public package counts as a change. If a previously published archive cannot be
+retrieved or verified, the run fails. Manual dry runs still exercise Verdaccio
+and never reserve a release.
+
 ## Verification
 
 ```sh

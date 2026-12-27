@@ -103,6 +103,7 @@ await test('skip unchanged releases and group user-facing changes without losing
     }
 
     assert.deepEqual(plan(), {
+      tag: 'v0.1.0-alpha.3',
       version: '0.1.0-alpha.4',
       notes: 'No features, bug fixes, or performance improvements.',
     })

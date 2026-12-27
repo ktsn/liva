@@ -83,14 +83,55 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
 }
 
 #[test]
-fn indents_one_standalone_line_comment_with_its_layer_declaration() {
-    let source = "motion a{layer base{state idle initial{}\n\t// 位置  ; }  \n translate:1px  2px;state on{}}}";
+fn keeps_each_comment_group_with_its_layer_declaration() {
+    let source = "motion a{layer b{\n// 色\n\t// second  \ncolor:red;\n// size\nscale:2;state idle initial{}\n// x\n// y\ntranslate:1px  2px}layer c{\n// alpha\nopacity:1}}\n";
+    let expected = "motion a {
+  layer b {
+    // 色\n    // second  \n    color: red
+    // size
+    scale: 2
+
+    state idle initial {
+    }
+
+    // x
+    // y
+    translate: 1px  2px
+  }
+
+  layer c {
+    // alpha
+    opacity: 1
+  }
+}
+";
+
+    assert!(compile(source, false).diagnostics.is_empty());
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    let unresolved = "motion a{layer b{\n// alpha\nopacity:${missing}\n// size\nscale:2}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  layer b {\n    // alpha\n    opacity: ${missing}\n    // size\n    scale: 2\n  }\n}",
+    );
+}
+
+#[test]
+fn indents_standalone_line_comments_with_their_layer_declaration() {
+    let source = "motion a{layer base{state idle initial{}\n\t// 位置  ; }  \n//\n  // x and y\t\n translate:1px  2px;state on{}}}";
     let expected = "motion a {
   layer base {
     state idle initial {
     }
 
-    // 位置  ; }  \n    translate: 1px  2px
+    // 位置  ; }  \n    //\n    // x and y\t\n    translate: 1px  2px
 
     state on {
     }
@@ -115,6 +156,11 @@ fn indents_one_standalone_line_comment_with_its_layer_declaration() {
     check(
         "motion a{layer b{opacity:1;\n// size\nscale:2;}}",
         "motion a {\n  layer b {\n    opacity: 1\n    // size\n    scale: 2\n  }\n}",
+    );
+
+    check(
+        "motion a{layer b{\n// size\n\t// factor\nscale:2;opacity:1;}}\n",
+        "motion a {\n  layer b {\n    // size\n    // factor\n    scale: 2\n    opacity: 1\n  }\n}\n",
     );
 }
 
@@ -158,6 +204,33 @@ fn formats_layer_states_without_indenting_following_siblings() {
         "motion a{layer b{state idle initial{opacity:0;}}}\r\n",
         "motion a {\r\n  layer b {\r\n    state idle initial {\r\n      opacity: 0\r\n    }\r\n  }\r\n}\r\n",
     );
+}
+
+#[test]
+fn formats_conditional_layer_states_without_changing_the_guard_or_diagnostics() {
+    let source = "motion a(x: number){layer base{state off initial{}state on when x  >  0{opacity:.75;translate:1px  2px;}scale:1;}}";
+    let expected = "motion a(x: number) {
+  layer base {
+    state off initial {
+    }
+
+    state on when x  >  0 {
+      opacity: .75
+      translate: 1px  2px
+    }
+
+    scale: 1
+  }
+}";
+
+    assert!(
+        compile(source, false)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "semantic.layer-state")
+    );
+
+    check(source, expected);
 }
 
 #[test]
@@ -349,6 +422,15 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{ // inline\nopacity:1}}", "comment"),
         ("motion a{layer b{\n/* note */\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// note\n\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n \n// b\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n// b\n\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n/* b */\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n// b\nopacity:1}}\r\n", "mixed"),
+        (
+            "motion a{layer b{\n// a\n// b\nopacity:1}layer c{\n// c\n\nscale:2}}",
+            "comment",
+        ),
+        ("motion a{layer b{\n// a\n// b\nopacity:1}", "syntax"),
         ("motion a{layer b{\n// note\n;opacity:1}}", "comment"),
         ("motion a{layer b{\n// note\nstate on{}}}", "comment"),
         ("motion a{layer b{\n// note\n}}", "comment"),
@@ -358,8 +440,16 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{\n// a\nopacity:1;\n// b\nscale:2}}",
+            "motion a{layer b{\n// a\nopacity:1; // b\nscale:2}}",
             "comment",
+        ),
+        (
+            "motion a{layer b{\n// a\n\nopacity:1;\n// b\nscale:2}}",
+            "comment",
+        ),
+        (
+            "motion a{layer b{\n// a\nopacity:1;\n// b\nscale:2}}\r\n",
+            "mixed",
         ),
         ("motion a{layer b{\n// note\nopacity:1}", "syntax"),
         ("motion a{layer base{color:/* note */red}}", "comment"),
@@ -370,7 +460,10 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{\r\nlayer b{}\n}", "mixed"),
         ("motion a{} motion b{let x = 1}", "unsupported"),
         ("motion a{state off{}}", "unsupported"),
-        ("motion a{layer b{state off when true{}}}", "unsupported"),
+        (
+            "motion a{layer b{opacity:1;state off when true{scale ~> {}}}}",
+            "unsupported",
+        ),
         (
             "motion a{layer b{state off{icon{opacity:0}}}}",
             "unsupported",
