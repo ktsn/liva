@@ -9,6 +9,12 @@ on:
       version:
         type: string
         required: true
+      baseline:
+        type: string
+        required: true
+    outputs:
+      changed:
+        value: ${{ jobs.checks.outputs.changed }}
 
 permissions:
   contents: read
@@ -22,6 +28,8 @@ jobs:
     name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -97,6 +105,14 @@ jobs:
         run: pnpm run package
 
       - run: pnpm run validate
+
+      - name: Compare verified archives with the previous npm release
+        id: compare
+        if: inputs.version && github.event.inputs.dry_run != 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+          BASELINE: ${{ inputs.baseline }}
+        run: node scripts/release/compare.ts compare
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
