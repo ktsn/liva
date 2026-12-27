@@ -1,4 +1,6 @@
 //! Vue custom block boundaries in original UTF-8 byte offsets.
+pub mod presence;
+
 use std::ops::Range;
 use vize_l0::Allocator;
 use vize_l1::container::{ContainerErrorCode, ContainerFormat, Vue, vue::boundary::split_blocks};
