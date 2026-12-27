@@ -166,6 +166,33 @@ fn formats_layer_states_without_indenting_following_siblings() {
 }
 
 #[test]
+fn formats_conditional_layer_states_without_changing_the_guard_or_diagnostics() {
+    let source = "motion a(x: number){layer base{state off initial{}state on when x  >  0{opacity:.75;translate:1px  2px;}scale:1;}}";
+    let expected = "motion a(x: number) {
+  layer base {
+    state off initial {
+    }
+
+    state on when x  >  0 {
+      opacity: .75
+      translate: 1px  2px
+    }
+
+    scale: 1
+  }
+}";
+
+    assert!(
+        compile(source, false)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "semantic.layer-state")
+    );
+
+    check(source, expected);
+}
+
+#[test]
 fn formats_guarded_layer_transition_blocks_between_siblings() {
     let source = "motion a(x: number){layer base{state off initial{opacity:0;scale:1}state on{}transition off -> on when x  >  0{ opacity:.75;scale:${x  +  1}  2;}transition on -> off when x < 0{ }transition * -> off when false;scale:1;}layer next{color:red}}";
     let expected = "motion a(x: number) {
@@ -384,7 +411,10 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{\r\nlayer b{}\n}", "mixed"),
         ("motion a{} motion b{let x = 1}", "unsupported"),
         ("motion a{state off{}}", "unsupported"),
-        ("motion a{layer b{state off when true{}}}", "unsupported"),
+        (
+            "motion a{layer b{opacity:1;state off when true{scale ~> {}}}}",
+            "unsupported",
+        ),
         (
             "motion a{layer b{state off{icon{opacity:0}}}}",
             "unsupported",
