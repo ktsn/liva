@@ -373,3 +373,52 @@ fn shared_and_local_transitions_are_edited_by_declaration_index() {
         1
     );
 }
+
+#[test]
+fn last_style_frame_becomes_an_expression_with_its_local_timing() {
+    let source = "motion sample(amount: number) { layer base { body {\n@tween(duration: 450)\nopacity ~> { 100%: ${amount / 2} } scale: 1 } } }";
+    let edits = [Edit::RemoveFrame {
+        path: format!("{OPACITY}/frame/1"),
+    }];
+    let result = apply_edits(source, &edits).unwrap();
+    assert!(
+        result
+            .source
+            .contains("opacity: ${amount / 2} @tween(duration: 450); scale: 1")
+    );
+    assert!(apply_edits(&source.replace("100%", "/* retain */ 100%"), &edits).is_err());
+}
+
+#[test]
+fn deleting_the_last_directional_frame_restores_implicit_endpoints() {
+    let common = "body { opacity: 0.5 }";
+    for (scope, source) in [
+        (
+            "layer/base/transition/0",
+            format!(
+                "motion sample(amount: number) {{ layer base {{ {common} state a initial {{}} state b {{}} transition a -> b when false {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} transition b -> a when false }} }}"
+            ),
+        ),
+        (
+            "enter",
+            format!(
+                "motion sample(amount: number) {{ layer base {{ {common} }} @tween() enter {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} }}"
+            ),
+        ),
+        (
+            "leave",
+            format!(
+                "motion sample(amount: number) {{ layer base {{ {common} }} @tween() leave {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} }}"
+            ),
+        ),
+    ] {
+        let result = apply_edits(
+            &source,
+            &[Edit::RemoveFrame {
+                path: format!("sample/{scope}/target/body/property/opacity/frame/1"),
+            }],
+        )
+        .unwrap();
+        assert_eq!(result.source, source.replace("100%: ${amount} ", ""));
+    }
+}

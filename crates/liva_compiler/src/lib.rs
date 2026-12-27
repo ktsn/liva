@@ -975,6 +975,18 @@ impl Compiler {
         self.resolve_scope(scope, node, bindings, declarations)
     }
 
+    fn map_bindings(&mut self, node: &impl HasItems, path: &str) {
+        for binding in node.bindings() {
+            if let (Some(name), Some(value)) = (binding.header(), binding.value_node()) {
+                self.mapping(
+                    &address::child(path, &format!("let/{name}/value")),
+                    &value,
+                    "value",
+                );
+            }
+        }
+    }
+
     fn lower_scope(
         &mut self,
         node: &impl HasItems,
@@ -985,9 +997,10 @@ impl Compiler {
         let bindings = self.let_bindings(node);
         let scope = self.resolve_scope(parent.child(path), node, &bindings, vec![]);
 
-        if syn::OnBlock::cast(node.syntax().clone()).is_none() {
+        if !bindings.is_empty() || syn::OnBlock::cast(node.syntax().clone()).is_none() {
             self.mapping(path, node, "block");
             self.mappings.get_mut(path).unwrap().locals = scope.local_names();
+            self.map_bindings(node, path);
         }
 
         let output = bindings
@@ -1270,6 +1283,7 @@ impl Compiler {
         let name = node.name().unwrap_or_default();
         self.mapping(&name, node, "block");
         self.declarations(node, Some(&[]), &name);
+        self.map_bindings(node, &name);
         let bindings = self.let_bindings(node);
         let parameters = self.parameters(node);
         let scope = self.motion_scope(node, &parameters, &bindings);

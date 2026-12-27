@@ -15,6 +15,8 @@ export interface PreviewOperation {
 
 /** Resolves and previews explicit compositions without advancing live Motion state. */
 export interface RuntimeInspection {
+  /** Current representative receiver for editor measurements. Re-read after rebinding. */
+  targetElement?(target: string): HTMLElement | undefined
   /** Whether the same ordered receivers are bound and animated targets are visible for history playback. */
   matchesReceivers?(
     receivers: readonly { id: number; target: string; animated: boolean }[],

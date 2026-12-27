@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { changesBindings, propertyAt } from '../property.ts'
 import { transitionLabel } from '../compositions.ts'
 import * as address from '../source-address.ts'
 import AppButton from './common/AppButton.vue'
@@ -11,6 +12,7 @@ import { typedTimingText, type TrackProvenance } from '../provenance.ts'
 import TimingControls from './TimingControls.vue'
 
 const props = defineProps<{
+  compact?: boolean
   track: TimelineTrack
   provenance: TrackProvenance
   offset?: number
@@ -104,14 +106,23 @@ watch(
   [
     () => props.track.path,
     editingPath,
-    () => props.provenance.fields,
+    () => valueSource.value?.text,
+    () => frameSource.value?.value,
+    () => frameField('easing')?.value,
     () => props.offset,
     () => props.pending,
   ],
   () => {
     sourceValue.value = valueSource.value?.text ?? ''
-    frameValue.value =
-      frameSource.value?.value ?? explicitFrame.value?.value ?? valueSource.value?.text ?? ''
+    const source = valueSource.value
+    const destination = props.provenance.frameDestination
+    const initial =
+      source &&
+      destination &&
+      changesBindings(props.provenance.fields, source.path, destination, source.text)
+        ? ''
+        : source?.text
+    frameValue.value = frameSource.value?.value ?? explicitFrame.value?.value ?? initial ?? ''
     frameEasing.value = frameField('easing')?.value ?? ''
     framePercent.value = (props.offset ?? 0.5) * 100
   },
@@ -167,9 +178,11 @@ function saveFrame() {
   <aside aria-label="Selection inspector" class="inspector">
     <h3>{{ track.target }} / {{ track.property }}</h3>
     <p aria-label="Editing location" class="location">{{ locationLabel(editingPath) }}</p>
-    <p v-if="track.diagnostic" role="alert">{{ track.diagnostic }}</p>
+    <p v-if="track.diagnostic && !provenance.timingDestination" role="alert">{{
+      track.diagnostic
+    }}</p>
     <form
-      v-if="!editingFrame"
+      v-if="!compact && !editingFrame"
       @submit.prevent="
         valueSource && emit('edit', [{ op: 'set', path: valueSource.path, value: sourceValue }])
       "
@@ -190,7 +203,10 @@ function saveFrame() {
             : 'External CSS has no editable source declaration.')
       }}</p>
     </form>
-    <form v-if="editingFrame && canChangeFrame && offset !== undefined" @submit.prevent="saveFrame">
+    <form
+      v-if="!compact && editingFrame && canChangeFrame && offset !== undefined"
+      @submit.prevent="saveFrame"
+    >
       <label :for="id + '-frame'">Keyframe source value<AppInput
           :id="id + '-frame'"
           v-model="frameValue"
@@ -219,6 +235,7 @@ function saveFrame() {
       <AppButton
         v-if="frameSource"
         type="button"
+        :disabled="!propertyAt(track, provenance, offset * track.duration, offset).enabled"
         @click="emit('edit', [{ op: 'removeFrame', path: framePath! }])"
       >Delete keyframe</AppButton>
     </form>
@@ -248,7 +265,7 @@ function saveFrame() {
       "
     >Completion restores the property’s resolved value after this keyframe.</p>
     <AppButton
-      v-if="provenance.frameDestination"
+      v-if="!compact && provenance.frameDestination"
       class="add-keyframe"
       :disabled="!canChangeFrame"
       @click="emit('add')"
