@@ -83,6 +83,47 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
 }
 
 #[test]
+fn keeps_each_comment_group_with_its_layer_declaration() {
+    let source = "motion a{layer b{\n// 色\n\t// second  \ncolor:red;\n// size\nscale:2;state idle initial{}\n// x\n// y\ntranslate:1px  2px}layer c{\n// alpha\nopacity:1}}\n";
+    let expected = "motion a {
+  layer b {
+    // 色\n    // second  \n    color: red
+    // size
+    scale: 2
+
+    state idle initial {
+    }
+
+    // x
+    // y
+    translate: 1px  2px
+  }
+
+  layer c {
+    // alpha
+    opacity: 1
+  }
+}
+";
+
+    assert!(compile(source, false).diagnostics.is_empty());
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    let unresolved = "motion a{layer b{\n// alpha\nopacity:${missing}\n// size\nscale:2}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  layer b {\n    // alpha\n    opacity: ${missing}\n    // size\n    scale: 2\n  }\n}",
+    );
+}
+
+#[test]
 fn indents_standalone_line_comments_with_their_layer_declaration() {
     let source = "motion a{layer base{state idle initial{}\n\t// 位置  ; }  \n//\n  // x and y\t\n translate:1px  2px;state on{}}}";
     let expected = "motion a {
@@ -359,7 +400,7 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{\n// a\n/* b */\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// a\n// b\nopacity:1}}\r\n", "mixed"),
         (
-            "motion a{layer b{\n// a\n// b\nopacity:1}layer c{\n// c\nscale:2}}",
+            "motion a{layer b{\n// a\n// b\nopacity:1}layer c{\n// c\n\nscale:2}}",
             "comment",
         ),
         ("motion a{layer b{\n// a\n// b\nopacity:1}", "syntax"),
@@ -372,8 +413,16 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{\n// a\nopacity:1;\n// b\nscale:2}}",
+            "motion a{layer b{\n// a\nopacity:1; // b\nscale:2}}",
             "comment",
+        ),
+        (
+            "motion a{layer b{\n// a\n\nopacity:1;\n// b\nscale:2}}",
+            "comment",
+        ),
+        (
+            "motion a{layer b{\n// a\nopacity:1;\n// b\nscale:2}}\r\n",
+            "mixed",
         ),
         ("motion a{layer b{\n// note\nopacity:1}", "syntax"),
         ("motion a{layer base{color:/* note */red}}", "comment"),
