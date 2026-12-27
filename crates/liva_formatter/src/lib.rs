@@ -253,7 +253,7 @@ fn is_simple_layer_block(node: &SyntaxNode) -> bool {
             )
     });
 
-    (transition || State::cast(node.clone()).is_some_and(|state| state.condition().is_none()))
+    (transition || State::cast(node.clone()).is_some())
         && node.children().all(|child| {
             matches!(child.kind(), Kind::Header | Kind::Declaration)
                 || (transition && child.kind() == Kind::Block)
