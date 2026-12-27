@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use liva_syntax::{
     Diagnostic, Kind, SyntaxNode,
     ast::{
@@ -43,9 +45,22 @@ fn render(source: &str) -> Result<String, SkipReason> {
     };
 
     let root = parsed.root.syntax();
-    let mut comment = None;
+    let mut comments = HashMap::new();
+    let mut comment_group = None;
     // Trivia inside a quoted interpolation is invisible to a top-level lexer scan.
     for element in root.descendants_with_tokens() {
+        if element.kind() != Kind::Trivia
+            && let Some((start, end)) = comment_group.take()
+        {
+            let offset = usize::from(element.text_range().start());
+            if element.kind() != Kind::Declaration
+                || source[end..offset].trim_end_matches([' ', '\t']) != newline
+            {
+                return Err(SkipReason::Comment);
+            }
+            comments.insert(offset, &source[start..end]);
+        }
+
         match element.kind() {
             Kind::Trivia
                 if element
@@ -56,30 +71,30 @@ fn render(source: &str) -> Result<String, SkipReason> {
                 let range = token.text_range();
                 let start = usize::from(range.start());
                 let end = usize::from(range.end());
-                if comment.is_some()
-                    || !token.text().starts_with("//")
-                    || !source[..start]
-                        .trim_end_matches([' ', '\t'])
-                        .ends_with(newline)
+                if !token.text().starts_with("//") {
+                    return Err(SkipReason::Comment);
+                }
+
+                if let Some((first, previous_end)) = comment_group {
+                    if source[previous_end..start].trim_end_matches([' ', '\t']) != newline {
+                        return Err(SkipReason::Comment);
+                    }
+                    comment_group = Some((first, end));
+                    continue;
+                }
+
+                if !source[..start]
+                    .trim_end_matches([' ', '\t'])
+                    .ends_with(newline)
                 {
                     return Err(SkipReason::Comment);
                 }
 
-                let layer = token
+                token
                     .parent()
                     .and_then(Layer::cast)
                     .ok_or(SkipReason::Comment)?;
-                let declaration = layer
-                    .syntax()
-                    .children()
-                    .find(|child| child.text_range().start() >= range.end())
-                    .filter(|child| child.kind() == Kind::Declaration)
-                    .ok_or(SkipReason::Comment)?;
-                let offset = usize::from(declaration.text_range().start());
-                if source[end..offset].trim_end_matches([' ', '\t']) != newline {
-                    return Err(SkipReason::Comment);
-                }
-                comment = Some((offset, &source[range]));
+                comment_group = Some((start, end));
             }
             Kind::Decorator | Kind::Error => return Err(SkipReason::Unsupported(element.kind())),
             _ => {}
@@ -94,7 +109,7 @@ fn render(source: &str) -> Result<String, SkipReason> {
     }
 
     let mut output = String::with_capacity(source.len());
-    items(source, root, 0, newline, comment, &mut output)?;
+    items(source, root, 0, newline, &comments, &mut output)?;
     if !output.is_empty() && source.ends_with(newline) {
         output.push_str(newline);
     }
@@ -106,7 +121,7 @@ fn items(
     parent: &SyntaxNode,
     depth: usize,
     newline: &str,
-    comment: Option<(usize, &str)>,
+    comments: &HashMap<usize, &str>,
     output: &mut String,
 ) -> Result<(), SkipReason> {
     #[derive(Clone, Copy, PartialEq)]
@@ -166,7 +181,7 @@ fn items(
                     output.push_str(" ~> {");
                 } else {
                     output.push_str(" {");
-                    items(source, &node, depth + 1, newline, comment, output)?;
+                    items(source, &node, depth + 1, newline, comments, output)?;
                 }
                 output.push_str(newline);
                 output.push_str(&indent);
@@ -190,12 +205,12 @@ fn items(
                 output.push_str(header.text().trim_end());
             }
             Item::Declaration if depth > 0 && LayoutDeclaration::cast(node.clone()).is_none() => {
-                if let Some((offset, text)) = comment
-                    && offset == usize::from(node.text_range().start())
-                {
-                    output.push_str(text);
-                    output.push_str(newline);
-                    output.push_str(&indent);
+                if let Some(text) = comments.get(&usize::from(node.text_range().start())) {
+                    for line in text.split(newline) {
+                        output.push_str(line.trim_start_matches([' ', '\t']));
+                        output.push_str(newline);
+                        output.push_str(&indent);
+                    }
                 }
                 let property = Property::cast(node).unwrap();
                 if property.is_attachment() {
@@ -235,7 +250,7 @@ fn is_simple_layer_block(node: &SyntaxNode) -> bool {
             )
     });
 
-    (transition || State::cast(node.clone()).is_some_and(|state| state.condition().is_none()))
+    (transition || State::cast(node.clone()).is_some())
         && node.children().all(|child| {
             matches!(child.kind(), Kind::Header | Kind::Declaration)
                 || (transition && child.kind() == Kind::Block)

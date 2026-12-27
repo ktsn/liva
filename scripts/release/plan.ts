@@ -65,7 +65,23 @@ export function plan(force = false) {
     return undefined
   }
   const notes = notesSince(tag)
-  return { version: nextVersion(tag, notes.minor), notes: notes.markdown }
+  return { tag, version: nextVersion(tag, notes.minor), notes: notes.markdown }
+}
+
+// A missing npm version is only expected for a newly public workspace.
+function baseline(tag: string | undefined) {
+  if (!tag) {
+    return null
+  }
+
+  const packages = git('ls-tree', '-r', '--name-only', tag, 'packages')
+    .split('\n')
+    .filter((path) => /^packages\/[^/]+\/package\.json$/.test(path))
+    .map((path) => JSON.parse(git('show', tag + ':' + path)))
+    .filter((manifest) => !manifest.private)
+    .map((manifest) => manifest.name)
+
+  return { version: tag.slice(1), packages }
 }
 
 if (process.argv[2] === 'plan') {
@@ -76,6 +92,7 @@ if (process.argv[2] === 'plan') {
   const candidate = plan(process.env.DRY_RUN === 'true')
   if (candidate) {
     appendFileSync(GITHUB_OUTPUT, 'version=' + candidate.version + '\n')
+    appendFileSync(GITHUB_OUTPUT, 'baseline=' + JSON.stringify(baseline(candidate.tag)) + '\n')
     writeFileSync('notes.md', candidate.notes)
     appendFileSync(GITHUB_STEP_SUMMARY, '# v' + candidate.version + '\n\n' + candidate.notes + '\n')
   } else {
