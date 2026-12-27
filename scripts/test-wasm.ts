@@ -5,7 +5,7 @@ import { EvaluationFixture } from '../packages/runtime/src/features/reactive/__t
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compile } from '../packages/compiler/wasm/liva_wasm.js'
-import type { Compilation } from '@liva-ui/compiler/internal'
+import type { Compilation } from '@liva-ui/compiler'
 import { decodeBundle } from '../packages/runtime/src/model/definition.ts'
 import { parameterValues, targetValues } from '../packages/runtime/src/evaluation/let-bindings.ts'
 import {

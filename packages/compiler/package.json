@@ -21,14 +21,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./internal/presence": {
-      "types": "./dist/presence.d.ts",
-      "default": "./dist/presence.js"
-    },
-    "./internal": {
-      "types": "./dist/compiler.d.ts",
-      "default": "./dist/compiler.js"
     }
   },
   "publishConfig": {

@@ -2,7 +2,7 @@ import { NodeTypes, type ElementNode } from '@vue/compiler-core'
 import { MagicString } from '@vue/compiler-sfc'
 import { presenceBoundaryReference, presenceEntryReference } from './presence-reference.ts'
 import type { Definition } from '@liva-ui/runtime'
-import { analyzePresence, directive, argument, keyOf } from '@liva-ui/compiler/internal/presence'
+import { analyzePresence, directive, argument, keyOf } from '@liva-ui/compiler'
 
 export { presenceReferencePlugin } from './presence-reference.ts'
 
