@@ -17,7 +17,7 @@ import {
   hasErrors,
   hasLivaBlock,
   type SourceSnapshot,
-} from '@liva-ui/compiler/internal'
+} from '@liva-ui/compiler'
 
 function editorAsset(id: string) {
   return normalizePath(fileURLToPath(import.meta.resolve(id)))

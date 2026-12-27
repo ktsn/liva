@@ -7,14 +7,19 @@ type Root = NonNullable<ReturnType<typeof parse>['descriptor']['template']>['ast
 type Element = ElementNode
 type Directive = DirectiveNode
 
+/** Find the first Vue directive with the given name. */
 export const directive = (node: Element, name: string) =>
   node.props.find(
     (prop): prop is Directive => prop.type === NodeTypes.DIRECTIVE && prop.name === name,
   )
+
+/** Return a static directive argument, or undefined for dynamic or absent arguments. */
 export const argument = (prop: Directive | undefined) =>
   prop?.arg?.type === NodeTypes.SIMPLE_EXPRESSION && prop.arg.isStatic
     ? prop.arg.content
     : undefined
+
+/** Return a Vue key expression, quoting literal keys, or undefined for unkeyed nodes. */
 export const keyOf = (node: Element) => {
   const key = node.props.find(
     (prop) => prop.type === NodeTypes.DIRECTIVE && prop.name === 'bind' && argument(prop) === 'key',

@@ -23,4 +23,7 @@ result includes diagnostics. An `unsupported` result explains why the
 formatter skipped the file. Decorators, mixed line endings and some comment
 placements are currently unsupported. The API performs no file writes.
 
-The `/internal` entries are reserved for the Vite plugin.
+
+For build integrations, import `compileSfc` from the same package root. It
+returns a source snapshot with block-relative diagnostics. Use
+`diagnosticLocation` to map them to the original Vue component.

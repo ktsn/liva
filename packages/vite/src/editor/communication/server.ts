@@ -11,7 +11,7 @@ import {
   hash,
   hasErrors,
   type SourceSnapshot,
-} from '@liva-ui/compiler/internal'
+} from '@liva-ui/compiler'
 import type { EditorRequest, EditorReply, Inspection } from '@liva-ui/editor/protocol'
 
 export class EditorError extends Error {

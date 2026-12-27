@@ -1,8 +1,22 @@
-import { compile, inlineBlock, type Diagnostic, type SourceRange } from './compiler.js'
-import { analyzePresence } from './presence.js'
+import { compile, inlineBlock, type Diagnostic, type SourceRange } from './compiler.ts'
+import { analyzePresence } from './presence.ts'
 import * as wasm from '../wasm/liva_wasm.js'
 
-export { compile, type Compilation, type Diagnostic, type SourceRange } from './compiler.js'
+export { analyzePresence, directive, argument, keyOf } from './presence.ts'
+
+export {
+  applyEdits,
+  compile,
+  compileSfc,
+  diagnosticLocation,
+  hasErrors,
+  hash,
+  hasLivaBlock,
+  type Compilation,
+  type Diagnostic,
+  type SourceRange,
+  type SourceSnapshot,
+} from './compiler.ts'
 
 /** Check a standalone body or Vue component. Returns null for unrelated Vue
  * files. Diagnostic ranges are half-open UTF-8 byte offsets in the original file.
