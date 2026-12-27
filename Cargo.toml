@@ -5,6 +5,7 @@ members = [
   "crates/liva_formatter",
   "crates/liva_wasm",
   "crates/liva_lsp",
+  "crates/liva_sfc",
 ]
 exclude = ["editors/zed"]
 resolver = "3"

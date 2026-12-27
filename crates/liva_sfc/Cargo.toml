@@ -1,0 +1,9 @@
+[package]
+name = "liva_sfc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vize_l1 = "0.935.0"
+vize_l0 = "0.935.0"
