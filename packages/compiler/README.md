@@ -14,4 +14,8 @@ const diagnostics = check('<template/><liva>motion fade {}</liva>', 'vue')
 returns definitions and diagnostics. Development mode adds editor mappings.
 `check(source, kind = 'liv')` accepts `liv` or `vue` and returns diagnostics
 or `null` for an unrelated Vue file. Ranges use half-open UTF-8 byte offsets
-in the original input. The `/internal` entry is reserved for the Vite plugin.
+in the original input.
+
+For build integrations, import `compileSfc` from the same package root. It
+returns a source snapshot with block-relative diagnostics. Use
+`diagnosticLocation` to map them to the original Vue component.

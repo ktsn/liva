@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { compileSfc, diagnosticLocation, hasErrors } from './compiler.ts'
+import { compileSfc, diagnosticLocation, hasErrors } from './index.ts'
 import { applyEdits } from '../wasm/liva_wasm.js'
 
 describe('SFC compiler boundary', () => {

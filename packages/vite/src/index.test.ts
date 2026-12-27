@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { standardFeatures } from '@liva-ui/runtime/internal'
 import { sourceAliases } from '../../../scripts/source-aliases.ts'
 import liva from './index.ts'
-import * as compilation from '@liva-ui/compiler/internal'
+import * as compilation from '@liva-ui/compiler'
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
 import { normalizePath, parseAst, type Plugin } from 'vite-plus'
 import {

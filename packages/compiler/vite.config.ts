@@ -3,8 +3,7 @@ import { defineConfig } from '@vizejs/vite-plugin/vite-plus'
 export default defineConfig(
   {
     pack: {
-      entry: ['src/index.ts', 'src/compiler.ts'],
-      unbundle: true,
+      entry: ['src/index.ts'],
       tsconfig: 'tsconfig.build.json',
       format: 'esm',
       sourcemap: true,

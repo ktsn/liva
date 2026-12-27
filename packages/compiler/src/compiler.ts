@@ -51,6 +51,7 @@ export function compile(source: string, development = false): Compilation {
   return result
 }
 
+/** SHA-256 hex digest used to detect changes to a source snapshot. */
 export function hash(source: string): string {
   return createHash('sha256').update(source).digest('hex')
 }
@@ -89,6 +90,9 @@ export function inlineBlock(source: string) {
   return { block: block.content, blockStart: range.start }
 }
 
+/** Compile one inline block. Invalid Vue structure or ambiguous boundaries
+ * throw. Liva diagnostics in the snapshot are relative to the block body.
+ */
 export function compileSfc(source: string, filename: string, development: boolean): SourceSnapshot {
   // Vue ignores empty scripts during builds. Retaining empty custom blocks
   // for range verification must not change script validation.
@@ -110,6 +114,7 @@ export function compileSfc(source: string, filename: string, development: boolea
   }
 }
 
+/** Map a body diagnostic to a one-based SFC line and zero-based UTF-16 column. */
 export function diagnosticLocation(snapshot: SourceCoordinates, diagnostic: Diagnostic) {
   const before = Buffer.from(snapshot.source)
     .subarray(0, snapshot.blockStart + diagnostic.range.start)
@@ -118,14 +123,17 @@ export function diagnosticLocation(snapshot: SourceCoordinates, diagnostic: Diag
   return { line: lines.length, column: lines.at(-1)!.length }
 }
 
+/** Whether compilation reported at least one error. */
 export function hasErrors(snapshot: SourceSnapshot): boolean {
   return snapshot.result.diagnostics.some((d) => d.severity === 'error')
 }
 
+/** Detect a Vue custom block for build discovery without validating its contents. */
 export function hasLivaBlock(source: string, filename: string): boolean {
   return parse(source, { filename }).descriptor.customBlocks.some((block) => block.type === 'liva')
 }
 
+/** Apply editor operations to a standalone body in memory. Invalid edits throw. */
 export function applyEdits(
   source: string,
   edits: unknown,
