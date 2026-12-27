@@ -124,7 +124,7 @@ jobs:
       - name: Test WASM contract
         run: node scripts/test-wasm.ts
 
-      - name: Check TypeScript, lint and formatting
+      - name: Check TypeScript, lint, Liva diagnostics and formatting
         run: pnpm check
 
       - name: Install Chromium and system dependencies

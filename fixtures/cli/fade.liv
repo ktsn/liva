@@ -1,0 +1,5 @@
+motion fade {
+  layer base {
+    opacity: 1
+  }
+}
