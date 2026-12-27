@@ -1,6 +1,6 @@
 import { format } from '@liva-ui/compiler'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 
 const args = process.argv.slice(2)
 const files = execFileSync(
@@ -17,14 +17,16 @@ const exceptions = new Set(
 const paths: string[] = []
 
 for (const file of files) {
-  if (!file || file === highlight) {
+  // The index still lists paths removed or renamed before staging.
+  if (!file || file === highlight || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
     continue
   }
 
   // Automatically resume formatting as support lands. New unsupported files
   // must still fail the CLI, as must invalid files already on the list.
   if (args[0] === 'fmt' && exceptions.has(file)) {
-    const result = format(readFileSync(file, 'utf8'), file.endsWith('.liv') ? 'liv' : 'vue')
+    const source = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file))
+    const result = format(source, file.endsWith('.liv') ? 'liv' : 'vue')
     if (result?.status === 'unsupported') {
       console.warn(`${file}: skipped: ${result.reason}`)
       continue
