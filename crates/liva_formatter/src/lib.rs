@@ -204,7 +204,11 @@ fn items(
                 }
                 output.push_str(header.text().trim_end());
             }
-            Item::Declaration if depth > 0 && LayoutDeclaration::cast(node.clone()).is_none() => {
+            Item::Declaration
+                if depth > 0
+                    && (LayoutDeclaration::cast(node.clone()).is_none()
+                        || Layer::cast(parent.clone()).is_some()) =>
+            {
                 if let Some(text) = comments.get(&usize::from(node.text_range().start())) {
                     for line in text.split(newline) {
                         output.push_str(line.trim_start_matches([' ', '\t']));
