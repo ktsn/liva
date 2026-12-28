@@ -242,13 +242,10 @@ fn items(
 }
 
 fn is_simple_layer_block(node: &SyntaxNode) -> bool {
-    let transition = Transition::cast(node.clone()).is_some_and(|transition| {
-        transition.condition().is_some()
-            && matches!(
-                transition.selector(),
-                Some(TransitionSelector::Directional { .. })
-            )
-    });
+    let transition = matches!(
+        Transition::cast(node.clone()).and_then(|transition| transition.selector()),
+        Some(TransitionSelector::Directional { .. })
+    );
 
     (transition || State::cast(node.clone()).is_some())
         && node.children().all(|child| {
