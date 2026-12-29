@@ -67,12 +67,13 @@ function inputValue(event: Event) {
   return color.value && color.value.alpha !== 'ff' ? text + color.value.alpha : text
 }
 
-const variables = computed(() => {
-  const path = point.value.existing?.path ?? props.source.frameDestination
-  return path && (expression.value || editing.value)
-    ? [...variableReferences(props.source.fields, path, draft.value ?? sourceText.value)]
-    : []
-})
+const editPath = computed(() =>
+  point.value.editable ? (point.value.existing?.path ?? props.source.frameDestination) : undefined,
+)
+// Only the open editor reads this list. A destination change closes it before rendering.
+const variables = computed(() => [
+  ...variableReferences(props.source.fields, editPath.value!, draft.value!),
+])
 let animation: Animation | undefined
 
 function clear() {
@@ -80,7 +81,7 @@ function clear() {
   preview.value = undefined
 }
 
-watch([() => props.time, sourceText], () => {
+watch([() => props.time, sourceText, editPath], () => {
   draft.value = undefined
   clear()
 })

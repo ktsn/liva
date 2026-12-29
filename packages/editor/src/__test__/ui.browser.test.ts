@@ -5,13 +5,14 @@ import {
 } from '../../../runtime/src/__test__/helpers/assembly.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, nextTick, reactive, type App } from 'vue'
 import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva-ui/runtime'
 import fixture from '../../../../fixtures/toggle.json'
 import EditorPanel from '../components/EditorPanel.vue'
 import CompositionInspector from '../components/CompositionInspector.vue'
 import PropertyRow from '../components/PropertyRow.vue'
 import { calculate, numericProperty } from '../property.ts'
+import type { TrackProvenance } from '../provenance.ts'
 import TimingControls from '../components/TimingControls.vue'
 import type { Definition, Timing } from '@liva-ui/runtime'
 import { EditorController } from '../controller.ts'
@@ -2379,6 +2380,35 @@ it('navigates to a variable and makes an explicit conversion before allowing ord
   expect(controller.draft.at(-1)).toMatchObject({ value: '20px' })
 })
 
+it.each([true, false])(
+  'reveals a new key expression only while focused (focused: %s)',
+  async (focused) => {
+    await setupCompositionFrames()
+    await input('Playhead', '150')
+    const properties = host!.querySelector<HTMLElement>('[aria-label="Properties"]')!
+    properties.style.cssText = 'block-size: 90px; overflow: auto'
+    const expanded = new Promise<void>((resolve) => {
+      properties.addEventListener('transitionend', () => resolve(), { once: true })
+    })
+
+    await click('opacity expression')
+    const trigger = button('opacity expression')
+    if (!focused) {
+      trigger.focus()
+    }
+    await expanded
+
+    // Give a smooth scroll started by the transition hook time to move.
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+
+    const edge = properties.getBoundingClientRect().bottom
+    await expect.poll(() => button('Apply').getBoundingClientRect().bottom <= edge).toBe(focused)
+    expect(properties.scrollTop > 0).toBe(focused)
+    expect(document.activeElement).toBe(focused ? control('opacity source expression') : trigger)
+  },
+)
+
 it('navigates and edits authored frames without changing the required destination', async () => {
   const controller = await setupCompositionFrames()
   await click('opacity next key')
@@ -2521,6 +2551,51 @@ it('requires an explicit value when a new key would capture a different binding'
   })
   app.mount(host)
   expect(control('Keyframe source value').checkValidity()).toBe(false)
+})
+
+it('closes a draft when a controller takes over a property with the same value', async () => {
+  host = document.createElement('div')
+  document.body.append(host)
+  const path = 'panel/layer/base/target/box/property/width'
+  const declaration = { path: path + '/value', text: '160px', label: 'base' }
+  const source = reactive<TrackProvenance>({
+    timingBindings: [],
+    fields: [],
+    sharedValue: true,
+    owner: 'base',
+    overridden: [],
+    from: declaration,
+    to: declaration,
+    frameDestination: path,
+  })
+  app = createApp(PropertyRow, {
+    track: {
+      target: 'box',
+      property: 'width',
+      path,
+      duration: 1000,
+      frames: [],
+      explicit: [],
+      fromValue: '160px',
+      toValue: '160px',
+    },
+    source,
+    time: 0,
+    active: false,
+    selected: false,
+  })
+  app.mount(host)
+  await click('width expression')
+  await input('width source expression', '200px')
+
+  source.from = undefined
+  source.to = undefined
+  source.frameDestination = undefined
+  await tick()
+
+  expect(button('width expression').disabled).toBe(true)
+  await expect.poll(() => control('width source expression')).toBeNull()
+  expect(control('width').value).toBe('160')
 })
 
 it('allows source edits for an unmounted receiver without writing a preview', async () => {
