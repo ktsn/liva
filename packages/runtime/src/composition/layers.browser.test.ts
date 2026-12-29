@@ -203,6 +203,7 @@ const cleanup: (() => void)[] = []
 function setup(
   source = definition,
   inputs: Parameters<typeof assembleRuntime>[1] = { hover: false, press: false, size: 1.1 },
+  observe?: Parameters<typeof assembleRuntime>[3],
 ) {
   const errors: RuntimeDiagnostic[] = []
   const element = document.createElement('div')
@@ -210,7 +211,7 @@ function setup(
   document.body.append(element)
   const decoded = decodeBundle(JSON.stringify({ schemaVersion: 3, definitions: [source] }))
     .definitions[0]
-  const instance = assembleRuntime(decoded, inputs, (error) => errors.push(error))
+  const instance = assembleRuntime(decoded, inputs, (error) => errors.push(error), observe)
   instance.executor.bind([['body', element]])
   cleanup.push(() => {
     instance.runtime.dispose()
@@ -1946,7 +1947,8 @@ describe('layer lifecycle composition', () => {
           ],
         },
       }
-      const { instance, element, errors } = setup(source)
+      const observe = vi.fn<() => void>()
+      const { instance, element, errors } = setup(source, undefined, observe)
 
       element.style.width = '100px'
 
@@ -1967,6 +1969,7 @@ describe('layer lifecycle composition', () => {
         instance.runtime.dispose()
       }
 
+      expect(observe).toHaveBeenCalledTimes(1)
       const retargeted = captureRetargetedLeave(element, initial)
 
       element.style.width = '200px'
@@ -1974,6 +1977,7 @@ describe('layer lifecycle composition', () => {
       const replacement = await retargeted
 
       expect(session.isFinished).toBe(false)
+      expect(observe).toHaveBeenCalledTimes(1)
 
       replacement.finish()
 

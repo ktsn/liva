@@ -1,5 +1,14 @@
+import { ROOT_TARGET } from '@liva-ui/runtime'
 import type { PlaybackObserver } from '@liva-ui/runtime/features/preview'
-import { capture, checkCandidate, recordedStarts, restore, type Recording } from './history.ts'
+import {
+  capture,
+  occurrences,
+  historyKey,
+  checkCandidate,
+  recordedStarts,
+  restore,
+  type Recording,
+} from './history.ts'
 import type { InstanceBinding } from '@liva-ui/vue'
 import type {
   Composition,
@@ -38,10 +47,14 @@ export class EditorController {
   readonly entries = new Map<string, Entry>()
   history: Recording[] = []
   historical?: Recording
-  #overlay?: ReturnType<typeof restore>
+  group: { record: Recording; inspection: Inspection; overlay: ReturnType<typeof restore> }[] = []
+  #overflow = new WeakSet<object>()
+  #groups = new WeakMap<object, string>()
+  #pending = new Map<string, (() => Recording | undefined)[]>()
+
   #identities = new WeakMap<RuntimeInspection, Identity>()
 
-  readonly record: PlaybackObserver = (inspection, browser, previous, effects, phase) => {
+  readonly record: PlaybackObserver = (inspection, browser, previous, effects, phase, update) => {
     if (!this.#connected) {
       return
     }
@@ -51,15 +64,24 @@ export class EditorController {
       return
     }
 
+    if (update && this.#overflow.has(update)) {
+      return
+    }
+    const groupId = (update && this.#groups.get(update)) ?? crypto.randomUUID()
+    if (update) {
+      this.#groups.set(update, groupId)
+    }
+
     // A presence enter can play before Vue's mounted hook publishes its source identity.
-    const generation = this.#historyGeneration
-    queueMicrotask(() => {
+    const pending = this.#pending.get(groupId) ?? []
+    pending.push(() => {
       const identity = this.#identities.get(inspection)
-      if (!identity || generation !== this.#historyGeneration) {
-        return
+      if (!identity) {
+        return undefined
       }
 
       const item = {
+        groupId,
         ...snapshot,
         id: crypto.randomUUID(),
         instanceId: identity.id,
@@ -68,22 +90,50 @@ export class EditorController {
         bytes: 0,
       }
       item.bytes = JSON.stringify(item).length * 2
-      // Keep an in-progress edit inside both budgets, even during a burst of new starts.
-      const pinned = this.draft.length || this.#saving ? this.historical : undefined
-      let remaining = 16 * 1024 * 1024 - (pinned?.bytes ?? 0)
-      if (item.bytes > remaining) {
+      return item
+    })
+    if (pending.length > 1) {
+      return
+    }
+    this.#pending.set(groupId, pending)
+    const generation = this.#historyGeneration
+    queueMicrotask(() => {
+      this.#pending.delete(groupId)
+      if (generation !== this.#historyGeneration) {
         return
       }
-
-      let slots = pinned ? 49 : 50
-      this.history = [item, ...this.history].filter((entry) => {
-        if (entry === pinned) {
-          return true
+      // Decide admission for the complete synchronous update before evicting older history.
+      const incoming = pending.flatMap((read) => read() ?? []).toReversed()
+      if (!incoming.length) {
+        return
+      }
+      const candidates = [...incoming, ...this.history]
+      // A replaced draft owns its snapshots until editing ends, but is no longer selectable.
+      const pinned = this.draft.length || this.#saving ? this.group.map(({ record }) => record) : []
+      let bytes = 16 * 1024 * 1024 - pinned.reduce((sum, member) => sum + member.bytes, 0)
+      let slots = 50 - pinned.length
+      const retained = new Set<string>()
+      const keys = new Set<string>()
+      for (const group of occurrences(candidates)) {
+        const key = historyKey(group)
+        if (keys.has(key)) {
+          continue
         }
-        remaining -= entry.bytes
-        return slots-- > 0 && remaining >= 0
-      })
-      if (this.historical && !this.history.includes(this.historical)) {
+        const added = group.filter((item) => !pinned.includes(item))
+        const size = added.reduce((sum, member) => sum + member.bytes, 0)
+        if (size > bytes || added.length > slots) {
+          if (group[0].groupId === groupId && update) {
+            this.#overflow.add(update)
+          }
+          continue
+        }
+        bytes -= size
+        slots -= added.length
+        keys.add(key)
+        retained.add(group[0].groupId)
+      }
+      this.history = candidates.filter((entry) => retained.has(entry.groupId))
+      if (!pinned.length && this.historical && !this.history.includes(this.historical)) {
         void this.select('')
       }
       this.#notify()
@@ -217,7 +267,10 @@ export class EditorController {
         return
       }
 
-      if (this.historical?.instanceId === entry.id && this.previewActive) {
+      if (
+        this.group.some((member) => member.record.instanceId === entry.id) &&
+        this.previewActive
+      ) {
         this.#sequence++
         this.#restoreSelected()
       }
@@ -267,8 +320,10 @@ export class EditorController {
     this.#revision++
     this.#sequence++
     this.#restoreSelected()
-    this.#overlay?.dispose()
-    this.#overlay = undefined
+    for (const member of this.group) {
+      member.overlay.dispose()
+    }
+    this.group = []
     this.historical = this.history.find((item) => item.id === id)
     this.selected = this.entries.get(id)
     this.inspection = undefined
@@ -279,17 +334,52 @@ export class EditorController {
     const sequence = this.#sequence
     if (record) {
       this.#notify()
-      const inspection = await this.#send({
-        action: 'inspect',
-        sourceId: record.sourceId,
-        definition: record.name,
-      })
+      const records = this.history.filter((item) => item.groupId === record.groupId)
+      const roots = new Set(records.map((item) => item.tree.identity))
+      const requests = new Map<string, Promise<Inspection>>()
+      const inspections = await Promise.all(
+        records.map((item) => {
+          const key = JSON.stringify([item.sourceId, item.name])
+          let request = requests.get(key)
+          if (!request) {
+            request = this.#send({
+              action: 'inspect',
+              sourceId: item.sourceId,
+              definition: item.name,
+            })
+            requests.set(key, request)
+          }
+          return request
+        }),
+      )
       if (sequence !== this.#sequence) {
         return
       }
+      try {
+        for (const [index, item] of records.entries()) {
+          const inspection = inspections[index]
+          checkCandidate(item, inspection.definition)
+          const siblings = records.filter((other) => other.instanceId === item.instanceId)
+          const background =
+            siblings.length > 1 && (siblings.includes(record) ? record : siblings[0]) === item
+          const overlay = restore(
+            item,
+            inspection.definition,
+            (diagnostic) => this.report(diagnostic.message),
+            background ? siblings.filter((other) => other !== item) : undefined,
+            roots,
+          )
+          this.group.push({ record: item, inspection, overlay })
+        }
+      } catch (error) {
+        for (const member of this.group) {
+          member.overlay.dispose()
+        }
+        this.group = []
+        throw error
+      }
+      const { inspection, overlay } = this.group[records.indexOf(record)]
       const { definition } = inspection
-      checkCandidate(record, definition)
-      this.#overlay = restore(record, definition, (diagnostic) => this.report(diagnostic.message))
       this.selected = {
         id,
         sourceId: record.sourceId,
@@ -299,8 +389,8 @@ export class EditorController {
           label: record.label,
           source: record.sourceId,
           bounds: () => undefined,
-          runtime: this.#overlay.runtime,
-          inspection: this.#overlay.inspection,
+          runtime: overlay.runtime,
+          inspection: overlay.inspection,
         },
       }
       this.inspection = inspection
@@ -397,7 +487,6 @@ export class EditorController {
       // Those inspection sessions cannot supersede each other's paused effects.
       if (this.historical) {
         this.#preview.operation.end()
-        this.#overlay?.hide()
       }
       this.#preview.operation = this.#preview.create()
       this.seek(time)
@@ -442,40 +531,96 @@ export class EditorController {
       return undefined
     }
 
+    if (this.historical) {
+      this.#restoreSelected()
+    }
     this.previewActive = false
     const create = () => {
       const record = this.historical
       if (record) {
         checkCandidate(record, reply.definition)
       }
-      const live = record && this.entries.get(record.instanceId)
-      const useLive =
-        record &&
-        live &&
-        live.binding.inspection.matchesReceivers?.(record.receivers) &&
-        Object.entries(record.inputs).every(
-          ([key, value]) => live.binding.runtime.environment.values()[key] === value,
-        )
-      const preview = useLive ? live.binding.inspection : selected.binding.inspection
-      if (!useLive) {
-        this.#overlay?.show()
-      }
-      try {
-        if (record) {
-          return preview.previewComposition(
-            from,
-            to,
-            transitions,
-            reply.definition,
-            phase,
-            recordedStarts(record, reply.definition),
-          )
-        }
+      if (!record) {
+        const preview = selected.binding.inspection
         return phase
           ? preview.previewLifecycle(phase, to, reply.definition)
           : preview.previewComposition(from, to, transitions, reply.definition)
+      }
+
+      const operations: PreviewOperation[] = []
+      const masks = new Map<string, Animation>()
+      const covered = new Set<object>()
+      const end = () => {
+        for (const mask of masks.values()) {
+          mask.cancel()
+        }
+        for (const operation of operations) {
+          operation.end()
+        }
+        for (const member of this.group) {
+          member.overlay.hide()
+        }
+      }
+      try {
+        // Each live inspection owns just one preview. Reconstruct all members of a
+        // repeated root together so its live endpoints cannot show through a fade.
+        const order = this.group.toSorted(
+          (a, b) =>
+            a.record.depth - b.record.depth ||
+            Number(b.record === record) - Number(a.record === record),
+        )
+        for (const { record: item, inspection: memberInspection, overlay } of order) {
+          const definition = item === record ? reply.definition : memberInspection.definition
+          const live = this.entries.get(item.instanceId)
+          const shared = this.group.some(
+            (other) => other.record !== item && other.record.instanceId === item.instanceId,
+          )
+          const useLive =
+            live &&
+            !shared &&
+            !covered.has(item.tree.identity) &&
+            live.binding.inspection.matchesReceivers?.(item.receivers) &&
+            Object.entries(item.inputs).every(
+              ([key, value]) => live.binding.runtime.environment.values()[key] === value,
+            )
+          if (!useLive) {
+            const root = live?.binding.inspection.targetElement?.(ROOT_TARGET)
+            if (shared && root && !masks.has(item.instanceId)) {
+              const mask = root.animate([{ opacity: 0 }, { opacity: 0 }], {
+                duration: 1,
+                fill: 'both',
+              })
+              mask.pause()
+              masks.set(item.instanceId, mask)
+            }
+            overlay.show()
+            for (const child of overlay.nested) {
+              covered.add(child)
+            }
+          }
+          const preview = useLive ? live.binding.inspection : overlay.inspection
+          operations.push(
+            preview.previewComposition(
+              item.from,
+              item.to,
+              item === record ? transitions : item.transitions,
+              definition,
+              item.phase,
+              recordedStarts(item, definition),
+            ),
+          )
+        }
+        // Authored holds are already in the tracks. Snapshot timestamps include capture overhead.
+        return {
+          seek(time: number) {
+            for (const operation of operations) {
+              operation.seek(time)
+            }
+          },
+          end,
+        }
       } catch (error) {
-        this.#overlay?.hide()
+        end()
         throw error
       }
     }
@@ -486,7 +631,9 @@ export class EditorController {
     }
     this.previewActive = true
     this.errorMessage = ''
-    this.message = 'Previewing this instance only. Source is unchanged.'
+    this.message = this.historical
+      ? 'Previewing history. Saving updates the shared source.'
+      : 'Previewing this instance only. Source is unchanged.'
     this.#notify()
 
     return reply
@@ -499,7 +646,6 @@ export class EditorController {
   }
 
   #restoreSelected() {
-    this.#overlay?.hide()
     this.previewActive = false
     this.#preview?.operation.end()
     this.#preview = undefined
@@ -530,7 +676,10 @@ export class EditorController {
   }
 
   sourceChanged(sourceId: string) {
-    if (this.selected?.sourceId !== sourceId) {
+    if (
+      this.selected?.sourceId !== sourceId &&
+      !this.group.some((member) => member.record.sourceId === sourceId)
+    ) {
       return
     }
 
@@ -633,12 +782,23 @@ export class EditorController {
         return
       }
 
+      for (const member of this.group) {
+        if (
+          member.record.sourceId === selected.sourceId &&
+          member.record.name === current.definition.name
+        ) {
+          member.inspection = current
+        }
+      }
       this.inspection = current
       this.draft = []
       this.#pendingCommit = undefined
       this.stale = false
       this.#restoreSelected()
       this.errorMessage = ''
+      if (this.historical && !this.history.includes(this.historical)) {
+        await this.select('')
+      }
       this.message = 'Saved to source. All shared instances are synchronized.'
       this.#notify()
     } finally {

@@ -1,3 +1,4 @@
+import type { PresenceOperation } from '../features/presence/presence-operation.ts'
 import type {
   DeriveLayerResolution,
   EvaluatedLayer,
@@ -47,6 +48,11 @@ export interface FeatureAppContext {
 }
 
 export interface AppFeature {
+  /** The first app provider wraps synchronous inputs and constructs deferred presence operations. */
+  readonly updates?: {
+    readonly Operation: typeof PresenceOperation
+    wrap<T>(apply: (inputs: T) => void): (inputs: T) => void
+  }
   bindTarget?(target: FeatureTarget): Cleanup | void
   beforeUnbindTarget?(element: HTMLElement): void
   /** Undefined defers to DOM ancestry. An empty result waits for a root on the same route. */

@@ -1,5 +1,5 @@
 import toggle from '../../../../fixtures/toggle.json'
-import { expect, it, afterEach, vi } from 'vite-plus/test'
+import { assert, expect, it, afterEach, vi } from 'vite-plus/test'
 import { createApp, nextTick, type App } from 'vue'
 import {
   decodeBundle,
@@ -43,21 +43,28 @@ async function mount(
   definition = motion,
   inputs: Record<string, unknown> = {},
   root: HTMLElement = document.createElement('div'),
+  update?: () => object | undefined,
+  saved = definition,
 ) {
   const panel = document.createElement('div')
   document.body.append(root, panel)
   const diagnostics: RuntimeDiagnostic[] = []
-  const controller = new EditorController(async (request) => ({
-    hash: 'original',
-    definition,
-    fields: [],
-    sequence: request.sequence,
-  }))
+  let committed = false
+  const controller = new EditorController(async (request) => {
+    committed ||= request.action === 'commit'
+    return {
+      hash: 'original',
+      definition: committed ? saved : definition,
+      fields: [],
+      sequence: request.sequence,
+    }
+  })
   const assembly = assembleRuntime(
     definition,
     { ...inputs, active: false },
     (d) => diagnostics.push(d),
-    controller.record,
+    (inspection, browser, previous, effects, phase) =>
+      controller.record(inspection, browser, previous, effects, phase, update?.()),
   )
   const { runtime, executor, inspection } = assembly
   const binding = {
@@ -137,7 +144,7 @@ it('replays a live run, switches to a snapshot on resize and releases on dismiss
   await controller.previewComposition(record.from, record.to)
   expect(controller.selected?.binding.bounds()).toBeUndefined()
   controller.sourceChanged('fixture')
-  await nextTick()
+  await vi.waitFor(() => expect(controller.inspection).toBeDefined())
   expect(controller.historical).toBe(record)
   await controller.cancel()
   row.click()
@@ -158,7 +165,9 @@ it('drops obsolete inspections and evicts old runs while protecting edits', asyn
   for (let i = 0; i < 51; i++) {
     await change(i % 2 !== 0)
   }
-  expect(controller.history.at(-1)).toBe(first)
+  expect(controller.history).toHaveLength(2)
+  expect(controller.history).not.toContain(first)
+  expect(controller.historical).toBe(first)
   controller.setDraft([])
   await change()
   expect(controller.historical).toBeUndefined()
@@ -231,7 +240,8 @@ it.each(['enter', 'leave'] as const)(
       ],
     }
     const definition = { ...motion, [phase]: lifecycle }
-    const { assembly, controller } = await mount(definition)
+    const update = {}
+    const { assembly, controller, change } = await mount(definition, {}, undefined, () => update)
     const operation = new PresenceOperation([assembly.capturePresence(phase, [ROOT_TARGET])], phase)
     operation.initialize()
     operation.play()
@@ -239,6 +249,11 @@ it.each(['enter', 'leave'] as const)(
     const [record] = controller.history
     expect(record.phase).toBe(phase)
     expect(recordedStarts(record, motion)[0].value).toBeUndefined()
+    if (phase === 'enter') {
+      await change()
+      await controller.select(controller.history[0].id)
+      await nextTick()
+    }
     await controller.select(record.id)
     await controller.previewComposition(record.from, record.to, [], phase)
     controller.seek(250)
@@ -323,7 +338,8 @@ it('captures guarded state changes, allows edited keyframes and rejects removed 
   )
   const track = document.createElement('div')
   const thumb = document.createElement('div')
-  track.append(thumb)
+  const sibling = document.createElement('div')
+  track.append(thumb, sibling)
   document.body.append(track)
   cleanup.push(() => {
     runtime.dispose()
@@ -348,6 +364,33 @@ it('captures guarded state changes, allows edited keyframes and rejects removed 
   expect(record.transitions).toEqual([{ layer: 'toggle', index: 0 }])
   checkCandidate(record, definition)
   await controller.select(record.id)
+  const isolated = restore(
+    {
+      ...record,
+      receivers: record.receivers.map((item) => ({ ...item, animated: item.target === 'thumb' })),
+    },
+    definition,
+    console.warn,
+  )
+  isolated.show()
+  const child = isolated.inspection.targetElement?.('thumb')
+  assert(child)
+  expect(getComputedStyle(child).visibility).toBe('visible')
+  expect(getComputedStyle(child.nextElementSibling!).visibility).toBe('hidden')
+  isolated.dispose()
+
+  const backdrop = restore(
+    { ...record, receivers: record.receivers.map((item) => ({ ...item, animated: false })) },
+    definition,
+    console.warn,
+    [record],
+  )
+  backdrop.show()
+  const covered = backdrop.inspection.targetElement?.('thumb')
+  assert(covered)
+  expect(getComputedStyle(covered).visibility).toBe('hidden')
+  backdrop.dispose()
+
   const edited = record.initial.map((item) => ({ ...item, value: undefined }))
   const operation = inspection.previewComposition(
     record.from,
@@ -421,9 +464,7 @@ it('reports a missing property during replay and a failed HMR inspection', async
 
   delete record.inputs.active
   controller.sourceChanged('fixture')
-  await nextTick()
-  await nextTick()
-  expect(controller.errorMessage).toContain('unsupported input')
+  await vi.waitFor(() => expect(controller.errorMessage).toContain('unsupported input'))
   expect(errors).toHaveBeenCalled()
   errors.mockRestore()
 })
@@ -487,4 +528,157 @@ it('captures parameterless presence without synthesizing inputs', async () => {
   await nextTick()
   expect(controller.history[0].inputs).toEqual({})
   leave.cancel('owner-teardown')
+})
+
+it('keeps all members of only the latest matching group as counts change', async () => {
+  let token = {}
+  const { controller, change, panel } = await mount(motion, {}, undefined, () => token)
+  await change()
+  await change(false)
+  const history = panel.querySelector('section[aria-label="History"]')!
+  history.querySelector('button')!.click()
+  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
+  expect(controller.group).toHaveLength(2)
+
+  token = {}
+  await change()
+  await change(false)
+  await change()
+  expect(controller.history).toHaveLength(3)
+  expect(history.querySelectorAll('button')).toHaveLength(1)
+  history.querySelector('button')!.click()
+  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
+  expect(controller.group).toHaveLength(3)
+  controller.sourceChanged('unrelated')
+  expect(controller.stale).toBe(false)
+  expect(document.querySelectorAll('body > [inert]')).toHaveLength(3)
+
+  const member = panel.querySelectorAll<HTMLButtonElement>('[data-testid="history-member"]')[1]
+  member.click()
+  await vi.waitFor(() => expect(controller.historical).toBe(controller.history[1]))
+  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
+  controller.history[2].instanceId = 'another'
+  await controller.select(controller.history[2].id)
+  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
+  expect(document.querySelectorAll('body > [inert]')).toHaveLength(3)
+
+  controller.setDraft([{ op: 'timing', path: 'base', value: '200' }])
+  token = {}
+  await change(false)
+  await change()
+  expect(controller.history).toHaveLength(2)
+  expect(controller.group).toHaveLength(3)
+  await controller.commit()
+  expect(controller.group).toHaveLength(0)
+  expect(controller.draft).toHaveLength(0)
+
+  delete controller.history[1].inputs.active
+  await expect(controller.select(controller.history[0].id)).rejects.toThrow('unsupported input')
+  expect(controller.group).toHaveLength(0)
+  expect(document.querySelectorAll('body > [inert]')).toHaveLength(0)
+})
+
+it('drops a whole oversized update without leaving a partial occurrence', async () => {
+  let token = {}
+  const { controller, change } = await mount(motion, {}, undefined, () => token)
+  await change()
+  const original = controller.history[0]
+  token = {}
+  await Promise.all(Array.from({ length: 52 }, (_, i) => change(i % 2 !== 0)))
+  await change(false)
+  expect(controller.history).toEqual([original])
+})
+
+it('refreshes peer durations after a shared save and reports invalid peer compositions', async () => {
+  const token = {}
+  const saved = {
+    ...motion,
+    layers: motion.layers.map((layer) => ({ ...layer, timing: { ...timing, durationMs: 200 } })),
+  }
+  const { controller, change, panel, binding } = await mount(
+    motion,
+    {},
+    undefined,
+    () => token,
+    saved,
+  )
+  await change()
+  await change(false)
+  controller.observe('unmount', binding)
+  const [first, peer] = controller.history
+  peer.instanceId = 'other'
+  await controller.select(first.id)
+  await vi.waitFor(() =>
+    expect(panel.querySelector('input[aria-label="Playhead"]')?.getAttribute('max')).toBe('500'),
+  )
+  controller.setDraft([{ op: 'timing', path: 'base', value: '200' }])
+  await controller.commit()
+  await vi.waitFor(() =>
+    expect(panel.querySelector('input[aria-label="Playhead"]')?.getAttribute('max')).toBe('200'),
+  )
+
+  peer.sourceId = 'different-source'
+  const other = controller.group[1]
+  const before = other.inspection
+  await controller.commit()
+  expect(other.inspection).toBe(before)
+  peer.to = { layers: { removed: true }, states: {} }
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await controller.select(first.id)
+    await vi.waitFor(() => expect(panel.textContent).toContain('Invalid composition'))
+    expect(controller.previewActive).toBe(false)
+  } finally {
+    errors.mockRestore()
+  }
+})
+
+it('restores a mounted child above the masked parent and ignores unpublished instances', async () => {
+  const token = {}
+  const { controller, change, root } = await mount(motion, {}, undefined, () => token)
+  const child = document.createElement('div')
+  child.textContent = 'Child'
+  root.append(child)
+  const { runtime, executor, inspection } = assembleRuntime(
+    motion,
+    { active: false },
+    console.warn,
+    (preview, browser, previous, effects, phase) =>
+      controller.record(preview, browser, previous, effects, phase, token),
+  )
+  cleanup.push(() => runtime.dispose())
+  executor.bind([[ROOT_TARGET, child]])
+  runtime.updateParameters({ active: true })
+  await nextTick()
+  expect(controller.history).toHaveLength(0)
+
+  controller.observe('mount', {
+    runtime,
+    inspection,
+    definition: motion,
+    source: 'fixture',
+    label: 'child',
+    bounds: () => child.getBoundingClientRect(),
+  })
+  await change()
+  await change(false)
+  runtime.updateParameters({ active: false })
+  await nextTick()
+  const live = root.getAnimations()
+  await controller.select(controller.history[0].id)
+  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
+  controller.seek(250)
+  const clone = controller.group[0].overlay.inspection.targetElement?.(ROOT_TARGET)
+  assert(clone)
+  expect(clone.checkVisibility({ opacityProperty: true })).toBe(true)
+  expect(getComputedStyle(root).opacity).toBe('0')
+  expect(document.querySelectorAll('body > [inert]')).toHaveLength(3)
+
+  const { from, to, transitions } = controller.history[0]
+  await controller.previewComposition(from, to, transitions)
+  expect(getComputedStyle(root).opacity).toBe('0')
+  controller.endPreview()
+  expect(root.getAnimations().filter((animation) => !live.includes(animation))).toHaveLength(0)
+  expect(Number(getComputedStyle(root).opacity)).toBeGreaterThan(0)
+  expect(document.querySelectorAll('body > [inert]')).toHaveLength(0)
 })

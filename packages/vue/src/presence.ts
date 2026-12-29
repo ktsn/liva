@@ -1,6 +1,8 @@
+import { operationKey } from './operation-key.ts'
 import {
   type Component,
   defineComponent,
+  inject,
   h,
   onBeforeUnmount,
   Transition,
@@ -16,6 +18,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {
+    const Operation = inject(operationKey, PresenceOperation)
     const entries = new Map<unknown, PresenceEntry>()
     const retained = new Set<PresenceEntry>()
     const item = (key: unknown) => {
@@ -37,7 +40,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
 
       const captures = entry.capture(phase)
       const previous = entry.session
-      const operation = new PresenceOperation(captures, phase)
+      const operation = new Operation(captures, phase)
 
       entry.leaving = phase === 'leave'
       entry.session = operation
@@ -80,7 +83,12 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
       void session.finished.then(complete)
       session.play()
     }
-    const cancel = (element: Element) => find(element)?.cancel('superseded')
+    const cancel = (element: Element) => {
+      // Vue calls the cancellation hook immediately before the opposite before-hook.
+      // Leave the displayed value available for that synchronous handoff.
+      const session = find(element)?.session
+      queueMicrotask(() => session?.cancel('superseded'))
+    }
 
     onBeforeUnmount(() => {
       for (const entry of retained) {

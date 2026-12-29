@@ -84,51 +84,89 @@ const expanded = ref<string[]>([])
 const selected = ref<{ target: string; property: string; offset?: number; pending?: boolean }>()
 const busy = ref(false)
 let generation = 0
+const group = props.controller.group
+
+function timelineTracks(
+  preview: typeof selectedBinding.inspection,
+  definition: Definition,
+  before: Composition,
+  after: Composition,
+  transitions: readonly CompositionTransition[],
+  lifecycle?: LifecyclePhase,
+) {
+  if (lifecycle) {
+    const captured = preview.inspectLifecycle(lifecycle, after, definition)
+    return compositionLifecycleTracks(
+      definition.name,
+      lifecycle,
+      captured.presentation,
+      captured.transition,
+    )
+  }
+
+  return compositionTimelineTracks(
+    preview.inspectComposition(before, undefined, [], definition),
+    preview.inspectComposition(after, before, transitions, definition),
+  )
+}
+
+function recordedTracks(all: TimelineTrack[], item: NonNullable<typeof recording>) {
+  return all.filter((track) =>
+    item.initial.some(
+      (initial) => initial.target === track.target && initial.property === track.property,
+    ),
+  )
+}
+
+function lengthOf(rows: TimelineTrack[]) {
+  return Math.max(0, ...rows.map((track) => track.duration))
+}
+
 const timelineResult = computed(() => {
   try {
-    const inspection = selectedInspection.value
-    const before = compositionFrom.value
-    const after = compositionTo.value
-
-    if (phase.value) {
-      const captured = inspection.inspectLifecycle(phase.value, after, model.value)
-      return {
-        tracks: compositionLifecycleTracks(
-          model.value.name,
-          phase.value,
-          captured.presentation,
-          captured.transition,
-        ),
+    const all = timelineTracks(
+      selectedInspection.value,
+      model.value,
+      compositionFrom.value,
+      compositionTo.value,
+      identities.value,
+      phase.value,
+    )
+    const rows = recording ? recordedTracks(all, recording) : all
+    const lengths = group.map(({ record, inspection, overlay }) => {
+      if (record === recording) {
+        return lengthOf(rows)
       }
-    }
-
-    return {
-      tracks: compositionTimelineTracks(
-        inspection.inspectComposition(before, undefined, [], model.value),
-        inspection.inspectComposition(after, before, identities.value, model.value),
-      ),
-    }
+      const other = timelineTracks(
+        overlay.inspection,
+        inspection.definition,
+        record.from,
+        record.to,
+        record.transitions,
+        record.phase,
+      )
+      return lengthOf(recordedTracks(other, record))
+    })
+    return { tracks: rows, durations: lengths }
   } catch (error) {
-    return { tracks: [], error }
+    return { tracks: [], durations: group.map(() => 0), error }
   }
 })
-const tracks = computed(() => {
-  const all = timelineResult.value.tracks
-  return recording
-    ? all.filter((track) =>
-        recording.initial.some(
-          (item) => item.target === track.target && item.property === track.property,
-        ),
-      )
-    : all
-})
-
-const duration = computed(() => Math.max(0, ...tracks.value.map((track) => track.duration)))
+const tracks = computed(() => timelineResult.value.tracks)
+const durations = computed(() => timelineResult.value.durations)
+const duration = computed(() => Math.max(lengthOf(tracks.value), ...durations.value))
 const { time, playing, speed, loop, stop, seek, play, setPreferences } = usePlayback(
   props.controller,
   duration,
   prepare,
 )
+onMounted(() => {
+  if (recording && !timelineResult.value.error) {
+    loop.value = false
+    void play()
+  }
+})
+
 const roundedDuration = computed(() => Math.round(duration.value))
 const timelineLabelWidth = 190
 
@@ -537,7 +575,7 @@ onScopeDispose(() => {
 <template>
   <p v-if="timelineResult.error" role="alert">{{ String(timelineResult.error) }}</p>
   <Teleport :to="timelineHost" :disabled="!timelineHost">
-    <div class="playback">
+    <div class="playback" :class="{ historical: recording }">
       <CompositionSelectors
         v-if="!recording"
         :layers="layers"
@@ -709,6 +747,24 @@ onScopeDispose(() => {
               />
             </div>
           </div>
+          <template v-if="group.length > 1">
+            <AppButton
+              v-for="({record}, index) in group"
+              :key="record.id"
+              class="target-row"
+              data-testid="history-member"
+              :aria-pressed="record === recording"
+              :disabled="!!controller.draft.length || busy"
+              @click="record !== recording && controller.select(record.id).catch(report)"
+            >
+              <span class="target-name"
+              >{{ index + 1 }} · {{ record.name }} {{ record.phase }} · {{ record.initial[0].target }}</span>
+              <span class="summary"><i
+                  class="motion-band"
+                  :style="{ inlineSize: (durations[index] / extent) * 100 + '%' }"
+                /></span>
+            </AppButton>
+          </template>
           <template v-for="target in targets" :key="target">
             <AppButton
               class="target-row"
@@ -832,6 +888,10 @@ onScopeDispose(() => {
   display: grid;
   grid-template-rows: auto auto minmax(80px, 1fr);
   block-size: 100%;
+
+  &.historical {
+    grid-template-rows: auto minmax(80px, 1fr);
+  }
 }
 
 .timeline {
@@ -1007,6 +1067,14 @@ onScopeDispose(() => {
   z-index: 8;
   clip-path: inset(0 0 0 calc(var(--scroll-left) - 10px));
   pointer-events: none;
+}
+
+.motion-band {
+  display: block;
+  margin-block-start: 10px;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--liva-playhead);
 }
 
 .summary span {

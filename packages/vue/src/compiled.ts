@@ -1,3 +1,4 @@
+import { operationKey } from './operation-key.ts'
 import {
   isVNode,
   nextTick,
@@ -185,9 +186,9 @@ interface ResolveComponentFeatures<Runtime extends ResolvedMotionRuntime> {
 
 /** Vue integration for compiled or manually assembled Motion components. */
 export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
-  const appFeatures = options.features ?? []
+  const appFeatures = resolveFeatures(options.features ?? [])
   return createPlugin(
-    options,
+    { ...options, features: appFeatures },
     {
       root: (component, name) =>
         resolveFeatures([...(component.livaFeatures?.[name] ?? []), ...appFeatures]),
@@ -237,7 +238,7 @@ export function createGeneratedLivaPlugin(): ObjectPlugin {
 }
 
 function createPlugin<Runtime extends ResolvedMotionRuntime>(
-  options: DiagnosticOptions,
+  options: PluginOptions,
   features: ResolveComponentFeatures<Runtime>,
   prepare?: PrepareObservation<Runtime>,
 ): ObjectPlugin {
@@ -399,6 +400,13 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }
 
         return installed
+      }
+
+      // App-wide hooks must be ready before the first boundary mounts.
+      // Component features are still installed on demand.
+      const updates = options.features?.map(installFeature).find((hooks) => hooks?.updates)?.updates
+      if (updates) {
+        app.provide(operationKey, updates.Operation)
       }
 
       const bindFeatureTarget = (
@@ -604,7 +612,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           return
         }
 
-        const apply = (inputs: Record<string, unknown>) => {
+        const applyInputs = (inputs: Record<string, unknown>) => {
           const record = roots.get(element)
 
           if (record) {
@@ -618,6 +626,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
         }
 
+        const apply = updates?.wrap(applyInputs) ?? applyInputs
         const value = motionInputs(binding)
         const inputs = value === undefined ? {} : value
         const parameters = definition.parameters

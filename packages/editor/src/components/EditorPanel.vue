@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { occurrences } from '../history.ts'
 import AppButton from './common/AppButton.vue'
 import { computed, onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
 import type { EditorController } from '../controller.ts'
@@ -88,6 +89,14 @@ function snapshot() {
 
 // Keep runtime and DOM objects out of Vue's deep reactive proxies.
 const state = shallowRef(snapshot())
+const rows = computed(() =>
+  occurrences(state.value.history).map((latest) => {
+    const active = latest.some((item) => item.id === state.value.selectedId)
+    const phases = [...new Set(latest.map((item) => item.phase).filter(Boolean))]
+    return { latest, active, item: latest[0], phases }
+  }),
+)
+
 // The controller keeps a removed selection during remounts. Keep the list reachable in the meantime.
 const tabStop = computed(() =>
   Math.max(
@@ -199,14 +208,16 @@ onScopeDispose(() => {
         <section aria-label="History" class="history">
           <strong class="history-title">History</strong>
           <ul class="instance">
-            <li v-for="item in state.history" :key="item.id">
+            <li v-for="{ item, latest, active, phases } in rows" :key="item.id">
               <AppButton
                 class="motion"
-                :aria-pressed="item.id === state.selectedId"
-                @click="select(item.id === state.selectedId ? '' : item.id)"
+                :aria-pressed="active"
+                @click="select(active ? '' : item.id)"
               >
-                {{ item.name }}
+                <span
+                >{{ item.name }}{{ latest.length > 1 ? ' +' + (latest.length - 1) : '' }}</span>
                 <span class="component-name">{{ item.label }}</span>
+                <span v-if="phases.length" class="direction">{{ phases.join(' + ') }}</span>
               </AppButton>
             </li>
           </ul>
@@ -298,6 +309,11 @@ onScopeDispose(() => {
 .history-title {
   display: block;
   padding: 10px 12px;
+}
+
+.direction {
+  color: var(--liva-text-muted);
+  font-size: 11px;
 }
 
 .component-name {
