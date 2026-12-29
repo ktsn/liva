@@ -270,6 +270,55 @@ fn keeps_comment_groups_with_their_state_declarations() {
 }
 
 #[test]
+fn formats_layer_targets_without_indenting_following_siblings() {
+    check(
+        "motion a{layer b{icon{opacity:1}}}",
+        "motion a {\n  layer b {\n    icon {\n      opacity: 1\n    }\n  }\n}",
+    );
+
+    let source = "motion a{layer base{scale:1;icon{opacity:1}label, badge{opacity:.5;translate:1px  2px;}\n// base\ncolor:red;}}";
+    let expected = "motion a {
+  layer base {
+    scale: 1
+
+    icon {
+      opacity: 1
+    }
+
+    label, badge {
+      opacity: .5
+      translate: 1px  2px
+    }
+
+    // base
+    color: red
+  }
+}";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    let unresolved = "motion a{layer b{icon{opacity:${missing}}}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  layer b {\n    icon {\n      opacity: ${missing}\n    }\n  }\n}",
+    );
+}
+
+#[test]
 fn formats_layer_states_without_indenting_following_siblings() {
     let source = "motion a{layer base{state off initial{\n\n}state on{ opacity:.75;translate:1px  2px;}transition off -> on when true;transition on -> off when false;state other{}scale:1;}layer next{color:red}}";
     let expected = "motion a {
@@ -733,7 +782,14 @@ fn skips_the_entire_document_with_a_reason() {
             "motion a{layer b{transition idle -> on;initial:1}}",
             "unsupported",
         ),
-        ("motion a{layer b{icon{opacity:1}}}", "unsupported"),
+        ("motion a{layer b{icon{opacity ~> {}}}}", "unsupported"),
+        (
+            "motion a{layer b{icon{width := controller}}}",
+            "unsupported",
+        ),
+        ("motion a{layer b{icon{$layout: size}}}", "unsupported"),
+        ("motion a{layer b{icon{opacity:1 @instant}}}", "unsupported"),
+        ("motion a{layer b{icon{\n// keep\nopacity:1}}}", "comment"),
         ("motion a{layer b{opacity:1 @instant}}", "unsupported"),
         ("motion a{layer b{width := link(input: x)}}", "unsupported"),
         ("motion a{$layout: size}", "unsupported"),
