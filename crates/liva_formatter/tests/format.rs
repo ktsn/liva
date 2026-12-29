@@ -262,6 +262,43 @@ fn formats_conditional_layer_states_without_changing_the_guard_or_diagnostics() 
 }
 
 #[test]
+fn formats_unguarded_directional_layer_blocks_without_changing_diagnostics() {
+    let source = "motion a{layer base{state off initial{}state on{}state other{}transition off, other -> on{--value:fn(a;b);opacity:.75;}transition * -> off{}\n// keep\nscale:1;}}";
+    let expected = "motion a {
+  layer base {
+    state off initial {
+    }
+
+    state on {
+    }
+
+    state other {
+    }
+
+    transition off, other -> on {
+      --value: fn(a;b)
+      opacity: .75
+    }
+
+    transition * -> off {
+    }
+
+    // keep
+    scale: 1
+  }
+}";
+
+    assert!(
+        compile(source, false)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "semantic.layer-transition")
+    );
+
+    check(source, expected);
+}
+
+#[test]
 fn formats_guarded_layer_transition_blocks_between_siblings() {
     let source = "motion a(x: number){layer base{state off initial{opacity:0;scale:1}state on{}transition off -> on when x  >  0{ opacity:.75;scale:${x  +  1}  2;}transition on -> off when x < 0{ }transition * -> off when false;scale:1;}layer next{color:red}}";
     let expected = "motion a(x: number) {
@@ -502,7 +539,7 @@ fn skips_the_entire_document_with_a_reason() {
         ),
         ("motion a{layer b{state off{/* keep */}}}", "comment"),
         ("motion a{layer b{state off initial{}}", "syntax"),
-        ("motion a{layer b{transition idle -> on{}}}", "unsupported"),
+        ("motion a{layer b{transition{}}}", "unsupported"),
         ("motion a{transition idle -> on when true{}}", "syntax"),
         ("motion a{layer b{scale ~> {}}}", "unsupported"),
         ("motion a{layer b{state idle{scale ~> {}}}}", "unsupported"),
