@@ -473,6 +473,62 @@ fn formats_empty_tracks_without_indenting_following_siblings() {
 }
 
 #[test]
+fn formats_empty_layout_tracks_in_directional_transitions() {
+    let source = "motion a{layer b{$layout:position;state idle initial{opacity:1;scale:1}state on{}transition idle -> on when true{opacity:0;$layout~>{\n}scale:2;}}}";
+    let expected = "motion a {
+  layer b {
+    $layout: position
+
+    state idle initial {
+      opacity: 1
+      scale: 1
+    }
+
+    state on {
+    }
+
+    transition idle -> on when true {
+      opacity: 0
+
+      $layout ~> {
+      }
+
+      scale: 2
+    }
+  }
+}";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    let unresolved = "motion a{layer b{transition idle -> on when true{$layout ~> {}}}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {
+  layer b {
+    transition idle -> on when true {
+      $layout ~> {
+      }
+    }
+  }
+}",
+    );
+}
+
+#[test]
 fn bodyless_transitions_leave_following_items_at_their_original_depth() {
     let source = "motion slide(x: number){layer base{opacity:1;transition idle -> on when x  >  0  ;transition * -> idle;scale:2;--a:fn(a;b)}layer next{color:red}}";
     let expected = "motion slide(x: number) {
@@ -633,7 +689,20 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{scale ~> {}}}", "unsupported"),
         ("motion a{layer b{state idle{scale ~> {}}}}", "unsupported"),
         (
-            "motion a{layer b{transition idle -> on when true{$layout ~> {}}}}",
+            "motion a{layer b{transition idle -> on when true{$layout ~> {100%:size}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{@instant $layout ~> {}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{$layout ~> {/* keep */}}}}",
+            "comment",
+        ),
+        ("motion a{layer b{$layout ~> {}}}", "unsupported"),
+        (
+            "motion a{layer b{state idle{$layout ~> {}}}}",
             "unsupported",
         ),
         (
