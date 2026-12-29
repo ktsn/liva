@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { historyRows } from '../history.ts'
+import AppSelect from './common/AppSelect.vue'
 import AppButton from './common/AppButton.vue'
 import { computed, onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
 import type { EditorController } from '../controller.ts'
@@ -88,6 +90,15 @@ function snapshot() {
 
 // Keep runtime and DOM objects out of Vue's deep reactive proxies.
 const state = shallowRef(snapshot())
+const rows = computed(() =>
+  historyRows(state.value.history).map((runs) => {
+    const active = runs.find((group) => group.some((item) => item.id === state.value.selectedId))
+    const latest = runs[0]
+    const phases = [...new Set(latest.map((item) => item.phase).filter(Boolean))]
+    return { latest, active, runs, item: latest[0], phases }
+  }),
+)
+
 // The controller keeps a removed selection during remounts. Keep the list reachable in the meantime.
 const tabStop = computed(() =>
   Math.max(
@@ -199,15 +210,33 @@ onScopeDispose(() => {
         <section aria-label="History" class="history">
           <strong class="history-title">History</strong>
           <ul class="instance">
-            <li v-for="item in state.history" :key="item.id">
+            <li
+              v-for="{ item, latest, active, runs, phases } in rows"
+              :key="item.id"
+              class="history-row"
+            >
               <AppButton
                 class="motion"
-                :aria-pressed="item.id === state.selectedId"
-                @click="select(item.id === state.selectedId ? '' : item.id)"
+                :aria-pressed="!!active"
+                @click="select(active === latest ? '' : item.id)"
               >
-                {{ item.name }}
+                <span
+                >{{ item.name }}{{ latest.length > 1 ? ' +' + (latest.length - 1) : '' }}</span>
                 <span class="component-name">{{ item.label }}</span>
+                <span v-if="phases.length" class="direction">{{ phases.join(' + ') }}</span>
               </AppButton>
+              <AppSelect
+                v-if="runs.length > 1"
+                aria-label="Recording"
+                class="occurrence"
+                compact
+                :value="active?.[0].id ?? latest[0].id"
+                @change="select(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="(run, index) in runs" :key="run[0].id" :value="run[0].id">
+                  {{ index === 0 ? 'Latest' : '#' + (runs.length - index) }} · {{ run.length }} motions
+                </option>
+              </AppSelect>
             </li>
           </ul>
         </section>
@@ -291,6 +320,17 @@ onScopeDispose(() => {
   overflow-wrap: anywhere;
 }
 
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.occurrence {
+  max-inline-size: 43%;
+  text-overflow: ellipsis;
+}
+
 .history {
   border-block-start: 1px solid var(--liva-border-panel);
 }
@@ -298,6 +338,11 @@ onScopeDispose(() => {
 .history-title {
   display: block;
   padding: 10px 12px;
+}
+
+.direction {
+  color: var(--liva-text-muted);
+  font-size: 11px;
 }
 
 .component-name {

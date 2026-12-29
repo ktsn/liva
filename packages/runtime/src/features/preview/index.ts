@@ -27,6 +27,7 @@ export type PlaybackObserver = (
   previous: LayerResolution,
   effects: readonly ActiveTrack[],
   phase?: 'enter' | 'leave',
+  update?: object,
 ) => void
 
 /** Prepares a fixed set of candidate capabilities shared by every inspected Motion. */
@@ -43,7 +44,7 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
 
   return {
     id: 'preview',
-    setupApp(_context: FeatureAppContext) {
+    setupApp(context: FeatureAppContext) {
       return {
         setupMotion({ browser }: MotionContext) {
           const preview = new PreviewExecution(browser)
@@ -71,7 +72,7 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
 
                     for (const [owner, run] of runs) {
                       const phase = owner ? (owner.retainOnDispose ? 'leave' : 'enter') : undefined
-                      observe(inspection, browser, previous, run, phase)
+                      observe(inspection, browser, previous, run, phase, context.currentUpdate?.())
                     }
                   } catch (error) {
                     browser.report({ code: 'runtime.history', message: String(error), error })

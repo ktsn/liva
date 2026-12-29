@@ -6,6 +6,8 @@ const visible = ref(false)
 const pressed = ref(false)
 const changed = ref(false)
 const mounted = ref(true)
+const open = ref(false)
+const loaded = ref(false)
 </script>
 
 <template>
@@ -22,6 +24,11 @@ const mounted = ref(true)
   <Transition>
     <div v-if="mounted"><Presence /></div>
   </Transition>
+  <button @click="open = !open">Toggle dialog</button>
+  <button @click="loaded = true">Resolve request</button>
+  <div v-show="open" id="shade" v-liva:shade>Shade</div>
+  <div v-show="open" id="sheet" v-liva:sheet>Sheet</div>
+  <div v-if="loaded" v-liva:response>Response</div>
 </template>
 
 <liva lang="liva">
@@ -50,5 +57,32 @@ motion fallback(changed: boolean) {
   @tween(duration: 500)
   layer base { translate: 0px }
   layer changed when changed { translate: var(--offset幅, var(--alias)) }
+}
+
+motion shade {
+  layer base { opacity: 1 }
+  @tween(duration: 800, easing: linear)
+  enter { opacity: 0 }
+  @tween(duration: 500, easing: linear)
+  leave { opacity: 0 }
+}
+
+motion sheet {
+  layer base { opacity: 1 }
+  @tween(duration: 800, easing: linear)
+  enter {
+    opacity ~> {
+      0%: 0
+      25%: 0
+    }
+  }
+  @tween(duration: 500, easing: linear)
+  leave { opacity: 0 }
+}
+
+motion response {
+  layer base { opacity: 1 }
+  @tween(duration: 400)
+  enter { opacity: 0 }
 }
 </liva>

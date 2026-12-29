@@ -1,4 +1,6 @@
+import { historyKey } from './history-update.ts'
 import {
+  inject,
   type Component,
   defineComponent,
   h,
@@ -16,6 +18,8 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {
+    const history = inject(historyKey, undefined)
+    const reservations = new WeakMap<PresenceOperation, (apply: () => void) => void>()
     const entries = new Map<unknown, PresenceEntry>()
     const retained = new Set<PresenceEntry>()
     const item = (key: unknown) => {
@@ -39,6 +43,9 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
       const previous = entry.session
       const operation = new PresenceOperation(captures, phase)
 
+      if (history) {
+        reservations.set(operation, history.reserve())
+      }
       entry.leaving = phase === 'leave'
       entry.session = operation
       operation.initialize(previous)
@@ -78,9 +85,19 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
         }
       }
       void session.finished.then(complete)
-      session.play()
+      const reserved = reservations.get(session)
+      if (reserved) {
+        reserved(() => session.play())
+      } else {
+        session.play()
+      }
     }
-    const cancel = (element: Element) => find(element)?.cancel('superseded')
+    const cancel = (element: Element) => {
+      // Vue calls the cancellation hook immediately before the opposite before-hook.
+      // Leave the displayed value available for that synchronous handoff.
+      const session = find(element)?.session
+      queueMicrotask(() => session?.cancel('superseded'))
+    }
 
     onBeforeUnmount(() => {
       for (const entry of retained) {

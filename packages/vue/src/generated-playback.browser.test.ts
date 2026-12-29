@@ -43,12 +43,16 @@ it('initializes a generated component that declares no feature hooks', async () 
 
   app.config.errorHandler = error
   document.body.append(host)
-  app.mount(host)
+  const mounted = app.mount(host)
 
   try {
     await nextTick()
 
     expect(host.querySelector('span')).toBeInstanceOf(HTMLSpanElement)
+    expect(host.querySelector('div')?.style.opacity).toBe('0.6')
+
+    mounted.$forceUpdate()
+    await nextTick()
     expect(host.querySelector('div')?.style.opacity).toBe('0.6')
 
     motionName.value = 'alternate'

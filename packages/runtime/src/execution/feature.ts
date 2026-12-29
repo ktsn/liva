@@ -41,6 +41,8 @@ export interface FeatureTarget {
 }
 
 export interface FeatureAppContext {
+  /** Present only during playback attributed to a synchronous host update. */
+  readonly currentUpdate?: () => object | undefined
   readonly roots: ReadonlyMap<HTMLElement, FeatureRoot>
   readonly reconcile: () => void
   readonly report: (diagnostic: RuntimeDiagnostic) => void

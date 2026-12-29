@@ -10,7 +10,10 @@ import { standardFeatures } from '@liva-ui/runtime/internal'
 import { createPreviewFeature, type PlaybackObserver } from '@liva-ui/runtime/features/preview'
 import { copyComposition } from './compositions.ts'
 
+// Root identities are shared across snapshots without retaining the live DOM.
+const identities = new WeakMap<Element, object>()
 interface Picture {
+  identity: object
   tag: string
   svg: boolean
   attributes: [string, string][]
@@ -88,7 +91,13 @@ function picture(
       }
     }
 
+    let identity = identities.get(element)
+    if (!identity) {
+      identity = {}
+      identities.set(element, identity)
+    }
     return {
+      identity,
       tag: svg ? element.localName : 'div',
       svg,
       attributes: svg
@@ -148,6 +157,10 @@ export function capture(
     return undefined
   }
 
+  let rootDepth = 0
+  for (let ancestor = root.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    rootDepth++
+  }
   const { left, top, width, height } = root.getBoundingClientRect()
   const { definition, layerResolution: next } = browser
   // Ordinary computed styles already resolve var(). Each receiver can override
@@ -237,6 +250,7 @@ export function capture(
       target,
       animated: effects.some((effect) => effect.receiver === id && effect.track.target === target),
     })),
+    depth: rootDepth,
     time: Date.now(),
     duration: Math.max(...effects.map((effect) => effect.durationMs)),
     from: copyComposition(phase ? next.composition : previous.composition),
@@ -265,6 +279,7 @@ export function capture(
 
 export type Recording = NonNullable<ReturnType<typeof capture>> & {
   id: string
+  groupId: string
   instanceId: string
   sourceId: string
   label: string
@@ -321,6 +336,8 @@ export function restore(
   record: Recording,
   definition: Definition,
   report: (diagnostic: RuntimeDiagnostic) => void,
+  siblings?: Recording[],
+  roots = new Set<object>(),
 ) {
   const host = document.createElement('div')
   host.inert = true
@@ -329,7 +346,23 @@ export function restore(
     'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important;contain:strict!important'
   const shadow = host.attachShadow({ mode: 'closed' })
   const elements = new Map<number, HTMLElement>()
-  function build(node: Picture) {
+  const animated = new Set(record.receivers.filter((item) => item.animated).map((item) => item.id))
+  const covered = new Set(
+    siblings?.flatMap((item) =>
+      item.receivers.filter((receiver) => receiver.animated).map((receiver) => receiver.id),
+    ),
+  )
+  const nested = new Set<object>()
+  function build(node: Picture, inside = !!siblings) {
+    const separate = node !== record.tree && roots.has(node.identity)
+    if (separate) {
+      nested.add(node.identity)
+    }
+    // Keep surrounding boxes for layout without painting siblings over other group members.
+    const visible =
+      !separate &&
+      (node.targets.some((target) => animated.has(target.id)) ||
+        (inside && !node.targets.some((target) => covered.has(target.id))))
     const element = node.svg
       ? document.createElementNS('http://www.w3.org/2000/svg', node.tag)
       : document.createElement('div')
@@ -339,13 +372,16 @@ export function restore(
     for (const [name, value] of node.styles) {
       element.style.setProperty(name, value)
     }
+    if (!visible) {
+      element.style.visibility = 'hidden'
+    }
     for (const { id } of node.targets) {
       // Vue's runtime uses HTMLElement for both HTML and SVG style receivers.
       // eslint-disable-next-line typescript/no-unsafe-type-assertion -- BrowserExecutor models SVG and HTML receivers with the same style interface.
       elements.set(id, element as HTMLElement)
     }
     for (const child of node.children) {
-      element.append(typeof child === 'string' ? child : build(child))
+      element.append(typeof child === 'string' ? child : build(child, visible))
     }
     return element
   }
@@ -420,8 +456,18 @@ export function restore(
     return {
       runtime,
       inspection,
+      nested,
       dispose,
       show() {
+        // A leave can collapse the live layout. Cover the recorded bounds once,
+        // including areas now occupied by unrelated siblings outside the root.
+        if (siblings) {
+          host.style.setProperty(
+            'background',
+            `linear-gradient(Canvas, Canvas) ${record.left}px ${record.top}px / ${record.width}px ${record.height}px no-repeat`,
+            'important',
+          )
+        }
         document.body.append(host)
         if (!positioned) {
           // The recorded bounds include the root's own transforms. Measure them
@@ -438,4 +484,50 @@ export function restore(
     dispose()
     throw error
   }
+}
+
+/** Preserve every member, including repeated instances, in newest-first occurrences. */
+export function occurrences(history: Recording[]) {
+  const groups = new Map<string, Recording[]>()
+  for (const item of history) {
+    const group = groups.get(item.groupId)
+    if (group) {
+      group.push(item)
+    } else {
+      groups.set(item.groupId, [item])
+    }
+  }
+  return [...groups.values()]
+}
+
+const changes = (from: Record<string, unknown>, to: Record<string, unknown>) =>
+  [...new Set([...Object.keys(from), ...Object.keys(to)])]
+    .toSorted()
+    .filter((key) => from[key] !== to[key])
+    .map((key) => [key, from[key], to[key]])
+
+function direction(record: Recording) {
+  if (record.phase) {
+    return record.phase
+  }
+  return [
+    changes(record.from.layers, record.to.layers),
+    changes(record.from.states, record.to.states),
+  ]
+}
+
+/** Collapse only the list. Timing, instance identity and multiplicity stay on each occurrence. */
+export function historyRows(history: Recording[]) {
+  const rows = new Map<string, Recording[][]>()
+  for (const group of occurrences(history)) {
+    const members = group.map((item) => JSON.stringify([item.sourceId, item.name, direction(item)]))
+    const key = JSON.stringify([...new Set(members)].toSorted())
+    const row = rows.get(key)
+    if (row) {
+      row.push(group)
+    } else {
+      rows.set(key, [group])
+    }
+  }
+  return [...rows.values()]
 }

@@ -12,9 +12,12 @@ import {
   type DirectiveArguments,
 } from 'vue'
 import { PresenceOperation, type Definition } from '@liva-ui/runtime'
-import { type InstanceBinding } from './compiled.ts'
+import { createGeneratedLivaPlugin, type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
-import { LivaPresenceBoundary, type PresenceEntry } from './presence.ts'
+import { presenceFeature } from '@liva-ui/runtime/features/presence'
+import { tweenFeature } from '@liva-ui/runtime/features/tween'
+import { linearFeature } from '@liva-ui/runtime/features/linear'
+import { livaEntry, LivaPresenceBoundary, type PresenceEntry } from './presence.ts'
 
 const definition: Definition = {
   name: 'fade',
@@ -90,13 +93,20 @@ afterEach(() => {
   host?.remove()
 })
 
-async function mount(persisted: boolean, group = false, motion = definition, rootOnTarget = false) {
+async function mount(
+  persisted: boolean,
+  group = false,
+  motion = definition,
+  rootOnTarget = false,
+  generated = false,
+) {
   const visible = ref(true)
   const revision = ref(0)
   const entries: PresenceEntry[] = []
   const records: { event: string; binding: InstanceBinding }[] = []
   const component = defineComponent({
     livaDefinitions: [motion],
+    ...(generated && { livaFeatures: { fade: [linearFeature, tweenFeature, presenceFeature] } }),
     setup() {
       const root = resolveDirective('liva')!
       const target = resolveDirective('liva-target')!
@@ -151,8 +161,13 @@ async function mount(persisted: boolean, group = false, motion = definition, roo
   host = document.createElement('div')
   document.body.append(host)
   app = createApp(defineComponent({ setup: () => () => [h(component), h(component)] })).use(
-    createTestLivaPlugin({ observe: (event, binding) => records.push({ event, binding }) }),
+    generated
+      ? createGeneratedLivaPlugin()
+      : createTestLivaPlugin({ observe: (event, binding) => records.push({ event, binding }) }),
   )
+  if (generated) {
+    app.directive('liva-entry', livaEntry)
+  }
   app.mount(host)
 
   await nextTick()
@@ -675,3 +690,12 @@ it.each([false, true])(
     expect(errors).toEqual([])
   },
 )
+
+it('plays generated leave hooks without an editor', async () => {
+  const { visible } = await mount(false, false, definition, false, true)
+  await expect.poll(() => host!.querySelector('div')!.getAnimations().length).toBe(0)
+  visible.value = false
+  await nextTick()
+  expect(host!.querySelector('div')!.getAnimations()).toHaveLength(1)
+  await expect.poll(() => host!.querySelector('div')).toBeNull()
+})

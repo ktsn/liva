@@ -1,3 +1,4 @@
+import { historyUpdates, historyKey } from './history-update.ts'
 import {
   isVNode,
   nextTick,
@@ -243,6 +244,10 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 ): ObjectPlugin {
   return {
     install(app: App) {
+      const history = prepare ? historyUpdates() : undefined
+      if (history) {
+        app.provide(historyKey, history)
+      }
       let disposed = false
       // Vue can still deliver already-queued directive hooks after a callback
       // unmounts the application. Those hooks must not reacquire browser owners.
@@ -390,6 +395,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         if (!installed && feature.setupApp) {
           const hooks = feature.setupApp({
             roots,
+            currentUpdate: history?.current,
             reconcile: reconcileNow,
             report,
           })
@@ -608,7 +614,11 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           const record = roots.get(element)
 
           if (record) {
-            record.runtime.updateParameters(inputs)
+            if (history) {
+              history.reserve()(() => record.runtime.updateParameters(inputs))
+            } else {
+              record.runtime.updateParameters(inputs)
+            }
           } else {
             mount(element, binding, current.vnode, owner, component, definition, inputs)
 
