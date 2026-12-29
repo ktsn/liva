@@ -3,6 +3,7 @@ import type { PlaybackObserver } from '@liva-ui/runtime/features/preview'
 import {
   capture,
   occurrences,
+  historyKey,
   checkCandidate,
   recordedStarts,
   restore,
@@ -47,11 +48,6 @@ export class EditorController {
   history: Recording[] = []
   historical?: Recording
   group: { record: Recording; inspection: Inspection; overlay: ReturnType<typeof restore> }[] = []
-  #solo = false
-  setSolo(solo: boolean) {
-    this.#solo = solo
-  }
-
   #overflow = new WeakSet<object>()
   #groups = new WeakMap<object, string>()
   #pending = new Map<string, (() => Recording | undefined)[]>()
@@ -112,28 +108,32 @@ export class EditorController {
         return
       }
       const candidates = [...incoming, ...this.history]
-      // Keep an in-progress edit inside both budgets, even during a burst of new starts.
-      const pinned = this.draft.length || this.#saving ? this.historical?.groupId : undefined
-      const groups = occurrences(candidates)
-      let bytes = 16 * 1024 * 1024
-      let slots = 50
+      // A replaced draft owns its snapshots until editing ends, but is no longer selectable.
+      const pinned = this.draft.length || this.#saving ? this.group.map(({ record }) => record) : []
+      let bytes = 16 * 1024 * 1024 - pinned.reduce((sum, member) => sum + member.bytes, 0)
+      let slots = 50 - pinned.length
       const retained = new Set<string>()
-      for (const group of groups.toSorted(
-        (a, b) => Number(b[0].groupId === pinned) - Number(a[0].groupId === pinned),
-      )) {
-        const size = group.reduce((sum, member) => sum + member.bytes, 0)
-        if (size > bytes || group.length > slots) {
+      const keys = new Set<string>()
+      for (const group of occurrences(candidates)) {
+        const key = historyKey(group)
+        if (keys.has(key)) {
+          continue
+        }
+        const added = group.filter((item) => !pinned.includes(item))
+        const size = added.reduce((sum, member) => sum + member.bytes, 0)
+        if (size > bytes || added.length > slots) {
           if (group[0].groupId === groupId && update) {
             this.#overflow.add(update)
           }
           continue
         }
         bytes -= size
-        slots -= group.length
+        slots -= added.length
+        keys.add(key)
         retained.add(group[0].groupId)
       }
       this.history = candidates.filter((entry) => retained.has(entry.groupId))
-      if (this.historical && !this.history.includes(this.historical)) {
+      if (!pinned.length && this.historical && !this.history.includes(this.historical)) {
         void this.select('')
       }
       this.#notify()
@@ -324,7 +324,6 @@ export class EditorController {
       member.overlay.dispose()
     }
     this.group = []
-    this.#solo = false
     this.historical = this.history.find((item) => item.id === id)
     this.selected = this.entries.get(id)
     this.inspection = undefined
@@ -571,9 +570,6 @@ export class EditorController {
             Number(b.record === record) - Number(a.record === record),
         )
         for (const { record: item, inspection: memberInspection, overlay } of order) {
-          if (this.#solo && item !== record) {
-            continue
-          }
           const definition = item === record ? reply.definition : memberInspection.definition
           const live = this.entries.get(item.instanceId)
           const shared = this.group.some(
@@ -794,13 +790,15 @@ export class EditorController {
           member.inspection = current
         }
       }
-      this.#solo = false
       this.inspection = current
       this.draft = []
       this.#pendingCommit = undefined
       this.stale = false
       this.#restoreSelected()
       this.errorMessage = ''
+      if (this.historical && !this.history.includes(this.historical)) {
+        await this.select('')
+      }
       this.message = 'Saved to source. All shared instances are synchronized.'
       this.#notify()
     } finally {

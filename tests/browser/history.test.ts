@@ -190,7 +190,9 @@ test('isolates a repeated leave and excludes private targets', async ({ page }) 
   await expect(app.locator('body > [inert]')).toHaveCount(0)
 })
 
-test('keeps an edited selection within the last fifty slots during a burst', async ({ page }) => {
+test('keeps the draft and only the latest recording per direction during a burst', async ({
+  page,
+}) => {
   await openEditor(page, '/toggle')
   const app = application(page)
   const toggle = app.getByRole('switch', { name: 'Notifications' })
@@ -233,11 +235,11 @@ test('keeps an edited selection within the last fifty slots during a burst', asy
   })
 
   expect(new Set([burst.pinned, ...burst.starts]).size).toBe(53)
-  expect(burst.retained).toEqual([...burst.starts.slice(0, 49), burst.pinned])
+  expect(burst.retained).toEqual(burst.starts.slice(0, 2))
 
   await expect(rows).toHaveCount(2)
-  await expect(history(page).getByRole('option')).toHaveCount(50)
-  await expect(rows.first()).toHaveAttribute('aria-pressed', 'true')
+  await expect(history(page).getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByLabel('Track duration')).toHaveValue('675')
   await expect(page.getByRole('button', { name: 'Save to source' })).toBeEnabled()
   await page.reload()
   await expect(history(page)).toBeVisible()
@@ -523,13 +525,9 @@ test('replays a shared enter from transparent without live endpoints underneath'
     )
     .toEqual([0])
 
-  const solo = page.getByRole('button', { name: 'Solo' })
-  await solo.click()
-  await expect(app.locator('body > [inert]')).toHaveCount(1)
   const member = page.getByTestId('history-member').nth(1)
   await using second = await selectHistoryRow(app, member, 1)
-  await solo.click()
-  await expect(app.locator('body > [inert]')).toHaveCount(1)
+  await expect(app.locator('body > [inert]')).toHaveCount(2)
   await expect
     .poll(() =>
       second.evaluate((root) => {
@@ -561,12 +559,11 @@ test('groups both sides of a tab change and keeps a later change selectable', as
   await expect(page.getByRole('timer')).toHaveText('300 / 300 ms')
   await branch.click()
   await expect(app.locator('#second')).toHaveCount(0)
-  const runs = history(page).getByRole('combobox', { name: 'Recording' })
-  await expect(runs.getByRole('option')).toHaveCount(2)
+  await expect(row).toHaveCount(1)
+  await expect(history(page).getByRole('combobox')).toHaveCount(0)
   await row.click()
   await expect(timeline.getByRole('button', { name: /panel enter · third/ })).toBeVisible()
-  await runs.selectOption({ index: 1 })
-  await expect(timeline.getByRole('button', { name: /panel enter · second/ })).toBeVisible()
+  await expect(timeline.getByRole('button', { name: /panel leave · second/ })).toBeVisible()
 })
 
 test('keeps an authored hold once and separates later responses and interruptions', async ({

@@ -516,18 +516,8 @@ function direction(record: Recording) {
   ]
 }
 
-/** Collapse only the list. Timing, instance identity and multiplicity stay on each occurrence. */
-export function historyRows(history: Recording[]) {
-  const rows = new Map<string, Recording[][]>()
-  for (const group of occurrences(history)) {
-    const members = group.map((item) => JSON.stringify([item.sourceId, item.name, direction(item)]))
-    const key = JSON.stringify([...new Set(members)].toSorted())
-    const row = rows.get(key)
-    if (row) {
-      row.push(group)
-    } else {
-      rows.set(key, [group])
-    }
-  }
-  return [...rows.values()]
+/** Multiplicity, timing and instance identity do not distinguish history rows. */
+export function historyKey(group: Recording[]) {
+  const members = group.map((item) => JSON.stringify([item.sourceId, item.name, direction(item)]))
+  return JSON.stringify([...new Set(members)].toSorted())
 }

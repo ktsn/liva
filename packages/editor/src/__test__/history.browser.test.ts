@@ -165,7 +165,9 @@ it('drops obsolete inspections and evicts old runs while protecting edits', asyn
   for (let i = 0; i < 51; i++) {
     await change(i % 2 !== 0)
   }
-  expect(controller.history.at(-1)).toBe(first)
+  expect(controller.history).toHaveLength(2)
+  expect(controller.history).not.toContain(first)
+  expect(controller.historical).toBe(first)
   controller.setDraft([])
   await change()
   expect(controller.historical).toBeUndefined()
@@ -528,46 +530,47 @@ it('captures parameterless presence without synthesizing inputs', async () => {
   leave.cancel('owner-teardown')
 })
 
-it('keeps distinct occurrences with repeated members and seeks the selected group together', async () => {
+it('keeps all members of only the latest matching group as counts change', async () => {
   let token = {}
   const { controller, change, panel } = await mount(motion, {}, undefined, () => token)
   await change()
   await change(false)
-  await change()
+  const history = panel.querySelector('section[aria-label="History"]')!
+  history.querySelector('button')!.click()
+  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
+  expect(controller.group).toHaveLength(2)
+
   token = {}
+  await change()
   await change(false)
   await change()
-
-  const history = panel.querySelector('section[aria-label="History"]')!
+  expect(controller.history).toHaveLength(3)
   expect(history.querySelectorAll('button')).toHaveLength(1)
-  const runs = history.querySelector('select')!
-  expect(runs.options).toHaveLength(2)
-  runs.selectedIndex = 1
-  runs.dispatchEvent(new Event('change'))
+  history.querySelector('button')!.click()
   await vi.waitFor(() => expect(controller.previewActive).toBe(true))
   expect(controller.group).toHaveLength(3)
   controller.sourceChanged('unrelated')
   expect(controller.stale).toBe(false)
   expect(document.querySelectorAll('body > [inert]')).toHaveLength(3)
-  const solo = [...panel.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Solo',
-  )!
-  solo.click()
-  expect(document.querySelectorAll('body > [inert]')).toHaveLength(1)
-  controller.endPreview()
-  solo.click()
-  await vi.waitFor(() => expect(controller.previewActive).toBe(true))
-  expect(document.querySelectorAll('body > [inert]')).toHaveLength(3)
+
   const member = panel.querySelectorAll<HTMLButtonElement>('[data-testid="history-member"]')[1]
   member.click()
-  await vi.waitFor(() => expect(controller.historical).toBe(controller.history[3]))
+  await vi.waitFor(() => expect(controller.historical).toBe(controller.history[1]))
   await vi.waitFor(() => expect(controller.previewActive).toBe(true))
   controller.history[2].instanceId = 'another'
   await controller.select(controller.history[2].id)
   await vi.waitFor(() => expect(controller.previewActive).toBe(true))
   expect(document.querySelectorAll('body > [inert]')).toHaveLength(3)
-  history.querySelector('button')!.click()
-  await vi.waitFor(() => expect(controller.group).toHaveLength(2))
+
+  controller.setDraft([{ op: 'timing', path: 'base', value: '200' }])
+  token = {}
+  await change(false)
+  await change()
+  expect(controller.history).toHaveLength(2)
+  expect(controller.group).toHaveLength(3)
+  await controller.commit()
+  expect(controller.group).toHaveLength(0)
+  expect(controller.draft).toHaveLength(0)
 
   delete controller.history[1].inputs.active
   await expect(controller.select(controller.history[0].id)).rejects.toThrow('unsupported input')

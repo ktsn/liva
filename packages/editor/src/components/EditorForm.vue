@@ -85,7 +85,6 @@ const selected = ref<{ target: string; property: string; offset?: number; pendin
 const busy = ref(false)
 let generation = 0
 const group = props.controller.group
-const solo = ref(false)
 
 function timelineTracks(
   preview: typeof selectedBinding.inspection,
@@ -167,16 +166,6 @@ onMounted(() => {
     void play()
   }
 })
-
-function toggleSolo() {
-  solo.value = !solo.value
-  props.controller.setSolo(solo.value)
-  if (props.controller.previewActive) {
-    props.controller.refreshPreview(time.value)
-  } else {
-    void seek(time.value)
-  }
-}
 
 const roundedDuration = computed(() => Math.round(duration.value))
 const timelineLabelWidth = 190
@@ -619,8 +608,6 @@ onScopeDispose(() => {
             <path v-else d="M5 3v10l8-5z" />
           </svg>
         </AppButton>
-        <AppButton v-if="group.length > 1" compact :aria-pressed="solo" @click="toggleSolo"
-        >Solo</AppButton>
         <AppSelect
           aria-label="Speed"
           class="speed-select"
