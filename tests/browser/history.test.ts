@@ -601,12 +601,8 @@ test('keeps an authored hold once and separates later responses and interruption
   ).toHaveCount(1)
   await toggle.click()
   await expect(sheet).toBeHidden()
-  await toggle.click()
-  await sheet.evaluate((element) => {
-    const animation = element.getAnimations()[0]
-    animation.pause()
-    animation.currentTime = 500
-  })
+
+  await clickAndCheckAnimation(toggle, '#sheet', 500)
   await expect(sheet).toHaveCSS('opacity', '0.5')
   await toggle.click()
   await expect(sheet).toBeHidden()
