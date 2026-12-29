@@ -1,3 +1,4 @@
+import { previewUpdates } from './updates.ts'
 import { getOrAdd } from '../../evaluation/map.ts'
 import { isPresenceDeclaration } from '../presence/presence-calculation.ts'
 import { resolveCandidateControllers } from './controller-preview.ts'
@@ -45,10 +46,13 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
   return {
     id: 'preview',
     setupApp(context: FeatureAppContext) {
+      const current = previewUpdates(context.roots)
+
       return {
         setupMotion({ browser }: MotionContext) {
           const preview = new PreviewExecution(browser)
           browser.installPresentationSession(preview)
+          const watch = observe && playbackObserver(browser)
 
           return {
             inspect: (runtime: ResolvedMotionRuntime) => {
@@ -59,8 +63,8 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
                 capabilities,
                 preview,
               )
-              if (observe) {
-                preview.beforePlayback = (previous, effects) => {
+              if (watch) {
+                watch((previous, effects) => {
                   try {
                     const runs = new Map<ActiveTrack['effectOwner'], ActiveTrack[]>()
                     for (const effect of effects) {
@@ -72,12 +76,12 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
 
                     for (const [owner, run] of runs) {
                       const phase = owner ? (owner.retainOnDispose ? 'leave' : 'enter') : undefined
-                      observe(inspection, browser, previous, run, phase, context.currentUpdate?.())
+                      observe(inspection, browser, previous, run, phase, current?.())
                     }
                   } catch (error) {
                     browser.report({ code: 'runtime.history', message: String(error), error })
                   }
-                }
+                })
               }
               return inspection
             },
@@ -89,3 +93,45 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
 }
 
 export { evaluateCandidate } from './candidate-evaluation.ts'
+
+// Only live presentations select moving tracks after writes. Capture that
+// selection before publication replaces the interrupted presentation.
+function playbackObserver(browser: BrowserExecutor) {
+  const present = browser.present.bind(browser)
+  const applyPlan = browser.applyPlan.bind(browser)
+
+  // Reinspection replaces the listener without wrapping an earlier listener.
+  return (record: (previous: LayerResolution, moving: ActiveTrack[]) => void) => {
+    let source: LayerResolution | undefined
+
+    browser.present = (previous, next, values, retargets) => {
+      const outer = source
+      source = retargets?.size ? undefined : previous
+      try {
+        present(previous, next, values, retargets)
+      } finally {
+        source = outer
+      }
+    }
+
+    browser.applyPlan = (plan, accept, effects) => {
+      const previous = source
+      const select = effects?.afterWrites
+      if (!previous || !select) {
+        applyPlan(plan, accept, effects)
+        return
+      }
+
+      applyPlan(plan, accept, {
+        ...effects,
+        afterWrites(prepared) {
+          const moving = select(prepared)
+          if (moving.length) {
+            record(previous, moving)
+          }
+          return moving
+        },
+      })
+    }
+  }
+}

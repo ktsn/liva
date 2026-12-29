@@ -1180,6 +1180,71 @@ describe('compiled and full Vue integration', () => {
     }
   })
 
+  it('separates synchronous app updates from manual playback with a shared preview plugin', async () => {
+    const { createPreviewFeature } = await import('@liva-ui/runtime/features/preview')
+    const updates: (object | undefined)[] = []
+    const records: InstanceBinding[] = []
+    const plugin = createTestLivaPlugin({
+      features: [
+        createPreviewFeature([], (_inspection, _browser, _previous, _effects, _phase, update) => {
+          updates.push(update)
+        }),
+      ],
+      observe(event, binding) {
+        if (event === 'mount') {
+          records.push(binding)
+        }
+      },
+    })
+    const mode = ref('off')
+    const component = defineComponent({
+      livaDefinitions: [definition],
+      setup() {
+        const root = resolveDirective('liva')!
+        const target = resolveDirective('liva-target')!
+
+        return () =>
+          withDirectives(
+            h(
+              'div',
+              ['track', 'thumb'].map((name) =>
+                withDirectives(h('div'), [[target, undefined, name]]),
+              ),
+            ),
+            [[root, { mode: mode.value }, 'toggle']],
+          )
+      },
+    })
+
+    for (let index = 0; index < 2; index++) {
+      const host = document.createElement('div')
+      document.body.append(host)
+      hosts.push(host)
+      const app = createApp(component).use(plugin)
+      apps.push(app)
+      app.mount(host)
+    }
+
+    await nextTick()
+    mode.value = 'on'
+    await nextTick()
+
+    expect(updates).toHaveLength(2)
+    expect(updates[0]).toBeDefined()
+    expect(updates[1]).toBeDefined()
+    expect(updates[1]).not.toBe(updates[0])
+
+    await Promise.all(
+      hosts.flatMap((host) => host.getAnimations({ subtree: true }).map((a) => a.finished)),
+    )
+
+    for (const record of records) {
+      record.runtime.updateParameters({ mode: 'off' })
+    }
+
+    expect(updates.slice(2)).toEqual([undefined, undefined])
+  })
+
   it('enables preview through an app feature on a compiled Motion without controller bindings', async () => {
     const { createCompiledLivaPlugin } = await import('./compiled.ts')
     const { createPreviewFeature } = await import('@liva-ui/runtime/features/preview')

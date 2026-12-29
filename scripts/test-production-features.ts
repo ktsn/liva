@@ -41,7 +41,7 @@ const optional = {
   controllers: featureModules('controller', 'controllers-execution', 'controller-presentation'),
   spring: featureModules('spring', 'spring', 'spring-motion'),
   inspection: [
-    '/vue/dist/history-update.js',
+    '/vue/dist/preview.js',
     ...featureModules(
       'preview',
       'candidate-evaluation',
@@ -49,6 +49,7 @@ const optional = {
       'controller-preview',
       'inspection',
       'preview-execution',
+      'updates',
     ),
     '/runtime/dist/full-resolution.js',
     '/runtime/dist/standard-features.js',
@@ -212,6 +213,18 @@ const variants: Record<string, Variant> = {
   },
 }
 
+export function assertNoHistoryTracking(content: string) {
+  for (const marker of [
+    '.reserve()',
+    'preview update',
+    'ReservedOperation',
+    'playbackObserver',
+    'runtime.history',
+  ]) {
+    assert(!content.includes(marker), `Production output contains ${marker}`)
+  }
+}
+
 /** Inspect rendered Rolldown modules for each isolated production entry. */
 export async function assertProductionFeatures() {
   const root = await mkdtemp(join(tmpdir(), 'liva-production-features-'))
@@ -250,9 +263,12 @@ export async function assertProductionFeatures() {
       const observe: Plugin = {
         name: 'liva-feature-assertions',
         generateBundle(_options, bundle) {
-          const rendered = Object.values(bundle).flatMap((chunk) =>
-            chunk.type === 'chunk' ? Object.entries(chunk.modules) : [],
-          )
+          const chunks = Object.values(bundle).filter((chunk) => chunk.type === 'chunk')
+          for (const chunk of chunks) {
+            assertNoHistoryTracking(chunk.code)
+          }
+
+          const rendered = chunks.flatMap((chunk) => Object.entries(chunk.modules))
           if (mathExports) {
             assert.deepEqual(
               rendered

@@ -1,6 +1,5 @@
-import { historyKey } from './history-update.ts'
+import { presenceOperation } from './preview.ts'
 import {
-  inject,
   type Component,
   defineComponent,
   h,
@@ -18,7 +17,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {
-    const history = import.meta.env?.DEV && inject(historyKey, undefined)
+    const Operation = (import.meta.env?.DEV && presenceOperation()) || PresenceOperation
     const entries = new Map<unknown, PresenceEntry>()
     const retained = new Set<PresenceEntry>()
     const item = (key: unknown) => {
@@ -40,11 +39,8 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
 
       const captures = entry.capture(phase)
       const previous = entry.session
-      const operation = new PresenceOperation(captures, phase)
+      const operation = new Operation(captures, phase)
 
-      if (history) {
-        history.reservations.set(operation, history.reserve())
-      }
       entry.leaving = phase === 'leave'
       entry.session = operation
       operation.initialize(previous)
@@ -84,12 +80,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
         }
       }
       void session.finished.then(complete)
-      const reserved = history && history.reservations.get(session)
-      if (reserved) {
-        reserved(() => session.play())
-      } else {
-        session.play()
-      }
+      session.play()
     }
     const cancel = (element: Element) => {
       // Vue calls the cancellation hook immediately before the opposite before-hook.

@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium, expect, type Browser, type ConsoleMessage, type Page } from '@playwright/test'
 import { build } from 'vite-plus'
-import { assertProductionFeatures } from './test-production-features.ts'
+import { assertNoHistoryTracking, assertProductionFeatures } from './test-production-features.ts'
 
 const cwd = resolve(import.meta.dirname, '../playground')
 const base = 'http://127.0.0.1:4181'
@@ -21,12 +21,9 @@ async function inspect(directory: string): Promise<void> {
     }
     assert(!/\.(wasm|map)$/.test(path), `Unexpected compiler/map artifact: ${path}`)
     const content = await readFile(path, 'utf8')
+    assertNoHistoryTracking(content)
     for (const marker of [
       '__LIVA_EDITOR__',
-      '.reserve()',
-      'currentUpdate',
-      'beforePlayback',
-      'runtime.history',
       '/__liva/editor',
       'livaSource',
       'X-Liva-Session',

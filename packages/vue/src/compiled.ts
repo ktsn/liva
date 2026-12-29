@@ -1,4 +1,4 @@
-import { historyUpdates, historyKey } from './history-update.ts'
+import { installPreview } from './preview.ts'
 import {
   isVNode,
   nextTick,
@@ -244,13 +244,6 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
 ): ObjectPlugin {
   return {
     install(app: App) {
-      const history =
-        import.meta.env?.DEV && options.features?.some((feature) => feature.id === 'preview')
-          ? historyUpdates()
-          : undefined
-      if (history) {
-        app.provide(historyKey, history)
-      }
       let disposed = false
       // Vue can still deliver already-queued directive hooks after a callback
       // unmounts the application. Those hooks must not reacquire browser owners.
@@ -262,6 +255,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
         }
       const roots = new Map<HTMLElement, RootBinding>()
+      const decorate = import.meta.env?.DEV && installPreview(app, roots, options.features)
       const targets = new Map<HTMLElement, NamedTargetBinding>()
       const report = options.onDiagnostic ?? console.warn
       const appHooks = new Map<Feature, AppFeature>()
@@ -398,7 +392,6 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         if (!installed && feature.setupApp) {
           const hooks = feature.setupApp({
             roots,
-            ...(history && { currentUpdate: history.current }),
             reconcile: reconcileNow,
             report,
           })
@@ -613,15 +606,11 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           return
         }
 
-        const apply = (inputs: Record<string, unknown>) => {
+        const applyInputs = (inputs: Record<string, unknown>) => {
           const record = roots.get(element)
 
           if (record) {
-            if (history) {
-              history.reserve()(() => record.runtime.updateParameters(inputs))
-            } else {
-              record.runtime.updateParameters(inputs)
-            }
+            record.runtime.updateParameters(inputs)
           } else {
             mount(element, binding, current.vnode, owner, component, definition, inputs)
 
@@ -631,6 +620,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
         }
 
+        const apply = decorate ? decorate(applyInputs) : applyInputs
         const value = motionInputs(binding)
         const inputs = value === undefined ? {} : value
         const parameters = definition.parameters
