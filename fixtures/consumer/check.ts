@@ -20,19 +20,35 @@ async function exercise(server: ViteDevServer | PreviewServer, dev: boolean) {
 
     const button = page.getByRole('button', { name: 'Toggle opacity' })
     await expect(button).toHaveCSS('opacity', '0.5')
-    const tween = page.waitForFunction(
-      () => {
-        const target = document.querySelector('button')
-        if (!target) {
-          return false
-        }
+
+    // A busy renderer can skip every intermediate frame of the 100 ms tween.
+    const session = await page.context().newCDPSession(page)
+    await session.send('Animation.setPlaybackRate', { playbackRate: 0 })
+    let tween
+    try {
+      await button.click()
+      await expect.poll(() => button.evaluate((target) => target.getAnimations().length)).toBe(1)
+
+      tween = await button.evaluateHandle((target) => {
+        const [animation] = target.getAnimations()
+        animation.currentTime = 50
         const opacity = Number(getComputedStyle(target).opacity)
-        return opacity > 0.5 && opacity < 1
-      },
-      undefined,
-      { timeout: 5000 },
-    )
-    await Promise.all([tween, button.click()])
+        // Cancellation can also leave the button at its destination.
+        const outcome = animation.finished.then(
+          () => 'finished',
+          () => 'cancelled',
+        )
+        return { opacity, outcome }
+      })
+      const opacity = await tween.evaluate((result) => result.opacity)
+      assert(opacity > 0.5 && opacity < 1, `Expected intermediate opacity, got ${opacity}`)
+    } finally {
+      await session.send('Animation.setPlaybackRate', { playbackRate: 1 })
+      await session.detach()
+    }
+
+    const outcome = await page.waitForFunction((result) => result.outcome, tween, { timeout: 5000 })
+    assert.equal(await outcome.jsonValue(), 'finished')
     await expect(button).toHaveCSS('opacity', '1')
     if (dev) {
       await page.goto(url + '__liva/')
