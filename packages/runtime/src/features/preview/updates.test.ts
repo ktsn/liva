@@ -1,18 +1,9 @@
-import { assert, expect, it } from 'vite-plus/test'
-import { createApp } from 'vue'
-import { createPreviewFeature } from '@liva-ui/runtime/features/preview'
-import { createPresenceCapture } from '../../runtime/src/features/presence/presence-operation.ts'
-import { previewUpdates } from '../../runtime/src/features/preview/updates.ts'
-import { installPreview, presenceOperation } from './preview.ts'
+import { expect, it } from 'vite-plus/test'
+import { createPresenceCapture } from '../presence/presence-operation.ts'
+import { previewUpdates } from './updates.ts'
 
 it('resumes the original reservation for each deferred operation and restores the outer update', async () => {
-  const app = createApp({})
-  const roots = new Map()
-  const decorate = installPreview(app, roots, [createPreviewFeature([])])
-  const Operation = app.runWithContext(presenceOperation)
-  const current = previewUpdates(roots)
-  assert(decorate && Operation && current)
-
+  const { wrap, Operation, current } = previewUpdates()
   const starts: (object | undefined)[] = []
   const capture = createPresenceCapture(
     {
@@ -29,7 +20,7 @@ it('resumes the original reservation for each deferred operation and restores th
   const delayed = new Operation([capture], 'enter')
   const cancelled = new Operation([capture], 'enter')
   let first: object | undefined
-  decorate(() => {
+  wrap(() => {
     first = current()
   })(undefined)
   expect(first).toBeDefined()
@@ -37,7 +28,7 @@ it('resumes the original reservation for each deferred operation and restores th
 
   const later = new Operation([capture], 'enter')
   later.initialize(cancelled)
-  decorate(() => {
+  wrap(() => {
     const next = current()
     expect(next).toBeDefined()
     expect(next).not.toBe(first)

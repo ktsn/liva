@@ -45,14 +45,15 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
 
   return {
     id: 'preview',
-    setupApp(context: FeatureAppContext) {
-      const current = previewUpdates(context.roots)
+    setupApp(_context: FeatureAppContext) {
+      const updates = observe && previewUpdates()
 
       return {
+        updates,
         setupMotion({ browser }: MotionContext) {
           const preview = new PreviewExecution(browser)
           browser.installPresentationSession(preview)
-          const watch = observe && playbackObserver(browser)
+          const watch = updates && playbackObserver(browser)
 
           return {
             inspect: (runtime: ResolvedMotionRuntime) => {
@@ -76,7 +77,7 @@ export function createPreviewFeature(features: MotionFeatures, observe?: Playbac
 
                     for (const [owner, run] of runs) {
                       const phase = owner ? (owner.retainOnDispose ? 'leave' : 'enter') : undefined
-                      observe(inspection, browser, previous, run, phase, current?.())
+                      observe(inspection, browser, previous, run, phase, updates.current())
                     }
                   } catch (error) {
                     browser.report({ code: 'runtime.history', message: String(error), error })

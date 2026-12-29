@@ -212,11 +212,8 @@ export default function liva(): [Plugin, Plugin] {
   const compiler: Plugin = {
     name: 'liva',
     enforce: 'pre',
-    config(_, { command }) {
+    config() {
       return {
-        // A programmatic build after createServer can inherit NODE_ENV=development.
-        // Only the dev server installs the editor, regardless of the build mode.
-        define: { 'import.meta.env.LIVA_PREVIEW': command === 'serve' },
         optimizeDeps: { exclude: ['@liva-ui/vue', compiledVue] },
       }
     },

@@ -41,7 +41,6 @@ const optional = {
   controllers: featureModules('controller', 'controllers-execution', 'controller-presentation'),
   spring: featureModules('spring', 'spring', 'spring-motion'),
   inspection: [
-    '/vue/dist/preview.js',
     ...featureModules(
       'preview',
       'candidate-evaluation',
@@ -214,13 +213,7 @@ const variants: Record<string, Variant> = {
 }
 
 export function assertNoHistoryTracking(content: string) {
-  for (const marker of [
-    '.reserve()',
-    'preview update',
-    'ReservedOperation',
-    'playbackObserver',
-    'runtime.history',
-  ]) {
+  for (const marker of ['.reserve()', 'ReservedOperation', 'playbackObserver', 'runtime.history']) {
     assert(!content.includes(marker), `Production output contains ${marker}`)
   }
 }

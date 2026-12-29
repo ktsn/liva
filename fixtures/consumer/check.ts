@@ -89,7 +89,7 @@ try {
     )
   }
   for (const chunk of chunks) {
-    assert.doesNotMatch(chunk.code, /runtime\.history|preview update|\.reserve\(\)/)
+    assert.doesNotMatch(chunk.code, /runtime\.history|ReservedOperation|\.reserve\(\)/)
     assert.doesNotMatch(chunk.code, /__liva\/|X-Liva-Session|wasm_bindgen|livaSource|@vite\/client/)
   }
   await exercise(await preview({ preview: options }), false)

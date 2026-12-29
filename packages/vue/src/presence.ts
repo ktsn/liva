@@ -1,7 +1,8 @@
-import { presenceOperation } from './preview.ts'
+import { operationKey } from './operation-key.ts'
 import {
   type Component,
   defineComponent,
+  inject,
   h,
   onBeforeUnmount,
   Transition,
@@ -17,7 +18,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {
-    const Operation = (import.meta.env?.LIVA_PREVIEW && presenceOperation()) || PresenceOperation
+    const Operation = inject(operationKey, PresenceOperation)
     const entries = new Map<unknown, PresenceEntry>()
     const retained = new Set<PresenceEntry>()
     const item = (key: unknown) => {

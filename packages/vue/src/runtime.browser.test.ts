@@ -1184,18 +1184,19 @@ describe('compiled and full Vue integration', () => {
     const { createPreviewFeature } = await import('@liva-ui/runtime/features/preview')
     const updates: (object | undefined)[] = []
     const records: InstanceBinding[] = []
-    const plugin = createTestLivaPlugin({
-      features: [
-        createPreviewFeature([], (_inspection, _browser, _previous, _effects, _phase, update) => {
-          updates.push(update)
-        }),
-      ],
-      observe(event, binding) {
-        if (event === 'mount') {
-          records.push(binding)
-        }
+    const feature = createPreviewFeature(
+      [],
+      (_inspection, _browser, _previous, _effects, _phase, update) => {
+        updates.push(update)
       },
-    })
+    )
+    const observe: NonNullable<LivaOptions['observe']> = (event, binding) => {
+      if (event === 'mount') {
+        records.push(binding)
+      }
+    }
+    const plugin = createTestLivaPlugin({ features: [feature], observe })
+    const plain = createTestLivaPlugin({ observe })
     const mode = ref('off')
     const component = defineComponent({
       livaDefinitions: [definition],
@@ -1216,11 +1217,11 @@ describe('compiled and full Vue integration', () => {
       },
     })
 
-    for (let index = 0; index < 2; index++) {
+    for (const integration of [plugin, plugin, plain]) {
       const host = document.createElement('div')
       document.body.append(host)
       hosts.push(host)
-      const app = createApp(component).use(plugin)
+      const app = createApp(component).use(integration)
       apps.push(app)
       app.mount(host)
     }
@@ -1229,6 +1230,8 @@ describe('compiled and full Vue integration', () => {
     mode.value = 'on'
     await nextTick()
 
+    expect(records.map((record) => !!record.inspection)).toEqual([true, true, false])
+    expect(hosts.every((host) => host.getAnimations({ subtree: true }).length > 0)).toBe(true)
     expect(updates).toHaveLength(2)
     expect(updates[0]).toBeDefined()
     expect(updates[1]).toBeDefined()

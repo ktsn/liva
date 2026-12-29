@@ -1,4 +1,4 @@
-import { installPreview } from './preview.ts'
+import { operationKey } from './operation-key.ts'
 import {
   isVNode,
   nextTick,
@@ -186,9 +186,9 @@ interface ResolveComponentFeatures<Runtime extends ResolvedMotionRuntime> {
 
 /** Vue integration for compiled or manually assembled Motion components. */
 export function createCompiledLivaPlugin(options: PluginOptions = {}): ObjectPlugin {
-  const appFeatures = options.features ?? []
+  const appFeatures = resolveFeatures(options.features ?? [])
   return createPlugin(
-    options,
+    { ...options, features: appFeatures },
     {
       root: (component, name) =>
         resolveFeatures([...(component.livaFeatures?.[name] ?? []), ...appFeatures]),
@@ -255,7 +255,6 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
         }
       const roots = new Map<HTMLElement, RootBinding>()
-      const decorate = import.meta.env?.LIVA_PREVIEW && installPreview(app, roots, options.features)
       const targets = new Map<HTMLElement, NamedTargetBinding>()
       const report = options.onDiagnostic ?? console.warn
       const appHooks = new Map<Feature, AppFeature>()
@@ -401,6 +400,13 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         }
 
         return installed
+      }
+
+      // App-wide hooks must be ready before the first boundary mounts.
+      // Component features are still installed on demand.
+      const updates = options.features?.map(installFeature).find((hooks) => hooks?.updates)?.updates
+      if (updates) {
+        app.provide(operationKey, updates.Operation)
       }
 
       const bindFeatureTarget = (
@@ -620,7 +626,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
         }
 
-        const apply = decorate ? decorate(applyInputs) : applyInputs
+        const apply = updates?.wrap(applyInputs) ?? applyInputs
         const value = motionInputs(binding)
         const inputs = value === undefined ? {} : value
         const parameters = definition.parameters

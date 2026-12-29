@@ -4,8 +4,6 @@ import { playwright } from 'vite-plus/test/browser-playwright'
 import { sourceAliases } from './scripts/source-aliases.ts'
 
 const config = defineViteConfig({
-  // Source tests assemble the preview plugin directly, without the Vite integration.
-  define: { 'import.meta.env.LIVA_PREVIEW': true },
   optimizeDeps: {
     entries: ['tests/browser/index.html'],
     include: ['vite-plus/test/browser'],
