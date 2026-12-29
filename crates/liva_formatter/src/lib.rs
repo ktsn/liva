@@ -262,7 +262,7 @@ fn is_empty_css_track(node: &SyntaxNode) -> bool {
     PropertyBlock::cast(node.clone()).is_some_and(|track| {
         track
             .header()
-            .is_some_and(|name| liva_syntax::is_property(&name))
+            .is_some_and(|name| name == "$layout" || liva_syntax::is_property(&name))
             && node.children_with_tokens().all(|part| {
                 matches!(part.kind(), Kind::Header | Kind::Trivia)
                     || part
