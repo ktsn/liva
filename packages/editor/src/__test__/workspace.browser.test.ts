@@ -183,6 +183,7 @@ describe('workspace sizing', () => {
 
   it('adjusts panels and viewport with the keyboard and pointer capture', async () => {
     mount()
+    host.style.inlineSize = '1200px'
     await change('Viewport mode', '1')
     await change('Viewport zoom', '100')
     const width = control('Resize viewport width')
@@ -195,6 +196,7 @@ describe('workspace sizing', () => {
     expect(motions.getBoundingClientRect().left).toBeGreaterThan(initialWidth)
 
     const inspector = control('Resize inspector')
+    const minimum = inspector.nextElementSibling!.getBoundingClientRect().width
     const timeline = control('Resize timeline')
 
     press(width, 'ArrowRight')
@@ -208,7 +210,7 @@ describe('workspace sizing', () => {
     expect(control('Viewport width').value).toBe('392')
     expect(control('Viewport height').value).toBe('842')
     const shell = host.querySelector('main')!
-    expect(shell.style.getPropertyValue('--inspector')).toBe('342px')
+    expect(inspector.nextElementSibling!.getBoundingClientRect().width).toBe(minimum + 2)
     expect(shell.style.getPropertyValue('--timeline')).toBe('247px')
 
     for (const handle of [width, height, corner]) {
@@ -235,10 +237,40 @@ describe('workspace sizing', () => {
     app.unmount()
     host.remove()
     mount()
+    host.style.inlineSize = '1200px'
     const restored = host.querySelector('main')!
-    expect(restored.style.getPropertyValue('--inspector')).toBe('332px')
+    expect(control('Resize inspector').nextElementSibling!.getBoundingClientRect().width).toBe(
+      minimum,
+    )
     expect(restored.style.getPropertyValue('--timeline')).toBe('237px')
     expect(control('Viewport width').value).toBe('400')
+  })
+
+  it('clamps an undersized saved inspector and allows immediate expansion', async () => {
+    localStorage.setItem(
+      'liva.workspace',
+      JSON.stringify({ fixed: null, zoom: 75, inspector: 260, timeline: 180 }),
+    )
+    mount()
+
+    const handle = control('Resize inspector')
+    host.style.inlineSize = '1200px'
+    const width = () => handle.nextElementSibling!.getBoundingClientRect().width
+    const restored = width()
+    expect(restored).toBeGreaterThan(260)
+    expect(control('Viewport zoom').value).toBe('75')
+
+    press(handle, 'ArrowRight')
+    await nextTick()
+    expect(width()).toBe(restored)
+
+    press(handle, 'ArrowLeft')
+    await nextTick()
+    expect(width()).toBe(restored + 2)
+
+    host.style.inlineSize = '760px'
+    expect(width()).toBe(restored)
+    expect(host.scrollWidth).toBe(host.clientWidth)
   })
 
   it.each([

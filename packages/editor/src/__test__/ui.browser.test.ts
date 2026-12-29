@@ -2236,6 +2236,78 @@ async function enter(name: string, text: string) {
   await tick()
 }
 
+function rightEdge(element: Element) {
+  return element.getBoundingClientRect().right
+}
+
+it('aligns property fields and actions across rows with and without linked axes', async () => {
+  await import('../editor.css')
+  await setupProperties(
+    { scale: '1', translate: '4px 5px', opacity: '1', color: 'red', left: '20px' },
+    { left: '${base}px' },
+  )
+
+  const end = rightEdge(control('scale Y').parentElement!.parentElement!)
+  expect(rightEdge(control('translate Y').parentElement!.parentElement!)).toBe(end)
+  expect(rightEdge(control('opacity').parentElement!)).toBe(end)
+  expect(rightEdge(control('color'))).toBe(end)
+  expect(rightEdge(control('left result'))).toBe(end)
+
+  for (const name of ['translate', 'opacity', 'color', 'left']) {
+    expect(rightEdge(button(name + ' expression'))).toBe(rightEdge(button('scale expression')))
+    expect(rightEdge(button(name + ' next key'))).toBe(rightEdge(button('scale next key')))
+  }
+})
+
+it('rounds property displays without rounding the values used for edits', async () => {
+  const { controller } = await setupProperties({ scale: '1.234 2', translate: '-0.3px -2.7px' })
+  const scale = control('scale X')
+  expect(scale.value).toBe('123')
+  expect(control('translate X').value).toBe('0')
+  expect(control('translate Y').value).toBe('-3')
+
+  scale.focus()
+  scale.blur()
+  await tick()
+  expect(controller.draft).toHaveLength(0)
+
+  await input('scale X unit', '')
+  expect(scale.value).toBe('1.234')
+  await input('scale X unit', '%')
+  await click('Link axes')
+  await enter('scale X', '+0.2')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '1.236 2' })
+
+  await enter('translate X', '1.25')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '1.25px -2.7px' })
+
+  const y = control('translate Y')
+  gesture(y, 'pointerdown', 0, 0)
+  gesture(y, 'pointermove', 4, 0, { altKey: true })
+  await tick()
+  expect(y.value).toBe('-2')
+
+  gesture(y, 'pointerup', 4, 0)
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({ value: '-0.3px -2.3px' })
+})
+
+it('rounds percentages and unitless positions while preserving fractional ratios', async () => {
+  await setupProperties({
+    scale: '1.005 100.5%',
+    translate: '-0.3 -1.5',
+    'line-height': '1.5',
+    'fill-opacity': '0.4',
+  })
+
+  expect(control('scale X').value).toBe('101')
+  expect(control('scale Y').value).toBe('101')
+  expect(control('translate X').value).toBe('0')
+  expect(control('translate Y').value).toBe('-2')
+  expect(control('line-height').value).toBe('1.5')
+  expect(control('fill-opacity').value).toBe('0.4')
+})
+
 it('previews arithmetic, retains the typed expression and commits once in source units', async () => {
   const { controller, element } = await setupProperties({
     opacity: '0.5',
@@ -2282,13 +2354,27 @@ it('previews arithmetic, retains the typed expression and commits once in source
 it('navigates to a variable and makes an explicit conversion before allowing ordinary edits', async () => {
   const { controller } = await setupProperties({ left: '20px' }, { left: '${base}px' })
   expect(control('left')).toBeNull()
+  const trigger = button('left expression')
+  expect(trigger.title).toBe('${base}px')
+
+  await click('left expression')
+  expect(document.activeElement).toBe(control('left source expression'))
+  await input('left source expression', '${base + 1}px')
+  await userEvent.keyboard('{Escape}')
+  expect(document.activeElement).toBe(trigger)
+  expect(controller.draft).toHaveLength(0)
+
+  await click('left expression')
+  expect(control('left source expression').value).toBe('${base}px')
   await click('Go to base')
   expect(document.activeElement?.id).toBe('panel/let/base/value')
 
-  await click('left expression')
   await input('left source expression', '${base * 2}px')
   await click('Apply')
+  expect(document.activeElement).toBe(trigger)
   expect(controller.draft.at(-1)).toMatchObject({ value: '${base * 2}px' })
+
+  await click('left expression')
   await click('Use value')
   expect(controller.draft.at(-1)).toMatchObject({ value: '20px' })
 })
@@ -2388,44 +2474,6 @@ it('scrubs with modifiers and cancels a circular rotation before committing a se
   expect(document.activeElement).toBe(left)
 })
 
-it.each<Record<string, string>>([{ left: '10px', top: '20px' }, { translate: '10px 20px' }])(
-  'moves only changed canvas axes for %o',
-  async (values) => {
-    const { controller, element } = await setupProperties(values)
-    element.style.cssText = 'position:absolute;left:0;top:0;width:60px;height:60px'
-    host!.style.position = 'relative'
-    await click('Move on canvas')
-    const overlay = host!.lastElementChild!
-    gesture(overlay, 'pointerdown', 100, 100)
-    gesture(overlay, 'pointerdown', 10, 10)
-    gesture(overlay, 'pointermove', 30, 10)
-    await tick()
-    expect(control('left' in values ? 'left' : 'translate X').value).toBe('30')
-    gesture(overlay, 'pointerup', 30, 10)
-    await tick()
-    expect(controller.draft).toHaveLength(1)
-    expect(controller.draft[0]).toMatchObject({ value: 'left' in values ? '30px' : '30px 20px' })
-  },
-)
-
-it('keeps expression and unsupported units unchanged during a cancelled move', async () => {
-  const { controller, element } = await setupProperties(
-    { left: '10px', top: '2em' },
-    { left: '${base}px' },
-  )
-  element.style.cssText = 'position:absolute;left:0;top:0;width:60px;height:60px'
-  host!.style.position = 'relative'
-  await click('Move on canvas')
-  const overlay = host!.lastElementChild!
-  gesture(overlay, 'pointerdown', 10, 10)
-  gesture(overlay, 'pointermove', 30, 20)
-  gesture(overlay, 'pointerup', 30, 20)
-  gesture(overlay, 'pointerdown', 10, 10)
-  await userEvent.keyboard('a')
-  await userEvent.keyboard('{Escape}')
-  expect(controller.draft).toEqual([])
-})
-
 it('evaluates grouped calculations and rejects incomplete or nonnumeric edits', () => {
   expect(calculate('(-3 + 5) * 4 - 1', 10)).toBe(7)
   expect(calculate('(2', 0)).toBeUndefined()
@@ -2508,11 +2556,9 @@ it('keeps translucent CSS source editable without forcing it into an opaque swat
   control('color').dispatchEvent(new Event('change'))
   await tick()
   expect(controller.draft.at(-1)).toMatchObject({ value: '#00112266' })
-  await click('Reset color')
-  expect(controller.draft.at(-1)).toMatchObject({ value: '#000000' })
 })
 
-it('adds a canvas key from the interpolated position between authored frames', async () => {
+it('adds a key by dragging the numeric field from the interpolated position between authored frames', async () => {
   const name = 'left'
   const path = 'panel/layer/base/target/body/property/left'
   const property = {
@@ -2535,16 +2581,12 @@ it('adds a canvas key from the interpolated position between authored frames', a
     {},
     [{ path, kind: 'block', value: '' }],
   )
-  const element = controller.selected!.binding.inspection.targetElement!('body')!
-  element.style.cssText = 'position:absolute;top:0;width:60px;height:60px'
-  host!.style.position = 'relative'
 
   await input('Playhead', '2000')
-  await click('Move on canvas')
-  const overlay = host!.lastElementChild!
-  gesture(overlay, 'pointerdown', 35, 10)
-  gesture(overlay, 'pointermove', 45, 10)
-  gesture(overlay, 'pointerup', 45, 10)
+  const left = control('left')
+  gesture(left, 'pointerdown', 35, 10)
+  gesture(left, 'pointermove', 45, 10)
+  gesture(left, 'pointerup', 45, 10)
   await tick()
 
   expect(controller.draft).toEqual([{ op: 'addFrame', offset: 0.5, path, value: '30px' }])

@@ -14,7 +14,6 @@ import {
   useTemplateRef,
 } from 'vue'
 import type { Composition, CompositionTransition, Definition } from '@liva-ui/runtime'
-import CanvasMove from './CanvasMove.vue'
 import PropertyRow from './PropertyRow.vue'
 import CompositionInspector from './CompositionInspector.vue'
 import { trackProvenance, lifecycleProvenance } from '../provenance.ts'
@@ -40,8 +39,6 @@ import {
 } from '../compositions.ts'
 
 const props = defineProps<{
-  surface?: HTMLElement | null
-  scale?: number
   summaryHost?: HTMLElement | null
   timelineHost?: HTMLElement | null
   inspection: Inspection
@@ -233,7 +230,6 @@ const frames = ref(false)
 const fps = ref(30)
 const timeScale = computed(() => (frames.value ? fps.value / 1000 : 1))
 const advanced = ref(false)
-const movement = ref<Record<string, string>>({})
 
 function focusVariable(path: string) {
   variableInputs.get(path)!.focus()
@@ -749,26 +745,13 @@ onScopeDispose(() => {
     </div>
   </Teleport>
   <section aria-label="Properties" class="properties">
+    <strong>Properties</strong>
     <template v-for="target in targets" :key="target">
-      <strong>{{ target }}</strong>
-      <CanvasMove
-        v-if="surface && !recording"
-        :surface="surface"
-        :scale="scale!"
-        :element="selectedInspection.targetElement?.(target)"
-        :tracks="tracks.filter((item) => item.target === target)"
-        :selected-offset="selectedOffset"
-        :sources="sources"
-        :time="time"
-        @start="stop"
-        @move="movement = $event"
-        @edit="editComposition"
-      />
+      <strong class="target">{{ target }}</strong>
       <PropertyRow
         v-for="track in tracks.filter(item=>item.target===target)"
         :key="track.path"
         :track="track"
-        :movement="movement[track.path]"
         :source="sources.get(track.path)!"
         :time="time"
         :element="selectedInspection.targetElement?.(target)"
@@ -1037,7 +1020,13 @@ onScopeDispose(() => {
 
 .properties {
   padding: 8px;
-  min-inline-size: 290px;
+}
+
+.target {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--liva-compact-control-size);
+  overflow-wrap: anywhere;
 }
 
 .fps {

@@ -176,8 +176,18 @@ function saveFrame() {
 
 <template>
   <aside aria-label="Selection inspector" class="inspector">
-    <h3>{{ track.target }} / {{ track.property }}</h3>
-    <p aria-label="Editing location" class="location">{{ locationLabel(editingPath) }}</p>
+    <h3 class="selection">{{ track.target }} / {{ track.property }}</h3>
+    <p
+      aria-label="Editing location"
+      class="location"
+      :class="{
+        redundant:
+          compact &&
+          provenance.timingDestination &&
+          (locationLabel(provenance.timingDestination) === locationLabel(editingPath) ||
+            locationLabel(provenance.timingDestination).startsWith(locationLabel(editingPath) + ' · ')),
+      }"
+    >{{ locationLabel(editingPath) }}</p>
     <p v-if="track.diagnostic && !provenance.timingDestination" role="alert">{{
       track.diagnostic
     }}</p>
@@ -239,7 +249,7 @@ function saveFrame() {
         @click="emit('edit', [{ op: 'removeFrame', path: framePath! }])"
       >Delete keyframe</AppButton>
     </form>
-    <h4>Timing</h4>
+    <h4 v-if="!provenance.timingDestination">Timing</h4>
     <p v-if="provenance.timingUnavailable">{{ provenance.timingUnavailable }}</p>
     <template v-if="provenance.timingDestination">
       <p aria-label="Timing editing location" class="location">{{
@@ -283,9 +293,23 @@ function saveFrame() {
   background: var(--liva-surface-inspector);
 }
 
-.location {
-  font-weight: 600;
+.selection {
+  margin: 0;
   overflow-wrap: anywhere;
+}
+
+.location {
+  margin-block: 4px;
+  color: var(--liva-text-muted);
+  overflow-wrap: anywhere;
+
+  &.redundant {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
 }
 
 .add-keyframe {

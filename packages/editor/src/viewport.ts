@@ -10,6 +10,8 @@ export const presets = [
   [1920, 1080],
 ] as const
 export const zooms = [25, 50, 75, 100, 125, 150, 200]
+// Reserve two compact axis fields alongside the label, link and key controls.
+export const minInspectorWidth = 380
 const storageKey = 'liva.workspace'
 
 interface Size {
@@ -39,13 +41,14 @@ function restore(): Preferences {
       (saved.zoom === 0 || zooms.includes(saved.zoom)) &&
       (saved.fixed === null || (dimension(saved.fixed?.width) && dimension(saved.fixed.height)))
     ) {
+      saved.inspector = Math.max(minInspectorWidth, saved.inspector)
       return saved
     }
   } catch (error) {
     console.warn('Could not load Liva workspace preferences', error)
   }
 
-  return { fixed: null, zoom: 0, inspector: 340, timeline: 245 }
+  return { fixed: null, zoom: 0, inspector: minInspectorWidth, timeline: 245 }
 }
 
 /** The frame uses CSS pixels. Zoom affects only the size of its displayed surface. */

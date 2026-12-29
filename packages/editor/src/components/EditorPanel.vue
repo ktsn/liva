@@ -239,8 +239,6 @@ onScopeDispose(() => {
     <EditorForm
       v-if="state.inspection"
       :key="inspectionVersion"
-      :surface="surface"
-      :scale="scale"
       :inspection="state.inspection"
       :summary-host="summary"
       :controller="controller"

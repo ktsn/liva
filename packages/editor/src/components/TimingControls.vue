@@ -123,7 +123,7 @@ const graph = computed(() => {
 
 <template>
   <form @submit.prevent="emit('apply', candidate)">
-    <label :for="id + '-kind'">Timing<AppSelect
+    <label class="mode" :for="id + '-kind'">Timing<AppSelect
         :id="id + '-kind'"
         v-model="kind"
         aria-label="Timing mode"
@@ -136,11 +136,11 @@ const graph = computed(() => {
     <template v-if="kind !== 'instant'">
       <p v-if="graph.error" role="alert">{{ graph.error }}</p>
       <figure v-else class="plot">
-        <svg aria-label="Timing curve" viewBox="-2 -4 204 108">
+        <figcaption>{{ Math.round(graph.ms!) }} ms</figcaption>
+        <svg aria-label="Timing curve" preserveAspectRatio="none" viewBox="-2 -4 204 108">
           <path d="M0 20H200M0 80H200" stroke="var(--liva-border-control)" stroke-dasharray="3 3" />
           <polyline :points="graph.line" fill="none" stroke="currentColor" stroke-width="1.5" />
         </svg>
-        <figcaption>{{ Math.round(graph.ms!) }} ms</figcaption>
       </figure>
     </template>
     <TimingParameter
@@ -236,13 +236,25 @@ const graph = computed(() => {
 </template>
 
 <style scoped>
-.plot {
-  margin: 8px 0;
+.mode {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) auto;
+  grid-template-columns: 6em 1fr;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+}
+
+.plot {
+  margin: 0;
+  text-align: end;
+  color: var(--liva-text-muted);
   font-variant-numeric: tabular-nums;
+
+  & > svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 112px;
+    color: var(--liva-text);
+  }
 }
 
 .pair {

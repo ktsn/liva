@@ -251,7 +251,7 @@ export function numericProperty(property: string, value: string, element?: HTMLE
     if (!Object.hasOwn(factors, unit)) {
       return undefined
     }
-    return { number: Number(match[1]), unit, factors }
+    return { number: Number(match[1]), unit, factors, position }
   })
   if (axes.some((axis) => !axis)) {
     return undefined

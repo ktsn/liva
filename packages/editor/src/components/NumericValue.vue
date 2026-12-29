@@ -6,7 +6,7 @@ import AppSelect from './common/AppSelect.vue'
 
 const props = defineProps<{
   name: string
-  axis: { number: number; unit: string; factors: Record<string, number> }
+  axis: { number: number; unit: string; factors: Record<string, number>; position: boolean }
   rotate: boolean
   disabled: boolean
 }>()
@@ -23,11 +23,21 @@ const unit = computed(() =>
     : Object.keys(props.axis.factors)[0],
 )
 const factor = computed(() => props.axis.factors[unit.value] / props.axis.factors[props.axis.unit])
-const display = computed(() => Number((props.axis.number / factor.value).toFixed(6)))
+const amount = computed(() => props.axis.number / factor.value)
+const display = computed(() => {
+  // Unitless positions use the same empty suffix as fractional ratios.
+  if ((!unit.value && !props.axis.position) || ['turn', 'rad', 'em', 'rem'].includes(unit.value)) {
+    return Number(amount.value.toFixed(6))
+  }
+
+  // Remove conversion noise at the precision used for edits (1.005 × → 100.5%).
+  const converted = Number(amount.value.toFixed(10))
+  return Number(converted.toFixed(0)) || 0
+})
 const typed = ref<string>()
 let initial = 0
 function focus() {
-  initial = display.value
+  initial = amount.value
   emit('start')
 }
 function escape(input: HTMLInputElement) {
@@ -71,7 +81,7 @@ function start(event: PointerEvent) {
   const x = Math.min(innerWidth - 66, Math.max(66, box.left + box.width / 2))
   const y = Math.min(innerHeight - 66, Math.max(66, box.top + box.height / 2))
   const rotation = input && props.rotate
-  const origin = display.value
+  const origin = amount.value
   const events = new AbortController()
   const { signal } = events
   let previous: number | undefined
@@ -138,33 +148,36 @@ onScopeDispose(() => cancel?.())
 
 <template>
   <div class="numeric">
-    <span class="name" @pointerdown="start">{{ name }}</span>
-    <AppInput
-      class="number"
-      compact
-      :aria-label="name"
-      :disabled="disabled"
-      :value="typed ?? display"
-      @pointerdown="start"
-      @focus="focus"
-      @input="type($event.target as HTMLInputElement, false)"
-      @blur="typed !== undefined && type($event.target as HTMLInputElement, true)"
-      @keydown.enter="($event.target as HTMLInputElement).blur()"
-      @keydown.esc="escape($event.target as HTMLInputElement)"
-    />
-    <AppSelect
-      v-if="Object.keys(axis.factors).length > 1"
-      class="unit"
-      compact
-      :aria-label="name + ' unit'"
-      :value="unit"
-      @change="preferred = ($event.target as HTMLSelectElement).value"
-    >
-      <option v-for="(_, u) in axis.factors" :key="u" :value="u">{{
-        u === 'deg' ? '°' : u || '×'
-      }}</option>
-    </AppSelect>
-    <span v-else>{{ unit }}</span>
+    <span class="name" @pointerdown="start"><slot>{{ name }}</slot></span>
+    <div class="field">
+      <AppInput
+        class="number"
+        compact
+        :aria-label="name"
+        :disabled="disabled"
+        :value="typed ?? display"
+        :title="name + ' ' + display + unit"
+        @pointerdown="start"
+        @focus="focus"
+        @input="type($event.target as HTMLInputElement, false)"
+        @blur="typed !== undefined && type($event.target as HTMLInputElement, true)"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
+        @keydown.esc="escape($event.target as HTMLInputElement)"
+      />
+      <AppSelect
+        v-if="Object.keys(axis.factors).length > 1"
+        class="unit"
+        compact
+        :aria-label="name + ' unit'"
+        :value="unit"
+        @change="preferred = ($event.target as HTMLSelectElement).value"
+      >
+        <option v-for="(_, u) in axis.factors" :key="u" :value="u">{{
+          u === 'deg' ? '°' : u || '×'
+        }}</option>
+      </AppSelect>
+      <span v-else class="unit">{{ unit }}</span>
+    </div>
     <Teleport v-if="rotate" to="body">
       <div
         aria-hidden="true"
@@ -179,12 +192,6 @@ onScopeDispose(() => cancel?.())
 </template>
 
 <style scoped>
-.numeric {
-  display: grid;
-  grid-template-columns: minmax(4em,1fr) minmax(54px,1fr) 48px;
-  align-items: center;
-}
-
 .name,
 .number {
   cursor: ew-resize;
@@ -197,17 +204,83 @@ onScopeDispose(() => cancel?.())
 }
 
 .number {
+  padding-inline: 4px;
+  background: transparent;
   text-align: end;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 
   &:focus {
+    outline: 1px solid var(--liva-focus);
     cursor: text;
+    text-overflow: clip;
     user-select: text;
   }
 }
 
 .unit {
   padding-inline: 2px;
+
+  &:focus-visible {
+    outline: 1px solid var(--liva-focus);
+  }
+}
+
+.field {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  border-radius: 5px;
+  background: var(--liva-surface-control-hover);
+  align-items: center;
+}
+
+.numeric {
+  display: contents;
+
+  &.axis {
+    container-type: inline-size;
+    display: grid;
+    align-items: center;
+
+    & .field {
+      display: contents;
+    }
+
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    border-radius: 5px;
+    background: var(--liva-surface-control-hover);
+
+    & .name {
+      padding-inline-start: 6px;
+      color: var(--liva-text-muted);
+    }
+
+    & select.unit {
+      inline-size: 36px;
+      text-align-last: end;
+    }
+  }
+}
+
+@container (inline-size < 114px) {
+  .numeric.axis {
+    & .name {
+      padding-inline-start: 3px;
+    }
+
+    & .number {
+      padding-inline: 1px;
+    }
+
+    & select.unit {
+      appearance: none;
+      inline-size: 20px;
+      text-align-last: center;
+      cursor: pointer;
+    }
+  }
 }
 
 .ring {

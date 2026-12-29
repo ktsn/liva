@@ -4,7 +4,7 @@ import AppSelect from './common/AppSelect.vue'
 import { onMounted, onScopeDispose, ref, shallowRef, useTemplateRef } from 'vue'
 import type { EditorController } from '../controller.ts'
 import ResizeHandle from './ResizeHandle.vue'
-import { presets, zooms, useViewport } from '../viewport.ts'
+import { minInspectorWidth, presets, zooms, useViewport } from '../viewport.ts'
 import EditorPanel from './EditorPanel.vue'
 
 const motionWidth = ref(194)
@@ -37,7 +37,7 @@ function begin() {
     ...viewport.value,
     scale: scale.value,
     motions: motions.value!.offsetWidth,
-    inspector: inspector.value!.clientWidth,
+    inspector: inspector.value!.offsetWidth,
     timeline: timeline.value!.clientHeight,
   }
 }
@@ -51,7 +51,7 @@ function resizeMotions(x: number) {
 }
 
 function resizeInspector(x: number) {
-  settings.inspector = Math.max(1, Math.round(origin.inspector - x))
+  settings.inspector = Math.max(minInspectorWidth, Math.round(origin.inspector - x))
 }
 
 function resizeTimeline(_x: number, y: number) {
@@ -134,6 +134,7 @@ onScopeDispose(disconnect)
     class="shell"
     :style="{
       '--motions': motionWidth + 'px',
+      '--inspector-min': minInspectorWidth + 'px',
       '--inspector': settings.inspector + 'px',
       '--timeline': settings.timeline + 'px',
     }"
@@ -262,9 +263,9 @@ onScopeDispose(disconnect)
 .shell {
   display: grid;
 
-  --sidebar: clamp(156px,var(--motions),min(36%,100% - 472px));
+  --sidebar: clamp(156px,var(--motions),min(36%,100% - 212px - var(--inspector-min)));
 
-  grid-template-columns: var(--sidebar) 6px minmax(200px,1fr) 6px clamp(260px,var(--inspector),min(48%,100% - 212px - var(--sidebar)));
+  grid-template-columns: var(--sidebar) 6px minmax(200px,1fr) 6px clamp(var(--inspector-min),var(--inspector),min(48%,100% - 212px - var(--sidebar)));
   grid-template-rows: auto minmax(140px,1fr) 6px clamp(130px,var(--timeline),60%);
   block-size: 100dvh;
   min-inline-size: 760px;

@@ -30,6 +30,7 @@ const value = defineModel<number>({ required: true })
     <AppInput
       :id="id"
       v-model.number="value"
+      class="value"
       compact
       type="number"
       :aria-label="name"
@@ -47,5 +48,13 @@ const value = defineModel<number>({ required: true })
   grid-template-columns: 6em minmax(50px, 1fr) 7em;
   align-items: center;
   gap: 4px;
+}
+
+.value {
+  background: var(--liva-surface-control-hover);
+
+  &:focus {
+    outline: 1px solid var(--liva-focus);
+  }
 }
 </style>
