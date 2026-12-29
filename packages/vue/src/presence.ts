@@ -17,7 +17,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {
-    const Operation = (import.meta.env?.DEV && presenceOperation()) || PresenceOperation
+    const Operation = (import.meta.env?.LIVA_PREVIEW && presenceOperation()) || PresenceOperation
     const entries = new Map<unknown, PresenceEntry>()
     const retained = new Set<PresenceEntry>()
     const item = (key: unknown) => {

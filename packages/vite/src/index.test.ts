@@ -105,7 +105,11 @@ describe('Vite compilation hooks', () => {
       id: specifier === '@liva-ui/vue/compiled' ? compiled : specifier,
     }))
 
+    expect(call('config', {}, { command: 'serve' })).toMatchObject({
+      define: { 'import.meta.env.LIVA_PREVIEW': true },
+    })
     expect(call('config', {}, { command: 'build' })).toEqual({
+      define: { 'import.meta.env.LIVA_PREVIEW': false },
       optimizeDeps: { exclude: ['@liva-ui/vue', '@liva-ui/vue/compiled'] },
     })
     expect(await call('resolveId', '@liva-ui/vue')).toBe('\0liva:vue-plugin')

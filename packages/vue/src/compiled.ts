@@ -255,7 +255,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
           }
         }
       const roots = new Map<HTMLElement, RootBinding>()
-      const decorate = import.meta.env?.DEV && installPreview(app, roots, options.features)
+      const decorate = import.meta.env?.LIVA_PREVIEW && installPreview(app, roots, options.features)
       const targets = new Map<HTMLElement, NamedTargetBinding>()
       const report = options.onDiagnostic ?? console.warn
       const appHooks = new Map<Feature, AppFeature>()
