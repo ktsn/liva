@@ -91,7 +91,12 @@ fn render(source: &str) -> Result<String, SkipReason> {
                 }
 
                 if !token.parent().is_some_and(|parent| {
-                    Layer::cast(parent.clone()).is_some() || State::cast(parent).is_some()
+                    Layer::cast(parent.clone()).is_some()
+                        || State::cast(parent.clone()).is_some()
+                        || matches!(
+                            Transition::cast(parent).and_then(|transition| transition.selector()),
+                            Some(TransitionSelector::Directional { .. })
+                        )
                 }) {
                     return Err(SkipReason::Comment);
                 }
