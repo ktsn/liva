@@ -111,6 +111,39 @@ fn formats_layout_declarations_directly_in_layers() {
 }
 
 #[test]
+fn formats_layout_declarations_directly_in_layer_states() {
+    let source = "motion a{layer base{state idle initial{\n$layout :position  size;opacity:1;}state active{$layout:none;}scale:1;}}";
+    let expected = "motion a {
+  layer base {
+    state idle initial {
+      $layout: position  size
+      opacity: 1
+    }
+
+    state active {
+      $layout: none
+    }
+
+    scale: 1
+  }
+}";
+
+    assert!(compile(source, false).diagnostics.is_empty());
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    check(
+        "motion a{layer b{state idle{$layout: size}}}",
+        "motion a {\n  layer b {\n    state idle {\n      $layout: size\n    }\n  }\n}",
+    );
+}
+
+#[test]
 fn keeps_each_comment_group_with_its_layer_declaration() {
     let source = "motion a{layer b{\n// 色\n\t// second  \ncolor:red;\n// size\nscale:2;state idle initial{}\n// x\n// y\ntranslate:1px  2px}layer c{\n// alpha\nopacity:1}}\n";
     let expected = "motion a {
@@ -580,7 +613,15 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{width := link(input: x)}}", "unsupported"),
         ("motion a{$layout: size}", "unsupported"),
         (
-            "motion a{layer b{state idle{$layout: size}}}",
+            "motion a{layer b{state idle{$layout := controller}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{state idle{$layout: size @instant}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{state idle{icon{$layout: size}}}}",
             "unsupported",
         ),
         (

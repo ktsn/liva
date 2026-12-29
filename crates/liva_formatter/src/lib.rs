@@ -207,7 +207,8 @@ fn items(
             Item::Declaration
                 if depth > 0
                     && (LayoutDeclaration::cast(node.clone()).is_none()
-                        || Layer::cast(parent.clone()).is_some()) =>
+                        || Layer::cast(parent.clone()).is_some()
+                        || State::cast(parent.clone()).is_some()) =>
             {
                 if let Some(text) = comments.get(&usize::from(node.text_range().start())) {
                     for line in text.split(newline) {
