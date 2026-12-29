@@ -1,10 +1,10 @@
 import type { App, ComponentCustomOptions } from 'vue'
 import * as builtins from '../../../runtime/src/__test__/helpers/builtins.ts'
-import { createCompiledLivaPlugin, type LivaOptions } from '../compiled.ts'
+import { createCompiledLivaPlugin } from '../compiled.ts'
 import { livaEntry } from '../presence.ts'
 
 /** Supplies component metadata for directive tests that construct their own definitions. */
-export function createTestLivaPlugin(options?: LivaOptions) {
+export function createTestLivaPlugin(options?: Parameters<typeof createCompiledLivaPlugin>[0]) {
   const features = builtins.testMotionFeatures(
     (...args) => builtins.callBuiltin(...args),
     ['resource', 'source'],

@@ -23,6 +23,10 @@ async function inspect(directory: string): Promise<void> {
     const content = await readFile(path, 'utf8')
     for (const marker of [
       '__LIVA_EDITOR__',
+      '.reserve()',
+      'currentUpdate',
+      'beforePlayback',
+      'runtime.history',
       '/__liva/editor',
       'livaSource',
       'X-Liva-Session',

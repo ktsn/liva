@@ -238,13 +238,16 @@ export function createGeneratedLivaPlugin(): ObjectPlugin {
 }
 
 function createPlugin<Runtime extends ResolvedMotionRuntime>(
-  options: DiagnosticOptions,
+  options: PluginOptions,
   features: ResolveComponentFeatures<Runtime>,
   prepare?: PrepareObservation<Runtime>,
 ): ObjectPlugin {
   return {
     install(app: App) {
-      const history = prepare ? historyUpdates() : undefined
+      const history =
+        import.meta.env?.DEV && options.features?.some((feature) => feature.id === 'preview')
+          ? historyUpdates()
+          : undefined
       if (history) {
         app.provide(historyKey, history)
       }
@@ -395,7 +398,7 @@ function createPlugin<Runtime extends ResolvedMotionRuntime>(
         if (!installed && feature.setupApp) {
           const hooks = feature.setupApp({
             roots,
-            currentUpdate: history?.current,
+            ...(history && { currentUpdate: history.current }),
             reconcile: reconcileNow,
             report,
           })

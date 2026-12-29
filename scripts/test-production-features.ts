@@ -41,6 +41,7 @@ const optional = {
   controllers: featureModules('controller', 'controllers-execution', 'controller-presentation'),
   spring: featureModules('spring', 'spring', 'spring-motion'),
   inspection: [
+    '/vue/dist/history-update.js',
     ...featureModules(
       'preview',
       'candidate-evaluation',

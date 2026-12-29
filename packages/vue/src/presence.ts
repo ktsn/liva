@@ -18,8 +18,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
   name: 'LivaPresenceBoundary',
   props: { group: Boolean, persisted: Boolean },
   setup(props, { slots }) {
-    const history = inject(historyKey, undefined)
-    const reservations = new WeakMap<PresenceOperation, (apply: () => void) => void>()
+    const history = import.meta.env?.DEV && inject(historyKey, undefined)
     const entries = new Map<unknown, PresenceEntry>()
     const retained = new Set<PresenceEntry>()
     const item = (key: unknown) => {
@@ -44,7 +43,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
       const operation = new PresenceOperation(captures, phase)
 
       if (history) {
-        reservations.set(operation, history.reserve())
+        history.reservations.set(operation, history.reserve())
       }
       entry.leaving = phase === 'leave'
       entry.session = operation
@@ -85,7 +84,7 @@ export const LivaPresenceBoundary: Component<BoundaryProps> = defineComponent({
         }
       }
       void session.finished.then(complete)
-      const reserved = reservations.get(session)
+      const reserved = history && history.reservations.get(session)
       if (reserved) {
         reserved(() => session.play())
       } else {

@@ -15,6 +15,7 @@ import { PresenceOperation, type Definition } from '@liva-ui/runtime'
 import { createGeneratedLivaPlugin, type InstanceBinding } from './compiled.ts'
 import { createTestLivaPlugin } from './__test__/plugin.ts'
 import { presenceFeature } from '@liva-ui/runtime/features/presence'
+import { createPreviewFeature, type PlaybackObserver } from '@liva-ui/runtime/features/preview'
 import { tweenFeature } from '@liva-ui/runtime/features/tween'
 import { linearFeature } from '@liva-ui/runtime/features/linear'
 import { livaEntry, LivaPresenceBoundary, type PresenceEntry } from './presence.ts'
@@ -99,6 +100,7 @@ async function mount(
   motion = definition,
   rootOnTarget = false,
   generated = false,
+  playback?: PlaybackObserver,
 ) {
   const visible = ref(true)
   const revision = ref(0)
@@ -163,7 +165,10 @@ async function mount(
   app = createApp(defineComponent({ setup: () => () => [h(component), h(component)] })).use(
     generated
       ? createGeneratedLivaPlugin()
-      : createTestLivaPlugin({ observe: (event, binding) => records.push({ event, binding }) }),
+      : createTestLivaPlugin({
+          features: playback && [createPreviewFeature([], playback)],
+          observe: (event, binding) => records.push({ event, binding }),
+        }),
   )
   if (generated) {
     app.directive('liva-entry', livaEntry)
@@ -174,6 +179,33 @@ async function mount(
 
   return { visible, revision, entries, records }
 }
+
+it('shares preview reservations across siblings but separates later updates', async () => {
+  const updates: (object | undefined)[] = []
+  const { visible } = await mount(
+    true,
+    false,
+    definition,
+    true,
+    false,
+    (_inspection, _browser, _previous, _effects, _phase, update) => updates.push(update),
+  )
+  await expect.poll(() => host!.getAnimations({ subtree: true }).length).toBe(0)
+  updates.length = 0
+
+  visible.value = false
+  await expect.poll(() => updates.length).toBe(2)
+  expect(updates[0]).toBeDefined()
+  expect(updates[1]).toBe(updates[0])
+
+  await expect.poll(() => host!.getAnimations({ subtree: true }).length).toBe(0)
+
+  visible.value = true
+  await expect.poll(() => updates.length).toBe(4)
+  expect(updates[2]).toBeDefined()
+  expect(updates[2]).not.toBe(updates[0])
+  expect(updates[3]).toBe(updates[2])
+})
 
 it.each([false, true])(
   'retains DOM during leave and supports re-entry (persisted=%s)',

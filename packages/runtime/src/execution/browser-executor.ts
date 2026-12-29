@@ -525,7 +525,7 @@ export class BrowserExecutor {
     this.applyPlan(plan, () => contribution?.accept?.(), {
       afterWrites: (prepared) => {
         const moving = this.#selectPlayback(prepared, batch)
-        if (moving.length && !retargets.size) {
+        if (import.meta.env?.DEV && moving.length && !retargets.size) {
           this.#presentationSession?.beforePlayback?.(previous, moving)
         }
         return moving
