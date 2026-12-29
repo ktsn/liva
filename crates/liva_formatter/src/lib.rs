@@ -90,10 +90,11 @@ fn render(source: &str) -> Result<String, SkipReason> {
                     return Err(SkipReason::Comment);
                 }
 
-                token
-                    .parent()
-                    .and_then(Layer::cast)
-                    .ok_or(SkipReason::Comment)?;
+                if !token.parent().is_some_and(|parent| {
+                    Layer::cast(parent.clone()).is_some() || State::cast(parent).is_some()
+                }) {
+                    return Err(SkipReason::Comment);
+                }
                 comment_group = Some((start, end));
             }
             Kind::Decorator | Kind::Error => return Err(SkipReason::Unsupported(element.kind())),
