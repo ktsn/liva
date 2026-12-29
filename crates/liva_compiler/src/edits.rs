@@ -405,6 +405,46 @@ fn prepare_typed_track(mut current: EditResult, path: &str) -> Result<EditResult
     EditResult::checked(result)
 }
 
+fn remove_frame(current: EditResult, path: &str) -> Result<EditResult, String> {
+    let (track, offset) = address::frame_parts(path)
+        .filter(|_| address::whole_frame(path))
+        .ok_or("Only whole keyframes can be removed")?;
+    let frame = mapping(&current.compilation, path, "block")?;
+    let mut source = current.source;
+    preserve_comments(&source[frame.range.start..frame.range.end])?;
+
+    // A style track must retain a destination. Its last frame can become an
+    // ordinary declaration, whereas directional and lifecycle tracks inherit.
+    if offset == "1" && address::destination(track).is_err() {
+        let block = mapping(&current.compilation, track, "block")?;
+        let property = liva_syntax::ast::PropertyBlock::cast(property_syntax(&source, block)?)
+            .ok_or("Expected a keyframe track")?;
+        if property.keyframes().count() != 1 {
+            return Err("A style keyframe track requires a 100% destination".into());
+        }
+
+        preserve_comments(&source[block.range.start..block.range.end])?;
+        let name = property.header().ok_or("Missing property name")?;
+        let value = mapping(
+            &current.compilation,
+            &address::child(path, "value"),
+            "value",
+        )?;
+        let text = &source[value.range.start..value.range.end];
+        let timing = property
+            .decorators()
+            .next()
+            .map(|decorator| format!(" @{}", decorator.expression_text()))
+            .unwrap_or_default();
+        let declaration = format!("{name}: {}{timing};", text.trim());
+        source.replace_range(block.range.start..block.range.end, &declaration);
+    } else {
+        source.replace_range(frame.range.start..frame.range.end, "");
+    }
+
+    EditResult::checked(source)
+}
+
 fn edit_path(edit: &Edit) -> &str {
     match edit {
         Edit::Easing { path, .. }
@@ -670,16 +710,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
                 edit_typed_timing(current, compiled, path, value.as_deref())?
             }
             Edit::Set { path, value } => set(current, compiled, path, value)?,
-            Edit::RemoveFrame { path } => {
-                if !address::whole_frame(path) {
-                    return Err("Only whole keyframes can be removed".into());
-                }
-                let frame = mapping(compiled, path, "block")?;
-                preserve_comments(&current[frame.range.start..frame.range.end])?;
-                let mut source = result.source;
-                source.replace_range(frame.range.start..frame.range.end, "");
-                EditResult::checked(source)?
-            }
+            Edit::RemoveFrame { path } => remove_frame(result, path)?,
             Edit::AddFrame {
                 path,
                 offset,

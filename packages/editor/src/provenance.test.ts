@@ -8,6 +8,7 @@ import {
   typedEasingText,
   typedTimingText,
 } from './provenance.ts'
+import { propertyAt, variableReferences } from './property.ts'
 import { compositionTimelineTracks } from './timeline.ts'
 import * as address from './source-address.ts'
 import type { Inspection } from './communication/protocol.ts'
@@ -638,4 +639,170 @@ it('keeps a grouped state target default off undeclared common properties', () =
       trackProvenance(info, selection, selection, [], target, 'scale').timingSource?.text,
     ).toBe('spring()')
   }
+})
+
+describe('playhead source editing', () => {
+  const style = { layers: { base: true }, states: {} }
+  const original = 'motion sample { @tween(duration: 4000) layer base { body { opacity: 1 } } }'
+
+  function at(source: string, time: number, offset?: number) {
+    const info = inspection(source)
+    const resolved = resolveComposition(info.definition, {}, style)
+    const [track] = compositionTimelineTracks(resolved, resolved)
+    return propertyAt(
+      track,
+      trackProvenance(info, style, style, [], 'body', 'opacity'),
+      time,
+      offset,
+    )
+  }
+
+  it('updates one shared declaration, then creates endpoints and edits a new middle frame', () => {
+    const fixed = applyEdits(original, at(original, 2000).change('0.5')).source
+    expect(fixed).toBe(original.replace('opacity: 1', 'opacity: 0.5'))
+
+    const endpoints = applyEdits(fixed, at(fixed, 2000).toggle('0.5')).source
+    expect(at(endpoints, 2000).frame).toBeUndefined()
+    expect(at(endpoints, 2000)).toMatchObject({ previous: 0, next: 4000 })
+
+    const middle = applyEdits(endpoints, at(endpoints, 2000).change('0.8')).source
+    expect([0, 2000, 4000].map((time) => at(middle, time).evaluated)).toEqual(['0.5', '0.8', '0.5'])
+    const changed = applyEdits(middle, at(middle, 2000).change('0.75')).source
+    expect(at(changed, 2000).evaluated).toBe('0.75')
+
+    const removed = applyEdits(changed, at(changed, 2000).toggle('0.75')).source
+    expect(at(removed, 2000).frame).toBeUndefined()
+    expect(at(removed, 5000).change('0')).toEqual([])
+    expect(at(original.replace('4000', '0'), 0).toggle('1')).toEqual([])
+  })
+
+  it('keeps equal state declarations separate and inserts frames only in the chosen direction', () => {
+    const source =
+      'motion sample { @tween(duration: 800) layer machine { state idle initial { body { opacity: 1 } } state active { body { opacity: 1 } } transition idle -> active when false; transition active -> idle when false } }'
+    const info = inspection(source)
+    const start = { layers: {}, states: { machine: 'idle' } }
+    const end = { layers: {}, states: { machine: 'active' } }
+    const selected = [{ layer: 'machine', index: 0 }]
+    const provenance = trackProvenance(info, start, end, selected, 'body', 'opacity')
+    const [track] = compositionTimelineTracks(
+      resolveComposition(info.definition, {}, start),
+      resolveComposition(info.definition, {}, end),
+    )
+    const first = propertyAt(track, provenance, 0)
+    expect(first.fixed).toBe(false)
+    expect(applyEdits(source, first.change('0.4')).source).toBe(
+      source.replace('opacity: 1', 'opacity: 0.4'),
+    )
+    expect(applyEdits(source, first.toggle('1')).source).toContain('0%: 1')
+    expect(applyEdits(source, propertyAt(track, provenance, 400).toggle('0.7')).source).toContain(
+      '50%: 0.7',
+    )
+
+    const common = source.replace(
+      'state idle initial { body { opacity: 1 } } state active { body { opacity: 1 } }',
+      'body { opacity: 1 } state idle initial {} state active {}',
+    )
+    const shared = trackProvenance(inspection(common), start, end, selected, 'body', 'opacity')
+    const both = applyEdits(common, propertyAt(track, shared, 400).toggle('1')).source
+    expect(both).toContain('0%: 1')
+    expect(both).toContain('100%: 1')
+    expect(both).toContain('transition active -> idle when false')
+  })
+
+  it('keeps coincident instant frames addressable by selection', () => {
+    const source = original
+      .replace('@tween(duration: 4000)', '@instant')
+      .replace('opacity: 1', 'opacity ~> { 0%: 0; 100%: 1 }')
+    expect(at(source, 0, 0).evaluated).toBe('0')
+    expect(at(source, 0, 1).evaluated).toBe('1')
+    expect(at(source, 0, 1).toggle('1')).toEqual([])
+    expect(applyEdits(source, at(source, 0, 1).change('0.7')).source).toContain('0%: 0; 100%: 0.7')
+  })
+
+  it('recognizes a key after the source percentage round trip at 404 ms', () => {
+    const endpoints = applyEdits(original, at(original, 404).toggle('1')).source
+    const middle = applyEdits(endpoints, at(endpoints, 404).change('0.3')).source
+    expect(at(middle, 404)).toMatchObject({ evaluated: '0.3', previous: 0, next: 4000 })
+    expect(at(middle, 404).change('0.2')[0].op).toBe('set')
+    expect(at(middle, 405).change('0.2')[0].op).toBe('addFrame')
+  })
+
+  it('protects lexical references when inserting endpoints under a shadowing declaration', () => {
+    const source =
+      'motion sample { let amount = 0.5; @tween(duration: 800) layer machine { body { opacity: ${amount} } state idle initial {} state active {} transition idle -> active when false { let amount = 0.8 } } }'
+    const info = inspection(source)
+    const start = { layers: {}, states: { machine: 'idle' } }
+    const end = { layers: {}, states: { machine: 'active' } }
+    const selected = [{ layer: 'machine', index: 0 }]
+    const provenance = trackProvenance(info, start, end, selected, 'body', 'opacity')
+    const track = {
+      path: 'body/opacity',
+      property: 'opacity',
+      target: 'body',
+      duration: 800,
+      frames: [],
+      explicit: [],
+      toValue: '0.5',
+    }
+    const point = propertyAt(track, provenance, 400)
+    expect(point.shadowed).toBe(true)
+    const references = (text: string) =>
+      variableReferences(info.fields, provenance.frameDestination!, text)
+    expect(references('${"}" == amount}').has('amount')).toBe(true)
+    expect(references('${"amount"}').size).toBe(0)
+    expect(references('${math.fn(amount /* label */ : math.amount)}').size).toBe(0)
+    expect(references('${math.fn(amount: amount)}').has('amount')).toBe(true)
+    expect(references('${amount.member}').has('amount')).toBe(true)
+    expect(references('${.5 * amount}').has('amount')).toBe(true)
+
+    const fractional = trackProvenance(
+      inspection(source.replace('${amount}', '${.5 * amount}')),
+      start,
+      end,
+      selected,
+      'body',
+      'opacity',
+    )
+    expect(propertyAt(track, fractional, 400).toggle('0.25')).toEqual([])
+
+    expect(references('${1} ${amount').has('amount')).toBe(true)
+    expect(references("${'amount'}").size).toBe(0)
+    expect(variableReferences(info.fields, provenance.frameDestination!, '${1}').size).toBe(0)
+    expect(point.toggle('0.5')).toEqual([])
+    expect([
+      ...variableReferences(info.fields, provenance.frameDestination!, '${amount}').values(),
+    ]).toEqual(['sample/layer/machine/transition/0/let/amount/value'])
+    expect([
+      ...variableReferences(info.fields, provenance.frameDestination!, '${amount-x}amount'),
+    ]).toEqual([])
+    expect([
+      ...variableReferences(info.fields, provenance.frameDestination!, '${other}px amount'),
+    ]).toEqual([])
+
+    const safe = trackProvenance(
+      inspection(source.replace('let amount = 0.8', 'let other = 0.8')),
+      start,
+      end,
+      selected,
+      'body',
+      'opacity',
+    )
+    expect(
+      propertyAt(track, safe, 400)
+        .toggle('0.5')
+        .map((edit) => 'value' in edit && edit.value),
+    ).toEqual(['${amount}', '${amount}'])
+  })
+
+  it('maps variable initializers without rewriting CSS templates or adjacent scopes', () => {
+    const source =
+      'motion sample { let amount = 1; layer base { let factor = 0.5; body { opacity: ${amount * factor} } } }'
+    const result = applyEdits(source, [
+      { op: 'set', path: 'sample/let/amount/value', value: '0.8' },
+      { op: 'set', path: 'sample/layer/base/let/factor/value', value: '0.25' },
+    ])
+    expect(result.source).toBe(
+      source.replace('amount = 1', 'amount = 0.8').replace('factor = 0.5', 'factor = 0.25'),
+    )
+  })
 })

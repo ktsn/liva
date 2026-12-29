@@ -14,6 +14,7 @@ import {
   useTemplateRef,
 } from 'vue'
 import type { Composition, CompositionTransition, Definition } from '@liva-ui/runtime'
+import PropertyRow from './PropertyRow.vue'
 import CompositionInspector from './CompositionInspector.vue'
 import { trackProvenance, lifecycleProvenance } from '../provenance.ts'
 import type { EditorController } from '../controller.ts'
@@ -194,26 +195,69 @@ const selection = computed(() =>
   ),
 )
 
-const selectionProvenance = computed(
+const sources = computed(
   () =>
-    selection.value &&
-    (phase.value
-      ? lifecycleProvenance(
-          candidateInspection.value,
-          phase.value,
-          compositionTo.value,
-          selection.value.target,
-          selection.value.property,
-        )
-      : trackProvenance(
-          candidateInspection.value,
-          compositionFrom.value,
-          compositionTo.value,
-          identities.value,
-          selection.value.target,
-          selection.value.property,
-        )),
+    new Map(
+      tracks.value.map((track) => [
+        track.path,
+        phase.value
+          ? lifecycleProvenance(
+              candidateInspection.value,
+              phase.value,
+              compositionTo.value,
+              track.target,
+              track.property,
+            )
+          : trackProvenance(
+              candidateInspection.value,
+              compositionFrom.value,
+              compositionTo.value,
+              identities.value,
+              track.target,
+              track.property,
+            ),
+      ]),
+    ),
 )
+const selectionProvenance = computed(
+  () => selection.value && sources.value.get(selection.value.path),
+)
+const variables = computed(() =>
+  candidateInspection.value.fields.filter((field) => /\/let\/[^/]+\/value$/.test(field.path)),
+)
+const variableInputs = new Map<string, HTMLInputElement>()
+const frames = ref(false)
+const fps = ref(30)
+const timeScale = computed(() => (frames.value ? fps.value / 1000 : 1))
+const advanced = ref(false)
+
+function focusVariable(path: string) {
+  variableInputs.get(path)!.focus()
+}
+
+function selectPoint(track: TimelineTrack, offset?: number) {
+  advanced.value = true
+  choose(track, offset)
+  if (offset !== undefined) {
+    void seek(track.duration * offset)
+  }
+}
+
+function selectedOffset(track: TimelineTrack) {
+  // Only zero-duration tracks need a selection to disambiguate coincident keys.
+  return track === selection.value && !track.duration ? selected.value!.offset : undefined
+}
+
+function selectRow(track: TimelineTrack) {
+  stop()
+  advanced.value = false
+  choose(track, selectedOffset(track))
+}
+
+function editRow(track: TimelineTrack, edits: Edit[]) {
+  selectRow(track)
+  void editComposition(edits)
+}
 
 async function changeZoom(value: number) {
   const scroller = timeline.value!
@@ -301,6 +345,7 @@ async function prepare() {
       return recording ? undefined : false
     }
 
+    time.value = Math.min(time.value, duration.value)
     props.controller.seek(time.value)
     return true
   } catch (error) {
@@ -587,8 +632,25 @@ onScopeDispose(() => {
         </div>
         <span aria-label="Playback time" class="readout" role="timer"
           ><span class="elapsed" :style="{ inlineSize: String(roundedDuration).length + 'ch' }">{{
-            Math.round(time)
-          }}</span> / {{ roundedDuration }} ms</span>
+            Math.round(time * timeScale)
+          }}</span> / {{ Math.round(duration * timeScale) }} {{ frames ? 'f' : 'ms' }}</span>
+        <AppButton
+          aria-label="Show frames"
+          compact
+          :aria-pressed="frames"
+          @click="frames = !frames"
+        >Frames</AppButton>
+        <AppInput
+          v-if="frames"
+          aria-label="Frames per second"
+          class="fps"
+          compact
+          min="1"
+          step="any"
+          type="number"
+          :value="fps"
+          @change="fps = Math.max(1, Number(($event.target as HTMLInputElement).value))"
+        />
         <div class="actions">
           <AppButton compact @click="endPreview">End preview</AppButton>
           <AppButton compact @click="discard">Discard changes</AppButton>
@@ -632,7 +694,7 @@ onScopeDispose(() => {
                   :key="tick"
                   data-testid="timeline-tick"
                   :style="{ left: `${(tick / extent) * 100}%` }"
-                >{{ tick }}</span>
+                >{{ Math.round(tick * timeScale) }}</span>
               </div>
               <span aria-hidden="true" class="playhead-marker" />
               <AppInput
@@ -674,7 +736,7 @@ onScopeDispose(() => {
                 :track="track"
                 :extent="extent"
                 :selected="selection === track ? selected?.offset : undefined"
-                @select="choose(track, $event)"
+                @select="selectPoint(track, $event)"
               /></template>
           </template>
           <div aria-hidden="true" class="playhead-overlay"><span /></div>
@@ -682,8 +744,49 @@ onScopeDispose(() => {
       </div>
     </div>
   </Teleport>
+  <section aria-label="Properties" class="properties">
+    <strong>Properties</strong>
+    <template v-for="target in targets" :key="target">
+      <strong class="target">{{ target }}</strong>
+      <PropertyRow
+        v-for="track in tracks.filter(item=>item.target===target)"
+        :key="track.path"
+        :track="track"
+        :source="sources.get(track.path)!"
+        :time="time"
+        :element="selectedInspection.targetElement?.(target)"
+        :active="active"
+        :selected-offset="selectedOffset(track)"
+        :selected="track === selection"
+        @edit="editRow(track, $event)"
+        @select="selectRow(track)"
+        @seek="selectRow(track);seek($event)"
+        @variable="focusVariable"
+      />
+    </template>
+    <div v-if="variables.length">
+      <strong>Variables</strong>
+      <label v-for="variable in variables" :key="variable.path" :for="variable.path">{{ variable.path.split('/').at(-2) }}
+        <AppInput
+          :id="variable.path"
+          :ref="(input) => {
+            if (input) variableInputs.set(variable.path, (input as { $el: HTMLInputElement }).$el)
+            else variableInputs.delete(variable.path)
+          }"
+          compact
+          :value="variable.value"
+          @change="
+            editComposition([
+              { op: 'set', path: variable.path, value: ($event.target as HTMLInputElement).value },
+            ])
+          "
+        />
+      </label>
+    </div>
+  </section>
   <CompositionInspector
     v-if="selection"
+    :compact="!advanced"
     :track="selection"
     :provenance="selectionProvenance!"
     :offset="selected?.offset"
@@ -692,7 +795,6 @@ onScopeDispose(() => {
     @edit="editComposition"
     @error="report"
   />
-  <aside v-else class="empty">Select a property or keyframe to edit its settings.</aside>
 </template>
 
 <style scoped>
@@ -916,9 +1018,18 @@ onScopeDispose(() => {
   transform: translate(-50%, -50%) rotate(45deg);
 }
 
-.empty {
-  color: var(--liva-text-muted);
-  font-size: 11px;
-  padding: 14px;
+.properties {
+  padding: 8px;
+}
+
+.target {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--liva-compact-control-size);
+  overflow-wrap: anywhere;
+}
+
+.fps {
+  inline-size: 64px;
 }
 </style>

@@ -73,6 +73,10 @@ export class PreviewInspection implements RuntimeInspection {
     this.#preview = preview
   }
 
+  targetElement(target: string) {
+    return new Map(this.#execution.representativeTargets()).get(target)
+  }
+
   matchesReceivers(receivers: readonly { id: number; target: string; animated: boolean }[]) {
     const facts = this.#execution.presentationFacts()
     return (

@@ -5,10 +5,14 @@ import {
 } from '../../../runtime/src/__test__/helpers/assembly.ts'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, nextTick, reactive, type App } from 'vue'
 import { decodeBundle, layerTargets, type RuntimeDiagnostic } from '@liva-ui/runtime'
 import fixture from '../../../../fixtures/toggle.json'
 import EditorPanel from '../components/EditorPanel.vue'
+import CompositionInspector from '../components/CompositionInspector.vue'
+import PropertyRow from '../components/PropertyRow.vue'
+import { calculate, numericProperty } from '../property.ts'
+import type { TrackProvenance } from '../provenance.ts'
 import TimingControls from '../components/TimingControls.vue'
 import type { Definition, Timing } from '@liva-ui/runtime'
 import { EditorController } from '../controller.ts'
@@ -314,7 +318,9 @@ it('edits duration and physics spring parameters through shared controls', async
 
   const values = ['500', '30', '2']
 
-  for (const [index, field] of [...host.querySelectorAll<HTMLInputElement>('input')].entries()) {
+  for (const [index, field] of [
+    ...host.querySelectorAll<HTMLInputElement>('input[type="number"]'),
+  ].entries()) {
     field.value = values[index]
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
@@ -377,7 +383,7 @@ it('retains existing physics parameters when replacing timing through shared con
   })
   app.mount(host)
 
-  const dampingInput = host.querySelectorAll('input')[1]
+  const dampingInput = host.querySelectorAll<HTMLInputElement>('input[type="number"]')[1]
 
   dampingInput.value = '40'
   dampingInput.dispatchEvent(new Event('input', { bubbles: true }))
@@ -2189,4 +2195,474 @@ it('replaces the edited chip when choosing a declared route from another layer',
   await click('machine: idle → active #2')
   expect(button('machine · idle → active #2')).toBeDefined()
   expect(host!.querySelector('[aria-label="Remove hover"]')).toBeNull()
+})
+
+async function setupProperties(
+  values: Record<string, string>,
+  expressions: Record<string, string> = {},
+) {
+  const path = 'panel/layer/base/target/body/property/'
+  const properties = Object.entries(values).map(([name, value]) => ({
+    name,
+    value: { kind: 'literal' as const, value },
+    timing: { kind: 'tween' as const, durationMs: 4000, easing: 'linear' },
+  }))
+  const definition = {
+    name: 'panel',
+    layers: [{ name: 'base', targets: [{ name: 'body', properties }] }],
+  }
+  const fields: EditorReply['fields'] = Object.entries(values).flatMap(([name, value]) => [
+    { path: path + name, kind: 'block' as const, value: '' },
+    { path: path + name + '/value', kind: 'value' as const, value: expressions[name] ?? value },
+  ])
+  fields.push(
+    { path: 'panel', kind: 'block', value: '', range: { start: 0, end: 100 } },
+    { path: 'panel/layer/base', kind: 'block', value: '', range: { start: 20, end: 100 } },
+  )
+  fields.push({ path: 'panel/let/base/value', kind: 'value', value: '20' })
+  const { controller } = await setupEditor(undefined, definition, {}, fields)
+  const element = controller.selected!.binding.inspection.targetElement!('body')!
+  return { controller, element }
+}
+
+function control(name: string) {
+  return host!.querySelector<HTMLInputElement>('[aria-label="' + name + '"]')!
+}
+
+async function enter(name: string, text: string) {
+  const el = control(name)
+  el.focus()
+  await input(name, text)
+  el.blur()
+  await tick()
+}
+
+function rightEdge(element: Element) {
+  return element.getBoundingClientRect().right
+}
+
+it('aligns property fields and actions across rows with and without linked axes', async () => {
+  await import('../editor.css')
+  await setupProperties(
+    { scale: '1', translate: '4px 5px', opacity: '1', color: 'red', left: '20px' },
+    { left: '${base}px' },
+  )
+
+  const end = rightEdge(control('scale Y').parentElement!.parentElement!)
+  expect(rightEdge(control('translate Y').parentElement!.parentElement!)).toBe(end)
+  expect(rightEdge(control('opacity').parentElement!)).toBe(end)
+  expect(rightEdge(control('color'))).toBe(end)
+  expect(rightEdge(control('left result'))).toBe(end)
+
+  for (const name of ['translate', 'opacity', 'color', 'left']) {
+    expect(rightEdge(button(name + ' expression'))).toBe(rightEdge(button('scale expression')))
+    expect(rightEdge(button(name + ' next key'))).toBe(rightEdge(button('scale next key')))
+  }
+})
+
+it('rounds property displays without rounding the values used for edits', async () => {
+  const { controller } = await setupProperties({ scale: '1.234 2', translate: '-0.3px -2.7px' })
+  const scale = control('scale X')
+  expect(scale.value).toBe('123')
+  expect(control('translate X').value).toBe('0')
+  expect(control('translate Y').value).toBe('-3')
+
+  scale.focus()
+  scale.blur()
+  await tick()
+  expect(controller.draft).toHaveLength(0)
+
+  await input('scale X unit', '')
+  expect(scale.value).toBe('1.234')
+  await input('scale X unit', '%')
+  await click('Link axes')
+  await enter('scale X', '+0.2')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '1.236 2' })
+
+  await enter('translate X', '1.25')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '1.25px -2.7px' })
+
+  const y = control('translate Y')
+  gesture(y, 'pointerdown', 0, 0)
+  gesture(y, 'pointermove', 4, 0, { altKey: true })
+  await tick()
+  expect(y.value).toBe('-2')
+
+  gesture(y, 'pointerup', 4, 0)
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({ value: '-0.3px -2.3px' })
+})
+
+it('rounds percentages and unitless positions while preserving fractional ratios', async () => {
+  await setupProperties({
+    scale: '1.005 100.5%',
+    translate: '-0.3 -1.5',
+    'line-height': '1.5',
+    'fill-opacity': '0.4',
+  })
+
+  expect(control('scale X').value).toBe('101')
+  expect(control('scale Y').value).toBe('101')
+  expect(control('translate X').value).toBe('0')
+  expect(control('translate Y').value).toBe('-2')
+  expect(control('line-height').value).toBe('1.5')
+  expect(control('fill-opacity').value).toBe('0.4')
+})
+
+it('previews arithmetic, retains the typed expression and commits once in source units', async () => {
+  const { controller, element } = await setupProperties({
+    opacity: '0.5',
+    scale: '1 2',
+    rotate: '0deg',
+    left: '40px',
+    'background-color': 'red',
+  })
+  const opacity = control('opacity')
+  opacity.focus()
+  await input('opacity', '100 / 4')
+  expect(opacity.value).toBe('100 / 4')
+  expect(getComputedStyle(element).opacity).toBe('0.25')
+  await userEvent.keyboard('{Enter}')
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({ value: '0.25' })
+
+  await enter('scale X', '+20')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '1.2 2.4' })
+  await click('Link axes')
+  await enter('scale Y', '150')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '1 1.5' })
+
+  await input('rotate unit', 'turn')
+  await enter('rotate', '0.25')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '90deg' })
+
+  await input('background-color', '#123456')
+  expect(getComputedStyle(element).backgroundColor).toBe('rgb(18, 52, 86)')
+  control('background-color').dispatchEvent(new Event('change'))
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({ value: '#123456' })
+
+  const count = controller.draft.length
+  await enter('left', '3/0')
+  opacity.focus()
+  await input('opacity', '75')
+  gesture(opacity, 'pointerdown', 0, 0)
+  await userEvent.keyboard('{Escape}')
+  expect(controller.draft).toHaveLength(count)
+  expect(getComputedStyle(element).opacity).toBe('0.5')
+})
+
+it('navigates to a variable and makes an explicit conversion before allowing ordinary edits', async () => {
+  const { controller } = await setupProperties({ left: '20px' }, { left: '${base}px' })
+  expect(control('left')).toBeNull()
+  const trigger = button('left expression')
+  expect(trigger.title).toBe('${base}px')
+
+  await click('left expression')
+  expect(document.activeElement).toBe(control('left source expression'))
+  await input('left source expression', '${base + 1}px')
+  await userEvent.keyboard('{Escape}')
+  expect(document.activeElement).toBe(trigger)
+  expect(controller.draft).toHaveLength(0)
+
+  await click('left expression')
+  expect(control('left source expression').value).toBe('${base}px')
+  await click('Go to base')
+  expect(document.activeElement?.id).toBe('panel/let/base/value')
+
+  await input('left source expression', '${base * 2}px')
+  await click('Apply')
+  expect(document.activeElement).toBe(trigger)
+  expect(controller.draft.at(-1)).toMatchObject({ value: '${base * 2}px' })
+
+  await click('left expression')
+  await click('Use value')
+  expect(controller.draft.at(-1)).toMatchObject({ value: '20px' })
+})
+
+it.each([true, false])(
+  'reveals a new key expression only while focused (focused: %s)',
+  async (focused) => {
+    await setupCompositionFrames()
+    await input('Playhead', '150')
+    const properties = host!.querySelector<HTMLElement>('[aria-label="Properties"]')!
+    properties.style.cssText = 'block-size: 90px; overflow: auto'
+    const expanded = new Promise<void>((resolve) => {
+      properties.addEventListener('transitionend', () => resolve(), { once: true })
+    })
+
+    await click('opacity expression')
+    const trigger = button('opacity expression')
+    if (!focused) {
+      trigger.focus()
+    }
+    await expanded
+
+    // Give a smooth scroll started by the transition hook time to move.
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+
+    const edge = properties.getBoundingClientRect().bottom
+    await expect.poll(() => button('Apply').getBoundingClientRect().bottom <= edge).toBe(focused)
+    expect(properties.scrollTop > 0).toBe(focused)
+    expect(document.activeElement).toBe(focused ? control('opacity source expression') : trigger)
+  },
+)
+
+it('navigates and edits authored frames without changing the required destination', async () => {
+  const controller = await setupCompositionFrames()
+  await click('opacity next key')
+  expect(control('Playhead').value).toBe('100')
+  await click('opacity next key')
+  expect(button('Delete current key opacity').disabled).toBe(true)
+  await click('opacity previous key')
+  await click('Delete current key opacity')
+  expect(controller.draft.at(-1)).toMatchObject({ op: 'removeFrame' })
+  await click('Add current key opacity')
+  expect(controller.draft.at(-1)).toMatchObject({ op: 'addFrame', offset: 0.5 })
+})
+
+it.each(['steps(4, jump-end)', 'cubic-bezier(0.25, 0.1, 0.25, 1)'])(
+  'round trips %s through the graph editor',
+  async (easing) => {
+    const timings: Timing[] = []
+    host = document.createElement('div')
+    document.body.append(host)
+    app = createApp(TimingControls, {
+      timing: { kind: 'tween', durationMs: 400, easing },
+      onApply: (value: Timing) => timings.push(value),
+    })
+    app.mount(host)
+
+    await input('Duration (ms) slider', '650')
+    expect(control('Track duration').value).toBe('650')
+    await click('Apply timing')
+    expect(timings.at(-1)).toMatchObject({ durationMs: 650, easing })
+
+    await input('Timing mode', 'spring-physics')
+    await input('Mass', '0')
+    expect(button('Apply timing').disabled).toBe(true)
+  },
+)
+
+function gesture(
+  element: Element,
+  type: string,
+  x: number,
+  y: number,
+  options: PointerEventInit = {},
+) {
+  element.dispatchEvent(
+    new PointerEvent(type, { pointerId: 1, bubbles: true, clientX: x, clientY: y, ...options }),
+  )
+}
+
+it('scrubs with modifiers and cancels a circular rotation before committing a second drag', async () => {
+  const { controller } = await setupProperties({ rotate: '10deg', left: '20px' })
+  const left = control('left')
+  gesture(left, 'pointerdown', 0, 0)
+  await userEvent.keyboard('a')
+  gesture(left, 'lostpointercapture', 0, 0)
+  expect(document.activeElement).not.toBe(left)
+
+  gesture(left, 'pointerdown', 0, 0, { button: 2 })
+  gesture(left, 'pointerdown', 0, 0)
+  gesture(left, 'pointermove', 1, 0)
+  gesture(left, 'pointermove', 5, 0, { shiftKey: true })
+  await tick()
+  expect(left.value).toBe('70')
+  gesture(left, 'pointermove', 10, 0, { altKey: true })
+  gesture(left, 'pointerup', 10, 0)
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({ value: '21px' })
+
+  const rotate = control('rotate')
+  const box = rotate.getBoundingClientRect()
+  const x = Math.min(innerWidth - 66, Math.max(66, box.left + box.width / 2))
+  const y = Math.min(innerHeight - 66, Math.max(66, box.top + box.height / 2))
+  function turn() {
+    gesture(rotate, 'pointerdown', x, y)
+    gesture(rotate, 'pointermove', x + 36, y)
+    gesture(rotate, 'pointermove', x, y + 36)
+  }
+  turn()
+  await tick()
+  expect(Number(rotate.value)).toBeCloseTo(100, 0)
+  await userEvent.keyboard('{Escape}')
+  await tick()
+  expect(rotate.value).toBe('10')
+  turn()
+  gesture(rotate, 'pointerup', x, y + 36)
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({
+    op: 'set',
+    path: expect.stringContaining('/rotate/value'),
+  })
+
+  gesture(left, 'pointerdown', 0, 0)
+  gesture(left, 'pointerup', 0, 0)
+  expect(document.activeElement).toBe(left)
+})
+
+it('evaluates grouped calculations and rejects incomplete or nonnumeric edits', () => {
+  expect(calculate('(-3 + 5) * 4 - 1', 10)).toBe(7)
+  expect(calculate('(2', 0)).toBeUndefined()
+  expect(calculate('', 0)).toBeUndefined()
+  expect(numericProperty('rotate', '1grad')).toBeUndefined()
+})
+
+it('switches the ruler and readout to frames without changing playback', async () => {
+  await setupProperties({ opacity: '1' })
+  await input('Playhead', '2000')
+  await click('Show frames')
+  expect(host!.querySelector('[aria-label="Playback time"]')!.textContent).toContain('60 / 120 f')
+  expect(control('Playhead').value).toBe('2000')
+})
+
+it('requires an explicit value when a new key would capture a different binding', () => {
+  host = document.createElement('div')
+  document.body.append(host)
+  const path = 'panel/enter/target/box/property/left'
+  app = createApp(CompositionInspector, {
+    track: {
+      target: 'box',
+      property: 'left',
+      path,
+      duration: 1000,
+      frames: [],
+      explicit: [],
+      timing: { kind: 'tween', durationMs: 1000, easing: 'linear' },
+    },
+    provenance: {
+      timingBindings: [],
+      fields: [
+        { path: 'panel', kind: 'block', value: '', range: { start: 0, end: 100 } },
+        { path: 'panel/enter', kind: 'block', value: '', range: { start: 50, end: 90 } },
+        { path: 'panel/enter/let/amount/value', kind: 'value', value: '8' },
+      ],
+      sharedValue: false,
+      owner: 'enter',
+      overridden: [],
+      to: { path: 'panel/target/box/property/left/value', text: '${amount}px', label: 'Motion' },
+      frameDestination: path,
+    },
+    pending: true,
+    offset: 0.5,
+  })
+  app.mount(host)
+  expect(control('Keyframe source value').checkValidity()).toBe(false)
+})
+
+it('closes a draft when a controller takes over a property with the same value', async () => {
+  host = document.createElement('div')
+  document.body.append(host)
+  const path = 'panel/layer/base/target/box/property/width'
+  const declaration = { path: path + '/value', text: '160px', label: 'base' }
+  const source = reactive<TrackProvenance>({
+    timingBindings: [],
+    fields: [],
+    sharedValue: true,
+    owner: 'base',
+    overridden: [],
+    from: declaration,
+    to: declaration,
+    frameDestination: path,
+  })
+  app = createApp(PropertyRow, {
+    track: {
+      target: 'box',
+      property: 'width',
+      path,
+      duration: 1000,
+      frames: [],
+      explicit: [],
+      fromValue: '160px',
+      toValue: '160px',
+    },
+    source,
+    time: 0,
+    active: false,
+    selected: false,
+  })
+  app.mount(host)
+  await click('width expression')
+  await input('width source expression', '200px')
+
+  source.from = undefined
+  source.to = undefined
+  source.frameDestination = undefined
+  await tick()
+
+  expect(button('width expression').disabled).toBe(true)
+  await expect.poll(() => control('width source expression')).toBeNull()
+  expect(control('width').value).toBe('160')
+})
+
+it('allows source edits for an unmounted receiver without writing a preview', async () => {
+  host = document.createElement('div')
+  document.body.append(host)
+  const path = 'panel/enter/target/box/property/color'
+  const edits: EditorRequest['edits'][] = []
+  app = createApp(PropertyRow, {
+    track: { target: 'box', property: 'color', path, duration: 1000, frames: [], explicit: [] },
+    source: {
+      timingBindings: [],
+      fields: [],
+      sharedValue: false,
+      owner: 'enter',
+      overridden: [],
+      frameDestination: path,
+    },
+    time: 500,
+    active: false,
+    selected: false,
+    onEdit: (value: EditorRequest['edits']) => edits.push(value),
+  })
+  app.mount(host)
+  await input('color', 'red')
+  control('color').dispatchEvent(new Event('change'))
+  expect(edits).toEqual([[{ op: 'addFrame', path, offset: 0.5, value: 'red' }]])
+})
+
+it('keeps translucent CSS source editable without forcing it into an opaque swatch', async () => {
+  const { controller } = await setupProperties({ color: 'rgba(255, 0, 0, 0.4)' })
+  expect(control('color').type).toBe('color')
+  await input('color', '#001122')
+  control('color').dispatchEvent(new Event('change'))
+  await tick()
+  expect(controller.draft.at(-1)).toMatchObject({ value: '#00112266' })
+})
+
+it('adds a key by dragging the numeric field from the interpolated position between authored frames', async () => {
+  const name = 'left'
+  const path = 'panel/layer/base/target/body/property/left'
+  const property = {
+    name,
+    value: {
+      kind: 'keyframes' as const,
+      frames: [
+        { offset: 0, value: { kind: 'literal' as const, value: '10px' } },
+        { offset: 1, value: { kind: 'literal' as const, value: '30px' } },
+      ],
+    },
+    timing: { kind: 'tween' as const, durationMs: 4000, easing: 'linear' },
+  }
+  const { controller } = await setupEditor(
+    undefined,
+    {
+      name: 'panel',
+      layers: [{ name: 'base', targets: [{ name: 'body', properties: [property] }] }],
+    },
+    {},
+    [{ path, kind: 'block', value: '' }],
+  )
+
+  await input('Playhead', '2000')
+  const left = control('left')
+  gesture(left, 'pointerdown', 35, 10)
+  gesture(left, 'pointermove', 45, 10)
+  gesture(left, 'pointerup', 45, 10)
+  await tick()
+
+  expect(controller.draft).toEqual([{ op: 'addFrame', offset: 0.5, path, value: '30px' }])
 })

@@ -421,6 +421,7 @@ export class EditorController {
     }
 
     const sequence = ++this.#sequence
+    this.message = 'Preparing preview…'
     const reply = await this.#send({
       action: 'preview',
       sourceId: selected.sourceId,
