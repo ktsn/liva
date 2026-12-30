@@ -4,7 +4,7 @@ use liva_syntax::{
     Diagnostic, Kind, SyntaxNode,
     ast::{
         AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
-        PropertyBlock, State, Transition, TransitionSelector,
+        PropertyBlock, State, Target, Transition, TransitionSelector,
     },
     parse,
 };
@@ -179,6 +179,12 @@ fn items(
                 if Motion::cast(node.clone()).is_some()
                     || Layer::cast(node.clone()).is_some()
                     || (depth == 2 && is_simple_layer_block(&node))
+                    || (depth == 2
+                        && Layer::cast(parent.clone()).is_some()
+                        && Target::cast(node.clone()).is_some()
+                        && node.children().all(|child| {
+                            matches!(child.kind(), Kind::Header | Kind::Declaration)
+                        }))
                     || empty_track =>
             {
                 let header = node.child::<Header>().unwrap();
