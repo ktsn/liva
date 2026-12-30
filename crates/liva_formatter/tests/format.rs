@@ -226,6 +226,36 @@ fn indents_standalone_line_comments_with_their_layer_declaration() {
 }
 
 #[test]
+fn keeps_comment_groups_with_their_general_transition_declarations() {
+    let source = "motion a{layer b{transition{\n// 色\n\t// second  \ncolor:red;\n// value\n--value:fn(a;b)}scale:2}}";
+    let expected = "motion a {
+  layer b {
+    transition {
+      // 色\n      // second  \n      color: red
+      // value
+      --value: fn(a;b)
+    }
+
+    scale: 2
+  }
+}";
+
+    assert!(
+        compile(source, false)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "semantic.layer-transition")
+    );
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+}
+
+#[test]
 fn keeps_comment_groups_with_their_directional_transition_declarations() {
     let source = "motion a{layer b{state off initial{color:blue;translate:0}state on{}transition off -> on when true{\n// 色\n\t// second  \ncolor:red;\n// position\ntranslate:1px  2px;}scale:2}}\n";
     let expected = "motion a {
@@ -785,7 +815,7 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{transition{\n// note\nopacity:1}}}",
+            "motion a{layer b{transition{\n// note\n\nopacity:1}}}",
             "comment",
         ),
         (
@@ -825,7 +855,7 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer b{state off initial{}}", "syntax"),
         ("motion a{layer b{transition{scale ~> {}}}}", "unsupported"),
         (
-            "motion a{layer b{transition{\n// note\nopacity:1}}}",
+            "motion a{layer b{transition{opacity:1; // note\nscale:2}}}",
             "comment",
         ),
         ("motion a{layer b{enter{}}}", "unsupported"),
