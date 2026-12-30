@@ -226,6 +226,53 @@ fn indents_standalone_line_comments_with_their_layer_declaration() {
 }
 
 #[test]
+fn keeps_comment_groups_with_their_directional_transition_declarations() {
+    let source = "motion a{layer b{state off initial{color:blue;translate:0}state on{}transition off -> on when true{\n// 色\n\t// second  \ncolor:red;\n// position\ntranslate:1px  2px;}scale:2}}\n";
+    let expected = "motion a {
+  layer b {
+    state off initial {
+      color: blue
+      translate: 0
+    }
+
+    state on {
+    }
+
+    transition off -> on when true {
+      // 色\n      // second  \n      color: red
+      // position
+      translate: 1px  2px
+    }
+
+    scale: 2
+  }
+}
+";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    let unresolved = "motion a{layer b{transition off -> on when true{\n// note\nopacity:1}}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  layer b {\n    transition off -> on when true {\n      // note\n      opacity: 1\n    }\n  }\n}",
+    );
+}
+
+#[test]
 fn keeps_comment_groups_with_their_state_declarations() {
     let source = "motion a{layer b{state off initial{\n// 色\n\t// second  \ncolor:red;\n// position\ntranslate:1px  2px}state on{\n// note\nopacity:1}scale:2}}\n";
     let expected = "motion a {
@@ -646,7 +693,15 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{transition off -> on when true{\n// note\nopacity:1}}}",
+            "motion a{layer b{transition off -> on when true{\n// note\n\nopacity:1}}}",
+            "comment",
+        ),
+        (
+            "motion a{layer b{transition off -> on{opacity:1; // note\nscale:2}}}",
+            "comment",
+        ),
+        (
+            "motion a{layer b{transition{\n// note\nopacity:1}}}",
             "comment",
         ),
         (
