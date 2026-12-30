@@ -259,15 +259,15 @@ fn items(
 }
 
 fn is_simple_layer_block(node: &SyntaxNode) -> bool {
-    let transition = matches!(
-        Transition::cast(node.clone()).and_then(|transition| transition.selector()),
-        Some(TransitionSelector::Directional { .. })
-    );
+    let selector = Transition::cast(node.clone()).and_then(|transition| transition.selector());
+    let directional = matches!(selector, Some(TransitionSelector::Directional { .. }));
 
-    (transition || State::cast(node.clone()).is_some())
+    (directional
+        || selector == Some(TransitionSelector::General)
+        || State::cast(node.clone()).is_some())
         && node.children().all(|child| {
             matches!(child.kind(), Kind::Header | Kind::Declaration)
-                || (transition && child.kind() == Kind::Block)
+                || (directional && child.kind() == Kind::Block)
         })
 }
 
