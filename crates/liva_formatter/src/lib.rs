@@ -95,7 +95,10 @@ fn render(source: &str) -> Result<String, SkipReason> {
                         || State::cast(parent.clone()).is_some()
                         || matches!(
                             Transition::cast(parent).and_then(|transition| transition.selector()),
-                            Some(TransitionSelector::Directional { .. })
+                            Some(
+                                TransitionSelector::Directional { .. }
+                                    | TransitionSelector::General
+                            )
                         )
                 }) {
                     return Err(SkipReason::Comment);
