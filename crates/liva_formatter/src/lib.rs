@@ -232,7 +232,11 @@ fn items(
                 if depth > 0
                     && (LayoutDeclaration::cast(node.clone()).is_none()
                         || Layer::cast(parent.clone()).is_some()
-                        || State::cast(parent.clone()).is_some()) =>
+                        || State::cast(parent.clone()).is_some()
+                        || (Target::cast(parent.clone()).is_some()
+                            && parent.parent().is_some_and(|owner| {
+                                Layer::cast(owner.clone()).is_some() || State::cast(owner).is_some()
+                            }))) =>
             {
                 if let Some(text) = comments.get(&usize::from(node.text_range().start())) {
                     for line in text.split(newline) {
