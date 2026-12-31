@@ -179,9 +179,9 @@ fn items(
                 if Motion::cast(node.clone()).is_some()
                     || Layer::cast(node.clone()).is_some()
                     || (depth == 2 && is_simple_layer_block(&node))
-                    || (depth == 2
-                        && Layer::cast(parent.clone()).is_some()
-                        && Target::cast(node.clone()).is_some()
+                    || (Target::cast(node.clone()).is_some()
+                        && ((depth == 2 && Layer::cast(parent.clone()).is_some())
+                            || (depth == 3 && State::cast(parent.clone()).is_some()))
                         && node.children().all(|child| {
                             matches!(child.kind(), Kind::Header | Kind::Declaration)
                         }))
@@ -261,13 +261,13 @@ fn items(
 fn is_simple_layer_block(node: &SyntaxNode) -> bool {
     let selector = Transition::cast(node.clone()).and_then(|transition| transition.selector());
     let directional = matches!(selector, Some(TransitionSelector::Directional { .. }));
+    let state = State::cast(node.clone()).is_some();
 
-    (directional
-        || selector == Some(TransitionSelector::General)
-        || State::cast(node.clone()).is_some())
+    (directional || selector == Some(TransitionSelector::General) || state)
         && node.children().all(|child| {
             matches!(child.kind(), Kind::Header | Kind::Declaration)
                 || (directional && child.kind() == Kind::Block)
+                || (state && Target::cast(child).is_some())
         })
 }
 

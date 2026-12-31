@@ -366,6 +366,55 @@ fn formats_layer_targets_without_indenting_following_siblings() {
 }
 
 #[test]
+fn formats_named_targets_in_layer_states() {
+    let source = "motion a{layer b{state off initial{scale:1;icon{opacity:0}label, badge{opacity:.5;translate:1px  2px;}\n// base\ncolor:red;}state on{}}}";
+    let expected = "motion a {
+  layer b {
+    state off initial {
+      scale: 1
+
+      icon {
+        opacity: 0
+      }
+
+      label, badge {
+        opacity: .5
+        translate: 1px  2px
+      }
+
+      // base
+      color: red
+    }
+
+    state on {
+    }
+  }
+}";
+
+    let compiled = compile(source, false);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(compiled.definitions.len(), 1);
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+
+    let unresolved = "motion a{layer b{state off initial{icon{opacity:${missing}}}}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  layer b {\n    state off initial {\n      icon {\n        opacity: ${missing}\n      }\n    }\n  }\n}",
+    );
+}
+
+#[test]
 fn formats_layer_states_without_indenting_following_siblings() {
     let source = "motion a{layer base{state off initial{\n\n}state on{ opacity:.75;translate:1px  2px;}transition off -> on when true;transition on -> off when false;state other{}scale:1;}layer next{color:red}}";
     let expected = "motion a {
@@ -814,8 +863,12 @@ fn skips_the_entire_document_with_a_reason() {
             "unsupported",
         ),
         (
-            "motion a{layer b{state off{icon{opacity:0}}}}",
+            "motion a{layer b{state off{icon{opacity:0;scale ~> {}}}}}",
             "unsupported",
+        ),
+        (
+            "motion a{layer b{state off{icon{\n// keep\nopacity:0}}}}",
+            "comment",
         ),
         (
             "motion a{layer b{state off{transition -> on}}}",
