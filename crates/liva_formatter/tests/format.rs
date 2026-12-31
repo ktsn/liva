@@ -67,6 +67,65 @@ fn leaves_no_blank_lines_in_an_empty_document() {
 }
 
 #[test]
+fn formats_empty_motion_lifecycle_blocks() {
+    let source = "motion a{enter{ \n}leave{}layer base{opacity:1;}}";
+    let expected = "motion a {
+  enter {
+  }
+
+  leave {
+  }
+
+  layer base {
+    opacity: 1
+  }
+}";
+
+    assert!(compile(source, false).diagnostics.is_empty());
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+}
+
+#[test]
+fn preserves_omitted_motion_lifecycle_blocks() {
+    for phase in ["enter", "leave"] {
+        let source = format!("motion a{{layer base{{}}{phase}{{}}}}");
+        assert!(compile(&source, false).diagnostics.is_empty());
+
+        check(
+            &source,
+            &format!("motion a {{\n  layer base {{\n  }}\n\n  {phase} {{\n  }}\n}}"),
+        );
+    }
+}
+
+#[test]
+fn skips_nonempty_or_commented_motion_lifecycle_blocks() {
+    for phase in ["enter", "leave"] {
+        for body in ["body{}", "opacity:0"] {
+            let source = format!("motion a{{layer base{{}}{phase}{{{body}}}}}");
+            assert!(matches!(
+                format(&source),
+                Outcome::Skipped { source: original, reason: SkipReason::Unsupported(Kind::Block) }
+                    if original == source
+            ));
+        }
+
+        let source = format!("motion a{{layer base{{}}{phase}{{\n// keep\n}}}}");
+        assert!(matches!(
+            format(&source),
+            Outcome::Skipped { source: original, reason: SkipReason::Comment }
+                if original == source
+        ));
+    }
+}
+
+#[test]
 fn expands_adjacent_blocks_without_outer_blank_lines() {
     check(
         "\n\nmotion a{} motion b{layer first { }\n\n\nlayer second{opacity:1; scale :  2  }}\n\n",

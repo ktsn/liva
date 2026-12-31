@@ -177,6 +177,15 @@ fn items(
         match item {
             Item::Block
                 if Motion::cast(node.clone()).is_some()
+                    || (depth == 1
+                        && Transition::cast(node.clone()).is_some_and(|transition| {
+                            transition.condition().is_none()
+                                && matches!(
+                                    transition.selector(),
+                                    Some(TransitionSelector::Enter | TransitionSelector::Leave)
+                                )
+                        })
+                        && node.children().all(|child| child.kind() == Kind::Header))
                     || Layer::cast(node.clone()).is_some()
                     || (depth == 2 && is_simple_layer_block(&node))
                     || (Target::cast(node.clone()).is_some()
