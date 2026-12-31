@@ -71,9 +71,14 @@ fn render(source: &str) -> Result<String, SkipReason> {
                 let range = token.text_range();
                 let start = usize::from(range.start());
                 let end = usize::from(range.end());
-                if !token.text().starts_with("//") {
+                let text = token.text();
+                let single_line_block =
+                    text.starts_with("/*") && text.ends_with("*/") && !text.contains(['\r', '\n']);
+                if !text.starts_with("//") && !single_line_block {
                     return Err(SkipReason::Comment);
                 }
+                // Unlike // tokens, block comments exclude trailing horizontal whitespace.
+                let end = source.len() - source[end..].trim_start_matches([' ', '\t']).len();
 
                 if let Some((first, previous_end)) = comment_group {
                     if source[previous_end..start].trim_end_matches([' ', '\t']) != newline {
