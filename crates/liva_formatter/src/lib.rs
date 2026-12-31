@@ -193,7 +193,9 @@ fn items(
                     || (depth == 2 && is_simple_layer_block(&node))
                     || (Target::cast(node.clone()).is_some()
                         && ((depth == 2 && Layer::cast(parent.clone()).is_some())
-                            || (depth == 3 && State::cast(parent.clone()).is_some()))
+                            || (depth == 3
+                                && (State::cast(parent.clone()).is_some()
+                                    || is_guarded_directional_transition(parent))))
                         && node.children().all(|child| {
                             matches!(child.kind(), Kind::Header | Kind::Declaration)
                         }))
@@ -268,6 +270,16 @@ fn items(
         }
     }
     Ok(())
+}
+
+fn is_guarded_directional_transition(node: &SyntaxNode) -> bool {
+    Transition::cast(node.clone()).is_some_and(|transition| {
+        transition.condition().is_some()
+            && matches!(
+                transition.selector(),
+                Some(TransitionSelector::Directional { .. })
+            )
+    })
 }
 
 fn is_simple_layer_block(node: &SyntaxNode) -> bool {

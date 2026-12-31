@@ -645,6 +645,57 @@ fn formats_unguarded_directional_layer_blocks_without_changing_diagnostics() {
 }
 
 #[test]
+fn formats_targets_in_guarded_directional_transitions() {
+    let source = "motion a(x: number){layer base{state off initial{icon{opacity:0;scale:1}label{opacity:0}opacity:0}state on{}\ntransition off -> on when x  >  0{icon{opacity:.75;scale:${x  +  1}  2;}label{}opacity:1;}transition on -> off when false;}}";
+    let expected = "motion a(x: number) {
+  layer base {
+    state off initial {
+      icon {
+        opacity: 0
+        scale: 1
+      }
+
+      label {
+        opacity: 0
+      }
+
+      opacity: 0
+    }
+
+    state on {
+    }
+
+    transition off -> on when x  >  0 {
+      icon {
+        opacity: .75
+        scale: ${x  +  1}  2
+      }
+
+      label {
+      }
+
+      opacity: 1
+    }
+
+    transition on -> off when false
+  }
+}";
+
+    for newline in ["\n", "\r\n", "\r"] {
+        let source = source.replace('\n', newline);
+        let compiled = compile(&source, false);
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        assert_eq!(compiled.definitions.len(), 1);
+
+        check(&source, &expected.replace('\n', newline));
+    }
+}
+
+#[test]
 fn formats_guarded_layer_transition_blocks_between_siblings() {
     let source = "motion a(x: number){layer base{state off initial{opacity:0;scale:1}state on{}transition off -> on when x  >  0{ opacity:.75;scale:${x  +  1}  2;}transition on -> off when x < 0{ }transition * -> off when false;scale:1;}layer next{color:red}}";
     let expected = "motion a(x: number) {
@@ -1001,7 +1052,23 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{transition idle -> on when true{icon{opacity:1}}}}",
+            "motion a{layer b{transition idle -> on{icon{opacity:1}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{icon{opacity ~> {}}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{icon{$layout: size}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{icon{opacity := controller}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{icon{opacity:1 @instant}}}}",
             "unsupported",
         ),
         (
