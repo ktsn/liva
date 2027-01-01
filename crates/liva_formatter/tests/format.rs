@@ -105,9 +105,48 @@ fn preserves_omitted_motion_lifecycle_blocks() {
 }
 
 #[test]
-fn skips_nonempty_or_commented_motion_lifecycle_blocks() {
+fn formats_empty_targets_in_motion_lifecycle_blocks() {
+    let source =
+        "motion a{enter{body{\n}badge{}}leave{body{}}layer base{body{opacity:1;}badge{opacity:1}}}";
+    let expected = "motion a {
+  enter {
+    body {
+    }
+
+    badge {
+    }
+  }
+
+  leave {
+    body {
+    }
+  }
+
+  layer base {
+    body {
+      opacity: 1
+    }
+
+    badge {
+      opacity: 1
+    }
+  }
+}";
+
+    assert!(compile(source, false).diagnostics.is_empty());
+
+    for newline in ["\n", "\r\n", "\r"] {
+        check(
+            &source.replace('\n', newline),
+            &expected.replace('\n', newline),
+        );
+    }
+}
+
+#[test]
+fn skips_unsupported_motion_lifecycle_contents() {
     for phase in ["enter", "leave"] {
-        for body in ["body{}", "opacity:0"] {
+        for body in ["body{}badge{opacity:0}", "opacity:0", "opacity ~> {}"] {
             let source = format!("motion a{{layer base{{}}{phase}{{{body}}}}}");
             assert!(matches!(
                 format(&source),
@@ -116,12 +155,14 @@ fn skips_nonempty_or_commented_motion_lifecycle_blocks() {
             ));
         }
 
-        let source = format!("motion a{{layer base{{}}{phase}{{\n// keep\n}}}}");
-        assert!(matches!(
-            format(&source),
-            Outcome::Skipped { source: original, reason: SkipReason::Comment }
-                if original == source
-        ));
+        for body in ["\n// keep\n", "body{\n// keep\n}"] {
+            let source = format!("motion a{{layer base{{}}{phase}{{{body}}}}}");
+            assert!(matches!(
+                format(&source),
+                Outcome::Skipped { source: original, reason: SkipReason::Comment }
+                    if original == source
+            ));
+        }
     }
 }
 
