@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use liva_syntax::{
     Diagnostic, Kind, SyntaxNode,
     ast::{
-        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
-        PropertyBlock, State, Target, Transition, TransitionSelector,
+        AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, LetBinding, Motion,
+        Property, PropertyBlock, State, Target, Transition, TransitionSelector,
     },
     parse,
 };
@@ -138,6 +138,7 @@ fn items(
         Block,
         BodylessTransition,
         Declaration,
+        Let,
     }
 
     let mut previous = None;
@@ -163,6 +164,7 @@ fn items(
             Kind::Block if node.children_with_tokens().nth(1).is_none() => Item::BodylessTransition,
             Kind::Block => Item::Block,
             Kind::Declaration => Item::Declaration,
+            Kind::Let if Motion::cast(parent.clone()).is_some() => Item::Let,
             kind => return Err(SkipReason::Unsupported(kind)),
         };
 
@@ -263,6 +265,13 @@ fn items(
                     return Err(SkipReason::Unsupported(Kind::Value));
                 }
                 output.push_str(&source[range]);
+            }
+            Item::Let => {
+                let binding = LetBinding::cast(node).unwrap();
+                output.push_str("let ");
+                output.push_str(binding.header_node().unwrap().text().trim_end());
+                output.push_str(" = ");
+                output.push_str(binding.value_node().unwrap().text().trim());
             }
             _ => return Err(SkipReason::Unsupported(node.kind())),
         }

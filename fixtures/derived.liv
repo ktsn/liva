@@ -6,10 +6,14 @@ motion derived(progress: number, divisor: number) {
   let active = movement.active
 
   layer idle {
-    body { translate: ${translated}px 0; }
+    body {
+      translate: ${translated}px 0
+    }
   }
 
   layer dragging when active {
-    body { translate: ${translated}px 0; }
+    body {
+      translate: ${translated}px 0
+    }
   }
 }
