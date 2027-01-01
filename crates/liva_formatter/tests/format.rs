@@ -459,6 +459,38 @@ fn keeps_comment_groups_with_their_directional_transition_declarations() {
 }
 
 #[test]
+fn keeps_comment_groups_with_their_layer_states() {
+    let source = "motion a{layer b{scale:2;\n// 色\n\t// second  \nstate off initial{color:red;}\n// next\nstate on{}}}\n";
+    let expected = "motion a {
+  layer b {
+    scale: 2
+
+    // 色\n    // second  \n    state off initial {
+      color: red
+    }
+
+    // next
+    state on {
+    }
+  }
+}
+";
+
+    for newline in ["\n", "\r\n", "\r"] {
+        let input = source.replace('\n', newline);
+        assert!(compile(&input, false).diagnostics.is_empty());
+        check(&input, &expected.replace('\n', newline));
+    }
+
+    let unresolved = "motion a{layer b{\n// note\nstate on{opacity:${missing}}}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  layer b {\n    // note\n    state on {\n      opacity: ${missing}\n    }\n  }\n}",
+    );
+}
+
+#[test]
 fn keeps_comment_groups_with_their_state_declarations() {
     let source = "motion a{layer b{state off initial{\n// 色\n\t// second  \ncolor:red;\n// position\ntranslate:1px  2px}state on{\n// note\nopacity:1}scale:2}}\n";
     let expected = "motion a {
@@ -1055,7 +1087,11 @@ fn skips_the_entire_document_with_a_reason() {
         ),
         ("motion a{layer b{\n// a\n// b\nopacity:1}", "syntax"),
         ("motion a{layer b{\n// note\n;opacity:1}}", "comment"),
-        ("motion a{layer b{\n// note\nstate on{}}}", "comment"),
+        ("motion a{layer b{\n// note\n\nstate on{}}}", "comment"),
+        ("motion a{layer b{ // inline\nstate on{}}}", "comment"),
+        ("motion a{layer b{state on{}\n// end\n}}", "comment"),
+        ("motion a{layer b{\n// note\ntransition{}}}", "comment"),
+        ("motion a{\n// note\nstate on{}}", "comment"),
         ("motion a{layer b{\n// note\n}}", "comment"),
         ("motion a{\n// note\nopacity:1}", "comment"),
         (

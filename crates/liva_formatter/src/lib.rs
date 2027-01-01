@@ -53,9 +53,9 @@ fn render(source: &str) -> Result<String, SkipReason> {
             && let Some((start, end)) = comment_group.take()
         {
             let offset = usize::from(element.text_range().start());
-            if element.kind() != Kind::Declaration
-                || source[end..offset].trim_end_matches([' ', '\t']) != newline
-            {
+            let accepts_comments = element.kind() == Kind::Declaration
+                || element.as_node().cloned().and_then(State::cast).is_some();
+            if !accepts_comments || source[end..offset].trim_end_matches([' ', '\t']) != newline {
                 return Err(SkipReason::Comment);
             }
             comments.insert(offset, &source[start..end]);
@@ -181,6 +181,14 @@ fn items(
         let indent = "  ".repeat(depth);
         output.push_str(&indent);
 
+        if let Some(text) = comments.get(&usize::from(node.text_range().start())) {
+            for line in text.split(newline) {
+                output.push_str(line.trim_start_matches([' ', '\t']));
+                output.push_str(newline);
+                output.push_str(&indent);
+            }
+        }
+
         let empty_track = depth == 3 && is_empty_css_track(&node);
         match item {
             Item::Block
@@ -250,13 +258,6 @@ fn items(
                                 Layer::cast(owner.clone()).is_some() || State::cast(owner).is_some()
                             }))) =>
             {
-                if let Some(text) = comments.get(&usize::from(node.text_range().start())) {
-                    for line in text.split(newline) {
-                        output.push_str(line.trim_start_matches([' ', '\t']));
-                        output.push_str(newline);
-                        output.push_str(&indent);
-                    }
-                }
                 let property = Property::cast(node).unwrap();
                 if property.is_attachment() {
                     return Err(SkipReason::Unsupported(Kind::Declaration));
