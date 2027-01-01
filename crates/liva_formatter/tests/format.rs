@@ -1137,7 +1137,9 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         ("motion a{\r\nlayer b{}\n}", "mixed"),
-        ("motion a{} motion b{let x = 1}", "unsupported"),
+        ("motion a{} motion b{layer base{let x = 1}}", "unsupported"),
+        ("motion a{let x = 1 /* keep */}", "comment"),
+        ("motion a{let x = }", "syntax"),
         ("motion a{state off{}}", "unsupported"),
         (
             "motion a{layer b{opacity:1;state off when true{scale ~> {}}}}",
@@ -1326,4 +1328,32 @@ fn removes_only_item_separators_including_trailing_ones() {
 
     assert_eq!(compile(source, false).definitions.len(), 1);
     check(source, expected);
+}
+
+#[test]
+fn formats_motion_let_bindings_without_rewriting_expressions() {
+    let source = "motion a(x: number){let  first=x  +  1  ;let second  =  (first *\n   2);layer base{opacity:${second};}}\n";
+    let expected = "motion a(x: number) {
+  let first = x  +  1
+  let second = (first *
+   2)
+
+  layer base {
+    opacity: ${second}
+  }
+}
+";
+
+    for newline in ["\n", "\r\n", "\r"] {
+        let input = source.replace('\n', newline);
+        assert_eq!(compile(&input, false).definitions.len(), 1);
+        check(&input, &expected.replace('\n', newline));
+    }
+
+    let unresolved = "motion a{let x=missing;layer base{opacity:${x}}}";
+    assert!(!compile(unresolved, false).diagnostics.is_empty());
+    check(
+        unresolved,
+        "motion a {\n  let x = missing\n\n  layer base {\n    opacity: ${x}\n  }\n}",
+    );
 }
