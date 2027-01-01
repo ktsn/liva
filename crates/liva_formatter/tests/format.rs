@@ -142,6 +142,32 @@ fn separates_a_block_from_each_neighbor_but_not_consecutive_declarations() {
 }
 
 #[test]
+fn formats_layout_declarations_in_layer_and_state_targets() {
+    let source = "motion a{layer base{icon{$layout :size  position;opacity:1;}\nstate idle initial{icon{$layout:none;}}}}";
+    let expected = "motion a {
+  layer base {
+    icon {
+      $layout: size  position
+      opacity: 1
+    }
+
+    state idle initial {
+      icon {
+        $layout: none
+      }
+    }
+  }
+}";
+
+    for newline in ["\n", "\r\n", "\r"] {
+        let input = source.replace('\n', newline);
+        assert!(compile(&input, false).diagnostics.is_empty());
+
+        check(&input, &expected.replace('\n', newline));
+    }
+}
+
+#[test]
 fn formats_layout_declarations_directly_in_layers() {
     let source = "motion a{layer base{\n// 軸\n$layout :position  size;opacity:1;state idle initial{}}layer other{$layout:none}}";
     let expected = "motion a {
@@ -1092,7 +1118,14 @@ fn skips_the_entire_document_with_a_reason() {
             "motion a{layer b{icon{width := controller}}}",
             "unsupported",
         ),
-        ("motion a{layer b{icon{$layout: size}}}", "unsupported"),
+        (
+            "motion a{layer b{icon{$layout: size @instant}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{icon{$layout := controller}}}",
+            "unsupported",
+        ),
         ("motion a{layer b{icon{opacity:1 @instant}}}", "unsupported"),
         ("motion a{layer b{icon{\n// keep\nopacity:1}}}", "comment"),
         ("motion a{layer b{opacity:1 @instant}}", "unsupported"),
@@ -1107,7 +1140,15 @@ fn skips_the_entire_document_with_a_reason() {
             "unsupported",
         ),
         (
-            "motion a{layer b{state idle{icon{$layout: size}}}}",
+            "motion a{layer b{state idle{icon{$layout: size @instant}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{state idle{icon{$layout := controller}}}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on when true{icon{$layout: size}}}}",
             "unsupported",
         ),
         (
