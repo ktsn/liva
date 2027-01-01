@@ -193,6 +193,11 @@ fn items(
                                     Some(TransitionSelector::Enter | TransitionSelector::Leave)
                                 )
                         })
+                        && node.children().all(|child| {
+                            child.kind() == Kind::Header || Target::cast(child).is_some()
+                        }))
+                    || (depth == 2
+                        && Transition::cast(parent.clone()).is_some()
                         && node.children().all(|child| child.kind() == Kind::Header))
                     || Layer::cast(node.clone()).is_some()
                     || (depth == 2 && is_simple_layer_block(&node))
