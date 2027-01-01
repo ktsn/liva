@@ -229,6 +229,36 @@ fn formats_layout_declarations_directly_in_layer_states() {
 }
 
 #[test]
+fn keeps_standalone_block_comments_with_declarations() {
+    let source = "motion a{layer b{\n\t/* 色  */ \t\ncolor:red;state off initial{\n// first\n /* a // b */  \n\t// last\ntranslate:1px  2px}state on{}transition off -> on when true{\n/**/\ntranslate:0}}}";
+    let expected = "motion a {
+  layer b {
+    /* 色  */ \t\n    color: red
+
+    state off initial {
+      // first
+      /* a // b */  \n      // last
+      translate: 1px  2px
+    }
+
+    state on {
+    }
+
+    transition off -> on when true {
+      /**/
+      translate: 0
+    }
+  }
+}";
+
+    for newline in ["\n", "\r\n", "\r"] {
+        let input = source.replace('\n', newline);
+        assert!(compile(&input, false).diagnostics.is_empty());
+        check(&input, &expected.replace('\n', newline));
+    }
+}
+
+#[test]
 fn keeps_each_comment_group_with_its_layer_declaration() {
     let source = "motion a{layer b{\n// 色\n\t// second  \ncolor:red;\n// size\nscale:2;state idle initial{}\n// x\n// y\ntranslate:1px  2px}layer c{\n// alpha\nopacity:1}}\n";
     let expected = "motion a {
@@ -964,11 +994,19 @@ fn skips_the_entire_document_with_a_reason() {
         ("motion a{layer base{opacity:1}", "syntax"),
         ("motion a{} // note", "comment"),
         ("motion a{layer b{ // inline\nopacity:1}}", "comment"),
-        ("motion a{layer b{\n/* note */\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n/* note\n */\nopacity:1}}", "comment"),
+        ("motion a{layer b{\r/* a\rb */\ropacity:1}}", "comment"),
+        ("motion a{layer b{\n/* note\nopacity:1}}", "syntax"),
+        (
+            "motion a{layer b{scale:2; /* note */\nopacity:1}}",
+            "comment",
+        ),
+        ("motion a{layer b{\n/* note */ opacity:1}}", "comment"),
+        ("motion a{layer b{\n/* note */\n\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// note\n\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// a\n \n// b\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// a\n// b\n\nopacity:1}}", "comment"),
-        ("motion a{layer b{\n// a\n/* b */\nopacity:1}}", "comment"),
+        ("motion a{layer b{\n// a\n\n/* b */\nopacity:1}}", "comment"),
         ("motion a{layer b{\n// a\n// b\nopacity:1}}\r\n", "mixed"),
         (
             "motion a{layer b{\n// a\n// b\nopacity:1}layer c{\n// c\n\nscale:2}}",
