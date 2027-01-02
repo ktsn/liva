@@ -29,6 +29,8 @@ pub struct Function {
 #[derive(Debug)]
 pub struct Signature {
     pub parameters: &'static [Parameter],
+    /// `Type::Parameter` is supported as the result itself or as the type of
+    /// direct controller fields. These fields share one fresh variable per call.
     pub return_type: Type,
 }
 

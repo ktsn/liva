@@ -520,13 +520,84 @@ fn hold_requires_one_supported_address_and_the_matching_snapshot_shape() {
         "let p = hold(); layer base { background-color := p }",
         "layer base { inset := hold() }",
         "let p = hold(); let x = p.value.x; layer base { opacity := p }",
-        "let p = hold(); let x = p.value + 1; layer base { translate := p }",
         "layer base { width := hold(input: 1) }",
     ] {
         let result = compile(&format!("motion example {{ {body} }}"), true);
 
         assert!(result.definitions.is_empty(), "{body}");
         assert!(!result.diagnostics.is_empty(), "{body}");
+    }
+}
+
+#[test]
+fn unbound_snapshot_reads_keep_scalar_diagnostics_in_either_order() {
+    for body in [
+        "let v = h.value; let a = v + 1; let b = math.abs(value: v);",
+        "let v = h.value; let a = v + 1; let b = math.abs(value: h.velocity);",
+        "let b = math.abs(value: h.value); let a = h.velocity + 1;",
+        "let a = h.velocity + 1; let b = math.abs(value: h.value);",
+        "let b = h.value > 0;",
+        "let b = math.abs(value: h.value);",
+    ] {
+        let source = format!("motion m {{ let h = hold(); {body} layer base {{}} }}");
+        let error = single_controller_error(&source);
+
+        assert_eq!(
+            error.message, "Controller is not bound to a property",
+            "{body}"
+        );
+
+        valid(&format!(
+            "motion m {{ let h = hold(); {body} layer base {{ opacity := h }} }}"
+        ));
+    }
+}
+
+#[test]
+fn unbound_snapshot_reads_still_reject_boolean_uses_in_either_order() {
+    for body in [
+        "let a = h.value + 1; let b = !h.velocity;",
+        "let b = !h.velocity; let a = h.value + 1;",
+    ] {
+        let source = format!("motion m {{ let h = hold(); {body} layer base {{}} }}");
+        let result = compile(&source, true);
+
+        assert_eq!(result.diagnostics.len(), 2, "{:?}", result.diagnostics);
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|error| error.message == "Controller is not bound to a property")
+        );
+        assert!(
+            result.diagnostics.iter().any(|error| {
+                error.code == "semantic.expression"
+                    && &source[error.range.start..error.range.end] == "h.velocity"
+            }),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn scalar_use_conflicts_with_an_xyz_attachment_in_either_order() {
+    for body in [
+        "let n = alias.value + 1; layer base { translate := p }",
+        "layer base { translate := p }; let n = alias.value + 1",
+    ] {
+        let source = format!("motion step {{ let p = hold(); let alias = p; {body} }}");
+        let result = compile(&source, true);
+
+        assert!(result.definitions.is_empty());
+        assert!(
+            result.diagnostics.iter().any(|error| {
+                error.code == "semantic.expression"
+                    && &source[error.range.start..error.range.end] == "alias.value"
+            }),
+            "{:?}",
+            result.diagnostics
+        );
     }
 }
 

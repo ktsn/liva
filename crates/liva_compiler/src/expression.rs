@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -30,7 +30,11 @@ pub enum Type {
     Easing,
     Target,
     Event,
-    Controller(&'static [crate::builtins::Field]),
+    /// Implicitly quantified in a built-in result, shared across its fields.
+    Parameter,
+    /// One call's substitution, shared by aliases until a use fixes the type.
+    Variable(Arc<OnceLock<Type>>),
+    Controller(Cow<'static, [crate::builtins::Field]>),
     Record(&'static [crate::builtins::Field]),
     // Aliases can embed the same inferred record in several enclosing objects.
     Object(Arc<[(String, Type)]>),
@@ -106,17 +110,69 @@ pub enum PrimitiveCategory {
 }
 
 impl Type {
+    fn instantiate(&self) -> Self {
+        match self {
+            Self::Parameter => Self::Variable(Arc::default()),
+            Self::Controller(fields) if fields.iter().any(|f| f.value_type == Self::Parameter) => {
+                let variable = Self::Variable(Arc::default());
+                let mut fields = fields.to_vec();
+                for field in &mut fields {
+                    if field.value_type == Self::Parameter {
+                        field.value_type = variable.clone();
+                    }
+                }
+                Self::Controller(fields.into())
+            }
+            _ => self.clone(),
+        }
+    }
+
+    fn resolved(&self) -> &Self {
+        match self {
+            Self::Variable(cell) => cell.get().unwrap_or(self),
+            _ => self,
+        }
+    }
+
+    /// Constraints here are ground types, so substitutions cannot form cycles.
+    fn unify(&self, expected: &Self) -> bool {
+        match self {
+            Self::Variable(cell) => cell.get_or_init(|| expected.clone()) == expected,
+            _ => self == expected,
+        }
+    }
+
+    /// Fixed controllers such as link choose their snapshot from arguments.
+    /// Only a quantified snapshot receives constraints from its attachment.
+    pub(crate) fn constrain_snapshot(&self, expected: Option<&Self>) -> bool {
+        if let Self::Controller(fields) = self
+            && let Some(field) = fields.iter().find(|field| field.name == "value")
+            && let variable @ Self::Variable(cell) = &field.value_type
+        {
+            if let Some(snapshot) = expected {
+                return variable.unify(snapshot);
+            }
+
+            // Attachments are collected at the originating call before any reads.
+            // Recover unbound calls as scalars without replacing an alias's shape.
+            cell.get_or_init(|| Self::Number);
+        }
+
+        true
+    }
+
     /// Members in declaration order for expression checking and editor queries.
     pub(crate) fn members(&self) -> impl Iterator<Item = (&str, &Type)> {
         let (builtin, inferred): (&[_], &[_]) = match self {
-            Self::Record(fields) | Self::Controller(fields) => (fields, &[]),
+            Self::Record(fields) => (fields, &[]),
+            Self::Controller(fields) => (fields.as_ref(), &[]),
             Self::Object(fields) => (&[], fields),
             _ => (&[], &[]),
         };
 
         builtin
             .iter()
-            .map(|field| (field.name, &field.value_type))
+            .map(|field| (field.name, field.value_type.resolved()))
             .chain(inferred.iter().map(|(name, ty)| (name.as_str(), ty)))
     }
 
@@ -218,6 +274,7 @@ impl Type {
             Self::Easing => formatter.write_str("easing"),
             Self::Target => formatter.write_str("target"),
             Self::Event => formatter.write_str("event"),
+            Self::Parameter | Self::Variable(_) => formatter.write_str("T"),
             Self::Controller(_) => formatter.write_str("controller"),
             Self::Record(_) | Self::Object(_) => {
                 formatter.write_str("{ ")?;
@@ -532,7 +589,7 @@ impl ExprExt for Expr {
                         .iter()
                         .all(|parameter| parameter.optional || seen.contains(parameter.name))
                 }) {
-                    return Ok(signature.return_type.clone());
+                    return Ok(signature.return_type.instantiate());
                 }
 
                 if let Some(signature) = candidates.first() {
@@ -561,7 +618,7 @@ impl ExprExt for Expr {
                 } else {
                     Type::Number
                 };
-                if value.check(scope)? != expected {
+                if !value.check(scope)?.unify(&expected) {
                     return Err(value.error("Invalid unary operand type"));
                 }
                 Ok(expected)
@@ -572,9 +629,17 @@ impl ExprExt for Expr {
                 let operator = self.operator().unwrap_or_default();
                 let a = left.check(scope)?;
                 let b = right.check(scope)?;
+                if matches!(operator.as_str(), "+" | "-" | "*" | "/" | "%") {
+                    if !a.unify(&Type::Number) {
+                        return Err(left.error("Incompatible expression operands"));
+                    }
+                    if !b.unify(&Type::Number) {
+                        return Err(right.error("Incompatible expression operands"));
+                    }
+                    return Ok(Type::Number);
+                }
                 let expected = match operator.as_str() {
                     "&&" | "||" => Some(PrimitiveCategory::Boolean),
-                    "+" | "-" | "*" | "/" | "%" => Some(PrimitiveCategory::Number),
                     _ => a.primitive_category(),
                 };
                 if !a.is_scalar() || a.primitive_category() != expected {
@@ -583,13 +648,7 @@ impl ExprExt for Expr {
                 if a.primitive_category() != b.primitive_category() {
                     return Err(right.error("Incompatible expression operands"));
                 }
-                Ok(
-                    if matches!(operator.as_str(), "+" | "-" | "*" | "/" | "%") {
-                        Type::Number
-                    } else {
-                        Type::Boolean
-                    },
-                )
+                Ok(Type::Boolean)
             }
         }
     }
@@ -692,6 +751,68 @@ pub(crate) fn parse_with_diagnostics(text: &str) -> Result<Expr, TypeError> {
 mod tests {
     use super::*;
     use crate::builtins::{Function, Parameter, Signature};
+
+    #[test]
+    fn generic_results_share_constraints_across_aliases_but_not_calls() {
+        use crate::builtins::link::{XYZ, controller};
+
+        static SAMPLE: Function = Function {
+            name: "sample",
+            signatures: &[Signature {
+                parameters: &[Parameter {
+                    name: "seed",
+                    optional: false,
+                    value_type: Type::Number,
+                }],
+                return_type: Type::Controller(Cow::Borrowed(&controller(
+                    Type::Parameter,
+                    Type::Parameter,
+                ))),
+            }],
+        };
+
+        let mut scope = Scope::motion();
+        scope
+            .declare(
+                "sample".into(),
+                SymbolKind::Function(&SAMPLE),
+                Range { start: 0, end: 0 },
+            )
+            .unwrap();
+
+        let check =
+            |source: &str, scope: &Scope| parse_with_diagnostics(source).unwrap().check(scope);
+        for (name, source) in [
+            ("a", "sample(seed: 1)"),
+            ("alias", "a"),
+            ("b", "sample(seed: 2)"),
+        ] {
+            let ty = check(source, &scope).unwrap();
+            scope
+                .declare(
+                    name.into(),
+                    SymbolKind::Value(ty),
+                    Range { start: 0, end: 0 },
+                )
+                .unwrap();
+        }
+
+        check("alias.velocity + 1", &scope).unwrap();
+        let vector = Type::Record(XYZ);
+        assert!(
+            !check("a", &scope)
+                .unwrap()
+                .constrain_snapshot(Some(&vector))
+        );
+
+        assert!(
+            check("b", &scope)
+                .unwrap()
+                .constrain_snapshot(Some(&vector))
+        );
+        check("b.value.x + b.velocity.z", &scope).unwrap();
+        assert!(check("b.value + 1", &scope).is_err());
+    }
 
     static CHOOSE: Function = Function {
         name: "choose",
