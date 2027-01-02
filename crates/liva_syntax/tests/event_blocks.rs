@@ -8,7 +8,7 @@ fn event_structure_diagnostics_preserve_source_and_point_to_the_header() {
             "on blocks belong inside a layer or one of its states",
         ),
         (
-            "layer base { state idle initial {} @tween() on /* event */ pointer.release {} }",
+            "layer base { state idle initial {} on /* event */ pointer.release { @tween() } }",
             "on blocks accept only let, transition, and event declarations without a block decorator",
         ),
         (

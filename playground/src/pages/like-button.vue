@@ -73,8 +73,8 @@ const liked = ref(false)
 
 <liva lang="liva">
 motion like(liked: boolean) {
-  @tween(duration: 180, easing: easeOut)
   layer favorite {
+    @tween(duration: 180, easing: easeOut)
     heart {
       color: #7b8981
       scale: 1
@@ -90,8 +90,8 @@ motion like(liked: boolean) {
       heart { color: #d54b70 }
     }
 
-    @tween(duration: 550, easing: easeOut)
     transition unliked -> liked when liked {
+      @tween(duration: 550, easing: easeOut)
       heart {
         scale ~> {
           35%: 1.3
@@ -118,7 +118,7 @@ motion like(liked: boolean) {
       }
     }
 
-    transition liked -> unliked when !liked
+    transition liked -> unliked when !liked {}
   }
 }
 </liva>

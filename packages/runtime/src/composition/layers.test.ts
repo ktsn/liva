@@ -953,7 +953,7 @@ describe('hierarchical timing integration', () => {
     expect(tracks).toMatchObject([{ property: 'scale', timing: { durationMs: 200 } }])
   })
 
-  it('applies shared timing from a transition without a body', () => {
+  it('applies shared timing from a transition without property overrides', () => {
     const source = hierarchicalDefinition([2, 3])
     const changed = {
       ...source,

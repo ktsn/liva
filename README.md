@@ -63,8 +63,7 @@ const active = ref(false)
 
 <liva lang="liva">
 motion fade(active: boolean) {
-  @tween(duration: 100, easing: linear)
-  layer base { button { opacity: 0.5 } }
+  layer base { @tween(duration: 100, easing: linear); button { opacity: 0.5 } }
   layer active when active { button { opacity: 1 } }
 }
 </liva>

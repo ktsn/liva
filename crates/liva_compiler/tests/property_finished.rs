@@ -10,8 +10,8 @@ fn property_completions_resolve_root_and_named_targets_across_layers() {
           layer phase {
             state idle initial {}
             state step {}
-            on body.translate.finished { transition step -> idle }
-            on self.opacity.finished { transition idle -> step }
+            on body.translate.finished { transition step -> idle {} }
+            on self.opacity.finished { transition idle -> step {} }
           }
           layer pose {
             opacity: 1 @instant
@@ -38,7 +38,7 @@ fn completion_references_must_name_a_declared_property_on_the_right_target() {
                     body {{ translate: 40px 20px }}
                     state idle initial {{}}
                     state step {{}}
-                    on {reference} {{ transition step -> idle }}
+                    on {reference} {{ transition step -> idle {{}} }}
                   }}
                 }}"
             ),
@@ -62,7 +62,7 @@ fn completion_aliases_keep_the_receiver_across_nested_scopes() {
                 state moving initial {
                     let landed = done
                     let receiver = self
-                    on (landed) { transition -> idle; event arrived }
+                    on (landed) { transition -> idle {}; event arrived }
                 }
                 state idle {}
                 on (self.opacity.finished) { event faded }

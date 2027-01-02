@@ -5,8 +5,7 @@ export interface FeatureFixture {
 }
 
 const spring = `
-  @spring(duration: 300)
-  layer springPlayback when active { button { rotate: 10deg } }
+  layer springPlayback when active { @spring(duration: 300); button { rotate: 10deg } }
 `
 const link = `
   layer controlled when active {
@@ -17,10 +16,8 @@ const layout = `
   layer projected { button { $layout: position } }
 `
 const presence = `
-  @tween(duration: 100, easing: linear)
-  enter { button { opacity: 0 } }
-  @tween(duration: 100, easing: linear)
-  leave { button { opacity: 0 } }
+  enter { @tween(duration: 100, easing: linear); button { opacity: 0 } }
+  leave { @tween(duration: 100, easing: linear); button { opacity: 0 } }
 `
 
 // Let bindings keep the timing implementations live through static timing folding.
@@ -31,8 +28,7 @@ const sources = `
   let end = stepEnd
   let smooth = easeInOut
   let duration = 100
-  @bounce
-  layer springPlayback when active { button { rotate: 10deg } }
+  layer springPlayback when active { @bounce; button { rotate: 10deg } }
   let pointer = drag(target: button)
   let ui = interaction(target: button)
   layer held when !active { button { translate := hold() } }
@@ -42,8 +38,8 @@ const sources = `
 `
 
 const easings = `
-  @tween(duration: duration, easing: linear)
   layer timing when active {
+    @tween(duration: duration, easing: linear)
     button {
       opacity ~> { 0%: 0.5 @start; 50%: 0.8 @end; 100%: 1 @smooth }
       scale: 1.1 @tween(duration: duration, easing: easeOut)

@@ -642,8 +642,8 @@ hmrTest(
   async ({ page, hmr }) => {
     const original = await readFile(hmr.file, 'utf8')
     const withLeave = original.replace(
-      '  @tween(duration: 50)',
-      '  @tween(duration: 400) leave { box { opacity: 0 } }\n  @tween(duration: 50)',
+      '  layer selection {',
+      '  leave { @tween(duration: 400); box { opacity: 0 } }\n  layer selection {',
     )
     const conflict = withLeave
       .replace('<button v-liva', '<Transition><button v-if="true" v-liva')

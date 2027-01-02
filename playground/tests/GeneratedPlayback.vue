@@ -35,8 +35,8 @@ motion playback(active: boolean, duration: number, offset: number) {
   let pointer = drag(target: button)
   let ui = interaction(target: button)
 
-  @tween(duration: duration, easing: linear)
   layer base {
+    @tween(duration: duration, easing: linear)
     button {
       $layout: position
       opacity: 0.3
@@ -63,10 +63,9 @@ motion playback(active: boolean, duration: number, offset: number) {
       }
     }
     transition off -> on when active {
-      @tween(duration: duration)
-      button { $layout ~> {} }
+      button { @tween(duration: duration); $layout ~> {} }
     }
-    transition on -> off when !active
+    transition on -> off when !active {}
   }
 
   layer dragging when pointer.active { button { --drag-x: ${pointer.offset.x}px } }
@@ -75,16 +74,14 @@ motion playback(active: boolean, duration: number, offset: number) {
     state idle initial {}
     state waiting {
       let timer = timeout(duration: 50)
-      on timer.elapsed { transition -> done when active }
+      on timer.elapsed { transition -> done when active {} }
     }
     state done { button { opacity: 1 } }
-    transition idle -> waiting when active
-    transition waiting, done -> idle when !active
+    transition idle -> waiting when active {}
+    transition waiting, done -> idle when !active {}
   }
 
-  @tween(duration: 20)
-  enter { button { opacity: 0 } }
-  @tween(duration: 20)
-  leave { button { opacity: 0 } }
+  enter { @tween(duration: 20); button { opacity: 0 } }
+  leave { @tween(duration: 20); button { opacity: 0 } }
 }
 </liva>

@@ -111,8 +111,8 @@ motion panel {
     }
   }
 
-  @tween(duration: 100)
   enter {
+    @tween(duration: 100)
 
     direct {
       opacity ~> {
@@ -163,8 +163,8 @@ motion panel {
     }
   }
 
-  @tween(duration: 300)
   leave {
+    @tween(duration: 300)
 
     direct {
       opacity ~> {
@@ -191,8 +191,8 @@ motion panel {
     }
 
     secondary {
-      @tween(duration: 500)
       opacity ~> {
+        @tween(duration: 500)
         100%: 0
       }
     }
@@ -224,8 +224,8 @@ motion panel {
 }
 
 motion nested(dimmed: boolean) {
-  @tween(duration: 1)
   layer base {
+    @tween(duration: 1)
     body {
       opacity: 1
     }
@@ -237,8 +237,8 @@ motion nested(dimmed: boolean) {
     }
   }
 
-  @tween(duration: 400)
   leave {
+    @tween(duration: 400)
 
     body {
       opacity ~> {
@@ -249,8 +249,8 @@ motion nested(dimmed: boolean) {
 }
 
 motion parameters(value: boolean, owner: boolean, entries: boolean) {
-  @tween(duration: 1)
   layer base {
+    @tween(duration: 1)
     body {
       opacity: 1
     }
@@ -262,8 +262,8 @@ motion parameters(value: boolean, owner: boolean, entries: boolean) {
     }
   }
 
-  @tween(duration: 100)
   enter {
+    @tween(duration: 100)
 
     body {
       opacity ~> {

@@ -244,16 +244,7 @@ fn ensure_typed_property(
 
     let transition = mapping(compiled, &transition_path, "block")?;
 
-    if source[transition.range.start..transition.range.end]
-        .trim_end()
-        .ends_with('}')
-    {
-        insert(source, transition, &target)
-    } else {
-        let mut result = source.to_string();
-        result.insert_str(transition.range.end, &format!(" {{ {target} }}"));
-        Ok(result)
-    }
+    insert(source, transition, &target)
 }
 
 fn property_syntax(source: &str, field: &Mapping) -> Result<liva_syntax::SyntaxNode, String> {
@@ -263,28 +254,6 @@ fn property_syntax(source: &str, field: &Mapping) -> Result<liva_syntax::SyntaxN
         .descendants()
         .find(|node| node.range() == field.range)
         .ok_or_else(|| "Unknown property declaration".into())
-}
-
-fn structural_decorator(source: &str, offset: usize, expression: &str) -> String {
-    let newline = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let line_start = source[..offset].rfind('\n').map_or(0, |index| index + 1);
-    let preceding = &source[line_start..offset];
-    let indentation: String = preceding
-        .chars()
-        .take_while(|character| matches!(character, ' ' | '\t'))
-        .collect();
-
-    let leading = if preceding.trim().is_empty() {
-        String::new()
-    } else {
-        format!("{newline}{indentation}")
-    };
-
-    format!("{leading}@{}{newline}{indentation}", expression.trim())
 }
 
 fn edit_typed_timing(
@@ -339,10 +308,7 @@ fn edit_typed_timing(
                         - prepared[boundary.start..boundary.end].trim_end().len());
                 result.insert_str(end, &format!(" @{}", value.trim()));
             } else {
-                result.insert_str(
-                    field.range.start,
-                    &structural_decorator(&prepared, field.range.start, value),
-                );
+                result = insert(&prepared, field, &format!("@{}", value.trim()))?;
             }
         }
         (None, None) => return Err("This property has no local timing override".into()),
@@ -394,12 +360,10 @@ fn prepare_typed_track(mut current: EditResult, path: &str) -> Result<EditResult
     let timing = property
         .decorators()
         .next()
-        .map(|decorator| {
-            structural_decorator(prepared, field.range.start, &decorator.expression_text())
-        })
+        .map(|decorator| format!("@{}; ", decorator.expression_text().trim()))
         .unwrap_or_default();
     let endpoint = if address::in_enter(path) { 0 } else { 100 };
-    let body = format!("{timing}{name} ~> {{ {endpoint}%: {value} }}");
+    let body = format!("{name} ~> {{ {timing}{endpoint}%: {value} }}");
     let mut result = current.source;
     result.replace_range(field.range.start..field.range.end, &body);
     EditResult::checked(result)

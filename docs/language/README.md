@@ -46,8 +46,7 @@ const checked = ref(false)
 <liva lang="liva">
 motion toggle(checked: boolean) {
   layer base {
-    @tween(duration: 180, easing: easeOut)
-    thumb { translate: 0 0 }
+    thumb { @tween(duration: 180, easing: easeOut); translate: 0 0 }
   }
 
   layer checked when checked {
@@ -117,10 +116,10 @@ motion walk(scale: number, jumping: boolean) {
     state airborne {
       let jumpHeight = height * 1.2
       sprite { translate: 0 ${-jumpHeight}px }
-      transition -> grounded when !jumping
+      transition -> grounded when !jumping {}
     }
 
-    transition grounded -> airborne when jumping
+    transition grounded -> airborne when jumping {}
   }
 }
 ```

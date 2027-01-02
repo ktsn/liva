@@ -207,22 +207,18 @@ impl Compiler {
             self.diagnostics.push(diagnostic);
         }
 
-        let text = decorator.expression_text();
-        let base = decorator.expression_range().start;
-
-        let result = expression::parse_with_diagnostics(&text).and_then(|parsed| {
-            if parsed.check(scope)? != expected {
+        let parsed = self.expression_view(&decorator)?;
+        let result = parsed.check(scope).and_then(|actual| {
+            if actual != expected {
                 return Err(parsed.error(format!("Decorator requires {}", expected)));
             }
 
-            parsed.lower(Some(scope), base)
+            parsed.to_output(scope)
         });
 
         match result {
             Ok(value) => Some(value),
-            Err(mut error) => {
-                error.range.start += base;
-                error.range.end += base;
+            Err(error) => {
                 self.expression_error(error);
                 None
             }

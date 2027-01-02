@@ -18,13 +18,11 @@ motion panel {
   layer base { content { opacity: 1; scale: 1 } }
 
   enter {
-    @tween(duration: 250, easing: easeOut)
-    content { opacity: 0; scale: 0.8 }
+    content { @tween(duration: 250, easing: easeOut); opacity: 0; scale: 0.8 }
   }
 
   leave {
-    @tween(duration: 200, easing: easeIn)
-    content { opacity: 0; scale: 0.9 }
+    content { @tween(duration: 200, easing: easeIn); opacity: 0; scale: 0.9 }
   }
 }
 ```
@@ -106,7 +104,7 @@ motion swipe {
     state closed initial {
       on pointer.release {
         let far = pointer.offset.x > 80
-        transition -> open when far
+        transition -> open when far {}
         event released
         event opened when far
       }

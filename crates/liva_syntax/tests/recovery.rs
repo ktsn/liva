@@ -71,7 +71,7 @@ fn assert_recoverable(source: &str) {
         for transition in motion.transitions() {
             let _ = transition.selector();
             for target in transition.targets() {
-                for property in target.property_blocks() {
+                for property in target.children::<liva_syntax::ast::PropertyBlock>() {
                     for frame in property.keyframes() {
                         let _ = frame.header_node();
                     }
@@ -100,8 +100,8 @@ fn malformed_headers_and_groups_do_not_consume_later_motions() {
         "broken\n",
         "motion a { state on { t { x: fn(1 } } } ",
         "motion broken(value: { state idle {} } ",
-        "motion broken(value: { @tween(duration: 100) layer base {} } ",
-        r#"motion broken(value: { @instant layer base { background: ${"red"}, ${"blue"}, ${"green"} } } "#,
+        "motion broken(value: { layer base { @tween(duration: 100) } } ",
+        r#"motion broken(value: { layer base { @instant; background: ${"red"}, ${"blue"}, ${"green"} } } "#,
         r#"motion broken(value: { ; layer base { background: ${"red"}, ${"blue"}, ${"green"} } } "#,
         "motion broken(value: {} ",
         "motion broken(value: { /* empty */ } ",
@@ -129,8 +129,8 @@ fn malformed_headers_and_groups_do_not_consume_later_motions() {
 
 #[test]
 fn missing_parameter_types_preserve_decorated_layers_at_end_of_input() {
-    for prefix in ["@instant", ";", "/* separator */ ; @instant"] {
-        let source = format!("motion broken(value: {{ {prefix} layer base {{}} }}");
+    for prefix in ["", ";", "/* separator */ ;"] {
+        let source = format!("motion broken(value: {{ {prefix} layer base {{ @instant }} }}");
 
         let parsed = parse(&source);
         let motion = parsed.root.motions().next().unwrap();
@@ -244,7 +244,7 @@ fn wildcard_recovery_keeps_the_declaration_after_an_unclosed_guard() {
             state idle initial {}
             state active {}
             transition idle -> active when (
-            transition * /* wildcard */ -> idle when true
+            transition * /* wildcard */ -> idle when true {}
         }
     }";
 
@@ -260,7 +260,7 @@ fn wildcard_recovery_keeps_the_declaration_after_an_unclosed_guard() {
     assert_eq!(transitions.len(), 2);
     assert_eq!(
         transitions[1].text().trim(),
-        "transition * /* wildcard */ -> idle when true"
+        "transition * /* wildcard */ -> idle when true {}"
     );
 }
 
@@ -292,5 +292,304 @@ fn unclosed_handler_guards_recover_before_the_next_event() {
             "{:?}",
             parsed.diagnostics
         );
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_preserve_following_states_and_transitions() {
+    for (timing, errors) in [
+        ("@tween(duration: \n", 2),
+        ("@tween(\nduration: \n", 1),
+        ("@tween(\nduration: 100\n", 1),
+        ("@tween(\nduration: 100;\n", 1),
+        ("@tween(\nduration: 100;", 1),
+        ("@tween(\nduration: 100\r\n", 1),
+        ("@tween(\nduration:\n100\n", 1),
+        ("@tween(\nduration: 100\n)\n", 0),
+    ] {
+        let source = format!(
+            "motion test {{ layer base {{\n{timing}state off initial {{}}\nstate on {{}}\ntransition off -> on when true {{}}\n}} }}"
+        );
+        let parsed = parse(&source);
+
+        assert_eq!(parsed.root.text(), source);
+        assert_eq!(parsed.diagnostics.len(), errors, "{:?}", parsed.diagnostics);
+
+        let motion = parsed.root.motions().next().unwrap();
+        let layer = motion.layers().next().unwrap();
+        let mut states = layer.states();
+        let first = states.next().unwrap();
+
+        if timing == "@tween(\nduration: \n" {
+            assert_eq!(
+                layer.properties().next().unwrap().header().as_deref(),
+                Some("duration")
+            );
+        }
+        assert!(first.is_initial());
+        assert_eq!(first.name().as_deref(), Some("off"));
+        assert_eq!(states.next().unwrap().name().as_deref(), Some("on"));
+        assert_eq!(layer.transitions().count(), 1);
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_preserve_handlers_and_grouped_targets() {
+    for closing in ["", ")"] {
+        let source = format!(
+            "motion test {{ let p = drag(target: self); layer base {{ state off initial {{}} state active {{}}\n@tween(duration:\nvalue, easing: easeIn{closing}\non p.release {{ transition off -> active {{}} }}\n@spring(stiffness: 100{closing}\nicon, button, label {{ x: 1 }} }} }}"
+        );
+        let parsed = parse(&source);
+
+        assert_eq!(parsed.root.text(), source);
+        assert_eq!(
+            parsed.diagnostics.len(),
+            if closing.is_empty() { 2 } else { 0 },
+            "{:?}",
+            parsed.diagnostics
+        );
+
+        let motion = parsed.root.motions().next().unwrap();
+        let layer = motion.layers().next().unwrap();
+        let handler = layer.event_blocks().next().unwrap();
+
+        assert_eq!(handler.event_expression().unwrap().text(), "p.release");
+        assert_eq!(handler.transitions().count(), 1);
+        assert_eq!(layer.targets().next().unwrap().references().len(), 3);
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_preserve_values_frames_and_tracks() {
+    use liva_syntax::ast::{Keyframe, OnBlock, Property, PropertyBlock};
+
+    fn check<T: AstNode>(body: &str, expected: &str) {
+        let source = format!("motion m {{ layer a {{ {body} }} }}");
+        let parsed = parse(&source);
+
+        assert_eq!(parsed.root.text(), source);
+        assert_eq!(
+            parsed.diagnostics.len(),
+            1,
+            "{body}: {:?}",
+            parsed.diagnostics
+        );
+        assert!(
+            parsed.diagnostics[0]
+                .message
+                .contains("closing call parenthesis")
+        );
+
+        assert!(
+            parsed
+                .root
+                .syntax()
+                .descendants()
+                .filter_map(T::cast)
+                .any(|item| item.text().trim() == expected),
+            "{body}"
+        );
+    }
+
+    check::<Property>(
+        "@tween(duration: 100\nopacity: 1\nscale: ${missing}",
+        "scale: ${missing}",
+    );
+    check::<Keyframe>("opacity ~> { @tween(duration: 100\n100%: 1 }", "100%: 1");
+
+    for track in ["$layout ~> { @instant }", "--test ~> { 100%: 1 }"] {
+        check::<PropertyBlock>(&format!("@tween(duration: 100\n{track}"), track);
+    }
+
+    let handler = "on (p.release) { transition off -> active {} }";
+    check::<OnBlock>(&format!("@tween(duration: 100\n{handler}"), handler);
+}
+
+#[test]
+fn unfinished_timing_diagnostics_stop_before_properties_and_multiline_headers() {
+    for (timing, next) in [
+        ("@tween(", "opacity: 1 @tween(duration: missing)"),
+        (
+            "@tween(duration: 1,",
+            "opacity: 1 @tween(duration: missing)",
+        ),
+        ("@tween(", "opacity: ${missing}"),
+        ("@tween(duration: 1,", "opacity: ${missing}"),
+        (
+            "@tween(duration: ",
+            "state off initial\n{} state on {} transition off -> on when true {}",
+        ),
+    ] {
+        let source = format!("motion m {{ layer a {{ {timing}\n{next} }} }}");
+        let parsed = parse(&source);
+        let boundary = source.find('\n').unwrap();
+
+        assert_eq!(parsed.root.text(), source);
+        assert!(!parsed.diagnostics.is_empty());
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .all(|error| error.range.end <= boundary),
+            "{:?}",
+            parsed.diagnostics
+        );
+
+        let motion = parsed.root.motions().next().unwrap();
+        let layer = motion.layers().next().unwrap();
+
+        if next.starts_with("state") {
+            assert!(layer.states().next().unwrap().is_initial());
+            assert_eq!(layer.transitions().count(), 1);
+        } else {
+            let property = layer.properties().next().unwrap();
+            assert_eq!(property.text().trim(), next);
+            assert_eq!(layer.decorators().count(), 1);
+            assert_eq!(
+                property.decorators().count(),
+                usize::from(next.contains('@'))
+            );
+        }
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_preserve_plain_values_and_multiline_blocks() {
+    for (timing, next) in [
+        ("@tween(", "x: 1px"),
+        ("@tween(duration: 1,", "content: \"hello ${missing}\""),
+        ("@tween(", "opacity: 1\nopacity: 2"),
+        ("@tween(duration: ", "icon,\nbutton { x: 1 }\nicon { x: 2 }"),
+        (
+            "@tween(duration: ",
+            "on (\np.release\n) { transition off -> active {} }",
+        ),
+    ] {
+        let source = format!("motion m {{ layer a {{ {timing}\n{next} }} }}");
+        let parsed = parse(&source);
+        let boundary = source.find('\n').unwrap();
+
+        assert_eq!(parsed.root.text(), source);
+        assert!(!parsed.diagnostics.is_empty());
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .all(|error| error.range.end <= boundary),
+            "{:?}",
+            parsed.diagnostics
+        );
+
+        let motion = parsed.root.motions().next().unwrap();
+        let layer = motion.layers().next().unwrap();
+        assert_eq!(layer.decorators().next().unwrap().text(), timing);
+
+        if next.starts_with("on") {
+            assert_eq!(
+                layer.event_blocks().next().unwrap().transitions().count(),
+                1
+            );
+        } else if next.starts_with("icon") {
+            assert_eq!(layer.targets().next().unwrap().references().len(), 2);
+            assert_eq!(layer.targets().count(), 2);
+        } else {
+            let values = layer
+                .properties()
+                .map(|property| property.text().trim().to_owned())
+                .collect::<Vec<_>>();
+            assert_eq!(values.join("\n"), next);
+        }
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_keep_argument_values_before_following_states() {
+    for prefix in ["", "opacity: 1 "] {
+        for value in ["d,", "100", "d + 1,", "d"] {
+            let timing = format!("@tween(duration:\n{value}");
+            let source = format!(
+                "motion m {{ layer a {{ let d = 100; {prefix}{timing}\nstate off initial {{}} state active {{}} transition off -> active when true {{}} }} }}"
+            );
+            let parsed = parse(&source);
+
+            assert_eq!(parsed.root.text(), source);
+            assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+            assert!(
+                parsed.diagnostics[0]
+                    .message
+                    .contains("closing call parenthesis")
+            );
+
+            let motion = parsed.root.motions().next().unwrap();
+            let layer = motion.layers().next().unwrap();
+            let decorator = if prefix.is_empty() {
+                layer.decorators().next().unwrap()
+            } else {
+                layer
+                    .properties()
+                    .next()
+                    .unwrap()
+                    .decorators()
+                    .next()
+                    .unwrap()
+            };
+
+            assert_eq!(decorator.text(), timing);
+            assert!(layer.states().next().unwrap().is_initial());
+            assert_eq!(layer.states().count(), 2);
+            assert_eq!(layer.transitions().count(), 1);
+        }
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_preserve_empty_values_with_suffixes() {
+    for argument in ["", "duration: 100", "duration: 100,"] {
+        let source = format!(
+            "motion m {{ layer a {{ @tween({argument}\nopacity: @instant\nopacity: 2 }} }}"
+        );
+        let parsed = parse(&source);
+
+        assert_eq!(parsed.root.text(), source);
+        let motion = parsed.root.motions().next().unwrap();
+        let layer = motion.layers().next().unwrap();
+        let mut properties = layer.properties();
+        let first = properties.next().unwrap();
+
+        assert_eq!(layer.decorators().count(), 1);
+        assert_eq!(first.header().as_deref(), Some("opacity"));
+        assert_eq!(first.decorators().next().unwrap().text(), "@instant");
+        assert_eq!(
+            properties.next().unwrap().header().as_deref(),
+            Some("opacity")
+        );
+    }
+}
+
+#[test]
+fn unfinished_timing_calls_preserve_empty_values_before_the_next_declaration() {
+    for prefix in ["", "scale: 1 "] {
+        for argument in ["", "duration: 1,"] {
+            for separator in ["; ", "\n", " // empty\r\n", "\n\n", "\n// empty\n"] {
+                let source = format!(
+                    "motion m {{ layer a {{ {prefix}@tween({argument}\nopacity:{separator}opacity: 2 }} }}"
+                );
+                let parsed = parse(&source);
+                let boundary = source.find('\n').unwrap();
+
+                assert_eq!(parsed.root.text(), source);
+                assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+                assert!(parsed.diagnostics[0].range.end <= boundary);
+
+                let motion = parsed.root.motions().next().unwrap();
+                let layer = motion.layers().next().unwrap();
+                let mut opacity = layer
+                    .properties()
+                    .filter(|p| p.header().as_deref() == Some("opacity"));
+
+                assert_eq!(opacity.next().unwrap().semantic_text().trim(), "opacity:");
+                assert_eq!(opacity.next().unwrap().value_text().as_deref(), Some("2"));
+            }
+        }
     }
 }

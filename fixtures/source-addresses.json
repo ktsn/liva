@@ -1,6 +1,6 @@
 [
   {
-    "source": "// 日本語😀\r\nmotion slide_2 {\r\n @tween() layer Base2 {\r\n @spring() self, icon2 { background-color: red }\r\n self { opacity: 1 @tween(duration: 80) }\r\n }\r\n}",
+    "source": "// 日本語😀\r\nmotion slide_2 {\r\n layer Base2 { @tween();\r\n self, icon2 { @spring(); background-color: red }\r\n self { opacity: 1 @tween(duration: 80) }\r\n }\r\n}",
     "motion": "slide_2",
     "cases": [
       {
@@ -157,7 +157,7 @@
     ]
   },
   {
-    "source": "motion fade { layer machine { @tween() state idle initial { opacity: 1 } @spring() transition idle -> idle when false { opacity: .5 } @tween() transition idle -> idle when false { opacity ~> { 12.5%: .7 } } } @spring() enter { opacity: .2 } @tween() leave { opacity: 0 } }",
+    "source": "motion fade { layer machine { state idle initial { @tween(); opacity: 1 } transition idle -> idle when false { @spring(); opacity: .5 } transition idle -> idle when false { @tween(); opacity ~> { 12.5%: .7 } } } enter { @spring(); opacity: .2 } leave { @tween(); opacity: 0 } }",
     "motion": "fade",
     "cases": [
       {

@@ -34,13 +34,13 @@ function inspection(source: string): Inspection {
 }
 
 const layeredSource = `motion sample {
- @tween(duration: 200) layer base { body { opacity: 1 } }
+ layer base { @tween(duration: 200); body { opacity: 1 } }
  layer hover when false { body { opacity: 0.5 } }
  layer machine { body { scale: 1 }
   state idle initial {}
-  @spring(duration: 300) state active { body { opacity: 0.8 } }
-  @tween(duration: 100) transition idle -> active when false
-  @tween(duration: 150) transition idle -> active when false
+  state active { @spring(duration: 300); body { opacity: 0.8 } }
+  transition idle -> active when false { @tween(duration: 100) }
+  transition idle -> active when false { @tween(duration: 150) }
  }
 }`
 const from = { layers: { base: true, hover: false }, states: { machine: 'idle' } }
@@ -76,7 +76,8 @@ describe('composition source provenance', () => {
   ])(
     'resolves $property frame $key after inspection JSON transport',
     ({ property, index, offset, key, before, after }) => {
-      const source = `motion sample { @tween() layer base {
+      const source = `motion sample { layer base {
+        @tween()
       scale ~> { -0%: 0; 0.00001%: .1; 33.3%: .3; 100%: 1 }
       opacity ~> { 0%: 0; 100%: 1 }
     } }`
@@ -140,7 +141,7 @@ describe('composition source provenance', () => {
 
   it('reports self block timing only for the properties inside that block', () => {
     const info = inspection(
-      'motion sample { @tween(duration: 100) layer base { opacity: 1; @spring() self { scale: 1 } } @tween(duration: 400) enter { opacity: 0; @tween(duration: 200) self { scale: .8 } } }',
+      'motion sample { layer base { @tween(duration: 100); opacity: 1; self { @spring(); scale: 1 } } enter { @tween(duration: 400); opacity: 0; self { @tween(duration: 200); scale: .8 } } }',
     )
     const selection = { layers: { base: true }, states: {} }
 
@@ -195,11 +196,11 @@ describe('composition source provenance', () => {
 
   it.each([
     [
-      'state idle initial { let instant = tween(duration: 700); transition -> active when true }',
+      'state idle initial { let instant = tween(duration: 700); transition -> active when true {} }',
       true,
     ],
     [
-      'state idle initial { let instant = tween(duration: 700) } transition idle -> active when true',
+      'state idle initial { let instant = tween(duration: 700) } transition idle -> active when true {}',
       false,
     ],
     [
@@ -207,7 +208,7 @@ describe('composition source provenance', () => {
       true,
     ],
     [
-      'state idle initial {} on pointer.release { let instant = tween(duration: 700); transition idle -> active }',
+      'state idle initial {} on pointer.release { let instant = tween(duration: 700); transition idle -> active {} }',
       true,
     ],
   ])('tracks the lexical owner of a selected transition in %s', (declaration, shadowed) => {
@@ -254,14 +255,17 @@ describe('composition source provenance', () => {
         ]),
       )
       const info = inspection(`motion sample {
-        ${decorators.layer} layer machine {
-          ${decorators.commonTarget} body { opacity: 1 ${decorators.commonProperty} }
+        layer machine {
+          ${decorators.layer}
+          body { ${decorators.commonTarget}; opacity: 1 ${decorators.commonProperty} }
           state idle initial {}
-          ${decorators.state} state active {
-            ${decorators.stateTarget} body { opacity: 0.5 ${decorators.stateProperty} }
+          state active {
+            ${decorators.state}
+            body { ${decorators.stateTarget}; opacity: 0.5 ${decorators.stateProperty} }
           }
-          ${decorators.transition} transition idle -> active when false {
-            ${decorators.transitionTarget} body { ${decorators.transitionProperty} opacity ~> {} }
+          transition idle -> active when false {
+            ${decorators.transition}
+            body { ${decorators.transitionTarget}; opacity ~> { ${decorators.transitionProperty} } }
           }
         }
       }`)
@@ -306,7 +310,7 @@ describe('composition source provenance', () => {
 
   it('resolves source locations without evaluating dynamic timing expressions', () => {
     const info = inspection(`motion sample(duration: number) {
-      @tween(duration: duration) layer base { body { opacity: 1 } }
+      layer base { @tween(duration: duration); body { opacity: 1 } }
     }`)
     const composition = { layers: { base: true }, states: {} }
 
@@ -417,7 +421,7 @@ describe('composition source provenance', () => {
 
   it('maps a style track destination to its original 100% expression', () => {
     const info = inspection(
-      'motion sample(amount: number) { @tween() layer base { body { opacity ~> { 0%: 0; 100%: ${amount} } } } }',
+      'motion sample(amount: number) { layer base { @tween(); body { opacity ~> { 0%: 0; 100%: ${amount} } } } }',
     )
     const selection = { layers: { base: true }, states: {} }
     const result = trackProvenance(info, selection, selection, [], 'body', 'opacity')
@@ -485,7 +489,7 @@ describe('typed timing serialization', () => {
 describe('lifecycle source provenance', () => {
   it('keeps a local instant shadow in its own lifecycle block', () => {
     const info = inspection(
-      'motion sample { layer base { opacity: 1 } @tween() enter { let instant = tween(duration: 700); opacity: 0 } @tween() leave { opacity: 0 } }',
+      'motion sample { layer base { opacity: 1 } enter { @tween(); let instant = tween(duration: 700); opacity: 0 } leave { @tween(); opacity: 0 } }',
     )
     const selection = { layers: { base: true }, states: {} }
 
@@ -509,7 +513,7 @@ describe('lifecycle source provenance', () => {
     'separates inherited timing from the lifecycle write destination: %s %s %s',
     (shared, target, property, origin) => {
       const info = inspection(
-        `motion sample { layer base { body { opacity: 1 } } ${shared} enter { ${target} body { ${property} opacity ~> { 0%: 0 } } } }`,
+        `motion sample { layer base { body { opacity: 1 } } enter { ${shared}; body { ${target}; opacity ~> { ${property}; 0%: 0 } } } }`,
       )
       const result = lifecycleProvenance(
         info,
@@ -577,15 +581,17 @@ it('keeps implicit-root timing local to its property', () => {
 
 it('resolves grouped and repeated block timing independently through playback and inspection', () => {
   const info = inspection(`motion sample {
-    @tween(duration: 100) layer base {
+    layer base {
+      @tween(duration: 100)
       opacity: 1
-      @spring(stiffness: 400) self, icon { scale: 1.1 }
-      @tween(duration: 200) self { rotate: 10deg }
+      self, icon { @spring(stiffness: 400); scale: 1.1 }
+      self { @tween(duration: 200); rotate: 10deg }
       icon { opacity: .8 }
     }
     layer active when false { self, icon { scale: 1.2 } }
-    @tween(duration: 300) enter {
-      @spring(stiffness: 500) self, icon { scale: .5 }
+    enter {
+      @tween(duration: 300)
+      self, icon { @spring(stiffness: 500); scale: .5 }
       self, icon { opacity: 0 }
     }
   }`)
@@ -624,10 +630,11 @@ it('resolves grouped and repeated block timing independently through playback an
 
 it('keeps a grouped state target default off undeclared common properties', () => {
   const info = inspection(`motion sample {
-    @tween(duration: 100) layer machine {
+    layer machine {
+      @tween(duration: 100)
       self, icon { opacity: 1; scale: 1 }
       state idle initial {}
-      state active { @spring() self, icon { scale: 1.2 } }
+      state active { self, icon { @spring(); scale: 1.2 } }
     }
   }`)
   const selection = { layers: {}, states: { machine: 'active' } }
@@ -643,7 +650,7 @@ it('keeps a grouped state target default off undeclared common properties', () =
 
 describe('playhead source editing', () => {
   const style = { layers: { base: true }, states: {} }
-  const original = 'motion sample { @tween(duration: 4000) layer base { body { opacity: 1 } } }'
+  const original = 'motion sample { layer base { @tween(duration: 4000); body { opacity: 1 } } }'
 
   function at(source: string, time: number, offset?: number) {
     const info = inspection(source)
@@ -678,7 +685,7 @@ describe('playhead source editing', () => {
 
   it('keeps equal state declarations separate and inserts frames only in the chosen direction', () => {
     const source =
-      'motion sample { @tween(duration: 800) layer machine { state idle initial { body { opacity: 1 } } state active { body { opacity: 1 } } transition idle -> active when false; transition active -> idle when false } }'
+      'motion sample { layer machine { @tween(duration: 800); state idle initial { body { opacity: 1 } } state active { body { opacity: 1 } } transition idle -> active when false {}; transition active -> idle when false {} } }'
     const info = inspection(source)
     const start = { layers: {}, states: { machine: 'idle' } }
     const end = { layers: {}, states: { machine: 'active' } }
@@ -729,7 +736,7 @@ describe('playhead source editing', () => {
 
   it('protects lexical references when inserting endpoints under a shadowing declaration', () => {
     const source =
-      'motion sample { let amount = 0.5; @tween(duration: 800) layer machine { body { opacity: ${amount} } state idle initial {} state active {} transition idle -> active when false { let amount = 0.8 } } }'
+      'motion sample { let amount = 0.5; layer machine { @tween(duration: 800); body { opacity: ${amount} } state idle initial {} state active {} transition idle -> active when false { let amount = 0.8 } } }'
     const info = inspection(source)
     const start = { layers: {}, states: { machine: 'idle' } }
     const end = { layers: {}, states: { machine: 'active' } }

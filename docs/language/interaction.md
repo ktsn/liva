@@ -74,7 +74,7 @@ duration must be finite and nonnegative. Even zero schedules a later task.
 ```liva
 state success {
   let feedback = timeout(duration: 1500)
-  on feedback.elapsed { transition -> idle }
+  on feedback.elapsed { transition -> idle {} }
 }
 ```
 
@@ -241,15 +241,15 @@ motion swipe {
   let movement = link(input: pointer.offset.x, component: "x")
   let projected = movement.value.x + movement.velocity.x * 200
 
-  @spring(stiffness: 300, damping: 25)
   layer position {
+    @spring(stiffness: 300, damping: 25)
     translate: 0 0
     state closed initial {}
     state open { translate: 96px 0 }
 
     on pointer.release {
-      transition closed -> open when projected > 48
-      transition open -> closed when projected <= 48
+      transition closed -> open when projected > 48 {}
+      transition open -> closed when projected <= 48 {}
     }
   }
 
@@ -300,12 +300,12 @@ motion step(jump: boolean) {
     state airborne {
       body { translate: 40px 20px @tween(duration: 300) }
       on body.translate.finished {
-        transition -> landed
+        transition -> landed {}
         event arrived
       }
     }
     state landed { body { translate: 40px 20px } }
-    transition grounded -> airborne when jump
+    transition grounded -> airborne when jump {}
   }
 }
 ```

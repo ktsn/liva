@@ -145,8 +145,8 @@ for (const expression of [
     const saved = await readFile(file, 'utf8')
 
     expect(saved).toContain(`background-color: #888 @${expression}`)
-    expect(saved).toContain('@tween(duration: 200, easing: easeInOut)\n    track')
-    expect(saved).toContain('@spring(stiffness: 300, damping: 20)\n    thumb')
+    expect(saved).toContain('track {\n      @tween(duration: 200, easing: easeInOut)')
+    expect(saved).toContain('thumb {\n      @spring(stiffness: 300, damping: 20)')
   })
 }
 
@@ -186,7 +186,7 @@ saveTest(
 
     expect(saved).toContain('50%: purple @stepStart')
     expect(saved).toContain('100%: #888')
-    expect(saved).toContain('@tween(duration: 200, easing: easeInOut)\n    track')
+    expect(saved).toContain('track {\n      @tween(duration: 200, easing: easeInOut)')
   },
 )
 
@@ -247,7 +247,7 @@ saveTest(
     const { file, original } = fixture
     const grouped = original.replace(
       'layer base {',
-      'layer base {\n    @tween(duration: 100)\n    track, thumb { opacity: 1 }',
+      'layer base {\n    track, thumb { @tween(duration: 100); opacity: 1 }',
     )
 
     await openEditor(page, '/toggle')

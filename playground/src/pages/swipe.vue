@@ -118,8 +118,8 @@ motion swipeItem(outside: boolean) {
 
   event dismiss when pointer.released && projectedX > 120
 
-  @spring(stiffness: 300, damping: 25)
   layer position {
+    @spring(stiffness: 300, damping: 25)
     opacity: 1
     translate: 0 0
     body { translate: 0 0 }
@@ -128,25 +128,25 @@ motion swipeItem(outside: boolean) {
     state open { body { translate: 96px 0 } }
 
     on pointer.release {
-      transition closed -> open when projectedX >= 48 && projectedX <= 120
-      transition open -> closed when projectedX < 48
+      transition closed -> open when projectedX >= 48 && projectedX <= 120 {}
+      transition open -> closed when projectedX < 48 {}
     }
 
-    transition open -> closed when outside
+    transition open -> closed when outside {}
   }
 
   layer dragging when pointer.active {
     body { translate := movement }
   }
 
-  @tween(duration: 350, easing: easeOut)
   enter {
+    @tween(duration: 350, easing: easeOut)
     opacity: 0
     translate: 0 -20px
   }
 
-  @tween(duration: 250, easing: easeOut)
   leave {
+    @tween(duration: 250, easing: easeOut)
     translate: 500px 0
     opacity: 0
     body { translate: 500px 0 }

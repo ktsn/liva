@@ -15,8 +15,8 @@ fn groups_equal_independent_blocks_in_every_scope() {
         "layer base { icon {} } enter { BODY }",
         "layer base { icon {} } leave { BODY }",
     ] {
-        let group = "@spring() self, icon { opacity: .5 @tween(duration: 20) }";
-        let separate = "@spring() self { opacity: .5 @tween(duration: 20) } @spring() icon { opacity: .5 @tween(duration: 20) }";
+        let group = "self, icon { @spring(); opacity: .5 @tween(duration: 20) }";
+        let separate = "self { @spring(); opacity: .5 @tween(duration: 20) } icon { @spring(); opacity: .5 @tween(duration: 20) }";
         let source = format!("motion sample {{ {} }}", body.replace("BODY", group));
         let expected = format!("motion sample {{ {} }}", body.replace("BODY", separate));
         assert_eq!(
@@ -39,10 +39,11 @@ fn groups_equal_independent_blocks_in_every_scope() {
 
 #[test]
 fn repeated_targets_keep_each_blocks_timing_and_property_override() {
-    let source = "motion sample { @tween(duration: 10) layer base {
+    let source = "motion sample { layer base {
+        @tween(duration: 10)
         opacity: 1
-        @spring() self, icon { scale: 1.1; rotate: 10deg @tween(duration: 30) }
-        @tween(duration: 20) self, icon { translate: 2px }
+        self, icon { @spring(); scale: 1.1; rotate: 10deg @tween(duration: 30) }
+        self, icon { @tween(duration: 20); translate: 2px }
         icon { opacity: .8 }
     } }";
     let compiled = valid(source);
@@ -73,8 +74,8 @@ fn duplicates_and_unknown_lifecycle_targets_are_diagnosed() {
         "layer base { opacity: 1; self, icon { opacity: 0 } }",
         "layer base { state idle initial { self, icon { opacity: 1 } icon { opacity: 0 } } }",
         "layer base { icon { opacity: 1 } state idle initial {} state active {} transition idle -> active when true { self, icon { opacity: 1 } icon { opacity: 0 } } }",
-        "layer base { icon {} } @tween() enter { self, icon { opacity: 1 } icon { opacity: 0 } }",
-        "layer base { icon {} } @tween() leave { self, icon { opacity: 1 } icon { opacity: 0 } }",
+        "layer base { icon {} } enter { @tween(); self, icon { opacity: 1 } icon { opacity: 0 } }",
+        "layer base { icon {} } leave { @tween(); self, icon { opacity: 1 } icon { opacity: 0 } }",
     ] {
         let source = format!("// 日本😀\r\nmotion sample {{ {body} }}");
         let result = compile(&source, true);
@@ -88,7 +89,7 @@ fn duplicates_and_unknown_lifecycle_targets_are_diagnosed() {
             result.diagnostics
         );
     }
-    let source = "motion sample { layer base {} @tween() enter { self, unknown { opacity: 0 } } }";
+    let source = "motion sample { layer base {} enter { @tween(); self, unknown { opacity: 0 } } }";
     let result = compile(source, true);
     let unknown = result
         .diagnostics
@@ -114,7 +115,7 @@ fn set(target: &str, value: &str) -> Edit {
 #[test]
 fn editing_one_member_preserves_siblings_and_repeated_source_edits() {
     for selected in ["self", "icon", "label"] {
-        let source = "// 日本😀\r\nmotion sample {\r\n  layer base {\r\n    @spring(stiffness: 400)\r\n    self, /* keep */ icon, label {\r\n      // property comment\r\n      scale: 1.1\r\n      opacity ~> { 50%: .5; 100%: 1 }\r\n    }\r\n  }\r\n}";
+        let source = "// 日本😀\r\nmotion sample {\r\n  layer base {\r\n    self, /* keep */ icon, label {\r\n      @spring(stiffness: 400)\r\n      // property comment\r\n      scale: 1.1\r\n      opacity ~> { 50%: .5; 100%: 1 }\r\n    }\r\n  }\r\n}";
         let result = apply_edits(source, &[set(selected, "1.2"), set(selected, "1.3")]).unwrap();
         assert!(result.source.starts_with("// 日本😀\r\n"));
         assert!(result.source.contains("/* keep */"));
@@ -143,7 +144,7 @@ fn editing_one_member_preserves_siblings_and_repeated_source_edits() {
 
 #[test]
 fn identical_all_member_edits_keep_group_and_noop_does_not_split() {
-    let source = "motion sample { layer base { @spring() self, icon { scale: 1.1 } } }";
+    let source = "motion sample { layer base { self, icon { @spring(); scale: 1.1 } } }";
     assert_eq!(
         apply_edits(source, &[set("icon", "1.1")]).unwrap().source,
         source
@@ -190,7 +191,7 @@ fn group_member_timing_and_keyframe_edits_round_trip_every_scope() {
             "motion sample {{ {} }}",
             body.replace(
                 "BODY",
-                "@spring() self, icon { opacity ~> { 0%: 0; 100%: 1 } }"
+                "self, icon { @spring(); opacity ~> { 0%: 0; 100%: 1 } }"
             )
         );
         let track = format!("{path}/target/icon/property/opacity");
@@ -263,8 +264,7 @@ fn repeated_block_defaults_equal_local_defaults_in_every_scope() {
         "layer base { icon {} } enter { BODY }",
         "layer base { icon {} } leave { BODY }",
     ] {
-        let grouped =
-            "@spring() self, icon { scale: 1.2 } @tween(duration: 200) self, icon { opacity: .8 }";
+        let grouped = "self, icon { @spring(); scale: 1.2 } self, icon { @tween(duration: 200); opacity: .8 }";
         let local = "self { scale: 1.2 @spring(); opacity: .8 @tween(duration: 200) } icon { scale: 1.2 @spring(); opacity: .8 @tween(duration: 200) }";
         assert_eq!(
             valid(&format!(
@@ -284,7 +284,7 @@ fn repeated_block_defaults_equal_local_defaults_in_every_scope() {
 
 #[test]
 fn adding_a_frame_to_one_shorthand_does_not_convert_siblings() {
-    let source = "motion sample { layer base { @tween() self, icon { scale: 1 } } }";
+    let source = "motion sample { layer base { self, icon { @tween(); scale: 1 } } }";
     let result = apply_edits(
         source,
         &[Edit::AddFrame {
@@ -329,7 +329,7 @@ fn equal_multi_property_edits_keep_the_group_despite_interleaved_member_order() 
 
 #[test]
 fn unchanged_timing_and_easing_leave_groups_intact() {
-    let source = "motion sample { layer base { self, icon { @tween() scale ~> { 0%: 0 @easeIn; 100%: 1 } } } }";
+    let source = "motion sample { layer base { self, icon { scale ~> { @tween(); 0%: 0 @easeIn; 100%: 1 } } } }";
     let path = "sample/layer/base/target/icon/property/scale";
     let result = apply_edits(
         source,
@@ -355,14 +355,14 @@ fn unchanged_timing_and_easing_leave_groups_intact() {
 #[test]
 fn all_member_detection_does_not_skip_invalid_sibling_edit_destinations() {
     let source =
-        "motion sample { layer base { @spring() self, icon { scale: 1 } self { opacity: 1 } } }";
+        "motion sample { layer base { self, icon { @spring(); scale: 1 } self { opacity: 1 } } }";
     let edit = |target: &str| Edit::Set {
         path: format!("sample/layer/base/target/{target}/property/scale/blockTiming"),
         value: "tween()".into(),
     };
     // Only self has multiple blocks and therefore a lowered blockTiming mapping.
     assert!(apply_edits(source, &[edit("self"), edit("icon")]).is_err());
-    let source = "motion sample { layer base { self { scale: 1 } icon {} } @tween() enter { self, icon {} } }";
+    let source = "motion sample { layer base { self { scale: 1 } icon {} } enter { @tween(); self, icon {} } }";
     let edit = |target: &str| Edit::AddFrame {
         path: format!("sample/enter/target/{target}/property/scale"),
         offset: 0.5,
@@ -376,7 +376,7 @@ fn all_member_detection_does_not_skip_invalid_sibling_edit_destinations() {
 fn matching_edits_in_distinct_source_blocks_remain_independent() {
     for lifecycle in ["enter", "leave"] {
         let source = format!(
-            "motion sample {{ layer base {{ self, icon {{ scale: 1 }} }} @tween() {lifecycle} {{ self, icon {{}} icon {{ scale: .5 }} }} }}"
+            "motion sample {{ layer base {{ self, icon {{ scale: 1 }} }} {lifecycle} {{ @tween(); self, icon {{}} icon {{ scale: .5 }} }} }}"
         );
         for frame in [false, true] {
             let edit = |name: &str| {
@@ -416,8 +416,8 @@ fn ambiguous_group_names_are_diagnosed_before_editing_in_every_scope() {
         "layer base { BODY state idle initial {} }",
         "layer base { state idle initial { BODY } }",
         "layer base { state idle initial {} state active {} transition idle -> active when true { BODY } }",
-        "layer base {} @tween() enter { BODY }",
-        "layer base {} @tween() leave { BODY }",
+        "layer base {} enter { @tween(); BODY }",
+        "layer base {} leave { @tween(); BODY }",
     ] {
         let in_layer = body.starts_with("layer base { BODY");
         for name in ["let", "event", "state", "enter", "leave", "transition"] {
@@ -431,7 +431,7 @@ fn ambiguous_group_names_are_diagnosed_before_editing_in_every_scope() {
             ] {
                 let source = format!(
                     "// 日本😀\r\nmotion sample {{ {} }}",
-                    body.replace("BODY", &format!("@spring() {header} {{ scale: 1 }}"))
+                    body.replace("BODY", &format!("{header} {{ @spring(); scale: 1 }}"))
                 );
                 let result = compile(&source, true);
                 assert!(result.definitions.is_empty(), "{source}");
@@ -492,7 +492,7 @@ fn unambiguous_keyword_targets_keep_singleton_and_group_editing_compatibility() 
                 format!(
                     "motion sample {{ {} }}",
                     body.replace("NAME", name)
-                        .replace("BODY", &format!("@spring() {header} {{ scale: 1 }}"))
+                        .replace("BODY", &format!("{header} {{ @spring(); scale: 1 }}"))
                 )
             };
             let edit = Edit::Timing {
@@ -512,7 +512,7 @@ fn unambiguous_keyword_targets_keep_singleton_and_group_editing_compatibility() 
                     "motion sample {{ {} }}",
                     body.replace("NAME", name).replace(
                         "BODY",
-                        &format!("@spring() self {{ scale: 1 }} @spring() {name} {{ scale: 1 @tween(duration: 20) }}")
+                        &format!("self {{ @spring(); scale: 1 }} {name} {{ @spring(); scale: 1 @tween(duration: 20) }}")
                     )
                 );
                 assert_eq!(
@@ -582,7 +582,7 @@ fn incomplete_group_headers_offer_only_targets_in_all_target_scopes() {
             "self, ic¦",
             "self, ¦",
             "self,\r\n /* keep */ ic¦",
-            "@spring() self, ic¦",
+            "@spring(); self, ic¦",
         ] {
             let marked = format!("motion sample {{ {} }}", body.replace("BODY", header));
             let offset = marked.find('¦').unwrap();
@@ -613,7 +613,7 @@ fn incomplete_group_headers_offer_only_targets_in_all_target_scopes() {
 
 #[test]
 fn shared_block_decorator_writes_preserve_transaction_order() {
-    let source = "motion sample { layer base { @spring() self, icon { scale: 1; opacity: 1 } self, icon { rotate: 0deg } } }";
+    let source = "motion sample { layer base { self, icon { @spring(); scale: 1; opacity: 1 } self, icon { rotate: 0deg } } }";
     let timing = |target: &str, property: &str, duration: u32| Edit::Set {
         path: format!("sample/layer/base/target/{target}/property/{property}/blockTiming"),
         value: format!("tween(duration: {duration})"),
@@ -672,7 +672,7 @@ fn shared_block_decorator_writes_preserve_transaction_order() {
 
 #[test]
 fn adjacent_identical_shared_decorator_requests_keep_three_member_groups() {
-    let source = "motion sample { layer base { @spring() self, icon, label { scale: 1; opacity: 1 } self, icon, label { rotate: 0deg } } }";
+    let source = "motion sample { layer base { self, icon, label { @spring(); scale: 1; opacity: 1 } self, icon, label { rotate: 0deg } } }";
     let edits = ["self", "icon", "label"].map(|name| Edit::Set {
         path: format!("sample/layer/base/target/{name}/property/scale/blockTiming"),
         value: "tween(duration: 20)".into(),

@@ -15,7 +15,8 @@ fn structural_views_expose_parameters_bindings_states_and_transition_tracks() {
   state active when progress > 0 { body { opacity: 1 } }
   transition idle -> active {
     body {
-      @tween(duration: 100) opacity ~> {
+      opacity ~> {
+        @tween(duration: 100)
         0%: 0 @ linear
         100%: 1
       }
@@ -150,9 +151,9 @@ fn motion_accessors_expose_lifecycle_tracks_and_event_expressions() {
 motion panel(enabled: boolean) {
   event shown when enabled
   state idle { body { opacity: 1 } }
-  enter { body { @tween(duration: 100) opacity ~> { 0%: 0 } } }
-  @tween(duration: 200) transition {}
-  leave { body { @tween(duration: 150) opacity ~> { 100%: 0 } } }
+  enter { body { opacity ~> { @tween(duration: 100); 0%: 0 } } }
+  transition { @tween(duration: 200) }
+  leave { body { opacity ~> { @tween(duration: 150); 100%: 0 } } }
   event hidden when !enabled
 }
 motion other { state idle {} }
@@ -260,7 +261,7 @@ fn lifecycle_accessors_retain_duplicate_and_malformed_declarations() {
 
 #[test]
 fn controller_attachments_and_event_blocks_preserve_typed_ranges_and_source_order() {
-    let source = "motion demo { let pointer = drag(target: self); layer position { translate := link(input: pointer.offset); state closed initial {} state open {} on pointer.release { transition closed -> open when true } } }";
+    let source = "motion demo { let pointer = drag(target: self); layer position { translate := link(input: pointer.offset); state closed initial {} state open {} on pointer.release { transition closed -> open when true {} } } }";
     let parsed = parse(source);
 
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
@@ -290,7 +291,7 @@ fn controller_attachments_and_event_blocks_preserve_typed_ranges_and_source_orde
 
 #[test]
 fn incomplete_controller_and_event_syntax_recovers_losslessly_at_every_boundary() {
-    let complete = "// 😀\nmotion demo { let p = drag(target: self); layer position { width := link(input: p.offset.x); state a initial {} state b {} on p.release { transition a -> b when true } } }";
+    let complete = "// 😀\nmotion demo { let p = drag(target: self); layer position { width := link(input: p.offset.x); state a initial {} state b {} on p.release { transition a -> b when true {} } } }";
 
     for end in (0..=complete.len()).filter(|end| complete.is_char_boundary(*end)) {
         let source = &complete[..end];
@@ -307,7 +308,7 @@ fn incomplete_controller_and_event_syntax_recovers_losslessly_at_every_boundary(
 
 #[test]
 fn event_headers_distinguish_named_targets_from_event_expressions() {
-    let source = "motion demo { layer base { on { opacity: 1 } state idle initial { on { opacity: 0 } } on pointer.release { transition idle -> idle } } enter { on { opacity: 0 } } }";
+    let source = "motion demo { layer base { on { opacity: 1 } state idle initial { on { opacity: 0 } } on pointer.release { transition idle -> idle {} } } enter { on { opacity: 0 } } }";
     let parsed = parse(source);
 
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);

@@ -53,34 +53,34 @@ motion panel(open: boolean, distance: number) {
       }
     }
 
-    transition closed -> opened when open
-    transition opened -> closed when !open
+    transition closed -> opened when open {}
+    transition opened -> closed when !open {}
   }
 
   enter {
-    @tween(duration: 2000, easing: linear)
     content {
+      @tween(duration: 2000, easing: linear)
       opacity: 0
       scale: 0.8
       translate: ${distance}px 0
     }
 
-    @tween(duration: 2000, easing: linear)
     badge {
+      @tween(duration: 2000, easing: linear)
       opacity: 0
     }
   }
 
   leave {
-    @tween(duration: 1000, easing: linear)
     content {
+      @tween(duration: 1000, easing: linear)
       opacity: 0
       scale: 1.2
       translate: ${distance}px 0
     }
 
-    @tween(duration: 1000, easing: linear)
     badge {
+      @tween(duration: 1000, easing: linear)
       opacity: 0
     }
   }

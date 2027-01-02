@@ -45,12 +45,12 @@ const local = `state idle initial {
   let enabled = ready
   on pointer.release {
     let canMove = enabled
-    transition -> moving when canMove
+    transition -> moving when canMove {}
     event released
     event accepted when canMove
   }
 }`
-const shared = 'transition idle, moving -> resting when true'
+const shared = 'transition idle, moving -> resting when true {}'
 
 for (const [declarations, expected] of [
   [[shared, local], 'moving'],
@@ -123,7 +123,7 @@ assert.throws(
 
 constrainedGraph.dispose()
 
-const unicode = '// 😀\r\nmotion a { @tween(duration: 1000) layer on {} }'
+const unicode = '// 😀\r\nmotion a { layer on { @tween(duration: 1000) } }'
 const development: Compilation = JSON.parse(compile(unicode, true))
 assert.deepEqual(development.diagnostics, [])
 assert(development.mappings)

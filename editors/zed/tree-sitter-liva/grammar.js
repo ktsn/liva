@@ -5,7 +5,6 @@ module.exports = grammar({
   extras: ($) => [/\s/, $.comment],
   word: ($) => $.identifier,
   conflicts: ($) => [
-    [$._header_item, $.decorator],
     [$._header_item, $.selector_block],
     [$.event_block, $._target_name],
     [$._header_item, $._target_name],
@@ -40,23 +39,15 @@ module.exports = grammar({
         $.identifier,
         $.number,
         $.string,
-        $.animation,
+        $.decorator,
         $.operator,
         $.punctuation,
         $.css_token,
       ),
     motion: ($) => seq('motion', field('name', $.identifier), optional($.parenthesized), $.block),
-    state: ($) =>
-      seq(
-        optional($.decorator),
-        'state',
-        field('name', $.identifier),
-        optional('initial'),
-        $.block,
-      ),
+    state: ($) => seq('state', field('name', $.identifier), optional('initial'), $.block),
     layer: ($) =>
       seq(
-        optional($.decorator),
         'layer',
         field('name', $.identifier),
         optional(seq('when', repeat1($._header_item))),
@@ -65,31 +56,21 @@ module.exports = grammar({
     transition: ($) =>
       prec.right(
         seq(
-          optional($.decorator),
           'transition',
           optional(choice('*', seq($.identifier, repeat(seq(',', $.identifier))))),
           '->',
           $.identifier,
           optional(seq('when', repeat1($._header_item))),
-          optional($.block),
+          $.block,
         ),
       ),
     event_block: ($) => prec.right(seq('on', repeat1($._header_item), $.block)),
     property_track: ($) =>
-      prec(
-        2,
-        seq(
-          optional($.decorator),
-          field('name', choice($.identifier, $.css_token, $.layout_name)),
-          '~>',
-          $.block,
-        ),
-      ),
+      prec(2, seq(field('name', choice($.identifier, $.css_token, $.layout_name)), '~>', $.block)),
     selector_block: ($) =>
       prec.dynamic(
         1,
         seq(
-          optional($.decorator),
           field('name', choice($._target_name, $.css_token, $.layout_name)),
           repeat(seq(',', field('name', $._target_name))),
           $.block,

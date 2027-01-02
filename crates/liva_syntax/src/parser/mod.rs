@@ -83,35 +83,21 @@ impl Parser<'_> {
                 return;
             }
 
-            let checkpoint = self.builder.checkpoint();
-            let has_prefix = self.at() == "@";
-
-            while has_prefix && self.at() == "@" {
-                self.start(Kind::Decorator);
-                self.bump();
-                self.index += expression::emit_prefix(
-                    &self.tokens[self.index..],
-                    self.offset(),
-                    &mut self.builder,
-                    &mut self.expression_diagnostics,
-                );
-                self.end();
-                self.gap();
+            if self.at() == "@" {
+                if depth < 2 {
+                    self.error("Timing belongs inside a layer, state, transition, target, or property track");
+                }
+                self.decorator();
+                continue;
             }
 
+            let checkpoint = self.builder.checkpoint();
             let starts_target_list = depth >= 2
                 && self.tokens[self.index..]
                     .iter()
                     .filter(|token| !token.trivia)
                     .nth(1)
                     .is_some_and(|token| token.text == ",");
-
-            if has_prefix
-                && !starts_target_list
-                && (matches!(self.at(), "let" | "event") || (depth == 0 && self.at() == "motion"))
-            {
-                self.error("Decorators are not allowed on motion, let, or event declarations");
-            }
 
             if self.at() == "event" && !starts_target_list {
                 if depth != 1 && !in_handler {
@@ -290,18 +276,19 @@ impl Parser<'_> {
                 self.gap();
             }
 
-            if transition_arrow.is_some() && self.at() != "{" {
-                self.builder
-                    .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
-                self.end();
-                continue;
+            if transition_arrow.is_some() {
+                self.gap();
+
+                if self.at() != "{" {
+                    self.error("Expected a transition body in braces");
+                    self.builder
+                        .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
+                    self.end();
+                    continue;
+                }
             }
 
             if matches!(self.at(), ":" | ":=") {
-                if has_prefix {
-                    self.error("Value decorators must follow the value");
-                }
-
                 self.builder
                     .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Declaration));
                 let name = self.tokens[begin..self.index]
@@ -426,7 +413,7 @@ impl Parser<'_> {
             .map(|token| token.text)
             .peekable();
 
-        if matches!(tokens.peek(), Some(&"@" | &";")) {
+        if matches!(tokens.peek(), Some(&";")) {
             return false;
         }
 
@@ -485,27 +472,125 @@ impl Parser<'_> {
         self.end();
     }
 
+    fn timing_sibling(
+        line: &[Token<'_>],
+        target_start: Option<usize>,
+        can_start_argument: bool,
+    ) -> bool {
+        let mut words = line.iter().filter(|t| !t.trivia);
+        let Some(first) = words.next() else {
+            return false;
+        };
+        if target_start.is_some_and(|start| first.start >= start) {
+            return true;
+        }
+        let first = first.text;
+        match (first, words.next().map(|t| t.text)) {
+            // A name and colon on their own can introduce a multiline argument.
+            (_, Some(":")) if is_name(first) => {
+                return !can_start_argument || words.next().is_some();
+            }
+            ("on" | "state" | "transition" | "layer" | "let" | "event", Some(word))
+                if word != "," =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+
+        line.iter()
+            .take_while(|t| !matches!(t.text, "," | "("))
+            .any(|t| matches!(t.text, ":" | ":=" | "~>" | "->" | "="))
+    }
+
+    // A trailing comma can separate arguments or continue a target list.
+    // Walk back from the brace once to find the complete list, if any.
+    fn target_start(&self, begin: usize) -> Option<usize> {
+        if self.at() != "{" {
+            return None;
+        }
+        let mut header = self.tokens[begin..self.index]
+            .iter()
+            .rev()
+            .filter(|t| !t.trivia);
+        let mut start = header.next().filter(|t| is_name(t.text))?.start;
+        while header.next().is_some_and(|t| t.text == ",") {
+            let Some(name) = header.next().filter(|t| is_name(t.text)) else {
+                break;
+            };
+            start = name.start;
+        }
+        Some(start)
+    }
+
     fn decorator(&mut self) {
         self.start(Kind::Decorator);
         self.bump();
+        let begin = self.index;
         let mut depth = 0usize;
 
         while !self.at().is_empty() {
-            if matches!(self.at(), "{" | "}")
-                || (depth == 0 && matches!(self.at(), ";" | "\n" | "\r"))
-            {
-                break;
-            }
-
             match self.at() {
+                "{" | "}" | ";" => break,
+                "@" if depth > 0 => break,
+                "\n" | "\r" if depth == 0 => break,
                 "(" | "[" => depth += 1,
                 ")" | "]" => depth = depth.saturating_sub(1),
                 _ => {}
             }
-
-            self.bump();
+            self.index += 1;
         }
 
+        // Without a closing delimiter a named argument can look exactly like
+        // a property. Prefer the surrounding block at the first ambiguous line.
+        if depth > 0 {
+            let target_start = self.target_start(begin);
+            let mut boundary = begin;
+            let mut expects_argument = false;
+            let mut lines =
+                self.tokens[begin..self.index].split_inclusive(|t| matches!(t.text, "\n" | "\r"));
+            while let Some(line) = lines.next() {
+                // A bare name and colon can only continue the call when the
+                // next line can supply a value, or the cursor is still there.
+                let can_start_argument = expects_argument
+                    && line.iter().any(|t| t.text == ":")
+                    && match lines.clone().find(|line| line.iter().any(|t| !t.trivia)) {
+                        Some(next) => !Self::timing_sibling(next, target_start, false),
+                        None => self.at().is_empty(),
+                    };
+                if boundary > begin && Self::timing_sibling(line, target_start, can_start_argument)
+                {
+                    self.index = boundary - 1;
+                    break;
+                }
+                if let Some(last) = line.iter().rev().find(|t| !t.trivia) {
+                    expects_argument = matches!(last.text, "(" | ",");
+                }
+                boundary += line.len();
+            }
+        }
+
+        // Empty decorators and unfinished calls need the gap at the cursor for
+        // completion. Keep trailing trivia outside a completed timing edit.
+        if depth == 0 {
+            let tokens = &self.tokens[begin..self.index];
+            self.index = begin
+                + tokens.iter().rposition(|t| !t.trivia).map_or_else(
+                    || {
+                        tokens
+                            .iter()
+                            .take_while(|t| t.kind == TokenKind::Whitespace)
+                            .count()
+                    },
+                    |last| last + 1,
+                );
+        }
+        expression::emit(
+            &self.tokens[begin..self.index],
+            self.offset(),
+            &mut self.builder,
+            &mut self.expression_diagnostics,
+        );
         self.end();
     }
 

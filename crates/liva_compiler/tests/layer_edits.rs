@@ -1,7 +1,7 @@
 use liva_compiler::edits::{Edit, apply_edits};
 use liva_compiler::ir::{CssValue, PropertyValue};
 
-const SOURCE: &str = "// 日本語😀\r\nmotion sample(amount: number) {\r\n let quick = tween(duration: 200)\r\n @quick layer base {\r\n body {\r\n // keep this comment\r\n opacity: ${amount};\r\n scale: 1 @spring(duration: 400, bounce: 0.25)\r\n }\r\n }\r\n}";
+const SOURCE: &str = "// 日本語😀\r\nmotion sample(amount: number) {\r\n let quick = tween(duration: 200)\r\n layer base { @quick;\r\n body {\r\n // keep this comment\r\n opacity: ${amount};\r\n scale: 1 @spring(duration: 400, bounce: 0.25)\r\n }\r\n }\r\n}";
 const OPACITY: &str = "sample/layer/base/target/body/property/opacity";
 
 #[test]
@@ -27,7 +27,7 @@ fn value_and_timing_edits_preserve_expressions_comments_and_shared_defaults() {
             .contains("opacity: ${amount * 0.5} @tween(duration: 300, easing: steps(count: 4))")
     );
     assert!(result.source.contains("// keep this comment\r\n"));
-    assert!(result.source.contains("@quick layer base"));
+    assert!(result.source.contains("layer base { @quick"));
     assert!(
         result
             .source
@@ -60,7 +60,7 @@ fn removing_a_local_override_restores_inheritance_without_rewriting_values() {
         property.css().unwrap().value,
         PropertyValue::Template { .. }
     ));
-    assert!(restored.source.contains("@quick layer base"));
+    assert!(restored.source.contains("layer base { @quick"));
     assert!(!restored.source.contains("spring(duration: 300)"));
 }
 
@@ -88,8 +88,8 @@ fn adding_a_style_keyframe_preserves_the_original_expression_at_one_hundred_perc
 }
 
 #[test]
-fn existing_bodyless_transition_receives_only_the_requested_property_override() {
-    let source = "motion sample { layer machine { state idle initial { body { opacity: 1; scale: 1 } } @tween(duration: 100) transition idle -> idle when false } }";
+fn existing_timed_transition_receives_only_the_requested_property_override() {
+    let source = "motion sample { layer machine { state idle initial { body { opacity: 1; scale: 1 } } transition idle -> idle when false { @tween(duration: 100) } } }";
     let path = "sample/layer/machine/transition/0/target/body/property/opacity";
     let result = apply_edits(
         source,
@@ -114,7 +114,7 @@ fn existing_bodyless_transition_receives_only_the_requested_property_override() 
 
 #[test]
 fn moving_a_frame_preserves_timing_and_easing() {
-    let source = "motion sample { @tween() layer base { body { opacity ~> { 50%: 0.5 @stepStart; 100%: 1 } } } }";
+    let source = "motion sample { layer base { @tween(); body { opacity ~> { 50%: 0.5 @stepStart; 100%: 1 } } } }";
     let moved = apply_edits(
         source,
         &[Edit::Set {
@@ -125,13 +125,13 @@ fn moving_a_frame_preserves_timing_and_easing() {
     .unwrap();
 
     assert!(moved.source.contains("60%: 0.5 @stepStart"));
-    assert!(moved.source.contains("@tween() layer base"));
+    assert!(moved.source.contains("layer base { @tween()"));
 }
 
 #[test]
 fn moving_a_frame_rejects_an_offset_collision() {
     let source =
-        "motion sample { @tween() layer base { body { opacity ~> { 50%: 0.5; 100%: 1 } } } }";
+        "motion sample { layer base { @tween(); body { opacity ~> { 50%: 0.5; 100%: 1 } } } }";
 
     assert!(
         apply_edits(
@@ -148,7 +148,7 @@ fn moving_a_frame_rejects_an_offset_collision() {
 #[test]
 fn removing_a_style_destination_is_rejected() {
     let source =
-        "motion sample { @tween() layer base { body { opacity ~> { 50%: 0.5; 100%: 1 } } } }";
+        "motion sample { layer base { @tween(); body { opacity ~> { 50%: 0.5; 100%: 1 } } } }";
 
     assert!(
         apply_edits(
@@ -164,7 +164,7 @@ fn removing_a_style_destination_is_rejected() {
 #[test]
 fn source_edits_do_not_synthesize_transitions_or_convert_state_properties() {
     let source =
-        "motion sample { @tween() layer machine { state idle initial { body { opacity: 1 } } } }";
+        "motion sample { layer machine { @tween(); state idle initial { body { opacity: 1 } } } }";
 
     for path in [
         "sample/layer/machine/transition/0/target/body/property/opacity",
@@ -187,7 +187,7 @@ fn source_edits_do_not_synthesize_transitions_or_convert_state_properties() {
 
 #[test]
 fn ordinary_track_conversion_retains_cross_layer_timing_inheritance() {
-    let source = "motion sample { @tween(duration: 200) layer base { body { opacity: 0 } } layer top { body { opacity: 1 } } }";
+    let source = "motion sample { layer base { @tween(duration: 200); body { opacity: 0 } } layer top { body { opacity: 1 } } }";
     let result = apply_edits(
         source,
         &[Edit::AddFrame {
@@ -204,7 +204,7 @@ fn ordinary_track_conversion_retains_cross_layer_timing_inheritance() {
     assert!(
         matches!(&property.css().unwrap().value, PropertyValue::Keyframes { frames } if frames.len() == 2)
     );
-    assert!(result.source.contains("@tween(duration: 200) layer base"));
+    assert!(result.source.contains("layer base { @tween(duration: 200)"));
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn moving_a_transition_shorthand_preserves_its_timing_and_value_expression() {
     assert!(
         result
             .source
-            .contains("@tween(duration: 200)\nopacity ~> { 80%: ${amount} }")
+            .contains("opacity ~> { @tween(duration: 200); 80%: ${amount} }")
     );
 }
 
@@ -265,11 +265,15 @@ fn typed_lifecycle_timing_creates_a_motion_level_track_for_a_layer_property() {
 
     assert!(result.compilation.definitions[0].enter.is_some());
     assert!(result.source.contains("layer base { body { opacity: 1 } }"));
-    assert!(result.source.contains("@tween(duration: 200)\nopacity"));
+    assert!(
+        result
+            .source
+            .contains("opacity ~> {\n@tween(duration: 200)")
+    );
 }
 
 #[test]
-fn new_track_timing_starts_the_block_on_the_next_indented_line() {
+fn new_track_timing_preserves_line_endings() {
     for (newline, indent, compact) in [
         ("\n", "  ", false),
         ("\r\n", "\t", false),
@@ -297,13 +301,13 @@ fn new_track_timing_starts_the_block_on_the_next_indented_line() {
         .unwrap();
 
         assert!(result.source.contains(&format!(
-            "{newline}{track_indent}@tween(duration: 200){newline}{track_indent}opacity ~>"
+            "opacity ~> {{ 100%: 1 {newline}@tween(duration: 200){newline}"
         )));
     }
 }
 
 #[test]
-fn track_conversion_moves_value_timing_to_a_separate_indented_prefix() {
+fn track_conversion_keeps_value_timing_inside_the_track() {
     for (newline, indent, compact) in [
         ("\n", "  ", false),
         ("\r\n", "\t", false),
@@ -332,19 +336,21 @@ fn track_conversion_moves_value_timing_to_a_separate_indented_prefix() {
         )
         .unwrap();
 
-        assert!(result.source.contains(&format!(
-            "{newline}{track_indent}@tween(duration: 200){newline}{track_indent}opacity ~>"
-        )));
+        assert!(
+            result
+                .source
+                .contains("opacity ~> { @tween(duration: 200); 100%: 1")
+        );
     }
 }
 
 #[test]
 fn shared_and_local_transitions_are_edited_by_declaration_index() {
     let source = "motion sample { layer machine {
-        state idle initial { opacity: 1; transition -> loading when false }
+        state idle initial { opacity: 1; transition -> loading when false {} }
         state loading {}
         state done {}
-        transition idle, loading -> done when false
+        transition idle, loading -> done when false {}
     } }";
 
     let result = apply_edits(
@@ -376,7 +382,7 @@ fn shared_and_local_transitions_are_edited_by_declaration_index() {
 
 #[test]
 fn last_style_frame_becomes_an_expression_with_its_local_timing() {
-    let source = "motion sample(amount: number) { layer base { body {\n@tween(duration: 450)\nopacity ~> { 100%: ${amount / 2} } scale: 1 } } }";
+    let source = "motion sample(amount: number) { layer base { body {\nopacity ~> { @tween(duration: 450); 100%: ${amount / 2} } scale: 1 } } }";
     let edits = [Edit::RemoveFrame {
         path: format!("{OPACITY}/frame/1"),
     }];
@@ -396,19 +402,19 @@ fn deleting_the_last_directional_frame_restores_implicit_endpoints() {
         (
             "layer/base/transition/0",
             format!(
-                "motion sample(amount: number) {{ layer base {{ {common} state a initial {{}} state b {{}} transition a -> b when false {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} transition b -> a when false }} }}"
+                "motion sample(amount: number) {{ layer base {{ {common} state a initial {{}} state b {{}} transition a -> b when false {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} transition b -> a when false {{}} }} }}"
             ),
         ),
         (
             "enter",
             format!(
-                "motion sample(amount: number) {{ layer base {{ {common} }} @tween() enter {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} }}"
+                "motion sample(amount: number) {{ layer base {{ {common} }} enter {{ @tween(); body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} }}"
             ),
         ),
         (
             "leave",
             format!(
-                "motion sample(amount: number) {{ layer base {{ {common} }} @tween() leave {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} }}"
+                "motion sample(amount: number) {{ layer base {{ {common} }} leave {{ @tween(); body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} }}"
             ),
         ),
     ] {

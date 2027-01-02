@@ -67,21 +67,12 @@ pub trait AstNode: Sized {
         self.children().next()
     }
 
+    /// Standalone timing belongs to the block. A suffix belongs to its value.
     fn decorators(&self) -> impl Iterator<Item = Decorator> {
-        self.syntax().children().flat_map(|child| {
-            if let Some(decorator) = Decorator::cast(child.clone()) {
-                return vec![decorator];
-            }
-
-            if !matches!(child.kind(), Kind::Header | Kind::Value) {
-                return vec![];
-            }
-
-            child
-                .children()
-                .filter_map(Decorator::cast)
-                .collect::<Vec<_>>()
-        })
+        self.children::<Decorator>().chain(
+            self.children::<Value>()
+                .flat_map(|value| value.syntax().children().filter_map(Decorator::cast)),
+        )
     }
 }
 
@@ -101,7 +92,7 @@ pub trait HasHeader: AstNode {
     }
 
     fn header(&self) -> Option<String> {
-        self.header_node().map(|node| without_decorator(&node))
+        self.header_node().map(|node| node.semantic_text())
     }
 }
 

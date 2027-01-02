@@ -30,7 +30,7 @@ fn scalar_vector_and_inline_controllers_are_typed_and_attached() {
       let widthAlias = widthControl
       let offset = link(input: input, component: "y", sensitivity: -1)
       let projected = offset.value.y + offset.velocity.y * 200
-      layer base { width: 240px; translate: 0 0; state closed initial {} state open {} on signal.release { transition closed -> open when projected > 100 } }
+      layer base { width: 240px; translate: 0 0; state closed initial {} state open {} on signal.release { transition closed -> open when projected > 100 {} } }
       let signal = drag(target: self)
       layer dragging when signal.active { width := widthAlias; translate := offset; rotate := link(input: input, sensitivity: .5) }
     }"#,
@@ -68,7 +68,7 @@ fn controller_attachments_reject_invalid_types_and_cycles() {
 #[test]
 fn invalid_attachments_do_not_suppress_decorator_recovery_diagnostics() {
     let result = compile(
-        "motion example { layer base { @tween(duration: missing) width := 1 } }",
+        "motion example { layer base { @tween(duration: missing); width := 1 } }",
         true,
     );
 
@@ -107,10 +107,10 @@ fn same_address_declarations_share_a_controller_and_inline_calls_lower_to_indepe
 #[test]
 fn keyframes_reject_controller_attachments_in_styles_and_animations() {
     for body in [
-        "@spring() layer base { width ~> { 100% := c } }",
-        "layer base { state a initial { width: 10px } state b { width: 20px } @tween() transition a -> b when true { width ~> { 100% := c } } }",
-        "layer base { width: 10px } @tween() enter { width ~> { 0% := c } }",
-        "layer base { width: 10px } @tween() leave { width ~> { 100% := c } }",
+        "layer base { @spring(); width ~> { 100% := c } }",
+        "layer base { state a initial { width: 10px } state b { width: 20px } transition a -> b when true { @tween(); width ~> { 100% := c } } }",
+        "layer base { width: 10px } enter { @tween(); width ~> { 0% := c } }",
+        "layer base { width: 10px } leave { @tween(); width ~> { 100% := c } }",
     ] {
         let result = compile(
             &format!("motion example {{ let c = link(input: 1); {body} }}"),
@@ -506,7 +506,7 @@ fn hold_infers_the_bound_property_through_forward_aliases() {
             layer base {
                 state idle initial { body { translate := alias; rotate := turn } }
                 state next { scale := hold() }
-                transition idle -> next when position.attached && distance > angle
+                transition idle -> next when position.attached && distance > angle {}
             }
         }",
     );

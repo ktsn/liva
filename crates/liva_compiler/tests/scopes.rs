@@ -37,10 +37,10 @@ fn forward_shadowing_resolves_the_motion_binding_before_the_parent_constant() {
 #[test]
 fn shadowed_functions_are_not_called_through_the_parent_environment() {
     for source in [
-        "motion example(tween: number) { @tween()\nlayer base {} }",
+        "motion example(tween: number) { layer base { @tween() } }",
         "motion example { let tween = 1; let result = tween(); layer base {} }",
         "motion example { let result = tween(); let tween = 1; layer base {} }",
-        "motion example { layer base { tween { opacity: 1 } } @tween()\nenter { opacity: 0 } }",
+        "motion example { layer base { tween { opacity: 1 } } enter { @tween(); opacity: 0 } }",
         "motion example { let drag = 1; let result = drag(target: self); layer base {} }",
     ] {
         let result = compile(source, true);
@@ -185,14 +185,15 @@ fn scoped_lets_resolve_forward_references_and_shadow_enclosing_bindings() {
         }
         on pointer.release {
           let jumping = height > 0
-          @tween() transition grounded -> airborne when jumping {
+          transition grounded -> airborne when jumping {
+            @tween()
             let peak = height * 2
             translate ~> { 50%: 0 ${peak}px }
           }
         }
       }
-      @tween() enter { let start = base / 2; opacity: ${start} }
-      @tween() leave { let start = base / 3; opacity: ${start} }
+      enter { @tween(); let start = base / 2; opacity: ${start} }
+      leave { @tween(); let start = base / 3; opacity: ${start} }
     }"#;
 
     valid(source);
@@ -244,15 +245,15 @@ fn local_guards_and_handlers_resolve_their_enclosing_state() {
           let pointer = drag(target: self)
           on pointer.release {
             let enabled = !pointer.active
-            transition -> airborne when enabled
+            transition -> airborne when enabled {}
           }
         }
         state airborne {
           let jumpHeight = height * 1.2
           sprite { translate: 0 ${-jumpHeight}px }
-          transition -> grounded when !jumping && jumpHeight > 0
+          transition -> grounded when !jumping && jumpHeight > 0 {}
         }
-        transition grounded -> airborne when jumping
+        transition grounded -> airborne when jumping {}
       }
     }"#,
     );

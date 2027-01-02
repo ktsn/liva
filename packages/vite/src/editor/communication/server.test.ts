@@ -326,8 +326,8 @@ it('does not overwrite an external edit made while the temporary save is being w
 })
 
 it.each([
-  'motion toggle { layer idle { @tween(duration: 100) body { opacity: 1 } } }',
-  'motion toggle { layer idle { body { opacity: 1 } } enter { body { @tween(duration: 100) opacity ~> { 0%: 0 @easeIn } } } }',
+  'motion toggle { layer idle { body { @tween(duration: 100); opacity: 1 } } }',
+  'motion toggle { layer idle { body { opacity: 1 } } enter { body { opacity ~> { @tween(duration: 100); 0%: 0 @easeIn } } } }',
 ])('rejects unknown edit paths for typed layer and lifecycle sources: %s', async (motion) => {
   const content = `<template><div /></template><liva>${motion}</liva>`
   await writeFile(join(root, 'Toggle.vue'), content)
@@ -353,7 +353,7 @@ it.each([
 
 it('rejects a typed preview with a missing edits array as malformed', async () => {
   const content =
-    '<template><div /></template><liva>motion toggle { layer idle { @tween(duration: 100) body { opacity: 1 } } }</liva>'
+    '<template><div /></template><liva>motion toggle { layer idle { body { @tween(duration: 100); opacity: 1 } } }</liva>'
   await writeFile(join(root, 'Toggle.vue'), content)
   const inspection = await service.request({ action: 'inspect', sourceId, definition: 'toggle' })
 
@@ -421,7 +421,7 @@ describe('unchanged composition preview transactions', () => {
 describe('typed layer source transactions', () => {
   it('previews and saves typed value, timing and frame edits with fresh ranges and backups', async () => {
     const block =
-      '// 日本語😀\r\nmotion toggle(amount: number) { @tween(duration: 200) layer base { body { opacity: ${amount}; scale: 1 } } }'
+      '// 日本語😀\r\nmotion toggle(amount: number) { layer base { @tween(duration: 200); body { opacity: ${amount}; scale: 1 } } }'
     const content = `<template><div /></template><liva>${block}</liva>`
     await writeFile(join(root, 'Toggle.vue'), content)
     const inspection = await service.request({ action: 'inspect', sourceId, definition: 'toggle' })
@@ -478,7 +478,7 @@ describe('typed layer source transactions', () => {
 it('previews and saves one grouped target without changing siblings or surrounding SFC bytes', async () => {
   const prefix = '<template><div>日本😀</div></template>\r\n<liva>\r\n'
   const block =
-    'motion sample { layer base { @spring() self, icon { scale: 1.1; opacity ~> { 0%: 0; 100%: 1 } } } }'
+    'motion sample { layer base { self, icon { @spring(); scale: 1.1; opacity ~> { 0%: 0; 100%: 1 } } } }'
   const suffix = '\r\n</liva>\r\n<style>div { color: red }</style>\r\n'
   await writeFile(join(root, 'Toggle.vue'), prefix + block + suffix)
   const inspected = await service.request({ action: 'inspect', sourceId, definition: 'sample' })
@@ -528,7 +528,7 @@ it('previews and saves one grouped target without changing siblings or surroundi
 
 it('previews and saves equal lifecycle timing edits from distinct authored blocks', async () => {
   const block =
-    'motion sample { layer base { self, icon { scale: 1 } } @tween() enter { self, icon {} icon { scale: .5 } } }'
+    'motion sample { layer base { self, icon { scale: 1 } } enter { @tween(); self, icon {} icon { scale: .5 } } }'
   const original = `<template><div>日本😀</div></template>\r\n<liva>${block}</liva>`
   await writeFile(join(root, 'Toggle.vue'), original)
   const inspected = await service.request({ action: 'inspect', sourceId, definition: 'sample' })

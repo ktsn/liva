@@ -34,7 +34,7 @@ describe('compiled feature imports', () => {
     const motions = definitions(`
       motion live(x: number) { layer base { scale: \${math.abs(value: x)} } }
       motion constant { layer base { scale: \${math.pi} } }
-      motion folded { @tween(duration: math.hypot(x: 3, y: 4)) layer base { scale: 1 } }
+      motion folded { layer base { @tween(duration: math.hypot(x: 3, y: 4)); scale: 1 } }
     `)
 
     const generated = emitFeatures(motions, staticTiming(motions))
@@ -70,7 +70,7 @@ describe('compiled feature imports', () => {
         layer ready {
           state waiting initial {}
           state done { opacity: 1 }
-          on timer.elapsed { transition waiting -> done when active && ui.hover }
+          on timer.elapsed { transition waiting -> done when active && ui.hover {} }
         }
       }
     `)
@@ -84,12 +84,10 @@ describe('compiled feature imports', () => {
     const generated = emitFeatures(
       definitions(`
       motion first {
-        @tween(easing: linear)
-        layer base { opacity: 1 }
+        layer base { @tween(easing: linear); opacity: 1 }
       }
       motion second {
-        @tween(easing: easeOut)
-        layer base { $layout: position }
+        layer base { @tween(easing: easeOut); $layout: position }
       }
       motion plain {
         layer base { opacity: 1 }
@@ -118,16 +116,14 @@ describe('compiled feature imports', () => {
         let slow = spring(duration: 400)
         let timing = tween(duration: instant, easing: easing)
 
-        @timing
         layer selection {
+          @timing
           state off initial { opacity: 0 }
-          @slow
-          state on { opacity: 1 }
-          transition off -> on when active
+          state on { @slow; opacity: 1 }
+          transition off -> on when active {}
         }
 
-        @tween(easing: easeOut)
-        leave { opacity: 0 }
+        leave { @tween(easing: easeOut); opacity: 0 }
       }
     `)
     const features = motionFeatures(definition)
@@ -169,14 +165,13 @@ describe('compiled feature imports', () => {
   it('collects style and lifecycle frame easing and CSS interpolations', () => {
     const [definition] = definitions(`
       motion fade(linear: number) {
-        @tween(easing: cubicBezier(x1: 0.2, y1: 0, x2: 0.8, y2: 1))
         layer base {
+          @tween(easing: cubicBezier(x1: 0.2, y1: 0, x2: 0.8, y2: 1))
           opacity: 1
           translate ~> { 0%: 0 @easeIn; 100%: \${linear}px 0 }
         }
 
-        @tween()
-        enter { opacity ~> { 0%: 0 @easeOut } }
+        enter { @tween(); opacity ~> { 0%: 0 @easeOut } }
       }
     `)
     const features = motionFeatures(definition)
@@ -208,8 +203,7 @@ describe('compiled feature imports', () => {
         let instant = tween(duration: 25)
         let ui = interaction(target: easeOut)
 
-        @instant
-        layer base when ui.hover { easeOut { opacity: 0.5 } }
+        layer base when ui.hover { @instant; easeOut { opacity: 0.5 } }
       }
     `),
     )

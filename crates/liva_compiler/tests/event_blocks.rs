@@ -14,11 +14,11 @@ fn event_blocks_flatten_transitions_in_source_order_with_typed_aliases() {
         state half {}
         state open {}
         on release {
-          transition closed -> half when true
-          transition half -> open
+          transition closed -> half when true {}
+          transition half -> open {}
         }
-        transition closed -> open when false
-        on pointer.release { transition closed -> open when true }
+        transition closed -> open when false {}
+        on pointer.release { transition closed -> open when true {} }
       }
     }"#,
     );
@@ -34,8 +34,8 @@ fn event_blocks_flatten_transitions_in_source_order_with_typed_aliases() {
 #[test]
 fn event_blocks_reject_invalid_input_scope_and_bodies() {
     for body in [
-        "layer base { state idle initial {} on true { transition idle -> idle when true } }",
-        "on pointer.release { transition idle -> idle when true } layer base {}",
+        "layer base { state idle initial {} on true { transition idle -> idle when true {} } }",
+        "on pointer.release { transition idle -> idle when true {} } layer base {}",
         "layer base { state idle initial {} on pointer.release { on pointer.release {} } }",
         "layer base { state idle initial {} on pointer.release { opacity: 1 } }",
     ] {
@@ -86,7 +86,7 @@ fn misplaced_event_blocks_are_rejected_in_compiled_and_skipped_scopes() {
 #[test]
 fn event_blocks_reject_decorators_and_nontransition_bodies() {
     for event in [
-        "@tween() on pointer.release {}",
+        "on pointer.release { @tween() }",
         "on pointer.release { self { opacity: 1 } }",
         "on pointer.release { state other {} }",
         "on pointer.release { on pointer.release {} }",
@@ -139,8 +139,8 @@ fn targets_named_on_remain_valid_in_style_and_animation_scopes() {
     for body in [
         "layer base { on { opacity: 1 } }",
         "layer base { state idle initial { on { opacity: 1 } } }",
-        "layer base { on { opacity: 1 } } @tween() enter { on { opacity: 0 } } @tween() leave { on { opacity: 0 } }",
-        "layer base { on { opacity: 1 } state idle initial {} state open {} @tween() transition idle -> open when true { on { opacity: 0 } } }",
+        "layer base { on { opacity: 1 } } enter { @tween(); on { opacity: 0 } } leave { @tween(); on { opacity: 0 } }",
+        "layer base { on { opacity: 1 } state idle initial {} state open {} transition idle -> open when true { @tween(); on { opacity: 0 } } }",
     ] {
         let result = valid(&format!("motion example {{ {body} }}"));
 
@@ -160,17 +160,17 @@ fn shared_and_state_local_transitions_keep_source_order() {
         r#"motion walk(jumping: boolean) {
         let pointer = drag(target: self)
         layer step {
-            transition * -> falling when false
+            transition * -> falling when false {}
             state grounded initial {
-                transition -> airborne when jumping
+                transition -> airborne when jumping {}
                 on pointer.release {
-                    transition -> falling when !jumping
-                    transition -> grounded
+                    transition -> falling when !jumping {}
+                    transition -> grounded {}
                 }
             }
             state airborne {}
             state falling {}
-            transition falling, /* also */ airborne -> grounded when true
+            transition falling, /* also */ airborne -> grounded when true {}
         }
     }"#,
     );
@@ -198,7 +198,7 @@ fn release_notifications_support_guards_and_share_scope_with_transitions() {
             state closed initial {
               on pointer.release {
                 let far = pointer.offset.x > 80
-                transition -> open when far
+                transition -> open when far {}
                 event released
                 event opened when far
               }
