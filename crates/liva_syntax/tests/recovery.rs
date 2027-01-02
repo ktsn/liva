@@ -593,3 +593,22 @@ fn unfinished_timing_calls_preserve_empty_values_before_the_next_declaration() {
         }
     }
 }
+
+#[test]
+fn block_nesting_limit_preserves_the_remaining_source() {
+    for depth in [64, 65] {
+        let source = format!("{}x: 1{}", "a {".repeat(depth), "}".repeat(depth));
+        let parsed = parse(&source);
+        assert_eq!(parsed.root.text(), source);
+
+        let limit = parsed
+            .diagnostics
+            .iter()
+            .find(|d| d.message == "Maximum block nesting exceeded");
+        assert_eq!(limit.is_some(), depth == 65);
+        if let Some(error) = limit {
+            assert_eq!(error.code, "syntax.expected");
+            assert_eq!(&source[error.range.start..error.range.end], "x");
+        }
+    }
+}
