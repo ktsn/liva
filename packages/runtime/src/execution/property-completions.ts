@@ -1063,15 +1063,20 @@ class CompletionScope {
   readonly #members = new Set<EffectId>()
   #generation?: object
 
-  constructor(
-    readonly event: string,
-    readonly layer: string,
-    readonly state: string | undefined,
-    readonly keys: ReadonlySet<string>,
-  ) {}
+  readonly #event: string
+  readonly #layer: string
+  readonly #state: string | undefined
+  readonly #keys: ReadonlySet<string>
+
+  constructor(event: string, layer: string, state: string | undefined, keys: ReadonlySet<string>) {
+    this.#event = event
+    this.#layer = layer
+    this.#state = state
+    this.#keys = keys
+  }
 
   matches(key: string, owner: string | undefined, state: string | undefined) {
-    return this.layer === owner && (!this.state || this.state === state) && this.keys.has(key)
+    return this.#layer === owner && (!this.#state || this.#state === state) && this.#keys.has(key)
   }
 
   update(previous: LayerResolution, next: LayerResolution, cancelled: readonly EffectId[]) {
@@ -1080,10 +1085,10 @@ class CompletionScope {
     }
 
     if (
-      this.state
-        ? next.states.get(this.layer) !== this.state ||
-          (previous.reentered !== next.reentered && next.reentered?.has(this.layer))
-        : !(next.states.has(this.layer) || next.composition.layers[this.layer])
+      this.#state
+        ? next.states.get(this.#layer) !== this.#state ||
+          (previous.reentered !== next.reentered && next.reentered?.has(this.#layer))
+        : !(next.states.has(this.#layer) || next.composition.layers[this.#layer])
     ) {
       this.cancel()
     }
@@ -1115,7 +1120,7 @@ class CompletionScope {
       environment.notify({
         time: performance.now(),
         snapshots: new Map(),
-        event: this.event,
+        event: this.#event,
         isCurrent: () => {
           if (this.#generation !== generation) {
             return false
