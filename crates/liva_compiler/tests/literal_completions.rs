@@ -111,7 +111,7 @@ fn a_bad_escape_after_the_cursor_does_not_leave_a_duplicate_closing_quote() {
 #[test]
 fn nested_decorator_arguments_use_their_original_source_ranges() {
     for body in [
-        "@tween(easing: steps(count: 4, position: ¦)) layer base {}",
+        "layer base { @tween(easing: steps(count: 4, position: ¦)) }",
         "layer base { opacity: 1 @tween(easing: steps(count: 4, position: ¦)) }",
         "layer base { opacity ~> { 0%: 0 @steps(count: 4, position: 'st¦ale')\n100%: 1 } }",
     ] {

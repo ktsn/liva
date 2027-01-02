@@ -46,8 +46,7 @@ const checked = ref(false)
 <liva lang="liva">
 motion toggle(checked: boolean) {
   layer base {
-    @tween(duration: 180, easing: easeOut)
-    thumb { translate: 0 0 }
+    thumb { @tween(duration: 180, easing: easeOut); translate: 0 0 }
   }
 
   layer checked when checked {

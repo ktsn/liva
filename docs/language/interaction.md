@@ -241,8 +241,8 @@ motion swipe {
   let movement = link(input: pointer.offset.x, component: "x")
   let projected = movement.value.x + movement.velocity.x * 200
 
-  @spring(stiffness: 300, damping: 25)
   layer position {
+    @spring(stiffness: 300, damping: 25)
     translate: 0 0
     state closed initial {}
     state open { translate: 96px 0 }
@@ -327,13 +327,11 @@ duration changes.
 
 ```liva
 motion card(open: boolean, duration: number) {
-  let done = finished
-
   layer visibility {
     state opened initial { opacity: 1 }
     state closing {
       opacity: 0 @tween(duration: duration)
-      on done {
+      on finished {
         transition -> closed
         event landed
       }
@@ -348,8 +346,8 @@ motion card(open: boolean, duration: number) {
 ```
 
 `finished` is a built-in event value. The location of the `on` block sets the
-scope, even when you use an alias. Here `on done` waits for properties declared
-in `closing`. An `on done` directly in `visibility` would also wait for the
+scope. Here `on finished` waits for properties declared
+in `closing`. An `on finished` directly in `visibility` would also wait for the
 layer's common properties. Each motion instance tracks its own winning CSS
 declarations across targets. A [property completion](#property-completion)
 still fires independently.

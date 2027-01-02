@@ -123,7 +123,7 @@ assert.throws(
 
 constrainedGraph.dispose()
 
-const unicode = '// 😀\r\nmotion a { @tween(duration: 1000) layer on {} }'
+const unicode = '// 😀\r\nmotion a { layer on { @tween(duration: 1000) } }'
 const development: Compilation = JSON.parse(compile(unicode, true))
 assert.deepEqual(development.diagnostics, [])
 assert(development.mappings)

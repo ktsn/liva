@@ -19,7 +19,6 @@ const $options = { heading: 'Presence with an authored block attribute' }
 <liva lang="liva" liva-presence-index="4">
 motion departure {
   layer base { opacity: 1 }
-  @tween(duration: 400, easing: linear)
-  leave { opacity: 0 }
+  leave { @tween(duration: 400, easing: linear); opacity: 0 }
 }
 </liva>

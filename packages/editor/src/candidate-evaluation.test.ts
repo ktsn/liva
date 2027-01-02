@@ -24,7 +24,7 @@ describe('editor candidate evaluation', () => {
     const values = evaluate(`
       motion candidate {
         let timing = spring(duration: 400, bounce: 0.25)
-        @timing layer base { opacity: 1 }
+        layer base { @timing; opacity: 1 }
       }
     `)
 

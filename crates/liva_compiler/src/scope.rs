@@ -2,7 +2,7 @@
 use crate::ir::LetBinding;
 use crate::{
     builtins,
-    expression::{Name, Type},
+    expression::{PlaybackOrigin, Type},
 };
 use liva_syntax::{
     Range,
@@ -45,7 +45,7 @@ pub struct Symbol {
     pub kind: SymbolKind,
     pub declaration: Option<Range>,
     pub reserved: bool,
-    pub(crate) origin: Option<Vec<Name>>,
+    pub(crate) origin: Option<PlaybackOrigin>,
 }
 
 impl Symbol {
@@ -135,7 +135,10 @@ impl Scope {
             return None;
         }
 
-        let target = symbol.origin.as_ref().map_or(name, |path| &path[0].text);
+        let target = match &symbol.origin {
+            Some(PlaybackOrigin::Path(path)) => &path[0].text,
+            _ => name,
+        };
         self.properties.get(target)
     }
 
@@ -201,12 +204,6 @@ impl Scope {
     pub(crate) fn output_name(&self, name: &str) -> String {
         if self.owner.is_some() && self.local(name).is_none() {
             return self.parent.as_ref().unwrap().output_name(name);
-        }
-
-        if self.get(name).is_some_and(|symbol| {
-            symbol.declaration.is_none() && symbol.value_type() == Some(&Type::Finished)
-        }) {
-            return "#finished".into();
         }
 
         self.qualify(name)
@@ -284,7 +281,7 @@ impl Scope {
         Ok(())
     }
 
-    pub(crate) fn resolve(&mut self, name: &str, value_type: Type, origin: Option<Vec<Name>>) {
+    pub(crate) fn resolve(&mut self, name: &str, value_type: Type, origin: Option<PlaybackOrigin>) {
         // Inference only resolves pending symbols declared in this local scope.
         let symbol = self
             .symbols

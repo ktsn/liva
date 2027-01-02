@@ -18,13 +18,11 @@ motion panel {
   layer base { content { opacity: 1; scale: 1 } }
 
   enter {
-    @tween(duration: 250, easing: easeOut)
-    content { opacity: 0; scale: 0.8 }
+    content { @tween(duration: 250, easing: easeOut); opacity: 0; scale: 0.8 }
   }
 
   leave {
-    @tween(duration: 200, easing: easeIn)
-    content { opacity: 0; scale: 0.9 }
+    content { @tween(duration: 200, easing: easeIn); opacity: 0; scale: 0.9 }
   }
 }
 ```

@@ -207,22 +207,18 @@ impl Compiler {
             self.diagnostics.push(diagnostic);
         }
 
-        let text = decorator.expression_text();
-        let base = decorator.expression_range().start;
-
-        let result = expression::parse_with_diagnostics(&text).and_then(|parsed| {
-            if parsed.check(scope)? != expected {
+        let parsed = self.expression_view(&decorator)?;
+        let result = parsed.check(scope).and_then(|actual| {
+            if actual != expected {
                 return Err(parsed.error(format!("Decorator requires {}", expected)));
             }
 
-            parsed.lower(Some(scope), base)
+            parsed.to_output(scope)
         });
 
         match result {
             Ok(value) => Some(value),
-            Err(mut error) => {
-                error.range.start += base;
-                error.range.end += base;
+            Err(error) => {
                 self.expression_error(error);
                 None
             }
@@ -1076,10 +1072,10 @@ impl Compiler {
         for binding in bindings {
             by_name
                 .entry(binding.name.clone())
-                .or_insert(&binding.initializer);
+                .or_insert((&binding.initializer, None));
         }
 
-        controller_bindings::infer_vector_holds(node, &by_name, &mut scope);
+        controller_bindings::constrain_snapshots(node, &mut by_name);
 
         for binding in bindings {
             if !matches!(
@@ -1434,24 +1430,23 @@ impl Compiler {
                     let mut events: BTreeMap<_, _> = layer.event_blocks().enumerate().filter_map(|(index, block)| {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
-                        match event.check(scope).and_then(|ty| match ty {
-                            expression::Type::Finished => {
-                                // State-local and layer-level transitions share the same IR.
-                                // Bind before lowering removes their enclosing block.
-                                let mut path = vec![
-                                    expression::Name { text: "#finished".into() },
-                                    expression::Name { text: layer_name.clone() },
-                                ];
+                        match event.check(scope).and_then(|ty| {
+                            if ty != expression::Type::Event {
+                                return Err(event.error("on requires an event-typed expression"));
+                            }
+
+                            let mut output = event.to_output(scope)?;
+                            // Bind the built-in at the subscription before lowering loses the enclosing state.
+                            if let expression::ExpressionKind::Reference { path } = &mut output.kind
+                                && path[0].text == "#finished"
+                            {
+                                path.push(expression::Name { text: layer_name.clone() });
                                 if let Some(text) = block.enclosing_state().and_then(|state| state.name()) {
                                     path.push(expression::Name { text });
                                 }
-
-                                Ok(expression::Expression {
-                                    kind: expression::ExpressionKind::Reference { path },
-                                })
                             }
-                            expression::Type::Event => event.to_output(scope),
-                            _ => Err(event.error("on requires an event-typed expression")),
+
+                            Ok(output)
                         }) {
                             Ok(event) => {
                                 let path = format!("{layer_path}/on/{index}");
@@ -1731,7 +1726,7 @@ impl Compiler {
 
 fn infer_let_type(
     name: &str,
-    bindings: &BTreeMap<String, &Expr>,
+    bindings: &BTreeMap<String, (&Expr, Option<expression::Type>)>,
     scope: &mut expression::Scope,
     visiting: &mut BTreeSet<String>,
 ) -> Result<(), expression::TypeError> {
@@ -1744,7 +1739,7 @@ fn infer_let_type(
     }
 
     visiting.insert(name.into());
-    let binding = bindings[name];
+    let (binding, snapshot) = &bindings[name];
     let result = (|| {
         for (dependency, range) in binding.dependencies() {
             if !bindings.contains_key(&dependency)
@@ -1767,8 +1762,14 @@ fn infer_let_type(
 
         let value_type = binding.check(scope)?;
 
+        if !value_type.constrain_snapshot(snapshot.as_ref()) {
+            return Err(binding.error("Incompatible controller snapshot"));
+        }
+
         let origin = match value_type {
-            expression::Type::Target | expression::Type::Event => binding.playback_origin(scope),
+            expression::Type::Target | expression::Type::Event | expression::Type::Object(_) => {
+                binding.playback_origin(scope)
+            }
             _ => None,
         };
 

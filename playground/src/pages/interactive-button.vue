@@ -36,8 +36,8 @@ const disabled = ref(false)
 motion button(selected: boolean, disabled: boolean) {
   let ui = interaction(target: self)
 
-  @tween(duration: 180, easing: easeOut)
   layer base {
+    @tween(duration: 180, easing: easeOut)
     scale: 1
     background-color: #d9f3e8
     box-shadow: 0 0 0 0px #16795b

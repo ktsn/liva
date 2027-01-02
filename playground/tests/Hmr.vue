@@ -11,8 +11,8 @@ const active = ref(false)
 
 <liva lang="liva">
 motion hmr(active: boolean) {
-  @tween(duration: 50)
   layer selection {
+    @tween(duration: 50)
     state off initial { box { background-color: red } }
     state on { box { background-color: blue } }
     transition off -> on when active

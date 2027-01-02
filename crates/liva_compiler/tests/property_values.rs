@@ -9,8 +9,8 @@ fn declaration_sources_serialize_as_four_exclusive_variants() {
     let result = valid(
         r#"motion sample(distance: number) {
           let controller = link(input: distance)
-          @tween(duration: 100)
           layer base {
+            @tween(duration: 100)
             opacity: 1
             translate: ${distance}px 0
             width := controller

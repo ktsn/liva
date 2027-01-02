@@ -4,9 +4,10 @@ export interface FeatureFixture {
   readonly presence?: boolean
 }
 
+// Both revisions compile the same fixture. Value suffixes work on either
+// side of the block timing syntax change.
 const spring = `
-  @spring(duration: 300)
-  layer springPlayback when active { button { rotate: 10deg } }
+  layer springPlayback when active { button { rotate: 10deg @spring(duration: 300) } }
 `
 const link = `
   layer controlled when active {
@@ -17,10 +18,8 @@ const layout = `
   layer projected { button { $layout: position } }
 `
 const presence = `
-  @tween(duration: 100, easing: linear)
-  enter { button { opacity: 0 } }
-  @tween(duration: 100, easing: linear)
-  leave { button { opacity: 0 } }
+  enter { button { opacity: 0 @tween(duration: 100, easing: linear) } }
+  leave { button { opacity: 0 @tween(duration: 100, easing: linear) } }
 `
 
 // Let bindings keep the timing implementations live through static timing folding.
@@ -31,8 +30,7 @@ const sources = `
   let end = stepEnd
   let smooth = easeInOut
   let duration = 100
-  @bounce
-  layer springPlayback when active { button { rotate: 10deg } }
+  layer springPlayback when active { button { rotate: 10deg @bounce } }
   let pointer = drag(target: button)
   let ui = interaction(target: button)
   layer held when !active { button { translate := hold() } }
@@ -42,10 +40,10 @@ const sources = `
 `
 
 const easings = `
-  @tween(duration: duration, easing: linear)
   layer timing when active {
     button {
-      opacity ~> { 0%: 0.5 @start; 50%: 0.8 @end; 100%: 1 @smooth }
+      opacity ~> { 0%: 0.5 @start; 50%: 0.8 @end; 75%: 0.9 @smooth; 100%: 1 }
+      x: 10px @tween(duration: duration, easing: linear)
       scale: 1.1 @tween(duration: duration, easing: easeOut)
       box-shadow: 0 0 2px black @tween(duration: duration, easing: steps(count: 3))
       color: red @tween(duration: duration, easing: cubicBezier(x1: 0.3, y1: 0, x2: 0.7, y2: 1))

@@ -86,7 +86,7 @@ fn misplaced_event_blocks_are_rejected_in_compiled_and_skipped_scopes() {
 #[test]
 fn event_blocks_reject_decorators_and_nontransition_bodies() {
     for event in [
-        "@tween() on pointer.release {}",
+        "on pointer.release { @tween() }",
         "on pointer.release { self { opacity: 1 } }",
         "on pointer.release { state other {} }",
         "on pointer.release { on pointer.release {} }",
@@ -139,8 +139,8 @@ fn targets_named_on_remain_valid_in_style_and_animation_scopes() {
     for body in [
         "layer base { on { opacity: 1 } }",
         "layer base { state idle initial { on { opacity: 1 } } }",
-        "layer base { on { opacity: 1 } } @tween() enter { on { opacity: 0 } } @tween() leave { on { opacity: 0 } }",
-        "layer base { on { opacity: 1 } state idle initial {} state open {} @tween() transition idle -> open when true { on { opacity: 0 } } }",
+        "layer base { on { opacity: 1 } } enter { @tween(); on { opacity: 0 } } leave { @tween(); on { opacity: 0 } }",
+        "layer base { on { opacity: 1 } state idle initial {} state open {} transition idle -> open when true { @tween(); on { opacity: 0 } } }",
     ] {
         let result = valid(&format!("motion example {{ {body} }}"));
 

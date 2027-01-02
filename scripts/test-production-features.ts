@@ -144,23 +144,20 @@ const variants: Record<string, Variant> = {
   },
   'tween layout without spring': {
     motion: `motion fade(active: boolean) {
-      @tween(duration: 200)
-      layer base { button { $layout: position } }
+      layer base { @tween(duration: 200); button { $layout: position } }
     }`,
     includes: optional.layout,
   },
   'layout with preserved symlinks': {
     motion: `motion fade(active: boolean) {
-      @tween(duration: 200, easing: linear)
-      layer base { button { $layout: position } }
+      layer base { @tween(duration: 200, easing: linear); button { $layout: position } }
     }`,
     includes: optional.layout,
     preserveSymlinks: true,
   },
   'direct compiled layout with preserved symlinks': {
     motion: `motion fade(active: boolean) {
-      @tween(duration: 200, easing: linear)
-      layer base { button { $layout: position } }
+      layer base { @tween(duration: 200, easing: linear); button { $layout: position } }
     }`,
     includes: optional.layout,
     preserveSymlinks: true,
@@ -169,15 +166,13 @@ const variants: Record<string, Variant> = {
   'spring with local Presence': {
     motion: `motion fade(active: boolean) {
       layer base { button { opacity: 1 } }
-      @spring(duration: 300)
-      enter { button { opacity: 0 } }
+      enter { @spring(duration: 300); button { opacity: 0 } }
     }`,
     includes: [...optional.spring, ...optional.presence],
   },
   'spring without other features': {
     motion: `motion fade(active: boolean) {
-      @spring(duration: 300)
-      layer base { button { opacity: 0.5 } }
+      layer base { @spring(duration: 300); button { opacity: 0.5 } }
       layer active when active { button { opacity: 1 } }
     }`,
     includes: optional.spring,
@@ -185,16 +180,15 @@ const variants: Record<string, Variant> = {
   'tween with local Presence alone': {
     motion: `motion fade(active: boolean) {
       layer base { button { opacity: 1 } }
-      @tween(duration: 200)
-      enter { button { opacity: 0 } }
+      enter { @tween(duration: 200); button { opacity: 0 } }
     }`,
     includes: optional.presence,
   },
   'tween with a Presence-local drag': {
     motion: `motion fade(active: boolean) {
       layer base { button { translate: 0px } }
-      @tween(duration: 200)
       enter {
+        @tween(duration: 200)
         let pointer = drag(target: button)
         button { translate: \${pointer.offset.x}px }
       }
@@ -203,10 +197,8 @@ const variants: Record<string, Variant> = {
   },
   'tween with local Presence and layout': {
     motion: `motion fade(active: boolean) {
-      @tween(duration: 200)
-      layer base { button { $layout: position; opacity: 1 } }
-      @tween(duration: 200)
-      enter { button { opacity: 0 } }
+      layer base { @tween(duration: 200); button { $layout: position; opacity: 1 } }
+      enter { @tween(duration: 200); button { opacity: 0 } }
     }`,
     includes: [...optional.layout, ...optional.presence],
   },

@@ -191,3 +191,21 @@ fn finished_binds_at_each_subscription_and_accepts_shadowing() {
         liva_compiler::expression::parse("self.opacity.finished").unwrap()
     );
 }
+
+#[test]
+fn finished_is_an_ordinary_event_and_can_be_shadowed_by_a_controller() {
+    use liva_compiler::expression::{Scope, Type};
+
+    assert_eq!(
+        Scope::motion().get("finished").unwrap().value_type(),
+        Some(&Type::Event)
+    );
+
+    valid(
+        "motion step {
+            let finished = hold()
+            let n = finished.value.x + 1
+            layer base { translate := finished }
+        }",
+    );
+}

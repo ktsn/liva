@@ -66,14 +66,25 @@ opacity: 0 @instant
 
 Use `@expression` to attach timing or easing to a declaration.
 
-Put a timing decorator before a block to give its properties a shared timing.
-A layer can use it as shown below. States, directional transitions, lifecycle
-blocks, target blocks, and whole keyframe tracks also accept a timing prefix.
+Declare one default timing inside a layer, state, directional transition,
+`enter` or `leave` block, target block, or keyframe track. A standalone
+`@expression` can appear anywhere among the declarations. It applies to
+the entire block, including earlier declarations. Placing it immediately
+before a child still sets the enclosing block's default. To time just that
+child, put the declaration inside its braces.
 
 ```liva
-@tween(duration: 180)
-layer base { opacity: 1; scale: 1 }
+layer base {
+  opacity: 1
+  @tween(duration: 180)
+  scale: 1.2
+  x: 100px @instant
+}
 ```
+
+Here opacity and scale share the tween. Only x changes instantly.
+A top-level newline ends the value. Keep a property or keyframe decorator
+on the same line as its value.
 
 Put timing after a property value to apply it to that property. A `$layout`
 selection uses the same placement.
@@ -99,8 +110,8 @@ unique finite percentages from `0%` to `100%` and play in offset order. Frame
 values support the same CSS templates as ordinary values.
 
 ```liva
-@tween(duration: 350, easing: easeInOut)
 scale ~> {
+  @tween(duration: 350, easing: easeInOut)
   40%: 1.3 1 @easeIn
   70%: 0.95 1 @cubicBezier(x1: 0.2, y1: 0.8, x2: 0.2, y2: 1)
   100%: 1

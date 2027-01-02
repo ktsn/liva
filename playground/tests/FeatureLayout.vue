@@ -64,12 +64,10 @@ li {
 <liva lang="liva">
 motion departure {
   layer base { opacity: 1 }
-  @tween(duration: 400, easing: linear)
-  leave { opacity: 0 }
+  leave { @tween(duration: 400, easing: linear); opacity: 0 }
 }
 
 motion position {
-  @tween(duration: 700, easing: linear)
-  layer base { $layout: position }
+  layer base { @tween(duration: 700, easing: linear); $layout: position }
 }
 </liva>

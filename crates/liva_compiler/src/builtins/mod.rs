@@ -29,6 +29,8 @@ pub struct Function {
 #[derive(Debug)]
 pub struct Signature {
     pub parameters: &'static [Parameter],
+    /// `Type::Parameter` is supported as the result itself or as the type of
+    /// direct controller fields. These fields share one fresh variable per call.
     pub return_type: Type,
 }
 
@@ -52,7 +54,7 @@ pub fn symbols() -> impl Iterator<Item = (&'static str, SymbolKind, bool)> {
     std::iter::once((ROOT_TARGET, SymbolKind::Value(Type::Target), true))
         .chain(std::iter::once((
             "finished",
-            SymbolKind::Value(Type::Finished),
+            SymbolKind::Value(Type::Event),
             false,
         )))
         .chain(

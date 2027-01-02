@@ -6,8 +6,8 @@ import { presenceBoundaryReference, presenceEntryReference } from './presence-re
 const block = `<liva>
 motion panel {
   layer idle { body { opacity: 1 } other { opacity: 1 } }
-  @tween(duration: 100) enter { body { opacity ~> { 0%: 0 } } }
-  @tween(duration: 200) leave { body { opacity ~> { 100%: 0 } } other { opacity ~> { 100%: 0 } } }
+  enter { @tween(duration: 100); body { opacity ~> { 0%: 0 } } }
+  leave { @tween(duration: 200); body { opacity ~> { 100%: 0 } } other { opacity ~> { 100%: 0 } } }
 }
 </liva>`
 
@@ -131,7 +131,7 @@ it('preserves modifiers and escapes expressions in generated bindings', () => {
 
 it('plans targets declared only by motion-level lifecycles', () => {
   const source = `<template><div v-liva:panel><span v-if="visible" v-liva-target:body /></div></template>
-  <liva>motion panel { layer idle { body { opacity: 1 } } @tween(duration: 10) enter { body { opacity: 0 } } @tween(duration: 10) leave { body { opacity: 0 } } }</liva>`
+  <liva>motion panel { layer idle { body { opacity: 1 } } enter { @tween(duration: 10); body { opacity: 0 } } leave { @tween(duration: 10); body { opacity: 0 } } }</liva>`
   const result = planPresence(
     source,
     'Panel.vue',
@@ -192,7 +192,7 @@ it('finds native lifecycle owners through non-transition component slots', () =>
 
 it('plans implicit self lifecycle presence without a target directive', () => {
   const source =
-    '<template><button v-if="shown" v-liva:button>Button</button></template><liva>motion button { layer base { opacity: 1 } @tween() enter { opacity: 0 } @tween() leave { opacity: 0 } }</liva>'
+    '<template><button v-if="shown" v-liva:button>Button</button></template><liva>motion button { layer base { opacity: 1 } enter { @tween(); opacity: 0 } leave { @tween(); opacity: 0 } }</liva>'
   const definitions = compileSfc(source, '/self.vue', false).result.definitions
   const result = planPresence(source, '/self.vue', definitions)
 
@@ -207,7 +207,7 @@ it('plans implicit self lifecycle presence without a target directive', () => {
 it.each([false, true])(
   'plans root self alongside a named root alias (alias lifecycle=%s)',
   (animateAlias) => {
-    const source = `<template><button v-if="shown" v-liva:button v-liva-target:body>Button</button></template><liva>motion button { layer base { opacity: 1; body { scale: 1 } } ${animateAlias ? '@tween() enter { body { scale: .8 } }' : ''} @tween() leave { opacity: 0 } }</liva>`
+    const source = `<template><button v-if="shown" v-liva:button v-liva-target:body>Button</button></template><liva>motion button { layer base { opacity: 1; body { scale: 1 } } ${animateAlias ? 'enter { @tween(); body { scale: .8 } }' : ''} leave { @tween(); opacity: 0 } }</liva>`
     const result = planPresence(
       source,
       '/self.vue',

@@ -1174,7 +1174,7 @@ fn skips_the_entire_document_with_a_reason() {
             "unsupported",
         ),
         (
-            "motion a{layer b{transition idle -> on when true{@instant $layout ~> {}}}}",
+            "motion a{layer b{transition idle -> on when true{$layout ~> { @instant }}}}",
             "unsupported",
         ),
         (

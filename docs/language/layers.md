@@ -73,15 +73,14 @@ lifecycle blocks refer to those targets.
 
 ```liva
 motion button {
-  @tween(duration: 100)
   layer base {
+    @tween(duration: 100)
     opacity: 1 // implicit self
-    @spring(stiffness: 400)
     self, icon {
+      @spring(stiffness: 400)
       scale: 1.1
     }
-    @tween(duration: 200)
-    self { rotate: 10deg }
+    self { @tween(duration: 200); rotate: 10deg }
     icon { opacity: 0.8 }
   }
 }
@@ -117,8 +116,9 @@ eligible. Each stateful layer is always active, has its own state names, and
 requires exactly one `initial` state. Styles directly under the layer are common
 to every state. The current state's styles replace common styles per property.
 Use `when` on transitions to select the next state. Stateful layers and their
-states do not accept their own `when` clauses. A transition needs a body only
-when it declares property values or tracks.
+states do not accept their own `when` clauses. To use the destination styles
+without overrides, omit the transition body or write `{}`. Put timing and
+property overrides inside the transition body.
 
 ```liva
 motion submission(pending: boolean, completed: boolean) {

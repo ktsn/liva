@@ -1,8 +1,8 @@
 motion layoutConfig(active: boolean, duration: number) {
   let timing = tween(duration: duration)
 
-  @timing
   layer base {
+    @timing
     $layout: position size
     opacity: 1
     content { $layout: y height @spring(stiffness: 300, damping: 25) }
@@ -16,8 +16,7 @@ motion layoutConfig(active: boolean, duration: number) {
     state off initial {}
     state on { content { $layout: none } }
     transition off -> on when active {
-      @instant
-      content { $layout ~> {} }
+      content { @instant; $layout ~> {} }
     }
   }
 }

@@ -7,8 +7,8 @@ use crate::{
 };
 use liva_syntax::ast::expression::{Expr, ExprView, NamedEntry};
 use liva_syntax::ast::{
-    AstNode, Decorator, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property,
-    State, Target, Transition,
+    AstNode, HasHeader, HasValue, Header, Layer, LayoutDeclaration, Motion, Property, State,
+    Target, Transition,
 };
 use liva_syntax::{Kind, Range, parse, parse_expression, quote_string};
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,7 +95,7 @@ pub fn completions(source: &str, offset: usize) -> Vec<Completion> {
         return choices;
     }
 
-    if context.is_none() && !name_context(&motion, offset) {
+    if context.is_none() && !names_in(&motion, offset) {
         return choices;
     }
 
@@ -315,47 +315,9 @@ fn argument_context(motion: &Motion, offset: usize) -> Option<ArgumentContext> {
         return None;
     }
 
-    let mut contexts = contexts_in(motion, offset, 0);
-
-    // Suffix decorators preserve opaque text in the CST. Reparse precisely that
-    // expression, using the same source origin already used by hover analysis.
-    for decorator in motion.syntax().descendants().filter_map(Decorator::cast) {
-        let base = decorator.expression_range().start;
-
-        if contains(&decorator.expression_range(), offset) {
-            let parsed = parse_expression(&decorator.expression_text());
-
-            if !in_comment(&parsed.root, offset - base) {
-                contexts.extend(contexts_in(&parsed.root, offset - base, base));
-            }
-        }
-    }
-
-    contexts
+    contexts_in(motion, offset)
         .into_iter()
         .min_by_key(|context| context.call.range().end - context.call.range().start)
-}
-
-fn name_context(motion: &Motion, offset: usize) -> bool {
-    if names_in(motion, offset) {
-        return true;
-    }
-
-    motion
-        .syntax()
-        .descendants()
-        .filter_map(Decorator::cast)
-        .any(|decorator| {
-            let range = decorator.expression_range();
-
-            if !contains(&range, offset) {
-                return false;
-            }
-
-            let parsed = parse_expression(&decorator.expression_text());
-
-            names_in(&parsed.root, offset - range.start)
-        })
 }
 
 fn names_in(node: &impl AstNode, offset: usize) -> bool {
@@ -400,19 +362,17 @@ fn names_in(node: &impl AstNode, offset: usize) -> bool {
         return true;
     }
 
-    if node.syntax().kind() == Kind::Value && node.semantic_text().is_empty() {
-        return true;
-    }
-
     node.syntax().descendants().any(|syntax| {
-        let expression_container = matches!(syntax.kind(), Kind::Condition | Kind::Interpolation)
-            || (syntax.kind() == Kind::Value
-                && syntax.parent().is_some_and(|parent| {
-                    matches!(
-                        parent.kind(),
-                        Kind::Let | Kind::NamedEntry | Kind::Interpolation
-                    ) || Property::cast(parent).is_some_and(|property| property.is_attachment())
-                }));
+        let expression_container = matches!(
+            syntax.kind(),
+            Kind::Condition | Kind::Interpolation | Kind::Decorator
+        ) || (syntax.kind() == Kind::Value
+            && syntax.parent().is_some_and(|parent| {
+                matches!(
+                    parent.kind(),
+                    Kind::Let | Kind::NamedEntry | Kind::Interpolation
+                ) || Property::cast(parent).is_some_and(|property| property.is_attachment())
+            }));
         let range = syntax.text_range();
 
         expression_container
@@ -421,7 +381,7 @@ fn names_in(node: &impl AstNode, offset: usize) -> bool {
     })
 }
 
-fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentContext> {
+fn contexts_in(node: &impl AstNode, offset: usize) -> Vec<ArgumentContext> {
     let mut result = vec![];
 
     for call in node
@@ -435,7 +395,7 @@ fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentC
         }
 
         for argument in call.named_entries() {
-            if let Some(edit) = literal_edit(&argument, offset, base) {
+            if let Some(edit) = literal_edit(&argument, offset) {
                 result.push(ArgumentContext {
                     call: call.clone(),
                     argument,
@@ -448,7 +408,7 @@ fn contexts_in(node: &impl AstNode, offset: usize, base: usize) -> Vec<ArgumentC
     result
 }
 
-fn literal_edit(argument: &NamedEntry, offset: usize, base: usize) -> Option<LiteralEdit> {
+fn literal_edit(argument: &NamedEntry, offset: usize) -> Option<LiteralEdit> {
     let value = argument.value_node()?;
 
     if !contains(&value.range(), offset) {
@@ -459,8 +419,8 @@ fn literal_edit(argument: &NamedEntry, offset: usize, base: usize) -> Option<Lit
         return Some(LiteralEdit {
             prefix: String::new(),
             range: Range {
-                start: base + offset,
-                end: base + offset,
+                start: offset,
+                end: offset,
             },
             quoted: false,
         });
@@ -510,8 +470,8 @@ fn literal_edit(argument: &NamedEntry, offset: usize, base: usize) -> Option<Lit
     Some(LiteralEdit {
         prefix,
         range: Range {
-            start: base + range.start,
-            end: base + if closed { range.end } else { offset },
+            start: range.start,
+            end: if closed { range.end } else { offset },
         },
         quoted: true,
     })
