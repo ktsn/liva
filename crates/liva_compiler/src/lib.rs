@@ -1755,9 +1755,7 @@ fn infer_let_type(
 
         let value_type = binding.check(scope)?;
 
-        if let Some(snapshot) = snapshot
-            && !value_type.constrain_snapshot(snapshot)
-        {
+        if !value_type.constrain_snapshot(snapshot.as_ref()) {
             return Err(binding.error("Incompatible controller snapshot"));
         }
 

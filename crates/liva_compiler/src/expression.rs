@@ -144,12 +144,18 @@ impl Type {
 
     /// Fixed controllers such as link choose their snapshot from arguments.
     /// Only a quantified snapshot receives constraints from its attachment.
-    pub(crate) fn constrain_snapshot(&self, expected: &Self) -> bool {
+    pub(crate) fn constrain_snapshot(&self, expected: Option<&Self>) -> bool {
         if let Self::Controller(fields) = self
             && let Some(field) = fields.iter().find(|field| field.name == "value")
-            && let variable @ Self::Variable(_) = &field.value_type
+            && let variable @ Self::Variable(cell) = &field.value_type
         {
-            return variable.unify(expected);
+            if let Some(snapshot) = expected {
+                return variable.unify(snapshot);
+            }
+
+            // Attachments are collected at the originating call before any reads.
+            // Recover unbound calls as scalars without replacing an alias's shape.
+            cell.get_or_init(|| Self::Number);
         }
 
         true
@@ -793,9 +799,17 @@ mod tests {
 
         check("alias.velocity + 1", &scope).unwrap();
         let vector = Type::Record(XYZ);
-        assert!(!check("a", &scope).unwrap().constrain_snapshot(&vector));
+        assert!(
+            !check("a", &scope)
+                .unwrap()
+                .constrain_snapshot(Some(&vector))
+        );
 
-        assert!(check("b", &scope).unwrap().constrain_snapshot(&vector));
+        assert!(
+            check("b", &scope)
+                .unwrap()
+                .constrain_snapshot(Some(&vector))
+        );
         check("b.value.x + b.velocity.z", &scope).unwrap();
         assert!(check("b.value + 1", &scope).is_err());
     }
