@@ -1431,11 +1431,22 @@ impl Compiler {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
                         match event.check(scope).and_then(|ty| {
-                            if ty == expression::Type::Event {
-                                event.to_output(scope)
-                            } else {
-                                Err(event.error("on requires an event-typed expression"))
+                            if ty != expression::Type::Event {
+                                return Err(event.error("on requires an event-typed expression"));
                             }
+
+                            let mut output = event.to_output(scope)?;
+                            // Bind the built-in at the subscription before lowering loses the enclosing state.
+                            if let expression::ExpressionKind::Reference { path } = &mut output.kind
+                                && path[0].text == "#finished"
+                            {
+                                path.push(expression::Name { text: layer_name.clone() });
+                                if let Some(text) = block.enclosing_state().and_then(|state| state.name()) {
+                                    path.push(expression::Name { text });
+                                }
+                            }
+
+                            Ok(output)
                         }) {
                             Ok(event) => {
                                 let path = format!("{layer_path}/on/{index}");
@@ -1756,7 +1767,9 @@ fn infer_let_type(
         }
 
         let origin = match value_type {
-            expression::Type::Target | expression::Type::Event => binding.playback_origin(scope),
+            expression::Type::Target | expression::Type::Event | expression::Type::Object(_) => {
+                binding.playback_origin(scope)
+            }
             _ => None,
         };
 

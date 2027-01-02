@@ -52,6 +52,11 @@ pub fn functions() -> impl Iterator<Item = &'static Function> {
 /// All names in the immutable parent environment; only the root is reserved.
 pub fn symbols() -> impl Iterator<Item = (&'static str, SymbolKind, bool)> {
     std::iter::once((ROOT_TARGET, SymbolKind::Value(Type::Target), true))
+        .chain(std::iter::once((
+            "finished",
+            SymbolKind::Value(Type::Event),
+            false,
+        )))
         .chain(
             [
                 "linear",

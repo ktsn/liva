@@ -59,7 +59,7 @@ export class NativeEffects {
     prepared: readonly ActiveTrack[],
     finish: (entry: ActiveTrack) => void,
     report: (diagnostic: RuntimeDiagnostic) => void,
-    interrupted: () => void,
+    interrupted: (entry: ActiveTrack) => void,
   ) {
     for (const entry of prepared) {
       const { animation, element, track, trajectory } = entry
@@ -87,7 +87,7 @@ export class NativeEffects {
         }
 
         this.active = this.active.filter((item) => item !== entry)
-        interrupted()
+        interrupted(entry)
         report(runtimeError('animation', error))
       }
 

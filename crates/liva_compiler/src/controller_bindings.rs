@@ -1,5 +1,5 @@
 use crate::builtins::link::{HOLD, XYZ};
-use crate::expression::{ExprExt, Expression, ExpressionKind, Name, NamedEntry, Scope, Type};
+use crate::expression::{ExprExt, Expression, ExpressionKind, Name, NamedEntry, Type};
 use crate::ir::LetBinding;
 use liva_syntax::ast::{AstNode, HasHeader, Property, expression::Expr};
 use liva_syntax::{Diagnostic, Range};
@@ -30,7 +30,6 @@ pub(crate) fn constrain_snapshots(
     let mut visited = BTreeSet::new();
 
     // Resolve source aliases before output names are qualified.
-    let source = Scope::motion();
     for property in node.syntax().descendants().filter_map(Property::cast) {
         let Some(attachment) = property.attachment() else {
             continue;
@@ -44,7 +43,7 @@ pub(crate) fn constrain_snapshots(
 
         while let Ok(Expression {
             kind: ExpressionKind::Reference { path },
-        }) = current.to_output(&source)
+        }) = current.lower(None)
         {
             let [name] = path.as_slice() else { break };
             // Follow aliases from their declaration scope, including shadowing
@@ -68,7 +67,7 @@ pub(crate) fn constrain_snapshots(
             if let Some((local, constraint)) = bindings.get_mut(&name.text)
                 && local.syntax() == binding.syntax()
                 && matches!(
-                    binding.to_output(&source).map(|expr| expr.kind),
+                    binding.lower(None).map(|expr| expr.kind),
                     Ok(ExpressionKind::Call { .. })
                 )
             {

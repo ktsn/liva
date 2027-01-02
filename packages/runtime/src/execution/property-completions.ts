@@ -5,7 +5,8 @@ import { boxSize } from '../motion/box-size.ts'
 import { components, numeric } from '../motion/computed-value.ts'
 import type { ActiveTrack } from './browser-executor.ts'
 import type { LayerResolution } from '../composition/layers.ts'
-import { finishedProperty } from '../evaluation/events.ts'
+import type { ResolvedTrack } from '../composition/resolve.ts'
+import { finishedProperty, finishedScope } from '../evaluation/events.ts'
 import type { Definition } from '../model/definition.ts'
 import { layerPropertyKey } from '../model/presentation.ts'
 import { decodeProperty, probeDestination, propertyAddresses } from '../motion/property-codec.ts'
@@ -676,30 +677,61 @@ function crossingTimes(
  */
 export class PropertyCompletions {
   readonly #requests = new Map<string, Request>()
-  readonly #watched: ReadonlySet<string>
-
-  private constructor(watched: ReadonlySet<string>) {
-    this.#watched = watched
-  }
+  readonly #watched = new Set<string>()
+  readonly #scopes = new Map<string, CompletionScope>()
 
   static forDefinition(definition: Definition) {
-    const watched = new Set<string>()
+    const tracker = new PropertyCompletions()
 
     for (const layer of definition.layers) {
       for (const handler of [...(layer.transitions ?? []), ...(layer.occurrences ?? [])]) {
-        const key = handler.event && finishedProperty(handler.event)
+        const event = handler.event
+        if (!event) {
+          continue
+        }
+
+        const scope = finishedScope(event)
+        if (scope && event.kind === 'reference') {
+          const state = event.path[2]
+          const declarations = [layer, ...(layer.states ?? [])].filter(
+            (item) => !state || (item !== layer && item.name === state),
+          )
+          const keys = new Set(
+            declarations.flatMap((item) =>
+              item.targets.flatMap((target) =>
+                target.properties.map((property) => layerPropertyKey(target.name, property.name)),
+              ),
+            ),
+          )
+
+          tracker.#scopes.set(scope, new CompletionScope(scope, layer.name, state, keys))
+          continue
+        }
+
+        const key = finishedProperty(event)
 
         if (key) {
-          watched.add(key)
+          tracker.#watched.add(key)
         }
       }
     }
 
-    return watched.size ? new PropertyCompletions(watched) : undefined
+    return tracker.#watched.size || tracker.#scopes.size ? tracker : undefined
   }
 
   cancel() {
     this.#requests.clear()
+    for (const scope of this.#scopes.values()) {
+      scope.cancel()
+    }
+  }
+
+  #observes(key: string, owner: string | undefined, state: string | undefined) {
+    return this.#watched.has(key) || this.#matching(key, owner, state).length > 0
+  }
+
+  #matching(key: string, owner: string | undefined, state: string | undefined) {
+    return [...this.#scopes.values()].filter((scope) => scope.matches(key, owner, state))
   }
 
   /** Entering a new state can request exactly the previous timing and endpoint. */
@@ -711,7 +743,7 @@ export class PropertyCompletions {
         const key = layerPropertyKey(target.name, property.name)
 
         if (
-          !this.#watched.has(key) ||
+          !this.#observes(key, property.owner, to.states.get(property.owner)) ||
           from.states.get(property.owner) === to.states.get(property.owner)
         ) {
           continue
@@ -733,7 +765,10 @@ export class PropertyCompletions {
    * The first frame retains the displayed start captured before the update.
    * Intermediate frames and carried momentum still require playback. */
   stationary(element: HTMLElement, plan: TrackPlan) {
-    if (!this.#watched.has(address(plan)) || plan.track.keyframes.length !== 2) {
+    if (
+      !this.#observes(address(plan), plan.track.owner, plan.track.ownerState) ||
+      plan.track.keyframes.length !== 2
+    ) {
       return false
     }
 
@@ -882,15 +917,27 @@ export class PropertyCompletions {
 
   /** Commit only after successful native effect installation and final style writes. */
   accept(
+    previous: LayerResolution,
+    next: LayerResolution,
     changes: readonly ReceiverPresentationChange[],
     cancel: readonly EffectId[],
-    instant: ReadonlySet<string>,
+    instant: ReadonlyMap<string, ResolvedTrack>,
     environment: ExecutionEnvironment,
   ) {
     const requested = new Map<string, Request>()
     const cancelled = new Set(cancel)
 
-    for (const key of instant) {
+    const immediate = new Set<CompletionScope>()
+
+    for (const scope of this.#scopes.values()) {
+      scope.update(previous, next, cancel)
+    }
+
+    for (const [key, track] of instant) {
+      for (const scope of this.#matching(key, track.owner, track.ownerState)) {
+        immediate.add(scope)
+      }
+
       if (this.#watched.has(key)) {
         requested.set(key, new Set())
       }
@@ -933,6 +980,9 @@ export class PropertyCompletions {
 
       for (const plan of start) {
         const key = address(plan)
+        for (const scope of this.#matching(key, plan.track.owner, plan.track.ownerState)) {
+          scope.add(plan.id)
+        }
 
         if (!this.#watched.has(key)) {
           continue
@@ -951,19 +1001,38 @@ export class PropertyCompletions {
       this.#requests.set(key, effects)
     }
 
+    const completed = [...immediate].map((scope) => scope.complete())
+
     for (const [key, effects] of requested) {
       if (!effects.size) {
         this.#notify(key, effects, environment)
       }
     }
+
+    for (const notify of completed) {
+      notify?.(environment)
+    }
+  }
+
+  interrupt(entry: TrackPlan) {
+    for (const scope of this.#scopes.values()) {
+      scope.remove(entry.id)
+    }
   }
 
   finish(entry: TrackPlan, environment: ExecutionEnvironment) {
+    const completed = [...this.#scopes.values()].map((scope) =>
+      scope.remove(entry.id) ? scope.complete() : undefined,
+    )
     const key = address(entry)
     const effects = this.#requests.get(key)
 
     if (effects?.delete(entry.id) && !effects.size) {
       this.#notify(key, effects, environment)
+    }
+
+    for (const notify of completed) {
+      notify?.(environment)
     }
   }
 
@@ -982,5 +1051,85 @@ export class PropertyCompletions {
         return this.#requests.delete(key)
       },
     })
+  }
+}
+
+/** A completed batch belongs to the subscription. Removing a settled
+ * declaration on state exit must not cancel the enclosing layer's event.
+ * Only leaving the scope or starting a new batch supersedes delivery. */
+class CompletionScope {
+  // A shorthand may lose just one component. Keep waiting for each
+  // surviving physical effect even when the property event is cancelled.
+  readonly #members = new Set<EffectId>()
+  #generation?: object
+
+  readonly #event: string
+  readonly #layer: string
+  readonly #state: string | undefined
+  readonly #keys: ReadonlySet<string>
+
+  constructor(event: string, layer: string, state: string | undefined, keys: ReadonlySet<string>) {
+    this.#event = event
+    this.#layer = layer
+    this.#state = state
+    this.#keys = keys
+  }
+
+  matches(key: string, owner: string | undefined, state: string | undefined) {
+    return this.#layer === owner && (!this.#state || this.#state === state) && this.#keys.has(key)
+  }
+
+  update(previous: LayerResolution, next: LayerResolution, cancelled: readonly EffectId[]) {
+    for (const id of cancelled) {
+      this.remove(id)
+    }
+
+    if (
+      this.#state
+        ? next.states.get(this.#layer) !== this.#state ||
+          (previous.reentered !== next.reentered && next.reentered?.has(this.#layer))
+        : !(next.states.has(this.#layer) || next.composition.layers[this.#layer])
+    ) {
+      this.cancel()
+    }
+  }
+
+  cancel() {
+    this.#members.clear()
+    this.#generation = undefined
+  }
+
+  remove(id: EffectId) {
+    return this.#members.delete(id)
+  }
+
+  add(id: EffectId) {
+    this.#members.add(id)
+    this.#generation = undefined
+  }
+
+  complete() {
+    if (this.#members.size) {
+      return undefined
+    }
+
+    const generation = {}
+    this.#generation = generation
+
+    return (environment: ExecutionEnvironment) => {
+      environment.notify({
+        time: performance.now(),
+        snapshots: new Map(),
+        event: this.#event,
+        isCurrent: () => {
+          if (this.#generation !== generation) {
+            return false
+          }
+
+          this.cancel()
+          return true
+        },
+      })
+    }
   }
 }

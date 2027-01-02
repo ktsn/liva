@@ -307,11 +307,19 @@ fn name_error(name: &AstName, message: impl Into<String>) -> TypeError {
     }
 }
 
+/// Preserve static playback addresses independently of the expression type.
+/// Share nested records so repeated aliases cannot expand them exponentially.
+#[derive(Debug, Clone)]
+pub(crate) enum PlaybackOrigin {
+    Path(Vec<Name>),
+    Members(Arc<BTreeMap<String, PlaybackOrigin>>),
+}
+
 pub(crate) trait ExprExt {
     fn error(&self, message: impl Into<String>) -> TypeError;
     fn check(&self, scope: &Scope) -> Result<Type, TypeError>;
     fn dependencies(&self) -> BTreeMap<String, Range>;
-    fn playback_origin(&self, scope: &Scope) -> Option<Vec<Name>>;
+    fn playback_origin(&self, scope: &Scope) -> Option<PlaybackOrigin>;
     fn to_output(&self, scope: &Scope) -> Result<Expression, TypeError> {
         self.lower(Some(scope))
     }
@@ -370,31 +378,53 @@ impl ExprExt for Expr {
 
     /// Resolve static target and completion aliases through the declaring scope.
     /// Reactive events keep their runtime identities and are not substituted.
-    fn playback_origin(&self, scope: &Scope) -> Option<Vec<Name>> {
+    fn playback_origin(&self, scope: &Scope) -> Option<PlaybackOrigin> {
         if matches!(self.view(), ExprView::Parenthesized) {
             return self.operands().next()?.playback_origin(scope);
+        }
+
+        if matches!(self.view(), ExprView::Object) {
+            let members: BTreeMap<_, _> = self
+                .named_entries()
+                .filter_map(|entry| {
+                    Some((entry.name()?.text(), entry.value()?.playback_origin(scope)?))
+                })
+                .collect();
+
+            return (!members.is_empty()).then(|| PlaybackOrigin::Members(Arc::new(members)));
+        }
+
+        if !matches!(self.view(), ExprView::Reference) {
+            return None;
         }
 
         let mut names = self.names();
         let root = names.next()?.text();
         let symbol = scope.get(&root)?;
-
-        if symbol.value_type() == Some(&Type::Event) {
-            return symbol.origin.clone();
-        }
-        if symbol.value_type() != Some(&Type::Target) {
-            return None;
+        if root == "finished" && symbol.declaration.is_none() {
+            return Some(PlaybackOrigin::Path(vec![Name {
+                text: "#finished".into(),
+            }]));
         }
 
-        let mut path = symbol
-            .origin
-            .clone()
-            .unwrap_or_else(|| vec![Name { text: root }]);
-        path.extend(names.map(|member| Name {
-            text: member.text(),
-        }));
+        let mut origin = symbol.origin.clone().or_else(|| {
+            (symbol.value_type() == Some(&Type::Target))
+                .then(|| PlaybackOrigin::Path(vec![Name { text: root }]))
+        })?;
 
-        Some(path)
+        for member in names {
+            origin = match origin {
+                PlaybackOrigin::Members(fields) => fields.get(&member.text())?.clone(),
+                PlaybackOrigin::Path(mut path) => {
+                    path.push(Name {
+                        text: member.text(),
+                    });
+                    PlaybackOrigin::Path(path)
+                }
+            };
+        }
+
+        Some(origin)
     }
 
     fn check(&self, scope: &Scope) -> Result<Type, TypeError> {
@@ -664,8 +694,9 @@ impl ExprExt for Expr {
             ExprView::Reference => {
                 // Only completion events need a canonical address. Keep ordinary
                 // target references lexical for controllers and other builtins.
-                if let Some(path) = scope.and_then(|s| self.playback_origin(s))
-                    && path.len() == 3
+                if let Some(PlaybackOrigin::Path(path)) =
+                    scope.and_then(|s| self.playback_origin(s))
+                    && (path.len() == 3 || path[0].text == "#finished")
                 {
                     ExpressionKind::Reference { path }
                 } else {

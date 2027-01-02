@@ -1,4 +1,4 @@
-import { finishedProperty } from './events.ts'
+import { finishedProperty, finishedScope } from './events.ts'
 import { compiledExpression } from '../composition/compiled-layers.ts'
 import {
   targetTiming,
@@ -60,7 +60,7 @@ function referencePath(
   expression: Extract<Expression, { kind: 'reference' }>,
   value: RuntimeValue | undefined,
 ) {
-  const completion = finishedProperty(expression)
+  const completion = finishedScope(expression) ?? finishedProperty(expression)
 
   if (completion !== undefined) {
     return completion

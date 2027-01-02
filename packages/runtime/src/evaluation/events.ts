@@ -20,6 +20,16 @@ export function createEventValue(): RuntimeValue {
   return Object.freeze({})
 }
 
+/** The compiler qualifies a finished value only at an on block.
+ * A leading separator keeps scope tokens distinct from property addresses. */
+export function finishedScope(expression: Expression) {
+  if (expression.kind === 'reference' && expression.path[0] === '#finished') {
+    return '\0' + expression.path.slice(1).join('\0')
+  }
+
+  return undefined
+}
+
 /** Direct completion references use the same logical address as playback. */
 export function finishedProperty(expression: Expression) {
   if (
