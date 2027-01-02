@@ -135,7 +135,7 @@ fn rejects_layout_selection_in_transitions_but_accepts_timing_only_overrides() {
     }
 
     valid(
-        "motion item { layer phase { $layout: position; state off initial {} state on {} transition off -> on when true { @instant $layout ~> {} } } }",
+        "motion item { layer phase { $layout: position; state off initial {} state on {} transition off -> on when true { $layout ~> { @instant } } } }",
     );
 }
 
@@ -249,7 +249,7 @@ fn protects_layout_from_every_editor_edit_operation_and_preserves_source_on_css_
 #[test]
 fn lifecycle_blocks_reject_layout_selection_and_timing_tracks() {
     for phase in ["enter", "leave"] {
-        for body in ["$layout: position", "@instant $layout ~> {}"] {
+        for body in ["$layout: position", "$layout ~> { @instant }"] {
             let source = format!(
                 "motion item {{ layer base {{ $layout: position }} {phase} {{ {body} }} }}"
             );

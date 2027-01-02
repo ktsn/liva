@@ -1,7 +1,7 @@
 //! Rust-only source rewriting and diagnostic contracts.
 use liva_compiler::edits::{Edit, apply_edits};
 
-const SOURCE: &str = "// 😀 日本語\r\nmotion fade {\r\n layer base { opacity: 1 }\r\n @spring() enter { opacity: 0 }\r\n}";
+const SOURCE: &str = "// 😀 日本語\r\nmotion fade {\r\n layer base { opacity: 1 }\r\n enter { @spring(); opacity: 0 }\r\n}";
 const TRACK: &str = "fade/enter/target/self/property/opacity";
 
 fn add(path: &str, offset: f64) -> Edit {

@@ -1,11 +1,11 @@
 motion rooted(active: boolean) {
   let movement = drag(target: self)
 
-  @tween(duration: 100)
   layer base {
+    @tween(duration: 100)
     opacity: 1
-    @spring(duration: 300)
     self {
+      @spring(duration: 300)
       translate: 0 0
       scale: 1 @tween(duration: 200)
     }
@@ -13,14 +13,12 @@ motion rooted(active: boolean) {
   }
 
   layer interaction when active {
-    @tween(duration: 150)
-    self { scale: 1.2 }
+    self { @tween(duration: 150); scale: 1.2 }
   }
 
-  @tween(duration: 400)
   enter {
+    @tween(duration: 400)
     opacity: 0
-    @tween(duration: 200)
-    self { scale: .8 }
+    self { @tween(duration: 200); scale: .8 }
   }
 }

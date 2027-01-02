@@ -7,7 +7,7 @@ motion card(progress: number) {
   layer on when movement.active {
     body { translate: ${movement.offset.x}px 0; color: #fff }
   }
-  @tween(duration: 100, easing: easeOut) enter { body { opacity: 0 } }
+  enter { @tween(duration: 100, easing: easeOut); body { opacity: 0 } }
 }
 ---
 
@@ -53,18 +53,19 @@ motion card(progress: number) {
                 (identifier))
               (css_token)))))
       (selector_block
-        (decorator
-          (animation)
-          (parenthesized
-            (property
-              (identifier))
-            (number)
-            (punctuation)
-            (property
-              (identifier))
-            (identifier)))
         (identifier)
         (block
+          (decorator
+            (animation)
+            (parenthesized
+              (property
+                (identifier))
+              (number)
+              (punctuation)
+              (property
+                (identifier))
+              (identifier)))
+          (punctuation)
           (selector_block
             (identifier)
             (block
@@ -76,15 +77,17 @@ motion card(progress: number) {
 Layers and typed decorators
 ==================
 motion card(active: boolean) {
-  layer base { @tween(duration: 200) body { opacity: 1 } }
+  layer base { body { @tween(duration: 200); opacity: 1 } }
   layer hover when active { body { scale: 1.1 @spring(stiffness: 300) } }
   layer machine {
     state idle initial {}
     state busy {}
     transition idle -> busy when active
-    transition busy -> idle when !active { body { @tween(duration: 150) scale ~> { 50%: 1.2 @easeOut } } }
+    @instant
+    opacity: 1
+    transition busy -> idle when !active { body { scale ~> { @tween(duration: 150); 50%: 1.2 @easeOut } } }
   }
-  enter { @tween(duration: 200) body { opacity: 0 } }
+  enter { body { @tween(duration: 200); opacity: 0 } }
 }
 ---
 
@@ -100,14 +103,15 @@ motion card(active: boolean) {
         (identifier)
         (block
           (selector_block
-            (decorator
-              (animation)
-              (parenthesized
-                (property
-                  (identifier))
-                (number)))
             (identifier)
             (block
+              (decorator
+                (animation)
+                (parenthesized
+                  (property
+                    (identifier))
+                  (number)))
+              (punctuation)
               (property
                 (identifier))
               (number)))))
@@ -121,11 +125,12 @@ motion card(active: boolean) {
               (property
                 (identifier))
               (number)
-              (animation)
-              (parenthesized
-                (property
-                  (identifier))
-                (number))))))
+              (decorator
+                (animation)
+                (parenthesized
+                  (property
+                    (identifier))
+                  (number)))))))
       (layer
         (identifier)
         (block
@@ -139,6 +144,11 @@ motion card(active: boolean) {
             (identifier)
             (identifier)
             (identifier))
+          (decorator
+            (animation))
+          (property
+            (identifier))
+          (number)
           (transition
             (identifier)
             (identifier)
@@ -149,47 +159,50 @@ motion card(active: boolean) {
                 (identifier)
                 (block
                   (property_track
-                    (decorator
-                      (animation)
-                      (parenthesized
-                        (property
-                          (identifier))
-                        (number)))
                     (identifier)
                     (block
+                      (decorator
+                        (animation)
+                        (parenthesized
+                          (property
+                            (identifier))
+                          (number)))
+                      (punctuation)
                       (number)
                       (punctuation)
                       (number)
-                      (animation)))))))))
+                      (decorator
+                        (animation))))))))))
       (selector_block
         (identifier)
         (block
           (selector_block
-            (decorator
-              (animation)
-              (parenthesized
-                (property
-                  (identifier))
-                (number)))
             (identifier)
             (block
+              (decorator
+                (animation)
+                (parenthesized
+                  (property
+                    (identifier))
+                  (number)))
+              (punctuation)
               (property
                 (identifier))
               (number))))))))
 
 ==================
-Shared timing headers
+Block timing declarations
 ==================
 motion sample(enabled: boolean) {
-  @tween(duration: 200) layer base { body { opacity: 1 } }
-  @spring(duration: 400) layer machine {
-    @tween() state idle initial {}
-    @tween(easing: steps(count: 4)) state active {}
-    @spring(duration: 300, bounce: 0.2)
+  layer base { @tween(duration: 200); body { opacity: 1 } }
+  layer machine {
+    @spring(duration: 400)
+    state idle initial { @tween() }
+    state active { @tween(easing: steps(count: 4)) }
     transition idle -> active
-      when enabled
+      when enabled { @spring(duration: 300, bounce: 0.2) }
   }
-  @tween(duration: 100) enter { body { opacity: 0 } }
+  enter { @tween(duration: 100); body { opacity: 0 } }
 }
 ---
 
@@ -202,14 +215,15 @@ motion sample(enabled: boolean) {
       (type))
     (block
       (layer
-        (decorator
-          (animation)
-          (parenthesized
-            (property
-              (identifier))
-            (number)))
         (identifier)
         (block
+          (decorator
+            (animation)
+            (parenthesized
+              (property
+                (identifier))
+              (number)))
+          (punctuation)
           (selector_block
             (identifier)
             (block
@@ -217,57 +231,59 @@ motion sample(enabled: boolean) {
                 (identifier))
               (number)))))
       (layer
-        (decorator
-          (animation)
-          (parenthesized
-            (property
-              (identifier))
-            (number)))
         (identifier)
         (block
+          (decorator
+            (animation)
+            (parenthesized
+              (property
+                (identifier))
+              (number)))
           (state
-            (decorator
-              (animation)
-              (parenthesized))
             (identifier)
-            (block))
+            (block
+              (decorator
+                (animation)
+                (parenthesized))))
           (state
-            (decorator
-              (animation)
-              (parenthesized
-                (property
-                  (identifier))
-                (call
-                  (identifier)
-                  (parenthesized
-                    (property
-                      (identifier))
-                    (number)))))
             (identifier)
-            (block))
+            (block
+              (decorator
+                (animation)
+                (parenthesized
+                  (property
+                    (identifier))
+                  (call
+                    (identifier)
+                    (parenthesized
+                      (property
+                        (identifier))
+                      (number)))))))
           (transition
-            (decorator
-              (animation)
-              (parenthesized
-                (property
-                  (identifier))
-                (number)
-                (punctuation)
-                (property
-                  (identifier))
-                (number)))
             (identifier)
             (identifier)
-            (identifier))))
+            (identifier)
+            (block
+              (decorator
+                (animation)
+                (parenthesized
+                  (property
+                    (identifier))
+                  (number)
+                  (punctuation)
+                  (property
+                    (identifier))
+                  (number)))))))
       (selector_block
-        (decorator
-          (animation)
-          (parenthesized
-            (property
-              (identifier))
-            (number)))
         (identifier)
         (block
+          (decorator
+            (animation)
+            (parenthesized
+              (property
+                (identifier))
+              (number)))
+          (punctuation)
           (selector_block
             (identifier)
             (block
@@ -417,7 +433,7 @@ Reserved layout declarations and directional timing
 motion item {
   layer base { $layout: position size @instant; content { $layout: y height } }
   layer phase { state off initial {} state on { self { $layout: none } }
-    transition off -> on when true { @instant $layout ~> {} }
+    transition off -> on when true { $layout ~> { @instant } }
   }
 }
 ---
@@ -433,7 +449,8 @@ motion item {
             (layout_name))
           (identifier)
           (identifier)
-          (animation)
+          (decorator
+            (animation))
           (punctuation)
           (selector_block
             (identifier)
@@ -463,18 +480,17 @@ motion item {
             (boolean)
             (block
               (property_track
-                (decorator
-                  (animation))
                 (layout_name)
-                (block)))))))))
+                (block
+                  (decorator
+                    (animation)))))))))))
 
 ==================
 Grouped Liva targets
 ==================
 motion sample {
   layer base {
-    @spring()
-    self, icon, label { opacity: 1 }
+    self, icon, label { @spring(); opacity: 1 }
   }
 }
 ---
@@ -487,13 +503,14 @@ motion sample {
         (identifier)
         (block
           (selector_block
-            (decorator
-              (animation)
-              (parenthesized))
             (identifier)
             (identifier)
             (identifier)
             (block
+              (decorator
+                (animation)
+                (parenthesized))
+              (punctuation)
               (property
                 (identifier))
               (number))))))))

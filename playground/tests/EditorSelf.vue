@@ -17,11 +17,10 @@ const active = ref(false)
 
 <liva lang="liva">
 motion rooted(active: boolean) {
-  @tween(duration: 400, easing: linear)
   layer selection {
+    @tween(duration: 400, easing: linear)
     opacity: 1
-    @tween(duration: 200, easing: linear)
-    self { scale: 1 }
+    self { @tween(duration: 200, easing: linear); scale: 1 }
     icon { rotate: 0deg }
 
     state off initial {}
@@ -31,27 +30,24 @@ motion rooted(active: boolean) {
       icon { rotate: 45deg }
     }
 
-    @tween(duration: 400, easing: linear)
     transition off -> on when active {
+      @tween(duration: 400, easing: linear)
       opacity ~> {}
-      @tween(duration: 200, easing: linear)
-      self { scale ~> {} }
+      self { @tween(duration: 200, easing: linear); scale ~> {} }
     }
     transition on -> off when !active
   }
 
-  @tween(duration: 400, easing: linear)
   enter {
+    @tween(duration: 400, easing: linear)
     opacity: 0
-    @tween(duration: 200, easing: linear)
-    self { scale: .8 }
+    self { @tween(duration: 200, easing: linear); scale: .8 }
   }
 
-  @tween(duration: 400, easing: linear)
   leave {
+    @tween(duration: 400, easing: linear)
     opacity: 0
-    @tween(duration: 200, easing: linear)
-    self { scale: .8 }
+    self { @tween(duration: 200, easing: linear); scale: .8 }
   }
 }
 </liva>

@@ -581,8 +581,7 @@ describe('generated playback program', () => {
             state idle initial {
               let size = math.random(min: 1, max: 2)
               scale: \${size}
-              @tween(duration: size * 100)
-              transition -> idle when reset
+              transition -> idle when reset { @tween(duration: size * 100) }
             }
           }
           layer other {
@@ -613,12 +612,12 @@ describe('generated playback program', () => {
       [
         'layer',
         '',
-        '@tween(duration: math.random(min: 1 / offset, max: 1000)) transition idle -> moving when go',
+        'transition idle -> moving when go { @tween(duration: math.random(min: 1 / offset, max: 1000)) }',
       ],
       [
         'property',
         'scale: 1',
-        'transition idle -> moving when go { @tween(duration: math.random(min: 1 / offset, max: 1000)) opacity ~> {} }',
+        'transition idle -> moving when go { opacity ~> { @tween(duration: math.random(min: 1 / offset, max: 1000)) } }',
       ],
     ])(
       'skips a covered random duration on a %s in live and preview playback',
@@ -664,8 +663,8 @@ describe('generated playback program', () => {
             state idle initial { scale: 1; opacity: 0; body { opacity: 0 } }
             state moving { scale: 2; opacity: 1; body { opacity: 1 } }
             transition idle -> moving when go {
-              @tween(duration: wait) self { opacity ~> {} }
-              @tween(duration: math.random(min: 100, max: 200)) body { opacity ~> {} }
+              self { @tween(duration: wait); opacity ~> {} }
+              body { @tween(duration: math.random(min: 100, max: 200)); opacity ~> {} }
             }
           }
           layer overlay { opacity: 0.5 }
@@ -710,8 +709,7 @@ describe('generated playback program', () => {
             state idle initial {
               let duration = math.random(min: 100, max: 200)
               $layout: position
-              @tween(duration: duration)
-              transition -> idle when reset
+              transition -> idle when reset { @tween(duration: duration) }
             }
           }
         }`,
@@ -735,8 +733,7 @@ describe('generated playback program', () => {
             state idle initial {
               let size = math.random(min: 1, max: 2)
               scale: \${size}
-              @tween(duration: size / divisor)
-              transition -> idle when reset
+              transition -> idle when reset { @tween(duration: size / divisor) }
             }
           }
           layer overlay { scale: 3 }
@@ -859,8 +856,8 @@ describe('generated playback program', () => {
     const authored = `motion fade(enabled: boolean, duration: number) {
       let ready = timer.elapsed
       let timer = timeout(duration: 10)
-      @tween(duration: duration, easing: linear)
       layer base {
+        @tween(duration: duration, easing: linear)
         $layout: position
         opacity: 1
       }
@@ -889,8 +886,7 @@ describe('generated playback program', () => {
   it('omits evaluator bodies below folded timing expressions', () => {
     const { definitions, diagnostics } = compile(
       `motion fade {
-      @tween(duration: 20 * 5, easing: linear)
-      layer base { opacity: 1 }
+      layer base { @tween(duration: 20 * 5, easing: linear); opacity: 1 }
     }`,
       false,
     )
@@ -905,16 +901,12 @@ describe('generated playback program', () => {
   it('keeps live and folded timing siblings aligned across definitions', () => {
     const { definitions, diagnostics } = compile(
       `motion first(input: number) {
-      @tween(duration: 20 * 5, easing: linear)
-      layer fixed { opacity: 1 }
-      @tween(duration: input + 2)
-      layer live { scale: 2 }
+      layer fixed { @tween(duration: 20 * 5, easing: linear); opacity: 1 }
+      layer live { @tween(duration: input + 2); scale: 2 }
     }
     motion second(input: number) {
-      @tween(duration: input + 3)
-      layer live { opacity: 1 }
-      @tween(duration: 30 * 5, easing: linear)
-      layer fixed { scale: 2 }
+      layer live { @tween(duration: input + 3); opacity: 1 }
+      layer fixed { @tween(duration: 30 * 5, easing: linear); scale: 2 }
     }`,
       false,
     )
@@ -993,12 +985,9 @@ describe('generated playback program', () => {
   it('folds signed constant timing and retains timings that depend on local names', () => {
     const { definitions, diagnostics } = compile(
       `motion signed(input: number) {
-      @tween(duration: -(-120))
-      layer fixed { opacity: 1 }
-      @tween(duration: input * 2)
-      layer dynamic { scale: 1 }
-      @tween(duration: 2 * input)
-      layer dynamicRight { scale: 2 }
+      layer fixed { @tween(duration: -(-120)); opacity: 1 }
+      layer dynamic { @tween(duration: input * 2); scale: 1 }
+      layer dynamicRight { @tween(duration: 2 * input); scale: 2 }
     }`,
       false,
     )

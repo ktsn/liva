@@ -241,8 +241,8 @@ motion swipe {
   let movement = link(input: pointer.offset.x, component: "x")
   let projected = movement.value.x + movement.velocity.x * 200
 
-  @spring(stiffness: 300, damping: 25)
   layer position {
+    @spring(stiffness: 300, damping: 25)
     translate: 0 0
     state closed initial {}
     state open { translate: 96px 0 }

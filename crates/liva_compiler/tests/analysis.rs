@@ -101,7 +101,7 @@ fn hyphenated_names_have_whole_identifier_hover_ranges() {
 
 #[test]
 fn lifecycle_templates_expose_typed_hovers_in_both_property_forms() {
-    let source = "// 日本語\r\nmotion panel(distance: number) { layer idle { body { translate: 0px 0 } } @tween(duration: 1) enter { body { translate: ${distance}px 0 } } @tween(duration: 1) leave { body { translate ~> { 100%: ${distance}px 0 } } } }";
+    let source = "// 日本語\r\nmotion panel(distance: number) { layer idle { body { translate: 0px 0 } } enter { @tween(duration: 1); body { translate: ${distance}px 0 } } leave { @tween(duration: 1); body { translate ~> { 100%: ${distance}px 0 } } } }";
     let found = hovers(source);
     let expected: Vec<_> = source
         .match_indices("${distance}")
@@ -121,10 +121,10 @@ fn lifecycle_templates_expose_typed_hovers_in_both_property_forms() {
 fn layer_guards_and_decorators_expose_expression_types_at_source_offsets() {
     let source = r#"motion card(active: boolean, duration: number) {
       let curve = easeOut
-      layer base { @tween(duration: duration, easing: curve) body { opacity: 1 } }
+      layer base { body { @tween(duration: duration, easing: curve); opacity: 1 } }
       layer hover when active { body { opacity: .5 } }
       layer workflow {
-        layer idle initial {}
+        state idle initial {}
         state busy {}
         transition idle -> busy when active
       }
@@ -134,7 +134,7 @@ fn layer_guards_and_decorators_expose_expression_types_at_source_offsets() {
     for (text, label) in [
         ("duration,", "duration: number"),
         ("curve)", "curve: easing"),
-        ("active {", "active: boolean"),
+        ("active { body", "active: boolean"),
         ("active\n", "active: boolean"),
     ] {
         let offset = source.find(text).unwrap();
@@ -223,7 +223,7 @@ fn builtin_completions_respect_local_shadows_without_duplicate_candidates() {
 
 #[test]
 fn call_hovers_show_the_shadowing_value_instead_of_a_builtin_signature() {
-    let source = "motion example { let tween = 2; @tween()\nlayer base {} }";
+    let source = "motion example { let tween = 2; layer base { @tween() } }";
     let offset = source.find("@tween").unwrap() + 1;
     let found = hovers(source);
 
@@ -247,15 +247,17 @@ fn incomplete_local_declarations_hide_builtin_completions() {
 }
 
 #[test]
-fn prefix_decorators_see_block_bindings_but_guards_see_the_parent() {
+fn block_decorators_see_block_bindings_but_guards_see_the_parent() {
     use liva_compiler::analysis::completions;
 
     let source = "motion test(duration: boolean) {
-        @tween(duration: duration) layer base when duration {
+        layer base when duration {
+            @tween(duration: duration)
             let duration = 100
             opacity: 1
         }
     }";
+    assert!(liva_compiler::compile(source, false).diagnostics.is_empty());
     let found = hovers(source);
 
     for (suffix, expected) in [("duration)", "number"), ("duration {", "boolean")] {
@@ -354,4 +356,142 @@ fn handler_completion_at_opening_brace_uses_the_enclosing_drag() {
         found.iter().any(|item| item.label == "release"),
         "{found:?}"
     );
+}
+
+#[test]
+fn timing_lookup_inherits_parent_bindings_and_excludes_child_and_sibling_locals() {
+    use liva_compiler::analysis::completions;
+
+    let source = "motion test {
+        let inherited = tween()
+        layer base {
+            @inherited
+            state a initial { let privateTiming = spring(); @privateTiming }
+            state b { @inherited }
+        }
+    }";
+    assert!(liva_compiler::compile(source, false).diagnostics.is_empty());
+
+    let found = hovers(source);
+    for (start, _) in source.match_indices("@inherited") {
+        let offset = start + 1;
+        let choices = completions(source, offset);
+
+        assert!(
+            found
+                .iter()
+                .any(|hover| hover.range.start == offset && hover.label == "inherited: timing")
+        );
+        assert!(
+            choices
+                .iter()
+                .any(|item| item.label == "inherited" && item.detail == "timing")
+        );
+        assert!(!choices.iter().any(|item| item.label == "privateTiming"));
+    }
+
+    let invalid = source.replace("@inherited", "@privateTiming");
+    let compiled = liva_compiler::compile(&invalid, false);
+    let found = hovers(&invalid);
+
+    for (index, (start, _)) in invalid.match_indices("@privateTiming").enumerate() {
+        let offset = start + 1;
+        let local = index == 1;
+
+        assert_eq!(
+            compiled
+                .diagnostics
+                .iter()
+                .any(|d| d.range.start == offset && d.message.contains("Unknown variable")),
+            !local
+        );
+        assert_eq!(
+            found
+                .iter()
+                .any(|hover| hover.range.start == offset && hover.label == "privateTiming: timing"),
+            local
+        );
+        assert_eq!(
+            completions(&invalid, offset + 3)
+                .iter()
+                .any(|item| item.label == "privateTiming"),
+            local
+        );
+    }
+}
+
+#[test]
+fn incomplete_timing_arguments_offer_local_names_after_whitespace() {
+    use liva_compiler::analysis::completions;
+
+    for prefix in ["opacity: 1 ", ""] {
+        let source = format!(
+            "motion test {{ layer base {{ let localDuration = 100; {prefix}@tween(duration: "
+        );
+        let choices = completions(&source, source.len());
+
+        assert!(
+            choices
+                .iter()
+                .any(|item| item.label == "localDuration" && item.detail == "number")
+        );
+    }
+}
+
+#[test]
+fn empty_timing_decorators_offer_local_names_after_whitespace() {
+    use liva_compiler::analysis::completions;
+
+    for prefix in ["opacity: 1 ", ""] {
+        let head = format!("motion m {{ layer a {{ let quick = tween(); {prefix}@ ");
+        let source = format!("{head}}} }}");
+        let choices = completions(&source, head.len());
+
+        assert!(
+            choices
+                .iter()
+                .any(|item| item.label == "quick" && item.detail == "timing")
+        );
+    }
+}
+
+#[test]
+fn multiline_track_arguments_keep_completions_and_the_next_frame() {
+    use liva_compiler::analysis::completions;
+
+    for timing in [
+        "@tween(\nduration: localDuration",
+        "@tween(easing: easeOut,\r\nduration: localDuration",
+        "40%: 0 @cubicBezier(\nx1: d, y1: 0, x2: 1, y2: 1",
+    ] {
+        for closing in ["", ")"] {
+            let source = format!(
+                "motion m {{ layer a {{ let d = 0; let localDuration = 100; opacity ~> {{ {timing}{closing}\n100%: 1 }} }} }}"
+            );
+            let compiled = liva_compiler::compile(&source, false);
+
+            if closing.is_empty() {
+                assert_eq!(compiled.diagnostics.len(), 1, "{:?}", compiled.diagnostics);
+                assert!(
+                    compiled.diagnostics[0]
+                        .message
+                        .contains("closing call parenthesis")
+                );
+            } else {
+                assert!(
+                    compiled.diagnostics.is_empty(),
+                    "{:?}",
+                    compiled.diagnostics
+                );
+            }
+
+            let argument = source.lines().nth(1).unwrap();
+            let offset = source.find(argument).unwrap() + argument.find(": ").unwrap() + 2;
+            assert!(
+                completions(&source, offset)
+                    .iter()
+                    .any(|item| item.label == "localDuration" && item.detail == "number")
+            );
+        }
+    }
 }

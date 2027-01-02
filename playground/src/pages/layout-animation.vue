@@ -114,8 +114,8 @@ function reverse() {
 
 <liva lang="liva">
 motion topicOrder {
-  @spring(duration: 500, bounce: .1)
   layer base {
+    @spring(duration: 500, bounce: .1)
     garden, walk, table { $layout: position }
   }
 }

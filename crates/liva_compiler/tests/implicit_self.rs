@@ -7,12 +7,12 @@ use liva_compiler::{
 use support::valid;
 
 const ANIMATION_SCOPES: &[&str] = &[
-    "@tween()\nlayer base { BODY }",
-    "@tween()\nlayer base { BODY state off initial {} state on {} transition off -> on when true {} }",
-    "@tween()\nlayer base { state off initial { BODY } state on {} transition off -> on when true {} }",
-    "layer base { opacity: 1; scale: 1; state off initial {} state on {} @tween()\ntransition off -> on when true { BODY } }",
-    "layer base {} @tween()\nenter { BODY }",
-    "layer base {} @tween()\nleave { BODY }",
+    "layer base { @tween(); BODY }",
+    "layer base { @tween(); BODY state off initial {} state on {} transition off -> on when true {} }",
+    "layer base { @tween(); state off initial { BODY } state on {} transition off -> on when true {} }",
+    "layer base { opacity: 1; scale: 1; state off initial {} state on {} transition off -> on when true { @tween(); BODY } }",
+    "layer base {} enter { @tween(); BODY }",
+    "layer base {} leave { @tween(); BODY }",
 ];
 
 #[test]
@@ -40,7 +40,7 @@ fn explicit_self_blocks_are_accepted_in_every_animation_scope() {
     for scope in ANIMATION_SCOPES {
         let result = valid(&format!(
             "motion example {{ {} }}",
-            scope.replace("BODY", "@spring() self { opacity: .5 }")
+            scope.replace("BODY", "self { @spring(); opacity: .5 }")
         ));
         let mappings = result.mappings.unwrap();
         let root = mappings
@@ -60,7 +60,7 @@ fn mixed_self_forms_merge_properties_and_limit_shared_timing() {
             "motion example {{ {} }}",
             scope.replace(
                 "BODY",
-                "opacity: 1; @spring() self { scale: 1 @tween(duration: 200) }"
+                "opacity: 1; self { @spring(); scale: 1 @tween(duration: 200) }"
             )
         ));
         let mappings = result.mappings.unwrap();
@@ -137,7 +137,7 @@ fn self_is_available_to_target_functions_and_cannot_be_shadowed() {
 #[test]
 fn target_names_css_properties_and_custom_tracks_are_distinguished_by_delimiters() {
     let result = valid(
-        "motion example { @tween() layer base { opacity: .5; opacity { opacity: 1 } @tween() --future-property ~> { 0%: 0; 100%: 1 } } }",
+        "motion example { layer base { @tween(); opacity: .5; opacity { opacity: 1 } --future-property ~> { @tween(); 0%: 0; 100%: 1 } } }",
     );
     let layer = &result.definitions[0].layers[0];
 
@@ -179,7 +179,7 @@ fn duplicate_implicit_root_properties_are_rejected_in_every_animation_scope() {
 
 #[test]
 fn editor_track_edits_preserve_implicit_self_and_surrounding_source() {
-    let source = "// 日本語 😀\r\nmotion example { @tween() layer base { opacity: 1 /* untouched */ } @tween() enter { scale: .8 } }\r\n";
+    let source = "// 日本語 😀\r\nmotion example { layer base { @tween(); opacity: 1 /* untouched */ } enter { @tween(); scale: .8 } }\r\n";
     let result = apply_edits(
         source,
         &[Edit::AddFrame {
@@ -204,9 +204,9 @@ fn editor_track_edits_preserve_implicit_self_and_surrounding_source() {
 #[test]
 fn implicit_root_properties_keep_their_own_timing_in_styles_and_transitions() {
     for scope in [
-        "@tween(duration: 100)\nlayer base { BODY }",
-        "layer base {} @tween(duration: 100)\nenter { BODY }",
-        "layer base {} @tween(duration: 100)\nleave { BODY }",
+        "layer base { @tween(duration: 100); BODY }",
+        "layer base {} enter { @tween(duration: 100); BODY }",
+        "layer base {} leave { @tween(duration: 100); BODY }",
     ] {
         let result = valid(&format!(
             "motion example {{ {} }}",
@@ -266,7 +266,7 @@ fn explicit_named_target_property_duplicates_remain_errors() {
 
 #[test]
 fn editor_edits_keep_shared_self_timing_local_and_preserve_shorthand() {
-    let source = "motion example { @tween(duration: 100) layer base { opacity: 1; @spring() self { scale: 1 } } }";
+    let source = "motion example { layer base { @tween(duration: 100); opacity: 1; self { @spring(); scale: 1 } } }";
     let path = "example/layer/base/target/self/property/scale";
     let edited = apply_edits(
         source,
@@ -277,7 +277,7 @@ fn editor_edits_keep_shared_self_timing_local_and_preserve_shorthand() {
     )
     .unwrap();
 
-    assert!(edited.source.contains("@spring() self"));
+    assert!(edited.source.contains("self { @spring()"));
     assert!(edited.source.contains("opacity: 1"));
     assert!(edited.source.contains("scale: 1 @tween(duration: 200)"));
 
@@ -290,7 +290,7 @@ fn editor_edits_keep_shared_self_timing_local_and_preserve_shorthand() {
     )
     .unwrap();
 
-    assert!(restored.source.contains("@spring() self"));
+    assert!(restored.source.contains("self { @spring()"));
     assert!(restored.source.contains("scale: 1"));
     assert!(!restored.source.contains("duration: 200"));
 }

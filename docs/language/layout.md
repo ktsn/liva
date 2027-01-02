@@ -77,8 +77,7 @@ motion panel(expanded: boolean) {
     state open {}
 
     transition closed -> open when expanded {
-      @instant
-      $layout ~> {}
+      $layout ~> { @instant }
     }
   }
 }

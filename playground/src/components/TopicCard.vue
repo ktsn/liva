@@ -209,23 +209,22 @@ async function move(direction: -1 | 1, event: MouseEvent) {
 
 <liva lang="liva">
 motion topic(expanded: boolean) {
-  @spring(duration: 500, bounce: .1)
   layer base {
+    @spring(duration: 500, bounce: .1)
     $layout: position size
     content { $layout: position }
     details { $layout: position; opacity: 1 }
   }
 
-  @tween(duration: 240, easing: easeOut)
   layer expanded when expanded {
+    @tween(duration: 240, easing: easeOut)
     border-radius: 26px
     box-shadow: 0px 12px 28px #173d3624
   }
 
-  @tween(duration: 180, easing: easeOut)
-  enter { details { opacity: 0 } }
-  @tween(duration: 180, easing: easeOut)
+  enter { @tween(duration: 180, easing: easeOut); details { opacity: 0 } }
   leave {
+    @tween(duration: 180, easing: easeOut)
     details {
       // Free the card's layout space at the start of the fade.
       position: absolute @instant

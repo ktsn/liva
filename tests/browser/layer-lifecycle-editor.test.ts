@@ -140,7 +140,7 @@ test(
       const saved = await readFile(file, 'utf8')
 
       expect(saved).toContain('0%: ${start * 2}')
-      expect(saved).toContain('@tween(duration: 200, easing: linear)\n  enter')
+      expect(saved).toContain('enter {\n    @tween(duration: 200, easing: linear)')
       expect(saved.slice(0, saved.indexOf('<liva'))).toBe(
         original.slice(0, original.indexOf('<liva')),
       )

@@ -338,7 +338,7 @@ describe('Vite compilation hooks', () => {
     const { call } = hooks()
     const events = development(call)
     const loader = `${file}?vue&type=liva`
-    const lifecycle = 'motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }'
+    const lifecycle = 'motion fade { layer base { opacity: 1 } leave { @tween(); opacity: 0 } }'
     const conflict = `<template><Transition><div v-if="true" v-liva:fade /></Transition></template><liva>${lifecycle}</liva>`
 
     await call('transform', block, loader)
@@ -354,7 +354,7 @@ describe('Vite compilation hooks', () => {
 it('reports presence ownership conflicts with the source location', async () => {
   const { call } = hooks()
   const conflict =
-    '<template><div v-liva:fade><Transition><div v-if="shown" v-liva-target:box /></Transition></div></template><liva>motion fade { layer idle { box { opacity: 1 } } @tween(duration: 100) enter { box { opacity ~> { 0%: 0 } } } }</liva>'
+    '<template><div v-liva:fade><Transition><div v-if="shown" v-liva-target:box /></Transition></div></template><liva>motion fade { layer idle { box { opacity: 1 } } enter { @tween(duration: 100); box { opacity ~> { 0%: 0 } } } }</liva>'
 
   await writeFile(file, conflict)
 
@@ -396,7 +396,7 @@ it('registers Presence assets in the component emitted for a lifecycle block', a
   const { call } = hooks()
   const loader = await call(
     'transform',
-    'motion fade { layer base { opacity: 1 } @tween() enter { opacity: 0 } }',
+    'motion fade { layer base { opacity: 1 } enter { @tween(); opacity: 0 } }',
     `${file}?vue&type=liva`,
   )
 
@@ -408,7 +408,7 @@ it('registers Presence assets in the component emitted for a lifecycle block', a
 
 it('links Presence independently of escaped setup bindings and authored custom-block attributes', async () => {
   const { call } = hooks()
-  const lifecycle = 'motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }'
+  const lifecycle = 'motion fade { layer base { opacity: 1 } leave { @tween(); opacity: 0 } }'
   const authored = String.raw`<script setup>
     const \u004civaCompiledPresenceBoundary = {}
     const v\u004civaCompiledEntry = {}
@@ -495,7 +495,7 @@ export const rendered = makeVNode([[directive, ${value}], [directive, { user: 1 
   it('links Vue server-rendered directive operands and fallback client slots', async () => {
     const compiler = hooks()
     const linker = hooks(liva()[1])
-    const lifecycle = 'motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }'
+    const lifecycle = 'motion fade { layer base { opacity: 1 } leave { @tween(); opacity: 0 } }'
     const authored = `<template><div v-show="true" v-liva:fade/></template><liva>${lifecycle}</liva>`
 
     const planned = await compiler.call('transform', authored, file)
@@ -537,7 +537,7 @@ it('retains the accepted template and loader after structural Presence validatio
   const events = development(call)
   const loader = `${file}?vue&type=liva`
   const ordinary = 'motion fade { layer base { opacity: 1 } }'
-  const lifecycle = 'motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }'
+  const lifecycle = 'motion fade { layer base { opacity: 1 } leave { @tween(); opacity: 0 } }'
   const before = `<template><div v-liva:fade /></template><liva>${ordinary}</liva>`
   const rejected = `<template><Transition><div v-if="true" v-liva:fade /></Transition></template><liva>${lifecycle}</liva>`
   const accepted = await call('transform', before, file)

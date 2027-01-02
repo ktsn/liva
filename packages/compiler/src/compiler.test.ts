@@ -85,7 +85,7 @@ const apply = (text: string, edits: ReturnType<typeof timing>[]) =>
 
 it('preserves ordered writes to shared block decorators through the public WASM API', () => {
   const source =
-    'motion sample { layer base { @spring() self, icon { scale: 1; opacity: 1 } self, icon { rotate: 0deg } } }'
+    'motion sample { layer base { self, icon { @spring(); scale: 1; opacity: 1 } self, icon { rotate: 0deg } } }'
   for (const middleTarget of ['self', 'icon']) {
     for (const duration of [20, 50]) {
       const edits = [

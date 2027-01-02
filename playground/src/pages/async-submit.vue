@@ -56,8 +56,8 @@ onScopeDispose(() => clearTimeout(request))
 
 <liva lang="liva">
 motion submit(status: string) {
-  @tween(duration: 240, easing: easeOut)
   layer request {
+    @tween(duration: 240, easing: easeOut)
     scale: 1
     translate: 0 0
     opacity: 1
@@ -94,13 +94,11 @@ motion submit(status: string) {
     transition error -> pending when status == "loading"
 
     transition pending -> success when status == "success" {
-      @tween(duration: 300)
-      scale ~> { 50%: 1.15 }
+      scale ~> { @tween(duration: 300); 50%: 1.15 }
     }
 
     transition pending -> error when status == "error" {
-      @tween(duration: 300)
-      translate ~> { 25%: -5px 0; 75%: 5px 0 }
+      translate ~> { @tween(duration: 300); 25%: -5px 0; 75%: 5px 0 }
     }
   }
 }

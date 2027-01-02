@@ -35,7 +35,7 @@ it('refuses ambiguous ranges even when only one parser sees a block', () => {
 it('reports lifecycle ownership at the original Vue element and accepts its keyed form', () => {
   const source =
     '<template>日本😀\r\n<button v-for="x in xs" v-liva:fade /></template>' +
-    '<liva>motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }</liva>'
+    '<liva>motion fade { layer base { opacity: 1 } leave { @tween(); opacity: 0 } }</liva>'
   const start = Buffer.from(source).indexOf('<button')
 
   expect(check(source, 'vue')).toMatchObject([
@@ -60,7 +60,7 @@ it('validates ownership of named targets without a lifecycle', () => {
 it.each(['v-else', 'v-else-if="ready"'])('rejects a repeated %s lifecycle branch', (branch) => {
   const source =
     `<template><i v-if="ok"/><button ${branch} v-for="x in xs" :key="x" v-liva:fade /></template>` +
-    '<liva>motion fade { layer base { opacity: 1 } @tween() leave { opacity: 0 } }</liva>'
+    '<liva>motion fade { layer base { opacity: 1 } leave { @tween(); opacity: 0 } }</liva>'
 
   expect(check(source, 'vue')).toMatchObject([
     { code: 'vue.presence', message: expect.stringContaining('Separate combined') },

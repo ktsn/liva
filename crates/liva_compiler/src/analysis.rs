@@ -94,11 +94,6 @@ fn nested_scopes(
         let bindings = compiler.let_bindings(&block);
         let nested = compiler.resolve_scope(parent.child("analysis"), &block, &bindings, vec![]);
 
-        // A prefix decorator belongs to the body, unlike the activation guard.
-        for decorator in block.decorators() {
-            scopes.push((decorator.range(), nested.clone()));
-        }
-
         if let Some(header) = block.header_node() {
             // A block with bindings has an opening brace after its header.
             // A cursor immediately before that brace still completes the header.
@@ -164,7 +159,7 @@ pub fn hovers(source: &str) -> Vec<Hover> {
             }
         }
 
-        expression_hovers(&motion, &scopes, 0, &mut result);
+        expression_hovers(&motion, &scopes, &mut result);
 
         for declaration in motion
             .syntax()
@@ -186,34 +181,7 @@ pub fn hovers(source: &str) -> Vec<Hover> {
             .filter_map(liva_syntax::ast::Target::cast)
         {
             if let Some(header) = target.header_node() {
-                scan(
-                    header.text().split('@').next().unwrap_or_default(),
-                    header.range().start,
-                    &scope,
-                    &mut result,
-                );
-            }
-        }
-
-        for decorator in motion
-            .syntax()
-            .descendants()
-            .filter_map(liva_syntax::ast::Decorator::cast)
-        {
-            let value = liva_syntax::parse_expression(&decorator.expression_text());
-            let mut local = vec![];
-
-            expression_hovers(
-                &value.root,
-                &scopes,
-                decorator.range().start + 1,
-                &mut local,
-            );
-
-            for mut hover in local {
-                hover.range.start += decorator.range().start + 1;
-                hover.range.end += decorator.range().start + 1;
-                result.push(hover);
+                scan(&header.text(), header.range().start, &scope, &mut result);
             }
         }
     }
@@ -290,7 +258,6 @@ fn scan(text: &str, base: usize, scope: &expression::Scope, result: &mut Vec<Hov
 fn expression_hovers(
     node: &impl AstNode,
     scopes: &[(Range, expression::Scope)],
-    base: usize,
     result: &mut Vec<Hover>,
 ) {
     for expr in node.syntax().descendants().filter_map(Expr::cast) {
@@ -298,7 +265,7 @@ fn expression_hovers(
             continue;
         }
 
-        let scope = scope_at(scopes, base + expr.range().start);
+        let scope = scope_at(scopes, expr.range().start);
         let mut names = expr.names().chain(expr.function_path());
         let Some(first) = names.next() else {
             continue;

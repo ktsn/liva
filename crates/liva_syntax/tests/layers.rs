@@ -80,7 +80,7 @@ fn guarded_transition_statements_preserve_lossless_conditions() {
 fn implicit_tracks_retain_source_and_distinguish_property_named_targets() {
     use liva_syntax::ast::{AnimationProperty, HasHeader, PropertyBlock, animation_properties};
 
-    let source = "// 😀\r\nmotion sample { @tween() layer base { opacity: 1; @tween() --future /* track */ ~> { 0%: 0 @easeOut; 100%: 1 } opacity { scale: 1 } self { translate: 0 0 } } }";
+    let source = "// 😀\r\nmotion sample { layer base { @tween(); opacity: 1; --future /* track */ ~> { @tween(); 0%: 0 @easeOut; 100%: 1 } opacity { scale: 1 } self { translate: 0 0 } } }";
     let parsed = parse(source);
 
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
@@ -109,7 +109,7 @@ fn explicit_self_decorators_and_properties_keep_typed_accessors_and_ranges() {
     use liva_syntax::ast::{HasHeader, HasItems};
 
     let source =
-        "// 日本😀\r\nmotion sample { layer base { opacity: 1; @spring() self { scale: 1 } } }";
+        "// 日本😀\r\nmotion sample { layer base { opacity: 1; self { @spring(); scale: 1 } } }";
     let parsed = parse(source);
     let motion = parsed.root.motions().next().unwrap();
     let layer = motion.layers().next().unwrap();
@@ -124,6 +124,6 @@ fn explicit_self_decorators_and_properties_keep_typed_accessors_and_ranges() {
     );
     assert_eq!(
         &source[target.range().start..target.range().end],
-        "@spring() self { scale: 1 }"
+        "self { @spring(); scale: 1 }"
     );
 }

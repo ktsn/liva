@@ -383,8 +383,8 @@ motion bottomSheet(command: number, frameHeight: number) {
   let closedMidpoint = (closedY + halfY) / 2
   let expandedMidpoint = (halfY + expandedY) / 2
 
-  @spring(stiffness: 300, damping: 30)
   layer position {
+    @spring(stiffness: 300, damping: 30)
     --sheet-header-height: ${headerHeight}px @instant
     --dragging: 0 @instant
     handle {}

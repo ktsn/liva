@@ -118,8 +118,8 @@ motion swipeItem(outside: boolean) {
 
   event dismiss when pointer.released && projectedX > 120
 
-  @spring(stiffness: 300, damping: 25)
   layer position {
+    @spring(stiffness: 300, damping: 25)
     opacity: 1
     translate: 0 0
     body { translate: 0 0 }
@@ -139,14 +139,14 @@ motion swipeItem(outside: boolean) {
     body { translate := movement }
   }
 
-  @tween(duration: 350, easing: easeOut)
   enter {
+    @tween(duration: 350, easing: easeOut)
     opacity: 0
     translate: 0 -20px
   }
 
-  @tween(duration: 250, easing: easeOut)
   leave {
+    @tween(duration: 250, easing: easeOut)
     translate: 500px 0
     opacity: 0
     body { translate: 500px 0 }
