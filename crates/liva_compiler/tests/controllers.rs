@@ -520,13 +520,33 @@ fn hold_requires_one_supported_address_and_the_matching_snapshot_shape() {
         "let p = hold(); layer base { background-color := p }",
         "layer base { inset := hold() }",
         "let p = hold(); let x = p.value.x; layer base { opacity := p }",
-        "let p = hold(); let x = p.value + 1; layer base { translate := p }",
         "layer base { width := hold(input: 1) }",
     ] {
         let result = compile(&format!("motion example {{ {body} }}"), true);
 
         assert!(result.definitions.is_empty(), "{body}");
         assert!(!result.diagnostics.is_empty(), "{body}");
+    }
+}
+
+#[test]
+fn scalar_use_conflicts_with_an_xyz_attachment_in_either_order() {
+    for body in [
+        "let n = alias.value + 1; layer base { translate := p }",
+        "layer base { translate := p }; let n = alias.value + 1",
+    ] {
+        let source = format!("motion step {{ let p = hold(); let alias = p; {body} }}");
+        let result = compile(&source, true);
+
+        assert!(result.definitions.is_empty());
+        assert!(
+            result.diagnostics.iter().any(|error| {
+                error.code == "semantic.expression"
+                    && &source[error.range.start..error.range.end] == "alias.value"
+            }),
+            "{:?}",
+            result.diagnostics
+        );
     }
 }
 

@@ -1,7 +1,5 @@
-use crate::builtins::link::{HOLD, VECTOR};
-use crate::expression::{
-    ExprExt, Expression, ExpressionKind, Name, NamedEntry, Scope, SymbolKind, Type,
-};
+use crate::builtins::link::{HOLD, XYZ};
+use crate::expression::{ExprExt, Expression, ExpressionKind, Name, NamedEntry, Scope, Type};
 use crate::ir::LetBinding;
 use liva_syntax::ast::{AstNode, HasHeader, Property, expression::Expr};
 use liva_syntax::{Diagnostic, Range};
@@ -9,28 +7,21 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Numeric properties with a scalar or XYZ snapshot in the runtime CSS codec.
 /// Inset shorthands combine multiple sides and have neither snapshot shape.
-enum HoldShape {
-    Scalar,
-    Vector,
-}
-
-fn hold_shape(property: &str) -> Option<HoldShape> {
+fn snapshot_type(property: &str) -> Option<Type> {
     match property {
-        "translate" | "scale" => Some(HoldShape::Vector),
+        "translate" | "scale" => Some(Type::Record(XYZ)),
         "rotate" | "opacity" | "width" | "height" | "inline-size" | "block-size" | "top"
         | "right" | "bottom" | "left" | "inset-inline-start" | "inset-inline-end"
-        | "inset-block-start" | "inset-block-end" => Some(HoldShape::Scalar),
+        | "inset-block-start" | "inset-block-end" => Some(Type::Number),
         _ => None,
     }
 }
 
-/// A hold has no input from which to infer its snapshot shape. Follow vector
-/// attachments through whole-value aliases before ordinary forward inference.
-/// Leave invalid calls and cycles to the normal expression diagnostics.
-pub(crate) fn infer_vector_holds(
+/// Collect constraints by initializer site. The ordinary dependency walk can
+/// then instantiate each call once, after its arguments have been checked.
+pub(crate) fn constrain_snapshots(
     node: &impl AstNode,
-    bindings: &BTreeMap<String, &Expr>,
-    scope: &mut Scope,
+    bindings: &mut BTreeMap<String, (&Expr, Option<Type>)>,
 ) {
     if bindings.is_empty() {
         return;
@@ -45,12 +36,9 @@ pub(crate) fn infer_vector_holds(
             continue;
         };
 
-        if !matches!(
-            property.header().as_deref().and_then(hold_shape),
-            Some(HoldShape::Vector)
-        ) {
+        let Some(snapshot) = property.header().as_deref().and_then(snapshot_type) else {
             continue;
-        }
+        };
 
         let mut current = attachment;
 
@@ -60,7 +48,7 @@ pub(crate) fn infer_vector_holds(
         {
             let [name] = path.as_slice() else { break };
             // Follow aliases from their declaration scope, including shadowing
-            // between the attachment and the hold being inferred.
+            // between the attachment and the originating call.
             let Some(declaration) = current.syntax().ancestors().find_map(|owner| {
                 owner
                     .children()
@@ -77,21 +65,17 @@ pub(crate) fn infer_vector_holds(
                 break;
             }
 
-            if let Ok(Expression {
-                kind: ExpressionKind::Call { function, .. },
-            }) = binding.to_output(&source)
-                && bindings
-                    .get(&name.text)
-                    .is_some_and(|local| local.syntax() == binding.syntax())
-                && function.text == HOLD.name
+            if let Some((local, constraint)) = bindings.get_mut(&name.text)
+                && local.syntax() == binding.syntax()
                 && matches!(
-                    scope.local(&name.text).map(|s| &s.kind),
-                    Some(SymbolKind::Pending)
+                    binding.to_output(&source).map(|expr| expr.kind),
+                    Ok(ExpressionKind::Call { .. })
                 )
-                && binding.check(scope).is_ok()
             {
-                scope.resolve(&name.text, Type::Controller(VECTOR), None);
+                *constraint = Some(snapshot);
+                break;
             }
+
             current = binding;
         }
     }
@@ -117,7 +101,7 @@ fn lower_hold(
         return Ok(());
     }
 
-    let Some(shape) = hold_shape(property) else {
+    let Some(shape) = snapshot_type(property) else {
         return Err(Diagnostic::error(
             "semantic.controller",
             format!("Unsupported property for hold(): {property}"),
@@ -136,7 +120,7 @@ fn lower_hold(
 
     // Selecting X gives the relative controller its XYZ snapshot. The zero
     // delta preserves every axis, including Y and Z.
-    if matches!(shape, HoldShape::Vector) {
+    if matches!(shape, Type::Record(_)) {
         arguments.push(argument(
             "component",
             ExpressionKind::String { value: "x".into() },

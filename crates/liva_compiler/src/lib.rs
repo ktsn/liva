@@ -1076,10 +1076,10 @@ impl Compiler {
         for binding in bindings {
             by_name
                 .entry(binding.name.clone())
-                .or_insert(&binding.initializer);
+                .or_insert((&binding.initializer, None));
         }
 
-        controller_bindings::infer_vector_holds(node, &by_name, &mut scope);
+        controller_bindings::constrain_snapshots(node, &mut by_name);
 
         for binding in bindings {
             if !matches!(
@@ -1719,7 +1719,7 @@ impl Compiler {
 
 fn infer_let_type(
     name: &str,
-    bindings: &BTreeMap<String, &Expr>,
+    bindings: &BTreeMap<String, (&Expr, Option<expression::Type>)>,
     scope: &mut expression::Scope,
     visiting: &mut BTreeSet<String>,
 ) -> Result<(), expression::TypeError> {
@@ -1732,7 +1732,7 @@ fn infer_let_type(
     }
 
     visiting.insert(name.into());
-    let binding = bindings[name];
+    let (binding, snapshot) = &bindings[name];
     let result = (|| {
         for (dependency, range) in binding.dependencies() {
             if !bindings.contains_key(&dependency)
@@ -1754,6 +1754,12 @@ fn infer_let_type(
         }
 
         let value_type = binding.check(scope)?;
+
+        if let Some(snapshot) = snapshot
+            && !value_type.constrain_snapshot(snapshot)
+        {
+            return Err(binding.error("Incompatible controller snapshot"));
+        }
 
         let origin = match value_type {
             expression::Type::Target | expression::Type::Event => binding.playback_origin(scope),

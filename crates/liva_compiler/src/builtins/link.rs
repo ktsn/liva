@@ -25,34 +25,25 @@ pub const XYZ: &[Field] = &[
         value_type: Type::Number,
     },
 ];
-const SCALAR: &[Field] = &[
-    Field {
-        name: "value",
-        value_type: Type::Number,
-    },
-    Field {
-        name: "velocity",
-        value_type: Type::Number,
-    },
-    Field {
-        name: "attached",
-        value_type: Type::Boolean,
-    },
-];
-pub(crate) const VECTOR: &[Field] = &[
-    Field {
-        name: "value",
-        value_type: Type::Record(XYZ),
-    },
-    Field {
-        name: "velocity",
-        value_type: Type::Record(XYZ),
-    },
-    Field {
-        name: "attached",
-        value_type: Type::Boolean,
-    },
-];
+pub(crate) const fn controller(snapshot: Type, velocity: Type) -> [Field; 3] {
+    [
+        Field {
+            name: "value",
+            value_type: snapshot,
+        },
+        Field {
+            name: "velocity",
+            value_type: velocity,
+        },
+        Field {
+            name: "attached",
+            value_type: Type::Boolean,
+        },
+    ]
+}
+
+const SCALAR: &[Field] = &controller(Type::Number, Type::Number);
+const VECTOR: &[Field] = &controller(Type::Record(XYZ), Type::Record(XYZ));
 
 pub const LINK: Function = Function {
     name: "link",
@@ -70,7 +61,7 @@ pub const LINK: Function = Function {
                     value_type: Type::Number,
                 },
             ],
-            return_type: Type::Controller(SCALAR),
+            return_type: Type::Controller(Cow::Borrowed(SCALAR)),
         },
         Signature {
             parameters: &[
@@ -93,7 +84,7 @@ pub const LINK: Function = Function {
                     value_type: Type::Number,
                 },
             ],
-            return_type: Type::Controller(VECTOR),
+            return_type: Type::Controller(Cow::Borrowed(VECTOR)),
         },
         Signature {
             parameters: &[
@@ -108,17 +99,15 @@ pub const LINK: Function = Function {
                     value_type: Type::Number,
                 },
             ],
-            return_type: Type::Controller(VECTOR),
+            return_type: Type::Controller(Cow::Borrowed(VECTOR)),
         },
     ],
 };
 
-// Scalar is the default. The attachment supplies the vector shape for named
-// controllers before any dependent bindings are checked.
 pub const HOLD: Function = Function {
     name: "hold",
     signatures: &[Signature {
         parameters: &[],
-        return_type: Type::Controller(SCALAR),
+        return_type: Type::Controller(Cow::Borrowed(&controller(Type::Parameter, Type::Parameter))),
     }],
 };
