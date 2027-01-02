@@ -196,11 +196,11 @@ describe('composition source provenance', () => {
 
   it.each([
     [
-      'state idle initial { let instant = tween(duration: 700); transition -> active when true {} }',
+      'state idle initial { let instant = tween(duration: 700); transition -> active when true }',
       true,
     ],
     [
-      'state idle initial { let instant = tween(duration: 700) } transition idle -> active when true {}',
+      'state idle initial { let instant = tween(duration: 700) } transition idle -> active when true',
       false,
     ],
     [
@@ -208,7 +208,7 @@ describe('composition source provenance', () => {
       true,
     ],
     [
-      'state idle initial {} on pointer.release { let instant = tween(duration: 700); transition idle -> active {} }',
+      'state idle initial {} on pointer.release { let instant = tween(duration: 700); transition idle -> active }',
       true,
     ],
   ])('tracks the lexical owner of a selected transition in %s', (declaration, shadowed) => {

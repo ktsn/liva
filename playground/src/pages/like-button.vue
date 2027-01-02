@@ -118,7 +118,7 @@ motion like(liked: boolean) {
       }
     }
 
-    transition liked -> unliked when !liked {}
+    transition liked -> unliked when !liked
   }
 }
 </liva>

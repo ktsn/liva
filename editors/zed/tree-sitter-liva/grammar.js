@@ -60,8 +60,29 @@ module.exports = grammar({
           optional(choice('*', seq($.identifier, repeat(seq(',', $.identifier))))),
           '->',
           $.identifier,
-          optional(seq('when', repeat1($._header_item))),
-          $.block,
+          optional(
+            seq(
+              'when',
+              $._guard_operand,
+              repeat(seq(choice($.operator, alias('.', $.punctuation)), $._guard_operand)),
+            ),
+          ),
+          optional($.block),
+        ),
+      ),
+    // A guard can end without braces. Only operators can extend it into another operand.
+    _guard_operand: ($) =>
+      seq(
+        repeat($.operator),
+        choice(
+          $.call,
+          $.parenthesized,
+          $.identifier,
+          $.boolean,
+          $.number,
+          $.string,
+          $.type,
+          $.keyword,
         ),
       ),
     event_block: ($) => prec.right(seq('on', repeat1($._header_item), $.block)),

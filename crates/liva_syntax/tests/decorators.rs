@@ -125,13 +125,12 @@ fn standalone_timing_belongs_to_the_block_across_value_boundaries() {
 }
 
 #[test]
-fn missing_transition_body_preserves_the_following_transition() {
+fn bodyless_transition_preserves_the_following_transition() {
     let source = "motion sample { layer base { transition a -> b when true\ntransition b -> a when false {} } }";
     let parsed = parse(source);
 
     assert_eq!(parsed.root.text(), source);
-    assert_eq!(parsed.diagnostics.len(), 1);
-    assert!(parsed.diagnostics[0].message.contains("transition body"));
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     assert_eq!(
         parsed
             .root

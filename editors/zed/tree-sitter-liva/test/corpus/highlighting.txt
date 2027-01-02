@@ -82,7 +82,9 @@ motion card(active: boolean) {
   layer machine {
     state idle initial {}
     state busy {}
-    transition idle -> busy when active {}
+    transition idle -> busy when active
+    @instant
+    opacity: 1
     transition busy -> idle when !active { body { scale ~> { @tween(duration: 150); 50%: 1.2 @easeOut } } }
   }
   enter { body { @tween(duration: 200); opacity: 0 } }
@@ -141,8 +143,12 @@ motion card(active: boolean) {
           (transition
             (identifier)
             (identifier)
-            (identifier)
-            (block))
+            (identifier))
+          (decorator
+            (animation))
+          (property
+            (identifier))
+          (number)
           (transition
             (identifier)
             (identifier)
@@ -295,8 +301,8 @@ motion swipe {
     state closed initial {}
     state open {}
     on pointer.release {
-      transition closed -> open when movement.value.x > 48 {}
-      transition open -> closed {}
+      transition closed -> open when movement.value.x > 48
+      transition open -> closed
     }
   }
   layer dragging when pointer.active {
@@ -359,12 +365,10 @@ motion swipe {
                 (punctuation)
                 (identifier)
                 (operator)
-                (number)
-                (block))
+                (number))
               (transition
                 (identifier)
-                (identifier)
-                (block))))))
+                (identifier))))))
       (layer
         (identifier)
         (identifier)

@@ -53,8 +53,8 @@ motion panel(open: boolean, distance: number) {
       }
     }
 
-    transition closed -> opened when open {}
-    transition opened -> closed when !open {}
+    transition closed -> opened when open
+    transition opened -> closed when !open
   }
 
   enter {

@@ -116,8 +116,9 @@ eligible. Each stateful layer is always active, has its own state names, and
 requires exactly one `initial` state. Styles directly under the layer are common
 to every state. The current state's styles replace common styles per property.
 Use `when` on transitions to select the next state. Stateful layers and their
-states do not accept their own `when` clauses. Every transition requires braces.
-Write an empty body as `{}` to use the destination styles without overrides.
+states do not accept their own `when` clauses. To use the destination styles
+without overrides, omit the transition body or write `{}`. Put timing and
+property overrides inside the transition body.
 
 ```liva
 motion submission(pending: boolean, completed: boolean) {
@@ -134,13 +135,13 @@ motion submission(pending: boolean, completed: boolean) {
     transition idle -> loading when pending {
       opacity: 0.5 @tween(duration: 150)
     }
-    transition loading -> success when completed {}
+    transition loading -> success when completed
   }
 }
 ```
 
-The first transition animates the root opacity to `0.5`. The second uses the
-destination state's styles.
+The first transition animates the root opacity to `0.5`. The second needs only
+a guard and uses the destination state's styles.
 
 On initialization and on each parameter or reactive input update, the layer
 evaluates transitions out of its current state. The last eligible transition in
@@ -163,17 +164,17 @@ motion walk(selected: boolean, collided: boolean, jumping: boolean) {
 
   layer step {
     state idle initial {
-      transition -> walking when jumping {}
+      transition -> walking when jumping
       on pointer.release {
-        transition -> walking when !selected {}
+        transition -> walking when !selected
       }
     }
     state walking {}
     state rushing {}
     state fallen {}
 
-    transition idle, walking, fallen -> rushing when selected {}
-    transition * -> fallen when collided {}
+    transition idle, walking, fallen -> rushing when selected
+    transition * -> fallen when collided
   }
 }
 ```

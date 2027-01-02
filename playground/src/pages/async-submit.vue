@@ -75,7 +75,7 @@ motion submit(status: string) {
 
     state success {
       let feedback = timeout(duration: 1500)
-      on feedback.elapsed { transition -> idle {} }
+      on feedback.elapsed { transition -> idle }
 
       background-color: #64c69e
       success { display: inline @instant }
@@ -83,15 +83,15 @@ motion submit(status: string) {
 
     state error {
       let feedback = timeout(duration: 1500)
-      on feedback.elapsed { transition -> idle {} }
+      on feedback.elapsed { transition -> idle }
 
       background-color: #f0a3a3
       error { display: inline @instant }
     }
 
-    transition idle -> pending when status == "loading" {}
-    transition success -> pending when status == "loading" {}
-    transition error -> pending when status == "loading" {}
+    transition idle -> pending when status == "loading"
+    transition success -> pending when status == "loading"
+    transition error -> pending when status == "loading"
 
     transition pending -> success when status == "success" {
       scale ~> { @tween(duration: 300); 50%: 1.15 }

@@ -87,7 +87,7 @@ impl Parser<'_> {
                 if depth < 2 {
                     self.error("Timing belongs inside a layer, state, transition, target, or property track");
                 }
-                self.decorator();
+                self.decorator(in_track);
                 continue;
             }
 
@@ -277,10 +277,13 @@ impl Parser<'_> {
             }
 
             if transition_arrow.is_some() {
-                self.gap();
-
-                if self.at() != "{" {
-                    self.error("Expected a transition body in braces");
+                if self.tokens[self.index..]
+                    .iter()
+                    .find(|token| !token.trivia)
+                    .is_some_and(|token| token.text == "{")
+                {
+                    self.gap();
+                } else {
                     self.builder
                         .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
                     self.end();
@@ -318,7 +321,7 @@ impl Parser<'_> {
                 if attachment {
                     self.expression_region(false);
                 } else {
-                    self.raw();
+                    self.raw(in_track);
                 }
                 self.end();
                 self.end();
@@ -476,6 +479,7 @@ impl Parser<'_> {
         line: &[Token<'_>],
         target_start: Option<usize>,
         can_start_argument: bool,
+        in_track: bool,
     ) -> bool {
         let mut words = line.iter().filter(|t| !t.trivia);
         let Some(first) = words.next() else {
@@ -486,9 +490,10 @@ impl Parser<'_> {
         }
         let first = first.text;
         match (first, words.next().map(|t| t.text)) {
-            // A name and colon on their own can introduce a multiline argument.
+            // Tracks only contain percentage frames, so a named argument with
+            // a value cannot be a sibling property there.
             (_, Some(":")) if is_name(first) => {
-                return !can_start_argument || words.next().is_some();
+                return !can_start_argument || (!in_track && words.next().is_some());
             }
             ("on" | "state" | "transition" | "layer" | "let" | "event", Some(word))
                 if word != "," =>
@@ -523,7 +528,7 @@ impl Parser<'_> {
         Some(start)
     }
 
-    fn decorator(&mut self) {
+    fn decorator(&mut self, in_track: bool) {
         self.start(Kind::Decorator);
         self.bump();
         let begin = self.index;
@@ -553,12 +558,16 @@ impl Parser<'_> {
                 // A bare name and colon can only continue the call when the
                 // next line can supply a value, or the cursor is still there.
                 let can_start_argument = expects_argument
-                    && line.iter().any(|t| t.text == ":")
-                    && match lines.clone().find(|line| line.iter().any(|t| !t.trivia)) {
-                        Some(next) => !Self::timing_sibling(next, target_start, false),
-                        None => self.at().is_empty(),
-                    };
-                if boundary > begin && Self::timing_sibling(line, target_start, can_start_argument)
+                    && (in_track
+                        || line.iter().any(|t| t.text == ":")
+                            && match lines.clone().find(|line| line.iter().any(|t| !t.trivia)) {
+                                Some(next) => {
+                                    !Self::timing_sibling(next, target_start, false, in_track)
+                                }
+                                None => self.at().is_empty(),
+                            });
+                if boundary > begin
+                    && Self::timing_sibling(line, target_start, can_start_argument, in_track)
                 {
                     self.index = boundary - 1;
                     break;
@@ -594,12 +603,12 @@ impl Parser<'_> {
         self.end();
     }
 
-    fn raw(&mut self) {
+    fn raw(&mut self, in_track: bool) {
         let mut stack = vec![];
 
         while !self.at().is_empty() {
             if stack.is_empty() && self.at() == "@" {
-                self.decorator();
+                self.decorator(in_track);
                 break;
             }
 

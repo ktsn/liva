@@ -12,7 +12,7 @@ motion swipe {
     state idle initial {}
     state dragging { body { translate: ${movement.offset.x}px 0 } }
 
-    transition idle -> dragging when movement.active {}
+    transition idle -> dragging when movement.active
     transition dragging -> idle when !movement.active {
       body {
         translate ~> { @spring(stiffness: 300, damping: 20) }

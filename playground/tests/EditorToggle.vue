@@ -22,8 +22,8 @@ motion motion(checked: boolean) {
     @tween(duration: 50)
     state off initial { box { background-color: red } }
     state on { box { background-color: blue } }
-    transition off -> on when checked {}
-    transition on -> off when !checked {}
+    transition off -> on when checked
+    transition on -> off when !checked
   }
 }
 </liva>

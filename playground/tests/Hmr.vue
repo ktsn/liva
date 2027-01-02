@@ -15,8 +15,8 @@ motion hmr(active: boolean) {
     @tween(duration: 50)
     state off initial { box { background-color: red } }
     state on { box { background-color: blue } }
-    transition off -> on when active {}
-    transition on -> off when !active {}
+    transition off -> on when active
+    transition on -> off when !active
   }
 }
 </liva>

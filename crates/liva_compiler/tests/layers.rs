@@ -220,7 +220,7 @@ fn animation_target_names_do_not_enter_style_context() {
 #[test]
 fn guarded_transitions_keep_declaration_order_and_layer_local_references() {
     let result = valid(
-        "motion submit(loading: boolean, completed: boolean) { layer submission { state idle initial {} state loading {} state success {} transition idle -> loading when loading {}\n transition loading -> success when completed {}\n } }",
+        "motion submit(loading: boolean, completed: boolean) { layer submission { state idle initial {} state loading {} state success {} transition idle -> loading when loading\n transition loading -> success when completed\n } }",
     );
     let transitions = &result.definitions[0].layers[0].transitions;
 
@@ -235,11 +235,8 @@ fn guarded_transitions_keep_declaration_order_and_layer_local_references() {
 #[test]
 fn guarded_transitions_validate_guards_and_state_references() {
     for (transition, code) in [
-        (
-            "transition idle -> missing when true {}",
-            "semantic.reference",
-        ),
-        ("transition idle -> idle when 1 {}", "semantic.expression"),
+        ("transition idle -> missing when true", "semantic.reference"),
+        ("transition idle -> idle when 1", "semantic.expression"),
         ("transition idle -> idle {}", "semantic.layer-transition"),
     ] {
         let result = compile(
@@ -290,11 +287,11 @@ fn directional_tracks_support_decorators_interpolation_and_implicit_destinations
 #[test]
 fn shared_transitions_reject_invalid_sources() {
     for invalid in [
-        "transition -> idle when true {}",
-        "transition idle, -> idle when true {}",
-        "transition idle, * -> idle when true {}",
-        "transition * -> missing when true {}",
-        "state other { transition idle -> other when true {} }",
+        "transition -> idle when true",
+        "transition idle, -> idle when true",
+        "transition idle, * -> idle when true",
+        "transition * -> missing when true",
+        "state other { transition idle -> other when true }",
     ] {
         let source =
             format!("motion test {{ layer main {{ state idle initial {{}} {invalid} }} }}");
@@ -305,7 +302,7 @@ fn shared_transitions_reject_invalid_sources() {
 
 #[test]
 fn shared_transitions_diagnose_each_unknown_state_at_its_reference() {
-    let source = "motion test { layer main { state idle initial {} transition idle, missing -> absent when true {} } }";
+    let source = "motion test { layer main { state idle initial {} transition idle, missing -> absent when true } }";
 
     let result = compile(source, true);
 
@@ -328,7 +325,7 @@ fn wildcard_recovery_preserves_multiplication_in_multiline_guards() {
                 state active {}
                 transition idle -> active when (
                     transition * 2 > 3
-                ) {}
+                )
             }
         }",
     );

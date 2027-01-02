@@ -245,15 +245,15 @@ fn local_guards_and_handlers_resolve_their_enclosing_state() {
           let pointer = drag(target: self)
           on pointer.release {
             let enabled = !pointer.active
-            transition -> airborne when enabled {}
+            transition -> airborne when enabled
           }
         }
         state airborne {
           let jumpHeight = height * 1.2
           sprite { translate: 0 ${-jumpHeight}px }
-          transition -> grounded when !jumping && jumpHeight > 0 {}
+          transition -> grounded when !jumping && jumpHeight > 0
         }
-        transition grounded -> airborne when jumping {}
+        transition grounded -> airborne when jumping
       }
     }"#,
     );

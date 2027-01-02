@@ -12,7 +12,7 @@ fn timeout_exposes_an_elapsed_event() {
           layer request {
             state visible initial { opacity: 1 }
             state idle { opacity: 0 }
-            on expired { transition visible -> idle {} }
+            on expired { transition visible -> idle }
           }
         }"#,
     );

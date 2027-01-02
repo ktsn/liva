@@ -141,6 +141,7 @@ fn items(
     #[derive(Clone, Copy, PartialEq)]
     enum Item {
         Block,
+        BodylessTransition,
         Declaration,
         Let,
     }
@@ -164,6 +165,8 @@ fn items(
         }
 
         let item = match node.kind() {
+            // A bodyless transition has only a header. Even an empty block has braces.
+            Kind::Block if node.children_with_tokens().nth(1).is_none() => Item::BodylessTransition,
             Kind::Block => Item::Block,
             Kind::Declaration => Item::Declaration,
             Kind::Let if Motion::cast(parent.clone()).is_some() => Item::Let,
@@ -229,6 +232,23 @@ fn items(
                 output.push_str(newline);
                 output.push_str(&indent);
                 output.push('}');
+            }
+            Item::BodylessTransition => {
+                let transition =
+                    Transition::cast(node.clone()).ok_or(SkipReason::Unsupported(Kind::Block))?;
+                let header = transition.header_node().unwrap();
+
+                // Without the semicolon these keywords can continue the header
+                // across blank lines unless a guard already ended the header.
+                if transition.condition().is_none()
+                    && node
+                        .next_sibling()
+                        .and_then(|next| next.first_token())
+                        .is_some_and(|token| matches!(token.text(), "when" | "initial"))
+                {
+                    return Err(SkipReason::Unsupported(Kind::Block));
+                }
+                output.push_str(header.text().trim_end());
             }
             Item::Declaration
                 if depth > 0

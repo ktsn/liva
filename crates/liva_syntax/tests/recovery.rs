@@ -244,7 +244,7 @@ fn wildcard_recovery_keeps_the_declaration_after_an_unclosed_guard() {
             state idle initial {}
             state active {}
             transition idle -> active when (
-            transition * /* wildcard */ -> idle when true {}
+            transition * /* wildcard */ -> idle when true
         }
     }";
 
@@ -260,7 +260,7 @@ fn wildcard_recovery_keeps_the_declaration_after_an_unclosed_guard() {
     assert_eq!(transitions.len(), 2);
     assert_eq!(
         transitions[1].text().trim(),
-        "transition * /* wildcard */ -> idle when true {}"
+        "transition * /* wildcard */ -> idle when true"
     );
 }
 

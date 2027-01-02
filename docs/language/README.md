@@ -116,10 +116,10 @@ motion walk(scale: number, jumping: boolean) {
     state airborne {
       let jumpHeight = height * 1.2
       sprite { translate: 0 ${-jumpHeight}px }
-      transition -> grounded when !jumping {}
+      transition -> grounded when !jumping
     }
 
-    transition grounded -> airborne when jumping {}
+    transition grounded -> airborne when jumping
   }
 }
 ```

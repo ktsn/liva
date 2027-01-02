@@ -244,16 +244,25 @@ fn ensure_typed_property(
 
     let transition = mapping(compiled, &transition_path, "block")?;
 
-    insert(source, transition, &target)
+    let node = mapped_syntax(source, transition)?;
+    if node.children_with_tokens().nth(1).is_some() {
+        return insert(source, transition, &target);
+    }
+
+    // A bodyless transition has only a header. Insert before trailing comments.
+    let mut result = source.to_string();
+    let end = liva_syntax::ast::significant_range(&node).end;
+    result.insert_str(end, &format!(" {{ {target} }}"));
+    Ok(result)
 }
 
-fn property_syntax(source: &str, field: &Mapping) -> Result<liva_syntax::SyntaxNode, String> {
+fn mapped_syntax(source: &str, field: &Mapping) -> Result<liva_syntax::SyntaxNode, String> {
     liva_syntax::parse(source)
         .root
         .syntax()
         .descendants()
         .find(|node| node.range() == field.range)
-        .ok_or_else(|| "Unknown property declaration".into())
+        .ok_or_else(|| "Unknown declaration".into())
 }
 
 fn edit_typed_timing(
@@ -273,7 +282,7 @@ fn edit_typed_timing(
     };
     let current = compile(&prepared, true);
     let field = mapping(&current, path, "block")?;
-    let node = property_syntax(&prepared, field)?;
+    let node = mapped_syntax(&prepared, field)?;
 
     if liva_syntax::ast::Property::cast(node.clone())
         .is_some_and(|property| property.is_attachment())
@@ -333,7 +342,7 @@ fn prepare_typed_track(mut current: EditResult, path: &str) -> Result<EditResult
 
     let prepared = &current.source;
     let field = mapping(&current.compilation, path, "block")?;
-    let node = property_syntax(prepared, field)?;
+    let node = mapped_syntax(prepared, field)?;
 
     if liva_syntax::ast::Property::cast(node.clone())
         .is_some_and(|property| property.is_attachment())
@@ -381,7 +390,7 @@ fn remove_frame(current: EditResult, path: &str) -> Result<EditResult, String> {
     // ordinary declaration, whereas directional and lifecycle tracks inherit.
     if offset == "1" && address::destination(track).is_err() {
         let block = mapping(&current.compilation, track, "block")?;
-        let property = liva_syntax::ast::PropertyBlock::cast(property_syntax(&source, block)?)
+        let property = liva_syntax::ast::PropertyBlock::cast(mapped_syntax(&source, block)?)
             .ok_or("Expected a keyframe track")?;
         if property.keyframes().count() != 1 {
             return Err("A style keyframe track requires a 100% destination".into());
@@ -433,7 +442,7 @@ fn grouped_source(
         .as_ref()
         .and_then(|path| mapping(compiled, path, "block").ok())
         .or_else(|| mapping(compiled, &target_path, "block").ok())?;
-    let node = property_syntax(source, field).ok()?;
+    let node = mapped_syntax(source, field).ok()?;
     node.ancestors()
         .find_map(liva_syntax::ast::Target::cast)
         .filter(|target| target.references().len() > 1)
@@ -541,7 +550,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
         if matches!(edit, Edit::Easing { value: None, .. })
             && address::has_frame(path)
             && mapping(compiled, path, "block").is_ok_and(|field| {
-                property_syntax(current, field)
+                mapped_syntax(current, field)
                     .is_ok_and(|node| node.kind() == liva_syntax::Kind::Declaration)
             })
             && mapping(compiled, &address::decorator(path, "easing"), "block").is_err()
@@ -652,7 +661,7 @@ pub fn apply_edits(source: &str, edits: &[Edit]) -> Result<EditResult, String> {
             Edit::Easing { path, value } => {
                 let frame = mapping(compiled, path, "block")?;
                 if !address::has_frame(path)
-                    || property_syntax(current, frame)?.kind() != liva_syntax::Kind::Declaration
+                    || mapped_syntax(current, frame)?.kind() != liva_syntax::Kind::Declaration
                 {
                     return Err("Segment easing belongs to a keyframe".into());
                 }

@@ -45,12 +45,12 @@ const local = `state idle initial {
   let enabled = ready
   on pointer.release {
     let canMove = enabled
-    transition -> moving when canMove {}
+    transition -> moving when canMove
     event released
     event accepted when canMove
   }
 }`
-const shared = 'transition idle, moving -> resting when true {}'
+const shared = 'transition idle, moving -> resting when true'
 
 for (const [declarations, expected] of [
   [[shared, local], 'moving'],

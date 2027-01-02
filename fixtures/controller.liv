@@ -9,8 +9,8 @@ motion controller {
     state closed initial {}
     state open { translate: 96px 0 }
     on pointer.release {
-      transition closed -> open when projected > 48 {}
-      transition open -> closed when projected <= 48 {}
+      transition closed -> open when projected > 48
+      transition open -> closed when projected <= 48
     }
   }
 

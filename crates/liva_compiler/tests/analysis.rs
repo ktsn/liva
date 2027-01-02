@@ -126,7 +126,7 @@ fn layer_guards_and_decorators_expose_expression_types_at_source_offsets() {
       layer workflow {
         state idle initial {}
         state busy {}
-        transition idle -> busy when active {}
+        transition idle -> busy when active
       }
     }"#;
     let found = hovers(source);
@@ -135,7 +135,7 @@ fn layer_guards_and_decorators_expose_expression_types_at_source_offsets() {
         ("duration,", "duration: number"),
         ("curve)", "curve: easing"),
         ("active { body", "active: boolean"),
-        ("active {}", "active: boolean"),
+        ("active\n", "active: boolean"),
     ] {
         let offset = source.find(text).unwrap();
 
@@ -285,7 +285,7 @@ fn adjacent_states_do_not_inherit_sibling_bindings() {
     let source = "motion test(xval: boolean) { layer base {
         state a initial { let xval = 1 }state b {
             let y = true
-            transition -> a when xval && y {}
+            transition -> a when xval && y
         }
     } }";
     let offset = source.rfind("xval").unwrap();
@@ -452,5 +452,46 @@ fn empty_timing_decorators_offer_local_names_after_whitespace() {
                 .iter()
                 .any(|item| item.label == "quick" && item.detail == "timing")
         );
+    }
+}
+
+#[test]
+fn multiline_track_arguments_keep_completions_and_the_next_frame() {
+    use liva_compiler::analysis::completions;
+
+    for timing in [
+        "@tween(\nduration: localDuration",
+        "@tween(easing: easeOut,\r\nduration: localDuration",
+        "40%: 0 @cubicBezier(\nx1: d, y1: 0, x2: 1, y2: 1",
+    ] {
+        for closing in ["", ")"] {
+            let source = format!(
+                "motion m {{ layer a {{ let d = 0; let localDuration = 100; opacity ~> {{ {timing}{closing}\n100%: 1 }} }} }}"
+            );
+            let compiled = liva_compiler::compile(&source, false);
+
+            if closing.is_empty() {
+                assert_eq!(compiled.diagnostics.len(), 1, "{:?}", compiled.diagnostics);
+                assert!(
+                    compiled.diagnostics[0]
+                        .message
+                        .contains("closing call parenthesis")
+                );
+            } else {
+                assert!(
+                    compiled.diagnostics.is_empty(),
+                    "{:?}",
+                    compiled.diagnostics
+                );
+            }
+
+            let argument = source.lines().nth(1).unwrap();
+            let offset = source.find(argument).unwrap() + argument.find(": ").unwrap() + 2;
+            assert!(
+                completions(&source, offset)
+                    .iter()
+                    .any(|item| item.label == "localDuration" && item.detail == "number")
+            );
+        }
     }
 }

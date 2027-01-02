@@ -37,12 +37,12 @@ motion button {
     state idle initial {}
 //             ^ keyword
     state busy {
-      transition -> idle when false {}
+      transition -> idle when false
 //    ^ keyword
     }
-    transition idle, busy -> busy when true {}
+    transition idle, busy -> busy when true
 //  ^ keyword
-    transition * -> idle when false {}
+    transition * -> idle when false
 //  ^ keyword
   }
   enter { body { opacity: 0 } }
@@ -89,7 +89,7 @@ motion swipe {
     state open {}
     on pointer.release {
 //  ^^ keyword
-      transition closed -> open when movement.value.x > 48 {}
+      transition closed -> open when movement.value.x > 48
 //    ^ keyword
     }
     translate := movement

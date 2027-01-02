@@ -70,7 +70,7 @@ describe('compiled feature imports', () => {
         layer ready {
           state waiting initial {}
           state done { opacity: 1 }
-          on timer.elapsed { transition waiting -> done when active && ui.hover {} }
+          on timer.elapsed { transition waiting -> done when active && ui.hover }
         }
       }
     `)

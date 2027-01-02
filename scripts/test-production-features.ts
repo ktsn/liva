@@ -119,7 +119,7 @@ const variants: Record<string, Variant> = {
       layer complete {
         state waiting initial {}
         state done { button { opacity: 1 } }
-        on timer.elapsed { transition waiting -> done when active && ui.hover {} }
+        on timer.elapsed { transition waiting -> done when active && ui.hover }
       }
     }`,
     includes: [

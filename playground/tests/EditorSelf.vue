@@ -35,7 +35,7 @@ motion rooted(active: boolean) {
       opacity ~> {}
       self { @tween(duration: 200, easing: linear); scale ~> {} }
     }
-    transition on -> off when !active {}
+    transition on -> off when !active
   }
 
   enter {

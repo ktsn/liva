@@ -104,7 +104,7 @@ motion swipe {
     state closed initial {
       on pointer.release {
         let far = pointer.offset.x > 80
-        transition -> open when far {}
+        transition -> open when far
         event released
         event opened when far
       }

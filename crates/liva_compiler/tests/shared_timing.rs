@@ -140,3 +140,42 @@ fn standalone_timing_has_one_owner_regardless_of_declaration_order() {
 
     assert!(outputs.windows(2).all(|pair| pair[0] == pair[1]));
 }
+
+#[test]
+fn optional_transition_bodies_preserve_timing_ownership() {
+    for separator in [";", "\n", "\r\n"] {
+        for body in ["", " {}", "\n{ @instant }"] {
+            let source = format!(
+                "motion demo {{ layer base {{ state a initial {{}} state b {{}}
+                 transition a -> b when true{body}{separator}@tween(duration: 150)
+                 transition b -> a when false }} }}"
+            );
+            let compiled = valid(&source);
+            let layer = &compiled.definitions[0].layers[0];
+
+            assert!(layer.timing_expression.is_some());
+            assert_eq!(layer.transitions.len(), 2);
+            assert_eq!(
+                layer.transitions[0].transition.timing_expression.is_some(),
+                body.contains("@instant")
+            );
+            assert!(layer.transitions[1].transition.timing_expression.is_none());
+        }
+    }
+}
+
+#[test]
+fn transition_timing_is_invalid_outside_the_body_on_the_same_line() {
+    for header in [
+        "@instant transition a -> b when true",
+        "transition a -> b @instant when true",
+        "transition a -> b when true @instant",
+        "transition a -> b when true @instant {}",
+    ] {
+        let source = format!(
+            "motion demo {{ layer base {{ state a initial {{}} state b {{}} {header} }} }}"
+        );
+
+        assert!(!compile(&source, true).diagnostics.is_empty(), "{header}");
+    }
+}

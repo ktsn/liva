@@ -404,25 +404,25 @@ motion bottomSheet(command: number, frameHeight: number) {
       sheet { inset-block-start: ${expandedY}px }
     }
 
-    transition closed -> half when !pointer.active && command == 1 {}
-    transition closed -> expanded when !pointer.active && command == 2 {}
-    transition half -> closed when !pointer.active && command == 0 {}
-    transition half -> expanded when !pointer.active && command == 2 {}
-    transition expanded -> closed when !pointer.active && command == 0 {}
-    transition expanded -> half when !pointer.active && command == 1 {}
+    transition closed -> half when !pointer.active && command == 1
+    transition closed -> expanded when !pointer.active && command == 2
+    transition half -> closed when !pointer.active && command == 0
+    transition half -> expanded when !pointer.active && command == 2
+    transition expanded -> closed when !pointer.active && command == 0
+    transition expanded -> half when !pointer.active && command == 1
 
     // Candidates overlap deliberately: the last eligible transition wins, so
     // exact midpoint ties choose the more open state, including fast skips.
     on pointer.release {
-      transition closed -> closed {}
-      transition closed -> half when projectedY <= closedMidpoint {}
-      transition closed -> expanded when projectedY <= expandedMidpoint {}
-      transition half -> closed {}
-      transition half -> half when projectedY <= closedMidpoint {}
-      transition half -> expanded when projectedY <= expandedMidpoint {}
-      transition expanded -> closed {}
-      transition expanded -> half when projectedY <= closedMidpoint {}
-      transition expanded -> expanded when projectedY <= expandedMidpoint {}
+      transition closed -> closed
+      transition closed -> half when projectedY <= closedMidpoint
+      transition closed -> expanded when projectedY <= expandedMidpoint
+      transition half -> closed
+      transition half -> half when projectedY <= closedMidpoint
+      transition half -> expanded when projectedY <= expandedMidpoint
+      transition expanded -> closed
+      transition expanded -> half when projectedY <= closedMidpoint
+      transition expanded -> expanded when projectedY <= expandedMidpoint
     }
   }
 

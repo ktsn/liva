@@ -347,10 +347,10 @@ fn track_conversion_keeps_value_timing_inside_the_track() {
 #[test]
 fn shared_and_local_transitions_are_edited_by_declaration_index() {
     let source = "motion sample { layer machine {
-        state idle initial { opacity: 1; transition -> loading when false {} }
+        state idle initial { opacity: 1; transition -> loading when false }
         state loading {}
         state done {}
-        transition idle, loading -> done when false {}
+        transition idle, loading -> done when false // keep
     } }";
 
     let result = apply_edits(
@@ -364,6 +364,7 @@ fn shared_and_local_transitions_are_edited_by_declaration_index() {
 
     let transitions = &result.compilation.definitions[0].layers[0].transitions;
 
+    assert!(result.source.contains("} // keep"));
     assert_eq!(transitions.len(), 2);
     assert!(transitions[0].transition.targets.is_empty());
     assert!(
@@ -402,7 +403,7 @@ fn deleting_the_last_directional_frame_restores_implicit_endpoints() {
         (
             "layer/base/transition/0",
             format!(
-                "motion sample(amount: number) {{ layer base {{ {common} state a initial {{}} state b {{}} transition a -> b when false {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} transition b -> a when false {{}} }} }}"
+                "motion sample(amount: number) {{ layer base {{ {common} state a initial {{}} state b {{}} transition a -> b when false {{ body {{ opacity ~> {{ 100%: ${{amount}} }} }} }} transition b -> a when false }} }}"
             ),
         ),
         (

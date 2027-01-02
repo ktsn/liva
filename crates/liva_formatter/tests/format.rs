@@ -634,7 +634,7 @@ fn formats_named_targets_in_layer_states() {
 
 #[test]
 fn formats_layer_states_without_indenting_following_siblings() {
-    let source = "motion a{layer base{state off initial{\n\n}state on{ opacity:.75;translate:1px  2px;}transition off -> on when true {};transition on -> off when false {};state other{}scale:1;}layer next{color:red}}";
+    let source = "motion a{layer base{state off initial{\n\n}state on{ opacity:.75;translate:1px  2px;}transition off -> on when true;transition on -> off when false;state other{}scale:1;}layer next{color:red}}";
     let expected = "motion a {
   layer base {
     state off initial {
@@ -645,11 +645,8 @@ fn formats_layer_states_without_indenting_following_siblings() {
       translate: 1px  2px
     }
 
-    transition off -> on when true {
-    }
-
-    transition on -> off when false {
-    }
+    transition off -> on when true
+    transition on -> off when false
 
     state other {
     }
@@ -778,7 +775,7 @@ fn formats_unguarded_directional_layer_blocks_without_changing_diagnostics() {
 
 #[test]
 fn formats_targets_in_guarded_directional_transitions() {
-    let source = "motion a(x: number){layer base{state off initial{icon{opacity:0;scale:1}label{opacity:0}opacity:0}state on{}\ntransition off -> on when x  >  0{icon{opacity:.75;scale:${x  +  1}  2;}label{}opacity:1;}transition on -> off when false {};}}";
+    let source = "motion a(x: number){layer base{state off initial{icon{opacity:0;scale:1}label{opacity:0}opacity:0}state on{}\ntransition off -> on when x  >  0{icon{opacity:.75;scale:${x  +  1}  2;}label{}opacity:1;}transition on -> off when false;}}";
     let expected = "motion a(x: number) {
   layer base {
     state off initial {
@@ -809,8 +806,7 @@ fn formats_targets_in_guarded_directional_transitions() {
       opacity: 1
     }
 
-    transition on -> off when false {
-    }
+    transition on -> off when false
   }
 }";
 
@@ -830,7 +826,7 @@ fn formats_targets_in_guarded_directional_transitions() {
 
 #[test]
 fn formats_guarded_layer_transition_blocks_between_siblings() {
-    let source = "motion a(x: number){layer base{state off initial{opacity:0;scale:1}state on{}transition off -> on when x  >  0{ opacity:.75;scale:${x  +  1}  2;}transition on -> off when x < 0{ }transition * -> off when false {};scale:1;}layer next{color:red}}";
+    let source = "motion a(x: number){layer base{state off initial{opacity:0;scale:1}state on{}transition off -> on when x  >  0{ opacity:.75;scale:${x  +  1}  2;}transition on -> off when x < 0{ }transition * -> off when false;scale:1;}layer next{color:red}}";
     let expected = "motion a(x: number) {
   layer base {
     state off initial {
@@ -849,8 +845,7 @@ fn formats_guarded_layer_transition_blocks_between_siblings() {
     transition on -> off when x < 0 {
     }
 
-    transition * -> off when false {
-    }
+    transition * -> off when false
 
     scale: 1
   }
@@ -983,6 +978,59 @@ fn formats_empty_layout_tracks_in_directional_transitions() {
 }
 
 #[test]
+fn bodyless_transitions_leave_following_items_at_their_original_depth() {
+    let source = "motion slide(x: number){layer base{opacity:1;transition idle -> on when x  >  0  ;transition * -> idle;scale:2;--a:fn(a;b)}layer next{color:red}}";
+    let expected = "motion slide(x: number) {
+  layer base {
+    opacity: 1
+
+    transition idle -> on when x  >  0
+    transition * -> idle
+
+    scale: 2
+    --a: fn(a;b)
+  }
+
+  layer next {
+    color: red
+  }
+}";
+
+    check(source, expected);
+    check(
+        "motion a{transition idle -> on;layer b{transition on -> idle}}\r\n",
+        "motion a {\r\n  transition idle -> on\r\n\r\n  layer b {\r\n    transition on -> idle\r\n  }\r\n}\r\n",
+    );
+}
+
+#[test]
+fn collapses_blank_lines_in_transition_runs_and_at_parent_edges() {
+    check(
+        "\n\nmotion a{\n\ntransition a -> b\n\n\ntransition b -> c;layer base{\n\ntransition * -> a\n\n}transition c -> a\n\ntransition a -> c\n\n}\n\n",
+        "motion a {
+  transition a -> b
+  transition b -> c
+
+  layer base {
+    transition * -> a
+  }
+
+  transition c -> a
+  transition a -> c
+}
+",
+    );
+}
+
+#[test]
+fn a_guard_ends_the_header_before_keyword_named_properties() {
+    check(
+        "motion a{layer b{transition idle -> on when true;initial:1;transition on -> idle when false;when:2}}",
+        "motion a {\n  layer b {\n    transition idle -> on when true\n\n    initial: 1\n\n    transition on -> idle when false\n\n    when: 2\n  }\n}",
+    );
+}
+
+#[test]
 fn keeps_css_and_expression_interiors_and_line_endings() {
     let source = r#"motion slide(x: number){layer base when x  >  0{translate:${x  +  2}px  0;--a:var(
   --fallback,  red);content:"😀 // /* */ ; }";background:url("https://example.com")}}
@@ -1106,7 +1154,7 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{state off{transition -> on {}}}}",
+            "motion a{layer b{state off{transition -> on}}}",
             "unsupported",
         ),
         ("motion a{layer b{state off{/* keep */}}}", "comment"),
@@ -1171,8 +1219,16 @@ fn skips_the_entire_document_with_a_reason() {
             "comment",
         ),
         (
-            "motion a{layer b{transition idle -> on /* note */ {}}}",
+            "motion a{layer b{transition idle -> on /* note */}}",
             "comment",
+        ),
+        (
+            "motion a{layer b{transition idle -> on;when:1}}",
+            "unsupported",
+        ),
+        (
+            "motion a{layer b{transition idle -> on;initial:1}}",
+            "unsupported",
         ),
         ("motion a{layer b{icon{opacity ~> {}}}}", "unsupported"),
         (

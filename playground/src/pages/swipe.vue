@@ -128,11 +128,11 @@ motion swipeItem(outside: boolean) {
     state open { body { translate: 96px 0 } }
 
     on pointer.release {
-      transition closed -> open when projectedX >= 48 && projectedX <= 120 {}
-      transition open -> closed when projectedX < 48 {}
+      transition closed -> open when projectedX >= 48 && projectedX <= 120
+      transition open -> closed when projectedX < 48
     }
 
-    transition open -> closed when outside {}
+    transition open -> closed when outside
   }
 
   layer dragging when pointer.active {

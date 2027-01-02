@@ -114,9 +114,9 @@ describe('generated playback program', () => {
         state airborne {
           let jumpHeight = height / scale
           scale: \${jumpHeight}
-          transition -> grounded when !jumping {}
+          transition -> grounded when !jumping
         }
-        transition grounded -> airborne when jumping {}
+        transition grounded -> airborne when jumping
       }
     }`,
       false,
@@ -161,7 +161,7 @@ describe('generated playback program', () => {
             let alias = done
             on (alias) {
               event landed
-              transition -> idle {}
+              transition -> idle
             }
           }
           state idle {}
@@ -453,7 +453,7 @@ describe('generated playback program', () => {
           on release {
             let height = math.random()
             event stepTaken when height == 0 && math.random() == 0
-            transition ready -> jumping when height == 0 && math.random() == 0 {}
+            transition ready -> jumping when height == 0 && math.random() == 0
           }
         }
       }`)
@@ -762,7 +762,7 @@ describe('generated playback program', () => {
         layer phase {
           state idle initial {
             scale: \${math.random(min: 1, max: 2)}
-            transition -> idle when reset {}
+            transition -> idle when reset
           }
         }
       }`,
@@ -818,8 +818,8 @@ describe('generated playback program', () => {
             let adjusted = height * scale
             translate: 0 \${adjusted}px
           }
-          transition grounded -> airborne when jump {}
-          transition airborne -> grounded when !jump {}
+          transition grounded -> airborne when jump
+          transition airborne -> grounded when !jump
         }
       }`,
         inputs,
@@ -864,7 +864,7 @@ describe('generated playback program', () => {
       layer active {
         state off initial { opacity: 0 }
         state on { opacity: 1 }
-        on ready { transition off -> on when enabled {} }
+        on ready { transition off -> on when enabled }
       }
     }`
     const { definitions, diagnostics } = compile(authored, false)
