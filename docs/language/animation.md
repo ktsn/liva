@@ -86,21 +86,6 @@ Here opacity and scale share the tween. Only x changes instantly.
 A top-level newline ends the value. Keep a property or keyframe decorator
 on the same line as its value.
 
-Timing expressions use the block's lexical scope, including later `let`
-bindings. In this example the guard reads the boolean parameter, while the
-tween reads the local number. Without a local binding, timing looks up the
-name in the enclosing scope. Parents and siblings cannot see a child's locals.
-
-```liva
-motion test(duration: boolean) {
-  layer base when duration {
-    @tween(duration: duration)
-    let duration = 100
-    opacity: 1
-  }
-}
-```
-
 Put timing after a property value to apply it to that property. A `$layout`
 selection uses the same placement.
 
