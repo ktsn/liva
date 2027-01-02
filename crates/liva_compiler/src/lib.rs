@@ -1434,12 +1434,24 @@ impl Compiler {
                     let mut events: BTreeMap<_, _> = layer.event_blocks().enumerate().filter_map(|(index, block)| {
                         let event = block.event_expression()?;
                         let scope = enclosing_scope(block.enclosing_state());
-                        match event.check(scope).and_then(|ty| {
-                            if ty == expression::Type::Event {
-                                event.to_output(scope)
-                            } else {
-                                Err(event.error("on requires an event-typed expression"))
+                        match event.check(scope).and_then(|ty| match ty {
+                            expression::Type::Finished => {
+                                // State-local and layer-level transitions share the same IR.
+                                // Bind before lowering removes their enclosing block.
+                                let mut path = vec![
+                                    expression::Name { text: "#finished".into() },
+                                    expression::Name { text: layer_name.clone() },
+                                ];
+                                if let Some(text) = block.enclosing_state().and_then(|state| state.name()) {
+                                    path.push(expression::Name { text });
+                                }
+
+                                Ok(expression::Expression {
+                                    kind: expression::ExpressionKind::Reference { path },
+                                })
                             }
+                            expression::Type::Event => event.to_output(scope),
+                            _ => Err(event.error("on requires an event-typed expression")),
                         }) {
                             Ok(event) => {
                                 let path = format!("{layer_path}/on/{index}");

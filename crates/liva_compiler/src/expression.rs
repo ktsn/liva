@@ -30,6 +30,9 @@ pub enum Type {
     Easing,
     Target,
     Event,
+    /// An event whose address is supplied by the enclosing subscription.
+    /// Inference carries this identity through aliases and record members.
+    Finished,
     Controller(&'static [crate::builtins::Field]),
     Record(&'static [crate::builtins::Field]),
     // Aliases can embed the same inferred record in several enclosing objects.
@@ -158,6 +161,7 @@ impl Type {
     /// literals must supply exactly the declared record fields, in any order.
     pub fn is_assignable_to(&self, destination: &Self) -> bool {
         match (self, destination) {
+            (Self::Finished, Self::Event) => true,
             (Self::StringLiteral(_) | Self::StringUnion(_), Self::String) => true,
             (Self::StringLiteral(source), Self::StringLiteral(target)) => source == target,
             (Self::StringLiteral(source), Self::StringUnion(target)) => target.contains(source),
@@ -217,7 +221,7 @@ impl Type {
             Self::Timing => formatter.write_str("timing"),
             Self::Easing => formatter.write_str("easing"),
             Self::Target => formatter.write_str("target"),
-            Self::Event => formatter.write_str("event"),
+            Self::Event | Self::Finished => formatter.write_str("event"),
             Self::Controller(_) => formatter.write_str("controller"),
             Self::Record(_) | Self::Object(_) => {
                 formatter.write_str("{ ")?;

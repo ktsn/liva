@@ -203,6 +203,12 @@ impl Scope {
             return self.parent.as_ref().unwrap().output_name(name);
         }
 
+        if self.get(name).is_some_and(|symbol| {
+            symbol.declaration.is_none() && symbol.value_type() == Some(&Type::Finished)
+        }) {
+            return "#finished".into();
+        }
+
         self.qualify(name)
     }
 

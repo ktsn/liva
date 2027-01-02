@@ -432,7 +432,7 @@ export class BrowserExecutor {
     const tracker = facts.suspended ? undefined : this.#completions
     const batch = tracker && {
       completions: tracker,
-      instant: new Set<string>(),
+      instant: new Map<string, ResolvedTrack>(),
       stationary: new Array<ActiveTrack>(),
     }
 
@@ -508,8 +508,9 @@ export class BrowserExecutor {
           // Zero-duration tracks skip native expansion, but the same cascade
           // applies. One winning component is enough for a shorthand request.
           if (ownsAnyComponent(addresses, track.property)) {
-            batch.instant.add(
+            batch.instant.set(
               layerPropertyKey(track.target, track.sourceProperty ?? track.property),
+              track,
             )
           }
         }
@@ -533,7 +534,7 @@ export class BrowserExecutor {
     if (batch && this.environment) {
       const { completions, instant, stationary } = batch
 
-      completions.accept(changes, plan.cancel, instant, this.environment)
+      completions.accept(previous, next, changes, plan.cancel, instant, this.environment)
 
       for (const entry of stationary) {
         completions.finish(entry, this.environment)
@@ -602,6 +603,7 @@ export class BrowserExecutor {
 
   retireEffects(select: (entry: ActiveTrack) => boolean) {
     for (const entry of this.takeEffects(select)) {
+      this.#completions?.interrupt(entry)
       this.retainMotion(entry)
       entry.animation.cancel()
     }
@@ -1092,7 +1094,10 @@ export class BrowserExecutor {
       prepared,
       (entry) => this.#finishEffect(entry),
       this.report,
-      () => this.environment?.reconcileTransitions(),
+      (entry) => {
+        this.#completions?.interrupt(entry)
+        this.environment?.reconcileTransitions()
+      },
     )
     this.#hooks.afterEffectsStarted?.(prepared)
     this.#scheduleReferences()

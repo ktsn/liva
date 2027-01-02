@@ -151,3 +151,43 @@ fn completion_candidates_must_be_valid_expression_members() {
         ["background-color"]
     );
 }
+
+#[test]
+fn finished_binds_at_each_subscription_and_accepts_shadowing() {
+    let result = valid(
+        r#"motion step {
+            let done = (finished)
+            layer pose {
+                state moving initial {
+                    let again = done
+                    on again { transition -> idle; event arrived }
+                }
+                state idle {}
+                on done { transition moving -> idle; event settled }
+                on finished { event direct }
+            }
+            layer other {
+                let finished = self.opacity.finished
+                opacity: 1 @instant
+                on finished { event faded }
+            }
+        }"#,
+    );
+    let layers = &result.definitions[0].layers;
+    let layer = &layers[0];
+
+    assert_eq!(
+        layer.transitions[0].event.as_ref(),
+        Some(&layer.occurrences[0].event)
+    );
+    assert_eq!(
+        layer.transitions[1].event.as_ref(),
+        Some(&layer.occurrences[1].event)
+    );
+    assert_eq!(layer.occurrences[1].event, layer.occurrences[2].event);
+    assert_ne!(layer.occurrences[0].event, layer.occurrences[1].event);
+    assert_eq!(
+        layers[1].occurrences[0].event,
+        liva_compiler::expression::parse("self.opacity.finished").unwrap()
+    );
+}

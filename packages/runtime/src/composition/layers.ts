@@ -119,6 +119,8 @@ function resolvedTransition(
 }
 
 export interface LayerResolution extends LayerLayoutResolution {
+  /** Self-transitions start a new state lifetime even without directional playback. */
+  readonly reentered?: ReadonlySet<string>
   /** Names selected by this occurrence, dispatched once after presentation succeeds. */
   readonly outgoing?: readonly string[]
   /** Ordinary declarations before controller CSS/fallback formatting; retained by reference. */
@@ -445,6 +447,7 @@ export function resolveLayers(
   const transitions = new Map<string, GuardedTransition>()
   const selection: LayerSelection[] = []
   let outgoing: string[] | undefined
+  let reentered: Set<string> | undefined
   const capturedInputs = new Map<string, VariableValues>()
 
   for (const layer of definition.layers) {
@@ -500,12 +503,17 @@ export function resolveLayers(
 
     if (selected) {
       transitions.set(layer.name, selected)
+
+      if (state === source) {
+        reentered ??= new Set()
+        reentered.add(layer.name)
+      }
     }
 
     selection.push({ layer, state })
   }
 
-  return resolveSelection(
+  const resolved = resolveSelection(
     selection,
     activeLayers,
     states,
@@ -522,6 +530,8 @@ export function resolveLayers(
       }
     },
   )
+
+  return reentered ? { ...resolved, reentered } : resolved
 }
 
 function resolveSelection(

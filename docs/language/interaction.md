@@ -318,3 +318,56 @@ when the endpoints match. Unchanged declarations do not request playback again.
 A replacement request supersedes the previous one. Cancellation, target
 replacement, and disposal discard pending completions. Each property finishes
 independently, so a handler does not wait for other properties or targets.
+
+### State and layer completion
+
+Use `on finished` to wait for all outstanding playback in one state or layer.
+For example, a card can signal when its closing animation lands, even if its
+duration changes.
+
+```liva
+motion card(open: boolean, duration: number) {
+  let done = finished
+
+  layer visibility {
+    state opened initial { opacity: 1 }
+    state closing {
+      opacity: 0 @tween(duration: duration)
+      on done {
+        transition -> closed
+        event landed
+      }
+    }
+    state closed { opacity: 0 }
+
+    transition opened -> closing when !open
+    transition closing -> opened when open
+    transition closed -> opened when open
+  }
+}
+```
+
+`finished` is a built-in event value. The location of the `on` block sets the
+scope, even when you use an alias. Here `on done` waits for properties declared
+in `closing`. An `on done` directly in `visibility` would also wait for the
+layer's common properties. Each motion instance tracks its own winning CSS
+declarations across targets. A [property completion](#property-completion)
+still fires independently.
+
+Each new playback request joins the outstanding group. When the last tween
+ends or spring settles, the group emits once. A later batch can finish again
+in the same state. Retargeting replaces the old request. Reopening the card
+leaves `closing` and discards its pending event. Cancellation, target replacement
+and disposal never count as completion.
+
+An empty state, an unchanged update, or a CSS change without effective timing
+makes no request. Use `@instant` or a zero-duration tween for an immediate
+request. It finishes after the update commits and still waits for any other
+playback in the group. [Reduced motion](layers.md#motion-preferences) keeps
+authored timing unless your application selects a shorter duration.
+
+Use `timeout()` for a fixed delay. Use [enter and leave](vue.md#enter-and-leave)
+for DOM removal or hiding. Update application data when the action occurs,
+even if visual follow-up must wait. Avoid cycles that start new playback on
+every completion. The [event chain limit](vue.md#notify-on-each-occurrence)
+only stops immediate cycles.
