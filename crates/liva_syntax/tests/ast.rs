@@ -1,7 +1,7 @@
 use liva_syntax::{
     ast::{
-        AstNode, HasHeader, HasItems, HasValue, Motion, MotionItem, Property, State, Target,
-        Transition, TransitionSelector, expression::Expr,
+        AstNode, HasHeader, HasItems, HasValue, Motion, MotionItem, Property, PropertyBlock, State,
+        Target, Transition, TransitionSelector, expression::Expr,
     },
     parse,
 };
@@ -347,5 +347,68 @@ fn event_headers_distinguish_named_targets_from_event_expressions() {
             .header()
             .as_deref(),
         Some("on")
+    );
+}
+
+#[test]
+fn incomplete_interpolation_keeps_transition_classification_and_child_scope() {
+    let source = "motion m { layer b { state s { transition ${ /* -> */ { x {} } } } }";
+    let parsed = parse(source);
+    assert_eq!(parsed.root.text(), source);
+
+    let transition = parsed
+        .root
+        .syntax()
+        .descendants()
+        .find_map(Transition::cast)
+        .unwrap();
+    assert_eq!(transition.targets().next().unwrap().header().unwrap(), "x");
+
+    let errors: Vec<_> = parsed
+        .diagnostics
+        .iter()
+        .map(|d| (d.code.as_str(), &source[d.range.start..d.range.end]))
+        .collect();
+    assert_eq!(errors, [("syntax.name", "transition ${ /* -> */ ")]);
+}
+
+#[test]
+fn dangling_track_marker_changes_the_enclosing_block_and_earlier_child_diagnostics() {
+    let source = "motion m { layer l { state, b { y ~> {} bad header {} x ~> } } }";
+    let parsed = parse(source);
+    assert_eq!(parsed.root.text(), source);
+
+    let layer = parsed
+        .root
+        .motions()
+        .next()
+        .unwrap()
+        .layers()
+        .next()
+        .unwrap();
+    let block = layer.blocks().next().unwrap();
+    assert!(PropertyBlock::cast(block.syntax().clone()).is_some());
+    assert!(layer.targets().next().is_none());
+
+    let errors: Vec<_> = parsed
+        .diagnostics
+        .iter()
+        .map(|d| (d.code.as_str(), &source[d.range.start..d.range.end]))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            ("syntax.expected", "}"),
+            ("syntax.name", "state, b "),
+            ("syntax.name", "y "),
+            ("syntax.name", "bad header "),
+        ]
+    );
+    assert!(
+        parsed
+            .diagnostics
+            .iter()
+            .skip(1)
+            .all(|d| d.message == "Invalid block header or identifier")
     );
 }

@@ -17,28 +17,119 @@ macro_rules! node {
     };
 }
 
-fn block_depth(node: &SyntaxNode) -> usize {
-    node.ancestors()
-        .skip(1)
-        .filter(|node| node.kind() == Kind::Block)
-        .count()
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Role {
+    Document,
+    Motion,
+    Layer,
+    State,
+    Handler,
+    Transition,
+    TargetOrTrack,
+    Other,
+}
+
+impl Role {
+    pub(crate) fn accepts_targets(self) -> bool {
+        matches!(self, Self::Layer | Self::State | Self::Transition)
+    }
+
+    // Test the child before looking at any enclosing header. Most blocks
+    // inspected by a typed iterator are not candidates for the requested view.
+    fn declaration(
+        text: &str,
+        condition: bool,
+        requested: Option<Self>,
+        parent: impl Fn(Self) -> bool,
+    ) -> Self {
+        use Role::*;
+        let keyword = text.split_whitespace().next();
+        let role = match keyword {
+            Some("on") if condition => Handler,
+            Some("layer") => Layer,
+            Some("state") => State,
+            Some("transition" | "enter" | "leave") => Transition,
+            _ => return Other,
+        };
+        if requested.is_some_and(|expected| expected != role) {
+            return Other;
+        }
+        match role {
+            Handler => Handler,
+            Layer if parent(Motion) => Layer,
+            State if parent(Motion) || parent(Layer) => State,
+            Transition
+                if parent(Motion)
+                    || parent(Layer)
+                    || parent(Handler)
+                    || (keyword == Some("transition") && text.contains("->") && parent(State)) =>
+            {
+                Transition
+            }
+            _ => Other,
+        }
+    }
+
+    pub(crate) fn child(self, text: &str, list: bool, condition: bool) -> Self {
+        let declaration = if list {
+            Self::Other
+        } else {
+            Self::declaration(text, condition, None, |role| role == self)
+        };
+        match declaration {
+            Self::Other if self == Self::Document => Self::Motion,
+            Self::Other if self.accepts_targets() => Self::TargetOrTrack,
+            role => role,
+        }
+    }
+}
+
+fn declaration(node: &SyntaxNode, requested: Option<Role>) -> Role {
+    if node.kind() != Kind::Block {
+        return Role::Other;
+    }
+    // A state-named target may query its enclosing state once per sibling.
+    // Reject impossible layer positions before reading that shared header.
+    if requested == Some(Role::Layer) && node.parent().and_then(Motion::cast).is_none() {
+        return Role::Other;
+    }
+    let Some(header) = node.child::<Header>() else {
+        return Role::Other;
+    };
+    if is_list(&header) {
+        return Role::Other;
+    }
+    Role::declaration(
+        &header.semantic_text(),
+        header.child::<Condition>().is_some(),
+        requested,
+        |role| {
+            node.parent().is_some_and(|parent| match role {
+                Role::Motion => Motion::cast(parent).is_some(),
+                _ => is_declaration(&parent, role),
+            })
+        },
+    )
+}
+
+fn is_declaration(node: &SyntaxNode, role: Role) -> bool {
+    declaration(node, Some(role)) == role
+}
+
+fn is_list(header: &Header) -> bool {
+    header
+        .syntax()
+        .children_with_tokens()
+        .filter_map(|item| item.into_token())
+        .filter(|token| token.kind() != Kind::Trivia)
+        .nth(1)
+        .is_some_and(|token| token.text() == ",")
 }
 
 fn keyword(node: &SyntaxNode, word: &str) -> bool {
-    node.kind() == Kind::Block
-        && node
-            .children()
-            .find(|node| node.kind() == Kind::Header)
-            .is_some_and(|header| {
-                // A list is a target header even when its first member spells a keyword.
-                !header
-                    .children_with_tokens()
-                    .filter_map(|item| item.into_token())
-                    .filter(|token| token.kind() != Kind::Trivia)
-                    .nth(1)
-                    .is_some_and(|token| token.text() == ",")
-                    && header.semantic_text().split_whitespace().next() == Some(word)
-            })
+    node.child::<Header>().is_some_and(|header| {
+        !is_list(&header) && header.semantic_text().split_whitespace().next() == Some(word)
+    })
 }
 
 node!(Document, |n: &SyntaxNode| n.kind() == Kind::Document);
@@ -46,41 +137,21 @@ node!(Block, |n: &SyntaxNode| n.kind() == Kind::Block);
 // Top-level blocks retain the Motion view even when their header is incomplete.
 node!(Motion, |n: &SyntaxNode| n.kind() == Kind::Block
     && n.parent().is_some_and(|p| p.kind() == Kind::Document));
-node!(Layer, |n: &SyntaxNode| block_depth(n) == 1
-    && keyword(n, "layer"));
-node!(State, |n: &SyntaxNode| keyword(n, "state")
-    && (block_depth(n) == 1
-        || n.parent()
-            .is_some_and(|parent| Layer::cast(parent).is_some())));
-// A bare `on { ... }` remains a named target; an event header has a parsed condition.
-node!(OnBlock, |n: &SyntaxNode| keyword(n, "on")
-    && n.child::<Header>().is_some_and(|header| header
-        .child::<Condition>()
-        .is_some()));
-node!(Transition, |n: &SyntaxNode| {
-    if !(keyword(n, "transition") || keyword(n, "enter") || keyword(n, "leave")) {
-        return false;
-    }
-
-    block_depth(n) == 1
-        || n.parent().is_some_and(|parent| {
-            Layer::cast(parent.clone()).is_some() || OnBlock::cast(parent.clone()).is_some()
-            // Keep bare transition, enter and leave blocks available as state targets.
-            || (State::cast(parent).is_some() && keyword(n, "transition") &&
-                n.child::<Header>().is_some_and(|header| header.semantic_text().contains("->")))
-        })
-});
+node!(Layer, |n: &SyntaxNode| is_declaration(n, Role::Layer));
+node!(State, |n: &SyntaxNode| is_declaration(n, Role::State));
+node!(OnBlock, |n: &SyntaxNode| is_declaration(n, Role::Handler));
+node!(Transition, |n: &SyntaxNode| is_declaration(
+    n,
+    Role::Transition
+));
+// A dangling track marker can belong directly to the containing block during
+// recovery. Only the target view needs this check, never an ancestor's role.
 node!(Target, |n: &SyntaxNode| n.kind() == Kind::Block
     && PropertyBlock::cast(n.clone()).is_none()
-    && State::cast(n.clone()).is_none()
-    && OnBlock::cast(n.clone()).is_none()
-    && Transition::cast(n.clone()).is_none()
-    && n.parent().is_some_and(|parent| State::cast(
-        parent.clone()
-    )
-    .is_some()
-        || Layer::cast(parent.clone()).is_some()
-        || Transition::cast(parent).is_some()));
+    && declaration(n, None) == Role::Other
+    && n.parent().is_some_and(
+        |parent| declaration(&parent, None).accepts_targets()
+    ));
 node!(PropertyBlock, |n: &SyntaxNode| n.kind() == Kind::Block
     && n.children_with_tokens().any(|element| element
         .as_token()
@@ -154,18 +225,24 @@ impl Motion {
             }
         }
 
-        let text = before.trim();
-        let words: Vec<_> = text.split_whitespace().collect();
-        match words.as_slice() {
-            ["motion", name]
-                if crate::is_name(name) && parameter_lists <= 1 && after.trim().is_empty() =>
-            {
-                Some((*name).into())
-            }
-            _ => None,
-        }
+        motion_name(&before, parameter_lists, &after)
     }
+}
 
+pub(crate) fn motion_name(before: &str, parameter_lists: usize, after: &str) -> Option<String> {
+    let text = before.trim();
+    let words: Vec<_> = text.split_whitespace().collect();
+    match words.as_slice() {
+        ["motion", name]
+            if crate::is_name(name) && parameter_lists <= 1 && after.trim().is_empty() =>
+        {
+            Some((*name).into())
+        }
+        _ => None,
+    }
+}
+
+impl Motion {
     pub fn parameters(&self) -> impl Iterator<Item = Parameter> {
         self.header_node()
             .and_then(|header| header.child::<Parameters>())
@@ -513,26 +590,17 @@ impl Transition {
             ["enter"] => Some(TransitionSelector::Enter),
             ["leave"] => Some(TransitionSelector::Leave),
             ["transition", sources @ .., "->", to] if crate::is_name(to) => {
-                let from = match (self.enclosing_state(), sources) {
-                    (Some(state), []) => vec![state.name()?],
-                    (None, ["*"]) => vec!["*".into()],
-                    (None, [first, rest @ ..]) if crate::is_name(first) => {
-                        let mut names = vec![(*first).into()];
-
-                        for pair in rest.chunks(2) {
-                            let [",", name] = pair else { return None };
-                            if !crate::is_name(name) {
-                                return None;
-                            }
-
-                            names.push((*name).into());
-                        }
-
-                        names
-                    }
-                    _ => return None,
+                let from = if sources.is_empty() {
+                    vec![self.enclosing_state()?.name()?]
+                } else if self.enclosing_state().is_none() && valid_sources(sources) {
+                    sources
+                        .iter()
+                        .step_by(2)
+                        .map(|source| (*source).into())
+                        .collect()
+                } else {
+                    return None;
                 };
-
                 Some(TransitionSelector::Directional {
                     from,
                     to: (*to).into(),
@@ -540,6 +608,19 @@ impl Transition {
             }
             _ => None,
         }
+    }
+}
+
+pub(crate) fn valid_sources(sources: &[&str]) -> bool {
+    match sources {
+        ["*"] => true,
+        [first, rest @ ..] => {
+            crate::is_name(first)
+                && rest
+                    .chunks(2)
+                    .all(|pair| matches!(pair, [",", name] if crate::is_name(name)))
+        }
+        [] => false,
     }
 }
 

@@ -1,13 +1,12 @@
 pub(crate) mod expression;
+mod structure;
 mod template;
 
-use crate::ast::{
-    AstNode, Block, Document, HasHeader, Layer, Motion, OnBlock, PropertyBlock, State, Target,
-    Transition, significant_range,
-};
+use crate::ast::{AstNode, Document};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::{Diagnostic, Kind, Liva, Parse, Range, SyntaxNode, is_name, is_property};
 use rowan::{GreenNodeBuilder, Language};
+use structure::{Context, Header};
 
 struct Parser<'a> {
     tokens: Vec<Token<'a>>,
@@ -17,6 +16,7 @@ struct Parser<'a> {
     diagnostics: Vec<Diagnostic>,
     lexical_diagnostics: Vec<Diagnostic>,
     expression_diagnostics: Vec<Diagnostic>,
+    structural_diagnostics: Vec<Vec<Diagnostic>>,
 }
 
 impl Parser<'_> {
@@ -64,7 +64,11 @@ impl Parser<'_> {
         ));
     }
 
-    fn items(&mut self, depth: usize, in_track: bool, in_handler: bool) {
+    fn items(&mut self, context: &mut Context) {
+        let depth = context.depth;
+        let in_track = context.track;
+        let in_handler = context.handler;
+
         while self.index < self.tokens.len() {
             self.gap();
             if self.at().is_empty() || self.at() == "}" {
@@ -78,15 +82,17 @@ impl Parser<'_> {
             if depth > 64 {
                 self.error("Maximum block nesting exceeded");
                 while !self.at().is_empty() {
+                    context.dangling_track |= self.at() == "~>";
                     self.bump();
                 }
-                return;
+                break;
             }
 
             if self.at() == "@" {
                 if depth < 2 {
                     self.error("Timing belongs inside a layer, state, transition, target, or property track");
                 }
+                context.invalid_handler_item = true;
                 self.decorator(in_track);
                 continue;
             }
@@ -167,7 +173,7 @@ impl Parser<'_> {
             let mut nesting_depth = 0usize;
             let mut header_words = 0;
             let mut transition_arrow = None;
-            let mut handler = false;
+            let mut header = Header::new(begin);
 
             while !self.at().is_empty()
                 && !matches!(self.at(), "{" | "}" | ";" | "~>" | ":=")
@@ -221,6 +227,7 @@ impl Parser<'_> {
                     && self.at() == "when"
                 {
                     self.bump();
+                    header.condition = Some(self.index);
                     self.start(Kind::Condition);
                     self.expression_region(true);
                     self.end();
@@ -232,7 +239,7 @@ impl Parser<'_> {
                     && self.at() != ","
                     && !self.tokens[self.index].trivia
                 {
-                    handler = true;
+                    header.condition = Some(self.index);
                     self.start(Kind::Condition);
                     self.expression_region(true);
                     self.end();
@@ -246,6 +253,7 @@ impl Parser<'_> {
                     && self.at() == "when"
                 {
                     self.bump();
+                    header.condition = Some(self.index);
                     self.start(Kind::Condition);
                     self.expression_region(true);
                     self.end();
@@ -256,7 +264,10 @@ impl Parser<'_> {
                 }
 
                 if depth == 0 && self.tokens[begin].text == "motion" && self.at() == "(" {
+                    let start = self.index;
                     self.parameters();
+                    header.parameters.get_or_insert(start..self.index);
+                    header.lists += 1;
                 } else {
                     match self.at() {
                         "(" | "[" => nesting_depth += 1,
@@ -269,6 +280,7 @@ impl Parser<'_> {
             }
             self.end();
 
+            header.end = self.index;
             let track = self.at() == "~>";
 
             if track {
@@ -287,6 +299,7 @@ impl Parser<'_> {
                     self.builder
                         .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
                     self.end();
+                    self.block(context, header, track, false);
                     continue;
                 }
             }
@@ -294,16 +307,7 @@ impl Parser<'_> {
             if matches!(self.at(), ":" | ":=") {
                 self.builder
                     .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Declaration));
-                let name = self.tokens[begin..self.index]
-                    .iter()
-                    .map(|t| {
-                        if t.kind == TokenKind::Comment {
-                            " "
-                        } else {
-                            t.text
-                        }
-                    })
-                    .collect::<String>();
+                let name = structure::spelling(&self.tokens[begin..self.index]);
                 if name.trim() != "$layout"
                     && !is_property(name.trim())
                     && (!in_track
@@ -314,6 +318,7 @@ impl Parser<'_> {
                 {
                     self.error("Expected a property name");
                 }
+                context.invalid_handler_item = true;
                 let attachment = self.at() == ":=";
                 self.bump();
                 self.start(Kind::Value);
@@ -329,7 +334,7 @@ impl Parser<'_> {
                 self.builder
                     .start_node_at(checkpoint, Liva::kind_to_raw(Kind::Block));
                 self.bump();
-                self.items(depth + 1, track, handler);
+                self.block(context, header, track, true);
 
                 if self.at() == "}" {
                     self.bump();
@@ -338,6 +343,7 @@ impl Parser<'_> {
                 }
                 self.end();
             } else {
+                context.dangling_track |= track;
                 self.error("Expected a block or declaration");
                 if self.index == begin {
                     self.bump();
@@ -813,9 +819,10 @@ pub fn parse(source: &str) -> Parse {
         diagnostics: vec![],
         lexical_diagnostics: diagnostics,
         expression_diagnostics: vec![],
+        structural_diagnostics: vec![],
     };
     p.start(Kind::Document);
-    p.items(0, false, false);
+    p.items(&mut Context::document());
 
     while !p.at().is_empty() {
         p.error("Unexpected closing brace");
@@ -830,7 +837,8 @@ pub fn parse(source: &str) -> Parse {
     p.lexical_diagnostics.append(&mut p.diagnostics);
     p.lexical_diagnostics.append(&mut p.expression_diagnostics);
     p.diagnostics = p.lexical_diagnostics;
-    validate_blocks(&root, 0, &mut p.diagnostics);
+    p.diagnostics
+        .extend(p.structural_diagnostics.into_iter().flatten());
 
     for reference in root
         .syntax()
@@ -848,118 +856,5 @@ pub fn parse(source: &str) -> Parse {
     Parse {
         root,
         diagnostics: p.diagnostics,
-    }
-}
-
-fn validate_blocks(node: &impl AstNode, depth: usize, diagnostics: &mut Vec<Diagnostic>) {
-    for block in node.children::<Block>() {
-        if let Some(event) = OnBlock::cast(block.syntax().clone()) {
-            validate_event_structure(&event, diagnostics);
-        }
-
-        let header = block.header().unwrap_or_default();
-        let words: Vec<_> = header.split_whitespace().collect();
-        let valid = if depth == 0 {
-            Motion::cast(block.syntax().clone())
-                .and_then(|motion| motion.name())
-                .is_some()
-        } else if Layer::cast(block.syntax().clone()).is_some() {
-            match words.as_slice() {
-                ["layer", name] => is_name(name),
-                ["layer", name, "when", ..] => is_name(name) && words.len() > 3,
-                _ => false,
-            }
-        } else if OnBlock::cast(block.syntax().clone()).is_some() {
-            words.first() == Some(&"on") && words.len() > 1
-        } else if State::cast(block.syntax().clone()).is_some() {
-            match words.as_slice() {
-                ["state", name] => is_name(name),
-                ["state", name, "initial"] => depth == 2 && is_name(name),
-                ["state", name, "when", ..] => is_name(name) && words.len() > 3,
-                _ => false,
-            }
-        } else if let Some(transition) = Transition::cast(block.syntax().clone()) {
-            transition.selector().is_some()
-        } else if PropertyBlock::cast(block.syntax().clone()).is_some() {
-            (header == "$layout" || is_property(&header))
-                && block.syntax().parent().is_some_and(|parent| {
-                    Target::cast(parent.clone()).is_some()
-                        || Layer::cast(parent.clone()).is_some()
-                        || State::cast(parent.clone()).is_some()
-                        || Transition::cast(parent).is_some()
-                })
-        } else if let Some(target) = Target::cast(block.syntax().clone()) {
-            let references = target.references();
-            if references.len() > 1 {
-                let in_layer = target.syntax().parent().and_then(Layer::cast).is_some();
-                for (name, range) in references {
-                    if matches!(name.as_str(), "let" | "event")
-                        || (in_layer
-                            && matches!(name.as_str(), "state" | "transition" | "enter" | "leave"))
-                    {
-                        diagnostics.push(Diagnostic::error(
-                            "syntax.target-name",
-                            format!("Target name `{name}` cannot be grouped in this scope: a standalone block would be parsed as a declaration; rename this target"),
-                            range,
-                        ));
-                    }
-                }
-            }
-            header.split(',').all(|name| is_name(name.trim()))
-        } else {
-            depth == 4
-                && header.strip_suffix('%').is_some_and(|n| {
-                    !n.is_empty()
-                        && n.bytes()
-                            .all(|c| c.is_ascii_digit() || c == b'.' || c == b'-')
-                })
-        };
-
-        if !valid {
-            diagnostics.push(Diagnostic::error(
-                "syntax.name",
-                if block
-                    .syntax()
-                    .parent()
-                    .is_some_and(|parent| Target::cast(parent).is_some())
-                {
-                    "Expected a property track: property ~> { ... }"
-                } else {
-                    "Invalid block header or identifier"
-                },
-                block.header_node().unwrap().range(),
-            ));
-        }
-
-        validate_blocks(&block, depth + 1, diagnostics);
-    }
-}
-
-fn validate_event_structure(event: &OnBlock, diagnostics: &mut Vec<Diagnostic>) {
-    let layer = event
-        .syntax()
-        .parent()
-        .and_then(Layer::cast)
-        .or_else(|| Layer::cast(event.enclosing_state()?.syntax().parent()?));
-    let range = || significant_range(&event.header_node().expect("on block has a header"));
-
-    if layer.is_none() {
-        diagnostics.push(Diagnostic::error(
-            "syntax.event",
-            "on blocks belong inside a layer or one of its states",
-            range(),
-        ));
-    }
-
-    if event.syntax().children().any(|child| {
-        !matches!(child.kind(), Kind::Header | Kind::Let | Kind::Event)
-            && Transition::cast(child).is_none()
-    }) || event.decorators().next().is_some()
-    {
-        diagnostics.push(Diagnostic::error(
-            "syntax.event",
-            "on blocks accept only let, transition, and event declarations without a block decorator",
-            range(),
-        ));
     }
 }

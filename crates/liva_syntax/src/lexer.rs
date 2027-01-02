@@ -224,7 +224,10 @@ pub(crate) fn lex(source: &str) -> (Vec<Token<'_>>, Vec<Diagnostic>) {
 }
 
 pub fn semantic_text(source: &str) -> String {
-    let (tokens, _) = lex(source);
+    semantic_tokens(&lex(source).0)
+}
+
+pub(crate) fn semantic_tokens(tokens: &[Token<'_>]) -> String {
     let mut interpolation = false;
     let mut text = String::new();
 
